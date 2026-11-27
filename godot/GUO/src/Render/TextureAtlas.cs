@@ -180,6 +180,14 @@ namespace GUO.Renderer
         }
 
 
+        /// <summary>Copies the requested sprite from the CPU image backing an atlas page.</summary>
+        public static Image ReadRegionImage(Texture2D texture, Rectangle region)
+        {
+            return TryFindPage(texture, out TextureAtlas atlas, out int index)
+                ? atlas._pages[index].GetRegion(new Rect2I(region.X, region.Y, region.Width, region.Height))
+                : null;
+        }
+
         /// <summary>
         /// Copies a region of whichever atlas page <paramref name="texture"/>
         /// is, into <paramref name="dest"/>.
@@ -199,14 +207,11 @@ namespace GUO.Renderer
         /// </remarks>
         public static bool TryReadRegion(Texture2D texture, Rectangle region, Span<uint> dest)
         {
-            if (!TryFindPage(texture, out TextureAtlas atlas, out int index))
+            using Image part = ReadRegionImage(texture, region);
+            if (part == null)
             {
                 return false;
             }
-
-            Image part = atlas._pages[index].GetRegion(
-                new Rect2I(region.X, region.Y, region.Width, region.Height)
-            );
 
             ReadOnlySpan<uint> pixels = System.Runtime.InteropServices.MemoryMarshal
                 .Cast<byte, uint>(part.GetData());

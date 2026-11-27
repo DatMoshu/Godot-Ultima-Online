@@ -299,19 +299,22 @@ internal static class UoTheme
             return null;
         }
 
-        Image atlas = info.Texture.GetImage();
-
-        if (atlas == null)
+        Image image = GUO.Renderer.TextureAtlas.ReadRegionImage(info.Texture, info.UV);
+        if (image == null)
         {
-            return null;
+            using Image standalone = info.Texture.GetImage();
+            if (standalone == null)
+            {
+                return null;
+            }
+
+            image = standalone.GetRegion(new Rect2I(info.UV.X, info.UV.Y, info.UV.Width, info.UV.Height));
         }
 
-        if (atlas.GetFormat() != Image.Format.Rgba8)
+        if (image.GetFormat() != Image.Format.Rgba8)
         {
-            atlas.Convert(Image.Format.Rgba8);
+            image.Convert(Image.Format.Rgba8);
         }
-
-        Image image = atlas.GetRegion(new Rect2I(info.UV.X, info.UV.Y, info.UV.Width, info.UV.Height));
 
         // A gump just added to the atlas can read back blank until its upload
         // lands; do not cache that, ask again later (the stone frame came out
