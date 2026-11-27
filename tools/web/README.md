@@ -35,6 +35,23 @@ Open `http://127.0.0.1:8060/GUO.html`. Page parameters, all optional:
 `&host=ws://h&port=2594` (the bridge; defaults come from `serve`),
 `&arg=--foo` (any client argument, repeatable).
 
+When the page asks for a local install, choose its folder and press Continue.
+On browsers with directory handles, GUO remembers the confirmed folder for
+this site. Reload reopens it while the browser grants read access. If the
+browser asks for permission again, press Reconnect folder, or choose another
+folder. Browsers using the folder input require a fresh selection on reload.
+Clearing site data removes the remembered handle.
+
+On the web login screen, Options opens the pre-login settings card. Character
+settings are available from the paperdoll once in the world.
+
+The export includes precompressed `GUO.wasm.gz` and `GUO.pck.gz`. The local
+server negotiates gzip and revalidates these runtime files on reload. To use
+the sidecars on a static host, configure gzip negotiation (for example,
+`gzip_static on` in nginx), the original asset MIME type, and
+`Vary: Accept-Encoding`. Keep the original files for clients requesting
+identity encoding. These cache settings apply only to the two runtime files.
+
 ## Play on a phone
 
 LAN mode lets a phone or tablet on the same network play from this PC. It is

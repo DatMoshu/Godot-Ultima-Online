@@ -175,6 +175,7 @@
 		worker.postMessage({ files: entries.map((e) => e.file), ctrl: ctrl.buffer, data: data.buffer });
 		return {
 			name: 'picked folder',
+			close: () => worker.terminate(),
 			ready,
 			list() {
 				return { files: entries.map((e) => ({ path: e.path, size: e.file.size })) };
@@ -235,24 +236,53 @@
 		return out;
 	}
 
-	async function mountPicked(entries, label) {
+	// Only a read-only directory handle is retained. The browser owns its grant.
+	async function savedFolder(write, handle) {
+		return new Promise((resolve, reject) => {
+			const open = indexedDB.open('guo-client-folder', 1);
+			open.onupgradeneeded = () => open.result.createObjectStore('handles');
+			open.onerror = () => reject(open.error);
+			open.onsuccess = () => {
+				const db = open.result;
+				const tx = db.transaction('handles', write ? 'readwrite' : 'readonly');
+				const store = tx.objectStore('handles');
+				const request = !write ? store.get('install') :
+					handle ? store.put(handle, 'install') : store.delete('install');
+				tx.oncomplete = () => { db.close(); resolve(request.result); };
+				tx.onabort = () => { db.close(); reject(tx.error); };
+			};
+		});
+	}
+
+	let selection = 0;
+	let remembered;
+	let pendingHandle;
+	let activePick;
+
+	async function mountPicked(entries, label, ticket, handle, restored = false) {
 		const web = window.guoWeb;
+		if (ticket !== selection) { return; }
 		web.pickState = 'reading';
 		try {
 			const source = workerSource(entries);
 			await source.ready;
+			if (ticket !== selection) { source.close(); return; }
 			const FS = web.FS;
-			// A second pick replaces the first.
-			try { FS.unmount(PICK_ROOT); } catch (e) { /* not a mount point */ }
-			try { removeTree(FS, PICK_ROOT); } catch (e) { /* nothing there */ }
-			const mounted = mount(FS, PICK_ROOT, source);
-			web.picked = { label, count: mounted.count, bytes: mounted.bytes, cache: mounted.cache };
+			// Options can stage another install while the running game still
+			// has files open from its original mount.
+			const root = activePick ? PICK_ROOT + '_next' : PICK_ROOT;
+			if (FS.analyzePath(root).exists) { removeTree(FS, root); }
+			const mounted = mount(FS, root, source);
+			if (web.picked && activePick !== web.picked) { web.picked.close(); }
+			web.pickRoot = root;
+			pendingHandle = handle;
+			web.picked = { label, restored, close: source.close, count: mounted.count, bytes: mounted.bytes, cache: mounted.cache };
 			web.pickCount = (web.pickCount || 0) + 1;
 			web.pickState = 'ready';
 			log('picked "' + label + '": ' + mounted.count + ' files, '
-				+ (mounted.bytes / 1048576).toFixed(0) + ' MiB, at ' + PICK_ROOT + ' (read in place, never uploaded)');
+				+ (mounted.bytes / 1048576).toFixed(0) + ' MiB, at ' + root + ' (read in place, never uploaded)');
 		} catch (e) {
-			web.pickState = 'error: ' + e.message;
+			if (ticket === selection) { web.pickState = 'error: ' + e.message; }
 			log('pick failed: ' + e.message);
 		}
 	}
@@ -279,11 +309,13 @@
 			input.addEventListener('change', () => {
 				if (input.files && input.files.length) {
 					const first = input.files[0].webkitRelativePath || '';
-					mountPicked(entriesFromInput(input.files), first.split('/')[0] || 'folder');
+					mountPicked(entriesFromInput(input.files), first.split('/')[0] || 'folder', ++selection, null);
+					input.value = '';
 				} else {
 					window.guoWeb.pickState = 'cancelled';
 				}
 			});
+			input.addEventListener('cancel', () => { window.guoWeb.pickState = 'cancelled'; });
 			document.body.appendChild(input);
 		}
 		return input;
@@ -292,11 +324,15 @@
 	/** Called by the client's first-run screen (Choose folder), inside the click's user activation. */
 	function pickFolder() {
 		const web = window.guoWeb;
+		const ticket = ++selection;
 		web.pickState = 'picking';
 		if (window.showDirectoryPicker && params.get('picker') !== 'input') {
 			window.showDirectoryPicker({ id: 'guo-uo-folder', mode: 'read' })
-				.then(async (dir) => mountPicked(await entriesFromHandle(dir, '', []), dir.name))
-				.catch((e) => { web.pickState = e && e.name === 'AbortError' ? 'cancelled' : 'error: ' + e; });
+				.then(async (dir) => mountPicked(await entriesFromHandle(dir, '', []), dir.name, ticket, dir))
+				.catch((e) => {
+					if (ticket !== selection) { return; }
+					web.pickState = e.name === 'AbortError' ? 'cancelled' : 'fallback';
+				});
 		} else {
 			pickerInput().click();
 		}
@@ -304,6 +340,31 @@
 	}
 
 	window.guoWeb.pickFolder = pickFolder;
+	window.guoWeb.pickInput = () => { ++selection; pickerInput().click(); };
+	window.guoWeb.confirmFolder = () => {
+		activePick ||= window.guoWeb.picked;
+		remembered = pendingHandle;
+		savedFolder(true, pendingHandle).catch(() => log('folder storage unavailable'));
+	};
+	async function restoreFolder(prompt) {
+		const ticket = ++selection;
+		const web = window.guoWeb;
+		try {
+			const dir = prompt ? remembered : await savedFolder(false);
+			if (!dir || ticket !== selection) { return; }
+			remembered = dir;
+			const permission = await (prompt ? dir.requestPermission({mode: 'read'}) : dir.queryPermission({mode: 'read'}));
+			if (ticket !== selection) { return; }
+			if (permission !== 'granted') {
+				web.pickState = permission === 'prompt' ? 'reconnect' : 'denied';
+				return;
+			}
+			await mountPicked(await entriesFromHandle(dir, '', []), dir.name, ticket, dir, true);
+		} catch (e) {
+			if (ticket === selection && remembered) { web.pickState = 'error: ' + e.message; }
+		}
+	}
+	window.guoWeb.restoreFolder = restoreFolder;
 	window.guoWeb.pickRoot = PICK_ROOT;
 	window.guoWeb.pickState = 'none';
 	document.addEventListener('DOMContentLoaded', pickerInput);

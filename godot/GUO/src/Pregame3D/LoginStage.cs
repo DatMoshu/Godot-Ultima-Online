@@ -269,7 +269,7 @@ internal sealed class LoginStage : Stage
                 ShowCredits();
                 return true;
 
-            case PadCmd.LeftShoulder when GUO.Host.Main.ManageServersEnabled:
+            case PadCmd.LeftShoulder when GUO.Host.Main.ManageServersEnabled || PregameCard.WebOptions:
                 OpenServers();
                 return true;
 
@@ -404,12 +404,12 @@ internal sealed class LoginStage : Stage
     /// </summary>
     private void BuildServersEntry()
     {
-        if (!GUO.Host.Main.ManageServersEnabled)
+        if (!GUO.Host.Main.ManageServersEnabled && !PregameCard.WebOptions)
         {
             return;
         }
 
-        Label l = Overlay.Text("Manage Servers", UoTheme.Ink);
+        Label l = Overlay.Text(PregameCard.WebOptions ? "Options" : "Manage Servers", UoTheme.Ink);
         _servers = Overlay.FrameRow(l, l, "manage-servers");
         _servers.Pressed = OpenServers;
         _items.Add(_servers);
@@ -425,7 +425,7 @@ internal sealed class LoginStage : Stage
         }
 
         D.Keyboard.Close();
-        GUO.Input.Touch.Pregame.PregameCard.OpenOnMain();
+        PregameCard.OpenOnMain(PregameCard.WebOptions ? PregameCard.Tab.Settings : PregameCard.Tab.Servers);
         D.RefreshHints();
     }
 

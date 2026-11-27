@@ -39,6 +39,7 @@ internal sealed partial class PregameCard : Node
 
     /// <summary>Multi-server management is explicitly enabled with --manage-servers.</summary>
     public static bool ManageServersEnabled => GUO.Host.Main.ManageServersEnabled;
+    internal static bool WebOptions => OS.HasFeature("web") && !ManageServersEnabled;
 
     /// <summary>Open over the main screen (one-screen devices), from Manage Servers.</summary>
     public static bool OnMain => _instance != null && _instance._onMain;
@@ -210,7 +211,7 @@ internal sealed partial class PregameCard : Node
 
         // The Servers button beside the login gump (one screen).
         _serversButtonHost.Theme = UoTheme.Theme;
-        _serversButton = UoTheme.Button("Manage Servers", 96);
+        _serversButton = UoTheme.Button(WebOptions ? "Options" : "Manage Servers", 96);
         _serversButton.MouseFilter = Control.MouseFilterEnum.Ignore;
         _serversButtonHost.AddChild(_serversButton);
 
@@ -274,7 +275,7 @@ internal sealed partial class PregameCard : Node
     /// <summary>Opens the card over the main screen (Manage Servers; the probe).</summary>
     public static void OpenOnMain(Tab tab = Tab.Servers)
     {
-        if (!ManageServersEnabled || _instance == null || !_instance._built)
+        if (!(ManageServersEnabled || (WebOptions && tab == Tab.Settings)) || _instance == null || !_instance._built)
         {
             return;
         }
@@ -303,7 +304,7 @@ internal sealed partial class PregameCard : Node
 
     /// <summary>The Servers button: at the login screen, when no second screen holds the card.</summary>
     private static bool WantsServersButton =>
-        ManageServersEnabled && Client.Game?.Scene is LoginScene && !ShownOnSecond && !OnMain && UIManager.GetGump<LoginGump>() is LoginGump g && !g.IsDisposed;
+        (ManageServersEnabled || WebOptions) && Client.Game?.Scene is LoginScene && !ShownOnSecond && !OnMain && UIManager.GetGump<LoginGump>() is LoginGump g && !g.IsDisposed;
 
     private void PlaceServersButton()
     {
@@ -438,7 +439,7 @@ internal sealed partial class PregameCard : Node
 
         if (!_built)
         {
-            if (!UoTheme.Ready || (!ManageServersEnabled && !ShownOnSecond) || (!ShownOnSecond && Client.Game?.Scene is not LoginScene))
+            if (!UoTheme.Ready || (!ManageServersEnabled && !WebOptions && !ShownOnSecond) || (!ShownOnSecond && Client.Game?.Scene is not LoginScene))
             {
                 return;
             }
@@ -685,7 +686,7 @@ internal sealed partial class PregameCard : Node
         if (m._serversPressed && touch is InputEventScreenTouch { Pressed: false })
         {
             m._serversPressed = false;
-            OpenOnMain();
+            OpenOnMain(WebOptions ? Tab.Settings : Tab.Servers);
             return true;
         }
 

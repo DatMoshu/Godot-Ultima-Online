@@ -15,6 +15,7 @@ and turns away a public peer; and the index names no shard host.
 from __future__ import annotations
 
 import dataclasses
+import gzip
 import http.client
 import os
 import socket
@@ -65,6 +66,7 @@ def fake_engine(writes: bool, code: int):
         if writes:
             staged.write_text("new page")
             staged.with_suffix(".wasm").write_text("new wasm")
+            staged.with_suffix(".pck").write_text("new pack")
             staged.with_suffix(".js").write_text("".join(anchor for anchor, _ in web.PAGE_PATCHES))
         return subprocess.CompletedProcess(cmd, code)
     return fake
@@ -76,6 +78,9 @@ def data_server(tmp: Path) -> None:
     root.mkdir()
     data.mkdir()
     (root / "GUO.html").write_text("page")
+    wasm = b"wasm test fixture"
+    (root / "GUO.wasm").write_bytes(wasm)
+    (root / "GUO.wasm.gz").write_bytes(gzip.compress(wasm))
     (data / "tiledata.mul").write_bytes(bytes(range(100)))
     (tmp / "secret.txt").write_text("outside")
     cfg = dataclasses.replace(web.load_config(), root=tmp, build_dir=None, web_port=0)
@@ -84,15 +89,25 @@ def data_server(tmp: Path) -> None:
     host, port = server.server_address[:2]
     check(host == "127.0.0.1", f"data server binds 127.0.0.1 only (got {host})")
 
-    def get(path: str, rng: str | None = None) -> tuple[int, dict, bytes]:
+    def get(path: str, rng: str | None = None, **headers) -> tuple[int, dict, bytes]:
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-        c.request("GET", path, headers={"Range": rng} if rng else {})
+        if rng:
+            headers["Range"] = rng
+        c.request("GET", path, headers=headers)
         r = c.getresponse()
         body = r.read()
         c.close()
         return r.status, {k.lower(): v for k, v in r.getheaders()}, body
 
     try:
+        status, h, body = get("/GUO.wasm", **{"Accept-Encoding": "gzip, deflate"})
+        check(status == 200 and gzip.decompress(body) == wasm and h.get("content-encoding") == "gzip"
+              and h.get("content-type") == "application/wasm" and h.get("vary") == "Accept-Encoding",
+              "the browser receives compressed WASM with its original MIME type")
+        status, _, body = get("/GUO.wasm", **{"Accept-Encoding": "gzip", "If-Modified-Since": h["last-modified"]})
+        check(status == 304 and not body, "a repeat visit revalidates the compressed runtime")
+        status, h, body = get("/GUO.wasm", **{"Accept-Encoding": "gzip;q=0"})
+        check(status == 200 and body == wasm and "content-encoding" not in h, "gzip opt-out serves raw WASM")
         status, h, body = get("/uo/tiledata.mul")
         check(status == 200 and body == bytes(range(100)), "a whole file is served")
         status, h, body = get("/uo/tiledata.mul", "bytes=10-19")

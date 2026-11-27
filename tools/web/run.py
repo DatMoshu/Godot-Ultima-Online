@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import gzip
 import http.server
 import json
 import os
@@ -364,6 +365,12 @@ def patch_page(p: Paths, page: Path) -> int:
             return 1
         text = text.replace(anchor, replacement)
     js.write_text(text, encoding="utf-8")
+    # Precompress the large public runtime files once. Static hosts can
+    # negotiate these sidecars without doing compression on every visit.
+    for suffix in (".pck", ".wasm"):
+        asset = page.with_suffix(suffix)
+        with asset.open("rb") as source, gzip.GzipFile(str(asset) + ".gz", "wb", compresslevel=6, mtime=0) as target:
+            shutil.copyfileobj(source, target)
     shutil.copy2(HERE / "guo_data.js", page.parent / "guo_data.js")
     shutil.copy2(HERE / "guo_picker_worker.js", page.parent / "guo_picker_worker.js")
     say(f"patched {js.name} (FS + guoBeforeMain) and copied guo_data.js, guo_picker_worker.js")
@@ -390,8 +397,39 @@ class IsolatedHandler(http.server.SimpleHTTPRequestHandler):
 
     def end_headers(self):
         for k, v in ISOLATION_HEADERS.items():
+            if k == "Cache-Control" and self.runtime_asset():
+                v = "no-cache"
             self.send_header(k, v)
+        if self.runtime_asset():
+            self.send_header("Vary", "Accept-Encoding")
+        if getattr(self, "_gzip_runtime", False):
+            self.send_header("Content-Encoding", "gzip")
         super().end_headers()
+
+    def runtime_asset(self):
+        return getattr(self, "_gzip_runtime", False) or urllib.parse.urlsplit(self.path).path in ("/GUO.pck", "/GUO.wasm")
+
+    def send_head(self):
+        if self.runtime_asset():
+            accepted = self.headers.get("Accept-Encoding", "")
+            gzip_ok = any(re.fullmatch(r"\s*gzip\s*(?:;\s*q=(?:1(?:\.0*)?|0?\.\d*[1-9]\d*))?\s*", token, re.I)
+                          for token in accepted.split(","))
+            sidecar = Path(self.translate_path(self.path) + ".gz")
+            if gzip_ok and sidecar.is_file():
+                original = self.path
+                self._gzip_runtime = True
+                self.path = urllib.parse.urlsplit(original).path + ".gz"
+                try:
+                    return super().send_head()
+                finally:
+                    self.path = original
+                    self._gzip_runtime = False
+        return super().send_head()
+
+    def guess_type(self, path):
+        if getattr(self, "_gzip_runtime", False):
+            return super().guess_type(path[:-3])
+        return super().guess_type(path)
 
     def do_GET(self):
         if self.ca_file and self.path.split("?", 1)[0] == CA_PATH:

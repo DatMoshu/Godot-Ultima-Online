@@ -103,6 +103,9 @@ internal sealed partial class FirstRunScreen : CanvasLayer
     private VBoxContainer _checks;
     private Label _verdict;
     private Button _continue;
+    private Button _reconnect;
+    private Button _choose;
+    private string _webState;
     private string _picked;
 
     /// <summary>
@@ -117,6 +120,12 @@ internal sealed partial class FirstRunScreen : CanvasLayer
         var screen = new FirstRunScreen { _chosen = chosen, _change = change, _shard = shard, Layer = 128 };
         host.AddChild(screen);
         screen.Build(data, configured);
+        if (Web)
+        {
+            screen._webPicks = WebPickCount();
+            if (!change && shard == null)
+                JavaScriptBridge.Eval("window.guoWeb.restoreFolder(false)");
+        }
         GD.Print($"[GUO] first run     : screen shown{(change ? " (change from Options)" : "")}");
         if (!string.IsNullOrWhiteSpace(probeFolder))
         {
@@ -212,6 +221,14 @@ internal sealed partial class FirstRunScreen : CanvasLayer
         Button choose = GoldButton("Choose folder…");
         choose.Pressed += ChooseFolder;
         row.AddChild(choose);
+        if (Web)
+        {
+            _choose = choose;
+            _reconnect = GoldButton("Reconnect folder");
+            _reconnect.Visible = false;
+            _reconnect.Pressed += () => JavaScriptBridge.Eval("window.guoWeb.restoreFolder(true)");
+            row.AddChild(_reconnect);
+        }
         _folder = Label("No folder chosen yet.", 14, Muted, wrap: true);
         _folder.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _folder.VerticalAlignment = VerticalAlignment.Center;
@@ -279,6 +296,12 @@ internal sealed partial class FirstRunScreen : CanvasLayer
 
     private int _webPicks;
 
+    private static int WebPickCount()
+    {
+        Variant count = JavaScriptBridge.Eval("(window.guoWeb && window.guoWeb.pickCount) || 0");
+        return count.VariantType is Variant.Type.Int or Variant.Type.Float ? (int)count.AsDouble() : 0;
+    }
+
     public override void _Process(double delta)
     {
         // A pick made in the page (the folder dialog, or a test filling the
@@ -288,8 +311,17 @@ internal sealed partial class FirstRunScreen : CanvasLayer
             return;
         }
 
-        Variant count = JavaScriptBridge.Eval("(window.guoWeb && window.guoWeb.pickCount) || 0");
-        int picks = count.VariantType is Variant.Type.Int or Variant.Type.Float ? (int)count.AsDouble() : 0;
+        string state = (string)JavaScriptBridge.Eval("window.guoWeb.pickState");
+        if (state != _webState)
+        {
+            _webState = state;
+            _reconnect.Visible = !_change && state == "reconnect";
+            if (state == "denied" || state.StartsWith("error:"))
+                _folder.Text = "Cannot read that folder. Choose a folder to try again.";
+            if (state == "fallback")
+                _choose.Text = "Browse folders…";
+        }
+        int picks = WebPickCount();
         if (picks != _webPicks)
         {
             _webPicks = picks;
@@ -297,6 +329,8 @@ internal sealed partial class FirstRunScreen : CanvasLayer
             string label = (string)JavaScriptBridge.Eval("window.guoWeb.picked ? window.guoWeb.picked.label : ''");
             Pick(root);
             _folder.Text = $"{label} (read in this browser; nothing is uploaded)";
+            if (!_change && !_continue.Disabled && (bool)JavaScriptBridge.Eval("window.guoWeb.picked.restored"))
+                Finish();
         }
     }
 
@@ -305,7 +339,7 @@ internal sealed partial class FirstRunScreen : CanvasLayer
         if (Web)
         {
             // Inside the click's user activation, which the browser's picker needs.
-            JavaScriptBridge.Eval("window.guoWeb && window.guoWeb.pickFolder()");
+            JavaScriptBridge.Eval(_webState == "fallback" ? "window.guoWeb.pickInput()" : "window.guoWeb.pickFolder()");
             return;
         }
 
@@ -493,6 +527,8 @@ internal sealed partial class FirstRunScreen : CanvasLayer
         }
 
         string folder = _picked;
+        if (Web && _shard == null)
+            JavaScriptBridge.Eval("window.guoWeb.confirmFolder()");
         QueueFree();
         _chosen?.Invoke(folder);
     }

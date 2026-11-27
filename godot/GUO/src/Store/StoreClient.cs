@@ -27,7 +27,11 @@ internal sealed class StoreClient : IDisposable
     private readonly HttpClient _http = new(new HttpClientHandler { AllowAutoRedirect = false });
     // Hash-pinned downloads from a signed index may follow a mirror's redirect (GitHub release
     // assets redirect to their storage host); .NET never follows HTTPS to plain HTTP.
-    private readonly HttpClient _pinned = new(new HttpClientHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 5 });
+    // Browser fetch cannot enforce a custom redirect count. Require a direct
+    // mirror URL there; constructing a client also serves local Options lists.
+    private readonly HttpClient _pinned = new(OperatingSystem.IsBrowser()
+        ? new HttpClientHandler { AllowAutoRedirect = false }
+        : new HttpClientHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 5 });
     private readonly string _root;
     private readonly int _profileVersion;
     private readonly Uri _base;
