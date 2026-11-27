@@ -35,3 +35,13 @@ Existing example check: `tools/multi/run.py build tools/multi/examples/cottage.j
 For CDDA resolved layouts, inspect `tools/layout_import/README.md` and its implementation. Extract rooms into SQLite before selecting complete sampled layouts; retain source hashes, inferred labels and exact doorway/window masks. The assembler currently supports only complete single-storey z0 samples. Use an external project theme and the canonical stage writer, then distinguish native encoding, offline previews, narrow editor inspection and logged-in walking evidence. Stage inspection requires `UO_EDITOR_DATA_STAGE`; 0x3Fxx multis are supported in the editor. Never claim all authored CDDA variants were converted from a sampled bake.
 
 Inspect baked contact shadows against preserved raw sprites before adding them across a family. Native static art has binary alpha: a broad blurred ellipse becomes opaque stippled black pixels, not translucent shade. Prefer preserved source lighting where it already reads correctly. Reconvert raw sources in an isolated stage and record canvas changes; removing an even amount of symmetric horizontal padding preserves the native bottom-center anchor when height remains identical. Do not confuse a successful unchanged collision tour with visual proof of a revised art stage.
+
+## Reconstructing a floor from a screenshot
+
+Register reference and client crops on a fixed landmark visible in both, such as the foot and width of a gate. Keep the same zoom and nearest-neighbour sampling. A single landmark aligns the views locally. Record estimated world cells separately from verified placements, especially for elevated lights, wall-mounted objects and sprites whose visible tip is far from the base.
+
+Compare one busy crossing and one quiet passage at gameplay scale. Trace board direction, seams, broken ends and patch boundaries before drawing individual tiles. Sample a continuous pattern across neighboring floor diamonds or test the equivalent autotile joins. At corner timbers compare the foot, cap and adjoining wall top together before adjusting placement Z.
+
+Separate fine grit from recognizable props. Vary the size and spacing of chips, cluster bones and splinters near the reference landmarks, and preserve worn walking lanes. Check under gameplay lighting: dense rubble can collapse into repeating black flecks, and a cluster of bright props can dominate an otherwise dark floor.
+
+Record the export directory actually loaded by the client and shard. Use a disposable copy of an existing save when comparing revisions that need matching camera, character and lighting. Keep the reference, previous capture and revised capture in the same order and label each.

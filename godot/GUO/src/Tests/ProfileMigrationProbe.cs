@@ -60,6 +60,9 @@ public sealed partial class ProfileMigrationProbe : Node
                     GameWindowFullSize = false, EnableMousewheelScaleZoom = false,
                     TouchMacroRow = true, ScreenSaver = true, ScreenSaverMinutes = 23,
                     ScreenSaverChoice = "user://store/test-saver/1.0.0/loop.ogv" };
+                // Saved custom profiles pass through the JSON load callbacks before platform migration.
+                custom = Load(Save(custom));
+                Check(custom.WaterLookMigrated, $"v{from}: water migration marker missing after first load");
                 PlatformDefaults.Apply(custom, false);
                 Check(custom.GameWindowSize == new Point(901, 701) && custom.GameWindowPosition == new Point(13, 27), $"v{from}: custom window overwritten");
                 Check(custom.CanvasBackgroundMode == "image" && custom.CanvasBackgroundPath == "user://custom-background.png"
