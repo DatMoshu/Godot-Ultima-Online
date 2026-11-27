@@ -1032,7 +1032,7 @@ def smoke(p: Paths, timeout: int, skip_export: bool, sound: bool = False, abi: s
     if not skip_export:
         # The smoke build says on the log when the login gump is drawn, and
         # stays up so a screenshot can be taken of it.
-        if export(p, "--login-probe-stay", apk, sound, abi=abi) != 0:
+        if export(p, "--pregame-classic --login-probe-stay", apk, sound, abi=abi) != 0:
             return 1
     if install(p, apk) != 0:
         say("install FAILED")

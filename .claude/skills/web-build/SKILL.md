@@ -1,72 +1,16 @@
 ---
 name: web-build
-description: "Try to build GUO for the web and report exactly where it stops: doctor, headless export, the local COOP/COEP server, then the headless-browser smoke. With Godot 4.7 mono the export is refused upstream (ADR-0008); the skill reports that refusal verbatim rather than working around it. Use for 'can we export to the web yet' and after an engine or template upgrade."
+description: "Build GUO for the browser using the pinned web fork and verify the actual browser startup, local file picker and login."
 argument-hint: "[--no-export] [--timeout <s>]"
 user-invocable: true
 allowed-tools: Read, Glob, Grep, Bash
 model: sonnet
 ---
 
-# Web Build
+# Web build
 
-Runs the web pipeline in order and reports what happened. The tool is
-`tools\web\run.py` (setup and the reasoning in `tools\web\README.md` and
-`docs\architecture\ADR-0008-web-target.md`). Today the expected result is a
-refusal at the export step; the point of running it is to notice the day
-that changes.
+Use the isolated community engine and private SDK described in `tools/godot_web/README.md`. Run `launchers/web/doctor.bat` and check the actual engine, templates, browser and workload. The browser client targets .NET 9. Its mod API dependency also needs the .NET 8 WebAssembly workload when the private SDK reports NETSDK1147.
 
-`$ARGUMENTS` go to the smoke.
+Run `launchers/web/export.bat`. A Godot export can write a page after a failed C# publish. Read the export result and its MSBuild diagnostics. If a browser reports that it cannot find `GodotPlugins.Game.Main`, compare the SHA-256 of the private cache's GodotSharp, Godot.NET.Sdk and Godot.SourceGenerators packages with the same files from the pinned fork. The stock feed uses the same package versions. Restore the fork packages in the private web cache and rebuild.
 
----
-
-## 1. Doctor
-
-```
-launchers\web\doctor.bat
-```
-
-Read every line. With the pinned engine the `Web export templates` line is
-`MISS` and says why (no `web_*` template in a mono build; godotengine/godot
-#70796). If that line is `ok`, the engine or templates changed: say so
-prominently, because everything downstream is untested against it.
-
-## 2. Export
-
-```
-launchers\web\export.bat
-```
-
-Exit 1 today. Quote the `ERROR:` lines from `build\web\export.log`. If the
-text differs from the one recorded in ADR-0008 (`Exporting to Web is
-currently not supported in Godot 4 when using C#/.NET`), quote the new text
-and stop: it needs a human decision.
-
-## 3. Serve and smoke
-
-Only when the export produced `build\web\GUO.html`:
-
-```
-launchers\web\smoke.bat [--no-export] [--timeout 120]
-```
-
-Passes when the browser console shows a `[GUO]` line or the Godot banner
-without a `SharedArrayBuffer`/`Uncaught` error; output in
-`build\web\smoke_console.txt` and `build\web\smoke.png`. Read the screenshot
-and say what it shows.
-
-`launchers\web\serve.bat` alone serves the folder for a person to open at
-`http://127.0.0.1:<UO_WEB_PORT>/GUO.html`; mention it only when there is a
-page to serve.
-
-## 4. Report
-
-One table:
-
-| Step | Command | Exit | Evidence |
-|---|---|---|---|
-| doctor | `launchers\web\doctor.bat` | 1 | templates MISS (expected), wasm workload state, browser found |
-| export | `launchers\web\export.bat` | 1 | the refusal line from `build\web\export.log` |
-| smoke | `launchers\web\smoke.bat` | not run | no page to load |
-
-Paths as clickable `file:///` URIs. Do not suggest Godot 3, a non-mono
-build, or a rewrite as the fix; ADR-0008 rejected each and says why.
+Run `launchers/web/smoke.bat --no-export` for a local build. For a public deployment, verify HTTPS, cross-origin isolation and an actual browser startup from the public URL. Wait for the first-run screen, select the player's local UO folder, wait for validation and click Continue. Record the furthest screen reached and verify the shard's WebSocket login separately. Publish only the browser runtime assets. Keep the player's install local.

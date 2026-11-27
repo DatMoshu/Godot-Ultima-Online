@@ -209,3 +209,5 @@ exporting again.
 
 Nothing is removed without `--clear-ultimalive`. `editor_smoke` covers
 both paths, in a scratch root.
+
+For screenshot-based map reconstruction, the [world authoring skill](../../.claude/skills/uo-world-authoring/SKILL.md#reconstructing-a-floor-from-a-screenshot) explains how to align a reference, judge clutter at gameplay scale, and verify the export in a client.

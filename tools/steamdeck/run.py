@@ -890,7 +890,7 @@ def smoke(p: Paths, deck: Deck, timeout: int, skip_export: bool, skip_push: bool
     # The smoke run says on the log when the login gump is drawn, and stays
     # up so the screen can be photographed with it showing.
     # The Classic look: a look saved on the Deck is not the build under test.
-    extra = "--login-probe-stay --postfx off" + ("" if sound else " --silent")
+    extra = "--pregame-classic --login-probe-stay --postfx off" + ("" if sound else " --silent")
     if start(deck, extra) != 0:
         return 1
 
