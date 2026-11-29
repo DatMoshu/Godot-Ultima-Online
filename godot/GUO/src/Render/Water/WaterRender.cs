@@ -496,7 +496,9 @@ internal static class WaterRender
     }
 
     // What a style-built map draws with when the player chose Classic: their last style, else the built-in default.
+    // A removed pack or a typo in the saved style falls through Resolve to StageDefaultStyle.
     private static string _lastStyled;
+    private static IWaterStyle StageDefaultStyle => BuiltIn[1];
     private static string StageFallbackStyle(Profile profile)
     {
         string chosen = profile?.WaterStyle;
@@ -504,7 +506,7 @@ internal static class WaterRender
         {
             return _lastStyled = chosen;
         }
-        return _lastStyled ?? "lighting";
+        return _lastStyled ?? StageDefaultStyle.Id;
     }
 
     /// <summary>One line for Options when the map sets the water, else null.</summary>
@@ -564,9 +566,12 @@ internal static class WaterRender
 
         if (_warned.Add(id))
         {
-            Log.Warn($"[water] unknown water style '{id}'; drawing classic tiles");
+            Log.Warn(stage == StageShader
+                ? $"[water] unknown water style '{id}'; this map needs a water style, drawing {StageDefaultStyle.DisplayName}"
+                : $"[water] unknown water style '{id}'; drawing classic tiles");
         }
-        return null;
+        // A style-built map never draws Classic tiles, whatever the saved style has become.
+        return stage == StageShader ? StageDefaultStyle : null;
     }
 
     /// <summary>Whether Wet tiles carry the water bit for this profile.</summary>

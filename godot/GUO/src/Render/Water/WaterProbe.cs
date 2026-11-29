@@ -522,6 +522,13 @@ public partial class WaterProbe : Node
             Require(WaterRender.Resolve(styled)?.Id == "uo", "a shader stage under --water-style classic draws the player's style");
             WaterRender.Override = null;
             Require(WaterRender.PlayerChoiceLists(classic).Ids.Length == 1 && WaterRender.StageDescription(classic) != null, "Options says the map sets the water");
+            var gone = new Profile { WaterStyle = "removed-pack:sea" };
+            Require(WaterRender.Resolve(gone)?.Id == "lighting", "a shader stage with a removed saved style draws Lighting, never Classic");
+            Require(WaterRender.PlayerChoiceLists(gone).Ids[0] == "lighting" && gone.WaterStyle == "removed-pack:sea", "the map-set entry names the style in use and the saved value stays");
+            WaterRender.Override = "no-such-style";
+            Require(WaterRender.Resolve(classic)?.Id == "lighting", "a shader stage under an unknown --water-style draws Lighting");
+            WaterRender.Override = null;
+            Require(WaterRender.Resolve(classic) != null, "a shader stage still never draws Classic after a bad style was seen");
             WaterRender.SetPlayerChoice(classic, "uo");
             Require(classic.WaterStyle == WaterRender.Classic, "the saved choice is not rewritten on a shader stage");
 
