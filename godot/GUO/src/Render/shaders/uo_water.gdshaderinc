@@ -411,6 +411,8 @@ uniform bool water_has_look = false;
 uniform sampler2D water_look : filter_linear, repeat_enable;
 // 0 calm .. 1 full storm, from the shard's weather.
 uniform float water_storm = 0.0;
+// The Water panel's tuning of this look: x depth colour, y shore wave sets, z caustics (1 as authored, 0 off).
+uniform vec3 water_look_tune = vec3(1.0);
 
 // x: depth in z units, y: shore distance in cells.
 vec2 water_look_at(vec2 xy) {
@@ -446,8 +448,8 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		depth = 1.0 - exp(-look.x / 13.0);
 		vec3 shelf = vec3(0.17, 0.52, 0.50) * (0.55 + 1.3 * luma);
 		vec3 abyss = water_tint.rgb * vec3(0.55, 0.72, 1.0) * (0.45 + 1.0 * luma);
-		c = mix(base, mix(shelf, abyss, depth), 0.62);
-		native_luma = luma * mix(1.22, 0.80, depth);
+		c = mix(base, mix(shelf, abyss, depth), clamp(0.62 * water_look_tune.x, 0.0, 0.95));
+		native_luma = luma * mix(1.0, mix(1.22, 0.80, depth), min(water_look_tune.x, 1.6));
 	}
 	c *= native_luma / max(dot(c, vec3(0.299, 0.587, 0.114)), 0.001);
 	// Broad swell normals should not paint dark bands over native water.
@@ -496,7 +498,7 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		// Sunlight focused on a shallow bed.
 		float ca = water_look_caustic(world * 0.06, vec2(0.11, 0.07), t * 1.4)
 				* water_look_caustic(world * 0.078 + 7.0, vec2(-0.09, 0.12), t * 1.2);
-		c += vec3(0.50, 0.80, 0.74) * ca * (1.0 - smoothstep(3.0, 14.0, look.x)) * 0.8 * water_daylight;
+		c += vec3(0.50, 0.80, 0.74) * ca * (1.0 - smoothstep(3.0, 14.0, look.x)) * 0.8 * water_daylight * water_look_tune.z;
 		// A storm greys and darkens the sea.
 		float grey = dot(c, vec3(0.299, 0.587, 0.114));
 		c = mix(c, grey * vec3(0.80, 0.88, 0.95), 0.45 * water_storm) * (1.0 - 0.18 * water_storm);
@@ -505,7 +507,7 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		float reach = 1.0 - smoothstep(1.0, 7.0 + 3.0 * water_storm, shore_d);
 		float line = pow(0.5 + 0.5 * sin(shore_d * 2.4 + t * 1.1 + wander * 3.0), 6.0);
 		float broken = smoothstep(0.35, 0.70, water_noise(world * vec2(0.05, 0.11) + vec2(t * 0.05)));
-		float sets = line * reach * broken * (0.45 + 0.45 * water_storm) * step(0.6, shore_d);
+		float sets = line * reach * broken * (0.45 + 0.45 * water_storm) * step(0.6, shore_d) * water_look_tune.y;
 		// The wash: a foam edge that runs up the shore and falls back, leaving lace that lingers.
 		float breath = 0.5 + 0.5 * sin(t * 0.9 + wander * 5.0);
 		float wash_edge = 0.75 + 0.75 * breath;

@@ -530,6 +530,11 @@ namespace GUO.Configuration
         public int WaterTuneWave { get; set; } = 100;
         public int WaterTuneFoam { get; set; } = 100;
         public int WaterTuneGlint { get; set; } = 100;
+        // The Lighting sea's look (data_formats section 44, the look map), percent: depth colour,
+        // wave sets rolling in along the shore, caustics on a shallow bed. 0 turns each off.
+        public int WaterTuneDepth { get; set; } = 100;
+        public int WaterTuneShore { get; set; } = 100;
+        public int WaterTuneCaustics { get; set; } = 100;
 
         // PORT DEVIATION (GUO): the first character without a saved default
         // gets the harbor look. Raw initializers above also decode sparse legacy profiles.
