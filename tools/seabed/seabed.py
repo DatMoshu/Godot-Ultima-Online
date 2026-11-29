@@ -320,6 +320,12 @@ def _write(path: Path, data) -> None:
             f.write(view[i:i + (4 << 20)])
 
 
+def stage_tag(shader: bool) -> dict:
+    """stage.json (guo/stage@1): the water a stage was built for, "shader" for a water style or
+    "art" for Classic tiles. The client draws the matching water whatever the player selected."""
+    return {"schema": "guo/stage@1", "water": "shader" if shader else "art"}
+
+
 def write_stage(facet, placed, out: Path, install: Path, new_land=None, new_lz=None, old_land=None, old_lz=None, drop=None):
     """Copy statics/staidx of `facet` into `out` with `placed` appended per block and, when
     new_land/new_lz are given, a patched copy of the facet's land file (only the blocks

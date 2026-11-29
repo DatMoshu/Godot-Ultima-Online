@@ -188,6 +188,7 @@ internal static class WaterRender
 
     internal static void SetPlayerChoice(Profile p, string id)
     {
+        if (StageWater != null) return; // the map decides; never rewrite the saved choice
         if (ShardAccepted(p)) p.ShardWaterStyle = ShardPolicy.Select(id);
         else p.WaterStyle = id;
     }
@@ -387,6 +388,12 @@ internal static class WaterRender
 
     internal static (string[] Ids, string[] Names) PlayerChoiceLists(Profile profile)
     {
+        if (StageWater is string stage)
+        {
+            // The map decides; the personal choice is kept in the profile and returns with a stock map.
+            IWaterStyle forced = stage == StageArt ? null : Resolve(profile);
+            return (new[] { forced?.Id ?? Classic }, new[] { (forced?.DisplayName ?? "Classic tiles") + " (set by this map)" });
+        }
         if (!ShardAccepted(profile) || !ShardPolicy.Lock) return ChoiceLists();
         var ids = new List<string>();
         var names = new List<string>();
@@ -430,6 +437,90 @@ internal static class WaterRender
         return index >= 0 && index < ids.Length ? ids[index] : Classic;
     }
 
+    internal const string StageShader = "shader", StageArt = "art";
+    private static string _stageFile, _stageWater;
+
+    /// <summary>For WaterProbe: the stage.json to read instead of the one beside the files override; null in the client.</summary>
+    internal static string ProbeStageFile;
+
+    /// <summary>
+    /// The water a staged map was built for: "shader", "art", or null when no stage is in use or
+    /// it does not say. Read from stage.json beside the files override (guo/stage@1,
+    /// docs/data_formats.md section 58), once per override file. Unknown keys are ignored.
+    /// </summary>
+    internal static string StageWater
+    {
+        get
+        {
+            string file = ProbeStageFile;
+            if (file == null)
+            {
+                string over = Settings.GlobalSettings?.OverrideFile;
+                file = string.IsNullOrWhiteSpace(over) ? "" : System.IO.Path.Combine(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(over)) ?? "", "stage.json");
+            }
+            if (file == _stageFile)
+            {
+                return _stageWater;
+            }
+            _stageFile = file;
+            _stageWater = null;
+            try
+            {
+                if (file.Length > 0 && System.IO.File.Exists(file))
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllBytes(file));
+                    if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                        && doc.RootElement.TryGetProperty("schema", out var schema) && schema.ValueKind == System.Text.Json.JsonValueKind.String
+                        && schema.GetString() == "guo/stage@1"
+                        && doc.RootElement.TryGetProperty("water", out var water) && water.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        string value = water.GetString();
+                        if (value == StageShader || value == StageArt)
+                        {
+                            _stageWater = value;
+                            Log.Info($"[water] this map was built for {(value == StageShader ? "a water style" : "Classic tiles")}: {file}");
+                        }
+                        else
+                        {
+                            Log.Warn($"[water] stage.json names an unknown water '{value}'; ignored: {file}");
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                Log.Warn($"[water] stage.json could not be read ({ex.Message}); ignored: {file}");
+            }
+            return _stageWater;
+        }
+    }
+
+    // What a style-built map draws with when the player chose Classic: their last style, else the built-in default.
+    private static string _lastStyled;
+    private static string StageFallbackStyle(Profile profile)
+    {
+        string chosen = profile?.WaterStyle;
+        if (!string.IsNullOrEmpty(chosen) && !string.Equals(chosen, Classic, StringComparison.OrdinalIgnoreCase))
+        {
+            return _lastStyled = chosen;
+        }
+        return _lastStyled ?? "lighting";
+    }
+
+    /// <summary>One line for Options when the map sets the water, else null.</summary>
+    internal static string StageDescription(Profile profile)
+    {
+        string stage = StageWater;
+        if (stage == null)
+        {
+            return null;
+        }
+        IWaterStyle style = Resolve(profile);
+        return stage == StageArt
+            ? "This map was built for Classic tiles; it is drawn with them."
+            : $"This map was built for a water style; it is drawn with {style?.DisplayName ?? "a style"}.";
+    }
+
     /// <summary>
     /// The style a profile asks for, or null for Classic. An id the client
     /// does not know (a removed pack, a typo in the file) is Classic, logged once.
@@ -440,9 +531,19 @@ internal static class WaterRender
         if (InEditorPreview) return EditorStyle;
 #endif
         string id = Override ?? SelectedId(profile);
-        if (string.IsNullOrEmpty(id) || string.Equals(id, Classic, StringComparison.OrdinalIgnoreCase))
+        // A staged map built for one kind of water is never drawn with the other (data_formats section 58).
+        string stage = StageWater;
+        if (stage == StageArt)
         {
             return null;
+        }
+        if (string.IsNullOrEmpty(id) || string.Equals(id, Classic, StringComparison.OrdinalIgnoreCase))
+        {
+            if (stage != StageShader)
+            {
+                return null;
+            }
+            id = StageFallbackStyle(profile);
         }
 
         // Every frame: two array walks, no iterator to allocate.

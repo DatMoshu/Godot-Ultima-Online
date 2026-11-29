@@ -4793,6 +4793,26 @@ The optional editor_layers version-1 extension preserves named layer IDs, visibi
 
 ## 58. Seabed stage (`tools/seabed`)
 
+**Stage water tag** (`stage.json`, `guo/stage@1`). A staged data set may carry a `stage.json` beside its
+`files_override.txt`:
+
+```json
+{ "schema": "guo/stage@1", "water": "shader" }
+```
+
+`water` is `"shader"` (built for a water style: translucent water the shader fades and blends) or `"art"`
+(built for Classic tiles: trimmed art and edge strips). `tools/seabed generate` writes it for both `--seams`
+kinds. Readers ignore keys they do not know, so a generator may add its own (provenance, a map hash) without
+a new schema. A missing file, another schema, a missing or unknown `water`, or a file that does not parse
+means the stage does not say, and nothing changes.
+
+The client reads the file beside the files override in use (`--files-override`, or `files_override` in
+`settings.json`) and never draws the mismatch (section 44, `WaterRender.StageWater`): on an `"art"` stage
+water is Classic tiles whatever is selected, `--water-style` included; on a `"shader"` stage with Classic
+selected it is the player's last water style, else the built-in Lighting style. `Profile.WaterStyle` is not
+rewritten: the choice returns with a stock map. While a stage decides, the water selectors offer the one
+style in use, named "... (set by this map)".
+
 `python tools/seabed/run.py generate [--facet 0] [--seed 1] [--out DIR] [--seams shader|art]` reads the install read only and writes `staidx<N>.mul`, `statics<N>.mul`, a `tiledata.mul` whose water statics 0x1796-0x17B2 carry the Translucent flag (omit with `--opaque-water`; opaque water hides the seabed), `files_override.txt` and `seabed.json` into `<UO_BUILD_DIR>/seabed/map<N>`. Play it with `--files-override <out>/files_override.txt`; the default client without it is unchanged. `seabed.json` holds `water_chunks` (8x8 blocks with any wet land or wet static), `eligible_chunks` (a dug bed cell within `shallow_max` cells of dry land), `covered_chunks` (at least one object placed), cell counts and `objects`. Same seed, same bytes. The id tables and the shallow rule are in `tools/seabed/README.md`. The floor hue ramp is measured, not computed: `tools/seabed/calibrate.py` photographs 64 hues in the client and fits them (README); the stage's art copy adds four edge-strip statics 0xFFFA-0xFFFD and the tiledata copy names them "water edge" (translucent), both stage-only. That describes `--seams art`, the stage for Classic tiles. The default, `--seams shader`, is for a water style: one floor hue (`PLAIN_FLOOR_HUE`), every cell of the band a bed, no trimmed art, no strips and no art file in the stage; the client fades the surface with depth and blends each water pixel once (section 44, `water_depth_fade` and `water_seams`). `seabed.json` records which as `seams`.
 
 `python tools/seabed/run.py measure [--data DIR] [--facet N] [--override FILE] [--band 24] [--out FILE]` reads any client data folder (or a stage, through its `files_override.txt`) and reports, per shore distance, how the water is made (opaque wet land or a dug bed under a water static), the bed's depth and land ids, and the share of cells holding a submerged object; over the band, the kinds by distance, group sizes, ids per group and how far an empty cell is from the nearest object. The JSON holds aggregate numbers only, never a cell of the map.

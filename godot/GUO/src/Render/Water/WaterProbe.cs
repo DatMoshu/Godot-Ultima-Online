@@ -88,6 +88,8 @@ public partial class WaterProbe : Node
             RecentreChecks();
             MaskChecks();
 
+            StageChecks();
+
             int packs = PackStyles();
 
             GD.Print($"[water] PASS: Classic default and persistence, unknown styles Classic, --water-style override, upstream effect replaced, choices, mode byte, ripples spread, follow and calm, boat wakes follow speed, unknown shore cells, chunk-set rebuild, map-edge sea, {packs} Store pack styles installed, mounted and bound");
@@ -485,6 +487,65 @@ public partial class WaterProbe : Node
             GUO.Host.ShardSession.FilePath = file;
             Settings.GlobalSettings = settings;
             if (System.IO.File.Exists(temporary)) System.IO.File.Delete(temporary);
+        }
+    }
+
+    /// <summary>
+    /// A staged map's stage.json (guo/stage@1): none leaves the choice alone, "shader" never draws
+    /// Classic, "art" never draws a style, unknown keys and values are ignored, and the saved
+    /// choice is never rewritten.
+    /// </summary>
+    private static void StageChecks()
+    {
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "guo-water-stage-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        string Stage(string name, string json)
+        {
+            string file = System.IO.Path.Combine(dir, name + ".json");
+            if (json != null) System.IO.File.WriteAllText(file, json);
+            return file;
+        }
+        try
+        {
+            var classic = new Profile();
+            var styled = new Profile { WaterStyle = "uo" };
+
+            WaterRender.ProbeStageFile = Stage("missing", null);
+            Require(WaterRender.StageWater == null && WaterRender.Resolve(classic) == null && WaterRender.Resolve(styled)?.Id == "uo"
+                && WaterRender.StageDescription(classic) == null, "no stage file changes nothing");
+
+            WaterRender.ProbeStageFile = Stage("shader", "{\"schema\":\"guo/stage@1\",\"water\":\"shader\",\"generator\":\"probe\",\"map_hash\":[1,2]}");
+            Require(WaterRender.StageWater == "shader", "a shader stage is read, unknown keys ignored");
+            Require(WaterRender.Resolve(classic) != null, "a shader stage never draws Classic tiles");
+            Require(WaterRender.Resolve(styled)?.Id == "uo", "a shader stage keeps the player's style");
+            WaterRender.Override = WaterRender.Classic;
+            Require(WaterRender.Resolve(styled)?.Id == "uo", "a shader stage under --water-style classic draws the player's style");
+            WaterRender.Override = null;
+            Require(WaterRender.PlayerChoiceLists(classic).Ids.Length == 1 && WaterRender.StageDescription(classic) != null, "Options says the map sets the water");
+            WaterRender.SetPlayerChoice(classic, "uo");
+            Require(classic.WaterStyle == WaterRender.Classic, "the saved choice is not rewritten on a shader stage");
+
+            WaterRender.ProbeStageFile = Stage("art", "{\"schema\":\"guo/stage@1\",\"water\":\"art\"}");
+            Require(WaterRender.Resolve(styled) == null && WaterRender.Resolve(classic) == null && !WaterRender.IsStyled(styled), "an art stage never draws a style");
+            WaterRender.Override = "uo";
+            Require(WaterRender.Resolve(classic) == null, "an art stage wins over --water-style");
+            WaterRender.Override = null;
+            WaterRender.SetPlayerChoice(styled, WaterRender.Classic);
+            Require(styled.WaterStyle == "uo", "the saved choice is not rewritten on an art stage");
+
+            foreach ((string name, string json) in new[] { ("other-schema", "{\"schema\":\"guo/stage@9\",\"water\":\"art\"}"), ("unknown-water", "{\"schema\":\"guo/stage@1\",\"water\":\"lava\"}"),
+                ("no-water", "{\"schema\":\"guo/stage@1\"}"), ("broken", "{not json"), ("array", "[]") })
+            {
+                WaterRender.ProbeStageFile = Stage(name, json);
+                Require(WaterRender.StageWater == null && WaterRender.Resolve(styled)?.Id == "uo" && WaterRender.Resolve(classic) == null, $"stage.json '{name}' is ignored");
+            }
+            GD.Print("[water stage] PASS: no file, shader never Classic, art never styled, unknown keys and bad files ignored, saved choice kept");
+        }
+        finally
+        {
+            WaterRender.ProbeStageFile = null;
+            WaterRender.Override = null;
+            System.IO.Directory.Delete(dir, true);
         }
     }
 

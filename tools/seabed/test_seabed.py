@@ -279,5 +279,10 @@ def main():
     print(f"{len(names)} passed")
 
 
+def test_stage_tag_names_the_water_the_stage_was_built_for():
+    assert S.stage_tag(True) == {"schema": "guo/stage@1", "water": "shader"}
+    assert S.stage_tag(False) == {"schema": "guo/stage@1", "water": "art"}
+
+
 if __name__ == "__main__":
     main()
