@@ -25,7 +25,7 @@ internal static class HullPose
     {
         // Classic small, medium and large hulls (four facings per type).
         if (hull.Graphic > 0x17 || !world.HouseManager.TryGetHouse(hull.Serial, out var house)) return;
-        float time = (Time.Ticks % 3_600_000L) / 1000f;
+        float time = GUO.Renderer.Water.WaterRender.FrozenSeconds ?? GUO.Renderer.Water.WaterRender.ClockSeconds;
         float sum = 0f;
         var r = hull.MultiInfo.Value;
         for (int i = 0; i < 4; i++)

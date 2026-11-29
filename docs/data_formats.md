@@ -3061,6 +3061,21 @@ thread with distance attenuation (full to 2 tiles, silent past 20).
 `VoiceManager.Status` reports the pipeline state for probes;
 `--voice`/`--say`/`--voice-fake`/`--hear-secs` drive it in walk-to runs.
 
+### The look map (2026-11-29)
+
+Beside the shore map, `WaterMask` builds a second 256 x 256 texture on the same ring of cells, `water_look` (RG8):
+
+| Channel | Meaning |
+|---|---|
+| R | Depth of the water over its bed in quarter z units, 1 to 62 z, box-blurred over three cells. A bed is dry land under a wet static (a staged sea floor, a harbour). A wet cell with no bed takes `3 + 4 * shore distance` z. Dry is 0. |
+| G | Distance to the nearest dry cell by a 3-4 chamfer, in eighths of a cell, capped at 255. Unknown cells are not dry. |
+
+It is data, not art, so the shader samples it linearly. `water_has_look` is false wherever it is not bound, and every model then draws as before; only the Lighting style reads it (depth colour, shore wave sets and wash, shallow caustics). `GUO_WATER_LOOK=0` turns it off for a comparison capture.
+
+`water_time` is UTC seconds within the hour (`WaterRender.ClockSeconds`), so clients on one shard draw the same swell; the hull pose reads the same clock. `water_storm` (0 to 1) follows the shard's rain and storm weather, eased; `GUO_WATER_STORM` forces it for a capture. `GUO_WATER_DEBUG` 3 shows the look map and 4 the raw shore map.
+
+A meshed Wet static keeps the water bit through the per-frame hue update (`ApplyMeshHue`); before, only land did, and coastal water statics drew as Classic art beside a styled sea.
+
 ## 45. Realtime lights (`Profile.RealtimeLights`, ADR-0039; drawing path retired)
 
 **Retired 2026-11-14 (owner decision, ADR-0039 amendment).** The old CPU
