@@ -3320,16 +3320,23 @@ requires fresh consent; changing pack content alone does not. Policy is used
 only for its session's connection endpoint. Unknown or missing styles fall
 back to Classic. The player may always withdraw consent, including when locked.
 
-**Water panel** (owner request 2026-11-21): `-water` or Options > GUO > "Water (live)..."
-opens `WaterQuickGump`, which writes the fields below and the existing ones (style,
-`WaterRipples`, `ShallowShores` and its density) as each control changes, and saves the
-profile on close. Four ints tune the active styled water as a percent of the style's own
-number, 0..400 clamped, default 100 (= as authored, so a profile without them draws as
-before): `WaterTuneSpeed` (water_params.x), `WaterTuneWave` (water_params.z),
-`WaterTuneFoam` (water_params.w), `WaterTuneGlint` (water_params2.x). Classic tiles ignore them.
+**Water panel**: open with `-water`, Options > GUO > **Water (live)...**, or
+**Water settings...** in **World map and water**. Changes apply live and save
+on close. **Surface** holds speed, height and glints (`WaterTuneSpeed`,
+`WaterTuneWave`, `WaterTuneGlint`), ripple and wake enablement and density
+(`WaterRipples`), and `WindStrength`, shared with **Weather and ambience**.
+**Shore** holds surf and foam (`WaterTuneFoam`) and Lighting shore waves
+(`WaterTuneShore`). **Depth and sea floor** describes the active map and
+offers Lighting depth colour and caustics (`WaterTuneDepth`,
+`WaterTuneCaustics`), or shallow shores and strength for other styled water.
+Storm preview expires when the panel closes or Lighting is deselected.
+**Reset tuning** restores Lighting's new-player values, or 100% for other
+styles, and clears the preview.
 
-**Shallow shores** (`ShallowShores`, UO+ flag 512, Options > World, default off) work only under a
-non-Classic water style; the density is the strength (0 = off). `WaterMask` gains a B channel: for a wet
+**Shallow shores** (`ShallowShores`, UO+ flag 512, legacy default off) use the
+saved density as strength (0 = off). Lighting uses depth colour and caustics
+from its look map and holds `water_shallow.x` at zero. Switching styles
+preserves the saved flag and density. `WaterMask` gains a B channel: for a wet
 cell the distance in cells to the nearest dry cell along the eight directions, capped at 5, stored as
 distance / 5 (0 for dry cells, 1 for open sea and for unknown cells). An unknown neighbour does not pull the band toward land. The shader blends the four nearest cells so the band fades
 across tile boundaries, tints water toward a sandy-teal floor near land, and adds two procedural caustic

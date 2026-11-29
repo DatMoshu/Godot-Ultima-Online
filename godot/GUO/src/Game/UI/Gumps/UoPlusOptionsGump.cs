@@ -34,10 +34,10 @@ internal sealed class UoPlusOptionsGump : Gump
     private Combobox _overviewStyle;
     private Combobox _touchUi;
     private bool _defaultsStaged;
-    private Combobox _water;
-    private string[] _waterIds;
+    private Label _waterStyle;
+    private Button _waterSettings;
     private Checkbox _shardWater;
-    private bool _shardAcceptedAtOpen;
+    private int _windAtOpen;
     private Action _refreshDependents = () => { };
 #if GUO_LABS
     private StbTextBox _tiles;
@@ -207,7 +207,8 @@ internal sealed class UoPlusOptionsGump : Gump
             HSliderBarStyle.MetalWidgetRecessedBar,true,1,0xFFFF);
         area.Add(_speedHaze); y+=54;
         area.Add(new Label("Lighting water wind (%)",true,0xFFFF,font:1) { X=4,Y=y });
-        _speedWind = new HSliderBar(4,y+22,Width-110,0,100,(int)System.MathF.Round(_profile.WindStrength*100),
+        _windAtOpen = (int)System.MathF.Round(_profile.WindStrength * 100);
+        _speedWind = new HSliderBar(4,y+22,Width-110,0,100,_windAtOpen,
             HSliderBarStyle.MetalWidgetRecessedBar,true,1,0xFFFF);
         area.Add(_speedWind); y+=54;
         void WeatherControls() {
@@ -261,27 +262,39 @@ internal sealed class UoPlusOptionsGump : Gump
         _overview.ValueChanged += (_, _) => _overviewStyle.IsEnabled = _overview.IsChecked;
         area.Add(_overviewStyle);
         y += 42;
-        area.Add(new Label("Water style", true, 0xFFFF, font: 1) { X = 4, Y = y });
-        var waterChoices = WaterRender.PlayerChoiceLists(_profile);
-        _waterIds = waterChoices.Ids;
-        _water = new Combobox(150, y, Width - 230, waterChoices.Names, WaterRender.PlayerChoiceIndex(_profile), font: 1);
-        area.Add(_water);
+        _waterStyle = new Label(WaterStyleText(), true, 0xFFFF, Width - 80, font: 1) { X = 4, Y = y };
+        area.Add(_waterStyle);
+        y += 24;
+        _waterSettings = WaterQuickGump.Plate(6, 4, y, "Water settings...");
+        area.Add(_waterSettings);
         y += 34;
         if (WaterRender.ShardPolicy != null)
         {
-            _shardAcceptedAtOpen = WaterRender.ShardAccepted(_profile);
+            bool accepted = WaterRender.ShardAccepted(_profile);
             var shardDescription = new Label(WaterRender.ShardDescription, true, 0x0386, Width - 90, 1) { X = 4, Y = y };
             area.Add(shardDescription);
             y += shardDescription.Height + 12;
             _shardWater = new Checkbox(0xD2, 0xD3, "Use this shard's water settings (consent)", 1, 0xFFFF)
-                { X = 4, Y = y, IsChecked = _shardAcceptedAtOpen };
+                { X = 4, Y = y, IsChecked = accepted };
             area.Add(_shardWater);
-            // A newly accepted policy starts at its default. Reopen to choose
-            // another permitted style; no staged edit changes the live profile.
-            _shardWater.ValueChanged += (_, _) => _water.IsEnabled = _shardWater.IsChecked == _shardAcceptedAtOpen;
-            y += 34;
+            _shardWater.ValueChanged += (_, _) => RefreshWaterRow();
         }
-        AddFeatureRows(area, ref y, GuoOptions.WorldFeatures);
+    }
+
+    private string WaterStyleText() => "Water style: " + (WaterRender.Resolve(_profile)?.DisplayName ?? "Classic tiles");
+
+    private void RefreshWaterRow()
+    {
+        if (_waterStyle == null) return;
+        string text = WaterStyleText();
+        if (_waterStyle.Text != text) _waterStyle.Text = text;
+        _waterSettings.IsEnabled = _shardWater == null || _shardWater.IsChecked == WaterRender.ShardAccepted(_profile);
+    }
+
+    public override void Update()
+    {
+        RefreshWaterRow();
+        base.Update();
     }
 
     private void AddButton(int id, int x, string text) => Add(new NiceButton(18 + (id - 1) * ((Width - 36) / 4), Height - 50, (Width - 36) / 4 - 6, 44,
@@ -331,7 +344,10 @@ internal sealed class UoPlusOptionsGump : Gump
             _profile.SpeedModeReflections=_speedReflections.IsChecked;
             _profile.SpeedModeFog=_speedFog.IsChecked;
             _profile.SpeedModeMorningHaze=_speedHaze.Value;
-            _profile.WindStrength=_speedWind.Value/100f;
+            if (_defaultsStaged || _speedWind.Value != _windAtOpen)
+                _profile.WindStrength = _speedWind.Value / 100f;
+            _windAtOpen = (int)System.MathF.Round(_profile.WindStrength * 100);
+            _speedWind.Value = _windAtOpen;
             _profile.AmbientParticleCap = _cap.Value;
         }
         if (_worldSection)
@@ -339,11 +355,9 @@ internal sealed class UoPlusOptionsGump : Gump
             _profile.ExperimentalWorldOverview = _overview.IsChecked;
             _profile.WorldOverviewStyle = System.Math.Clamp(_overviewStyle.SelectedIndex, 0, 3);
             _profile.TouchUi = _touchUi.SelectedIndex == 0 ? null : _touchUi.SelectedIndex == 1;
-            bool acceptShard = _shardWater?.IsChecked == true && !_defaultsStaged;
-            WaterRender.AcceptShard(_profile, acceptShard);
-            if (acceptShard == _shardAcceptedAtOpen)
-                WaterRender.SetPlayerChoice(_profile, _waterIds[System.Math.Clamp(_water.SelectedIndex, 0, _waterIds.Length - 1)]);
-            if (_defaultsStaged) { _profile.WaterStyle = WaterRender.Classic; _profile.ShardWaterStyle = ""; }
+            if (_shardWater != null)
+                WaterRender.AcceptShard(_profile, _shardWater.IsChecked);
+            RefreshWaterRow();
         }
         // Feature rows exist only for this section's features.
         foreach (var (id, row) in _rows) UoPlusOptions.Set(_profile, id, row.Toggle.IsChecked, row.Density.Value);
@@ -381,8 +395,6 @@ internal sealed class UoPlusOptionsGump : Gump
             _overview.IsChecked = false;
             _overviewStyle.SelectedIndex = 0;
             _overviewStyle.IsEnabled = false;
-            if (_shardWater != null) _shardWater.IsChecked = false;
-            _water.SelectedIndex = 0;
         }
         foreach (var row in _rows.Values) { row.Toggle.IsChecked = false; row.Density.Value = 50; }
         _refreshDependents();
@@ -392,6 +404,9 @@ internal sealed class UoPlusOptionsGump : Gump
     {
         switch (buttonID)
         {
+            case 6:
+                WaterQuickGump.Open(World);
+                break;
 #if GUO_LABS
             case 5:
                 if(_lighting && ApplyChanges()) {

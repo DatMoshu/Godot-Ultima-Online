@@ -328,9 +328,13 @@ internal static class WaterRender
 
     // Shallow shores (L1, off by default): density 0..100 is the strength.
     internal static int? ShallowOverride; // --water-shallow N: this session only
-    internal static float ShallowStrength(Profile profile) =>
-        IsStyled(profile) && ShallowOverride is int forced ? forced / 100f : IsStyled(profile) && UoPlusOptions.Enabled(profile, UoPlusFeature.ShallowShores)
+    internal static float ShallowStrength(Profile profile)
+    {
+        if (Resolve(profile) is null or LightingWaterStyle) return 0f;
+        if (ShallowOverride is int forced) return forced / 100f;
+        return UoPlusOptions.Enabled(profile, UoPlusFeature.ShallowShores)
             ? UoPlusOptions.Density(profile, UoPlusFeature.ShallowShores) / 100f : 0f;
+    }
 
     internal static bool RipplesEnabled(Profile profile) =>
         IsStyled(profile) && UoPlusOptions.Enabled(profile, UoPlusFeature.WaterRipples);
