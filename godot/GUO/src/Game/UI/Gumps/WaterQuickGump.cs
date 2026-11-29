@@ -18,7 +18,7 @@ internal sealed class WaterQuickGump : Gump
     private readonly Combobox _style;
     private readonly string[] _ids;
     private readonly Checkbox _ripples, _shallow;
-    private readonly HSliderBar _shallowStrength, _speed, _wave, _foam, _glint;
+    private readonly HSliderBar _shallowStrength, _speed, _wave, _foam, _glint, _depth, _shore, _caustics, _stormPreview;
     private readonly Label _note;
 
     internal static void Toggle(World world)
@@ -36,7 +36,7 @@ internal sealed class WaterQuickGump : Gump
         AcceptMouseInput = true;
         WantUpdateSize = false;
         Width = W;
-        Height = 372;
+        Height = 532;
         X = Math.Max(0, Client.Game.ClientBounds.Width - W - 20);
         Y = 60;
 
@@ -79,6 +79,15 @@ internal sealed class WaterQuickGump : Gump
         _wave = Slider("Wave height", ref y, 0, 300, _profile.WaterTuneWave, v => _profile.WaterTuneWave = v);
         _foam = Slider("Surf and foam", ref y, 0, 300, _profile.WaterTuneFoam, v => _profile.WaterTuneFoam = v);
         _glint = Slider("Sun glints", ref y, 0, 300, _profile.WaterTuneGlint, v => _profile.WaterTuneGlint = v);
+        y += 6;
+
+        Add(new Label("Sea look (Lighting style only)", true, 0x0386, W - 28, font: 1) { X = 14, Y = y });
+        y += 24;
+        _depth = Slider("Depth colour", ref y, 0, 250, _profile.WaterTuneDepth, v => _profile.WaterTuneDepth = v);
+        _shore = Slider("Shore waves", ref y, 0, 300, _profile.WaterTuneShore, v => _profile.WaterTuneShore = v);
+        _caustics = Slider("Caustics", ref y, 0, 300, _profile.WaterTuneCaustics, v => _profile.WaterTuneCaustics = v);
+        // A preview only: the real value follows the shard's rain and storms. Closing the panel hands it back.
+        _stormPreview = Slider("Storm (preview)", ref y, 0, 100, 0, v => WaterRender.StormPreview = v > 0 ? v / 100f : null);
 
         _note = new Label("", true, 0x0021, W - 28, font: 1) { X = 14, Y = y + 2 };
         Add(_note);
@@ -87,6 +96,8 @@ internal sealed class WaterQuickGump : Gump
         reset.MouseUp += (_, _) =>
         {
             _speed.Value = _wave.Value = _foam.Value = _glint.Value = 100;
+            _depth.Value = _shore.Value = _caustics.Value = 100;
+            _stormPreview.Value = 0;
         };
         Add(reset);
         var close = new NiceButton(W - 114, Height - 34, 100, 24, ButtonAction.Activate, "Close") { ButtonParameter = 2 };
@@ -121,6 +132,8 @@ internal sealed class WaterQuickGump : Gump
         bool styled = WaterRender.IsStyled(_profile);
         _ripples.IsEnabled = _shallow.IsEnabled = styled;
         foreach (var s in new[] { _shallowStrength, _speed, _wave, _foam, _glint }) if (s != null) s.IsEnabled = styled;
+        bool lighting = styled && string.Equals(WaterRender.Resolve(_profile)?.Id, "lighting", StringComparison.OrdinalIgnoreCase);
+        foreach (var s in new[] { _depth, _shore, _caustics, _stormPreview }) if (s != null) s.IsEnabled = lighting;
         if (_shallowStrength != null) _shallowStrength.IsEnabled = styled && _shallow.IsChecked;
         _note.Text = styled ? "" : "Pick a style other than Classic tiles to use the rest.";
     }
@@ -129,6 +142,7 @@ internal sealed class WaterQuickGump : Gump
 
     public override void Dispose()
     {
+        WaterRender.StormPreview = null;
         // Keep what was set across sessions, as Options' Okay does.
         try { if (!IsDisposed && World?.InGame == true) ProfileManager.CurrentProfile?.Save(World, ProfileManager.ProfilePath); }
         catch (Exception e) { Utility.Logging.Log.Warn("[water panel] save failed: " + e.Message); }

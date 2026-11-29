@@ -168,8 +168,11 @@ internal static class WaterRender
 
     // Rain and storms raise the sea: 0 calm .. 1 full storm, eased so a weather packet never pops.
     private static float _storm;
+    /// <summary>The Water panel's storm preview, 0..1; null follows the shard's weather. Never saved.</summary>
+    internal static float? StormPreview;
     internal static float Storm(World world)
     {
+        if (StormPreview is float preview) return _storm = Math.Clamp(preview, 0f, 1f);
         if (float.TryParse(System.Environment.GetEnvironmentVariable("GUO_WATER_STORM"), System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out float forced))
         {
@@ -791,6 +794,8 @@ internal static class WaterRender
         }
         batcher.SetWaterUniform("water_params", main);
         batcher.SetWaterUniform("water_params2", parameters);
+        batcher.SetWaterUniform("water_look_tune", tune == null ? Vector3.One
+            : new Vector3(Pct(tune.WaterTuneDepth), Pct(tune.WaterTuneShore), Pct(tune.WaterTuneCaustics)));
         if (ripplesEnabled != _ripplesEnabled)
         {
             _ripples.Reset();

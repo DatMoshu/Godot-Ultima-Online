@@ -3074,6 +3074,8 @@ It is data, not art, so the shader samples it linearly. `water_has_look` is fals
 
 `water_time` is UTC seconds within the hour (`WaterRender.ClockSeconds`), so clients on one shard draw the same swell; the hull pose reads the same clock. `water_storm` (0 to 1) follows the shard's rain and storm weather, eased; `GUO_WATER_STORM` forces it for a capture. `GUO_WATER_DEBUG` 3 shows the look map and 4 the raw shore map.
 
+Profile fields `WaterTuneDepth`, `WaterTuneShore` and `WaterTuneCaustics` (percent, default 100, 0 off) scale the look through `water_look_tune`; the Water panel (`-water`) edits them live and has a storm preview that is never saved.
+
 A meshed Wet static keeps the water bit through the per-frame hue update (`ApplyMeshHue`); before, only land did, and coastal water statics drew as Classic art beside a styled sea.
 
 ## 45. Realtime lights (`Profile.RealtimeLights`, ADR-0039; drawing path retired)
