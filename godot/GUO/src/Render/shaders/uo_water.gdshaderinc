@@ -402,6 +402,27 @@ vec3 water_realistic(vec3 base, vec2 cell, vec2 f, vec2 world, float t, float li
 	return clamp(c, 0.0, 1.0);
 }
 
+// THE LOOK MAP (WaterMask.BuildLook), on the same ring of cells as water_mask:
+//   R  the water's depth over its bed, quarter z units (a staged sea floor's real depth; open sea
+//      with no bed deepens with distance from land), smoothed over three cells
+//   G  distance to the nearest dry cell in eighths of a cell, rounded contours
+// It is data, not art, so it is sampled linearly: depth and shore lines cross tile edges smoothly.
+uniform bool water_has_look = false;
+uniform sampler2D water_look : filter_linear, repeat_enable;
+// 0 calm .. 1 full storm, from the shard's weather.
+uniform float water_storm = 0.0;
+
+// x: depth in z units, y: shore distance in cells.
+vec2 water_look_at(vec2 xy) {
+	vec2 v = texture(water_look, xy / float(textureSize(water_look, 0).x)).rg;
+	return vec2(v.r * 63.75, v.g * 31.875);
+}
+
+float water_look_caustic(vec2 p, vec2 dir, float t) {
+	float n = water_noise(p + dir * t);
+	return pow(1.0 - abs(2.0 * n - 1.0), 5.0);
+}
+
 // Lighting is a separate branch so old model arithmetic remains unchanged.
 vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t, float light, float ripple, float rs, vec2 target_px) {
 	float edge = water_shore(cell, f);
@@ -417,6 +438,17 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 	// Keep native daytime blue and brightness. Depth may gently darken it;
 	// night brightness still comes from the ordinary world light target.
 	float native_luma = luma * (1.0 - depth * 0.05);
+	vec2 look = vec2(40.0, 30.0);
+	if (water_has_look) {
+		// Real depth: light is absorbed with the water above the bed, so a shelf is a bright
+		// green-blue and the deep is dark and blue. The tile's own texel still carries the pattern.
+		look = water_look_at(cell + f);
+		depth = 1.0 - exp(-look.x / 13.0);
+		vec3 shelf = vec3(0.17, 0.52, 0.50) * (0.55 + 1.3 * luma);
+		vec3 abyss = water_tint.rgb * vec3(0.55, 0.72, 1.0) * (0.45 + 1.0 * luma);
+		c = mix(base, mix(shelf, abyss, depth), 0.62);
+		native_luma = luma * mix(1.22, 0.80, depth);
+	}
 	c *= native_luma / max(dot(c, vec3(0.299, 0.587, 0.114)), 0.001);
 	// Broad swell normals should not paint dark bands over native water.
 	// Keep their modulation subtle; crests, ripples and local glints remain.
@@ -459,6 +491,32 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 	c += vec3(spec) * (0.4 + 1.6 * luma);
 	float lace = water_noise(world * 0.12 + vec2(t * 0.5, t * 0.3));
 	float foam = water_surf(cell, f, t) * smoothstep(0.3, 0.7, lace + edge * 0.4) * water_params.w;
+	if (water_has_look) {
+		float shore_d = look.y;
+		// Sunlight focused on a shallow bed.
+		float ca = water_look_caustic(world * 0.06, vec2(0.11, 0.07), t * 1.4)
+				* water_look_caustic(world * 0.078 + 7.0, vec2(-0.09, 0.12), t * 1.2);
+		c += vec3(0.50, 0.80, 0.74) * ca * (1.0 - smoothstep(3.0, 14.0, look.x)) * 0.8 * water_daylight;
+		// A storm greys and darkens the sea.
+		float grey = dot(c, vec3(0.299, 0.587, 0.114));
+		c = mix(c, grey * vec3(0.80, 0.88, 0.95), 0.45 * water_storm) * (1.0 - 0.18 * water_storm);
+		// Wave sets: lines along the shore's contours, rolling in, broken along their length.
+		float wander = water_noise(world * 0.07 + vec2(t * 0.12, -t * 0.08));
+		float reach = 1.0 - smoothstep(1.0, 7.0 + 3.0 * water_storm, shore_d);
+		float line = pow(0.5 + 0.5 * sin(shore_d * 2.4 + t * 1.1 + wander * 3.0), 6.0);
+		float broken = smoothstep(0.35, 0.70, water_noise(world * vec2(0.05, 0.11) + vec2(t * 0.05)));
+		float sets = line * reach * broken * (0.45 + 0.45 * water_storm) * step(0.6, shore_d);
+		// The wash: a foam edge that runs up the shore and falls back, leaving lace that lingers.
+		float breath = 0.5 + 0.5 * sin(t * 0.9 + wander * 5.0);
+		float wash_edge = 0.75 + 0.75 * breath;
+		float wash = 1.0 - smoothstep(wash_edge - 0.25, wash_edge, shore_d);
+		float lace2 = smoothstep(0.30, 0.62, water_noise(world * 0.2 + vec2(t * 0.25, t * 0.1)));
+		float linger = (1.0 - smoothstep(0.9, 1.6, shore_d)) * 0.4 * lace2;
+		// Whitecaps on open water, in a storm only.
+		float cap = smoothstep(0.86 - 0.2 * water_storm, 0.97,
+				water_noise(world * vec2(0.035, 0.09) + vec2(t * 0.3, -t * 0.12))) * water_storm * smoothstep(3.0, 8.0, shore_d);
+		foam = min(max(max(wash * (0.55 + 0.45 * lace2), linger), max(sets, cap * 0.7)) * water_params.w, 0.92);
+	}
 	vec3 foam_color = vec3(0.88, 0.93, 0.96);
 	if (water_environment) { foam_color *= mix(vec3(0.45, 0.57, 0.8), vec3(1.0), water_daylight); }
 	c = mix(c, foam_color, foam);
@@ -561,12 +619,22 @@ vec3 water_shade_core(vec3 base, vec2 target_px) {
 	vec2 cell = water_cell(world, f);
 	// A water tile over a chunk that has not arrived keeps its own art.
 	// Debug magenta is the water branch; this cell never takes it.
+	// 4 shows the raw shore map under every water fragment, before any test.
+	if (water_debug == 4) {
+		vec4 raw = water_mask_at(cell);
+		return vec3(raw.r, raw.b, raw.a);
+	}
 	if (water_mask_unknown(water_mask_at(cell))) {
 		return base;
 	}
 	// GUO_WATER_DEBUG: 1 paints the water magenta, 2 shows the ripple field.
 	if (water_debug == 1) {
 		return vec3(1.0, 0.0, 1.0);
+	}
+	// 3 shows the look map: red depth, green shore distance, blue whether it is bound.
+	if (water_debug == 3) {
+		vec2 lk = water_look_at(cell + f);
+		return vec3(lk.x / 63.75, lk.y / 31.875, water_has_look ? 1.0 : 0.0);
 	}
 
 	if (water_model == WATER_CLASSICPLUS) {
@@ -596,7 +664,7 @@ vec3 water_shade_core(vec3 base, vec2 target_px) {
 	float hy;
 	if (water_environment) {
 		vec2 slope = water_lighting_slope(p, t) * e;
-		float wind_strength = 0.65 + abs(water_wind) * 0.7;
+		float wind_strength = 0.65 + abs(water_wind) * 0.7 + water_storm * 0.9;
 		hx = slope.x * wind_strength;
 		hy = slope.y * wind_strength;
 	} else {

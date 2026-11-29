@@ -159,6 +159,33 @@ internal static class WaterRender
     /// <summary>For capture tools: holds the water clock at this many seconds, so two frames differ only by what moved. Null in play.</summary>
     internal static float? FrozenSeconds;
 
+    /// <summary>
+    /// The water clock, in seconds within the hour: UTC, so every client on a shard draws the same
+    /// swell at the same moment (to the accuracy of their clocks). The hull pose reads the same value.
+    /// </summary>
+    internal static float ClockSeconds =>
+        (float)(DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond % 3_600_000L) / 1000f;
+
+    // Rain and storms raise the sea: 0 calm .. 1 full storm, eased so a weather packet never pops.
+    private static float _storm;
+    internal static float Storm(World world)
+    {
+        if (float.TryParse(System.Environment.GetEnvironmentVariable("GUO_WATER_STORM"), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out float forced))
+        {
+            return _storm = Math.Clamp(forced, 0f, 1f);
+        }
+        float target = 0f;
+        var weather = world?.Weather;
+        if (weather != null && weather.CurrentWeather is WeatherType.WT_RAIN or WeatherType.WT_STORM_BREWING or WeatherType.WT_STORM_APPROACH)
+        {
+            target = Math.Clamp(weather.Count / 70f, 0f, 1f);
+            if (weather.CurrentWeather != WeatherType.WT_RAIN) target = Math.Max(target, 0.6f);
+        }
+        _storm += (target - _storm) * 0.01f;
+        return _storm;
+    }
+
     // The shard session is created only after the player approves its content.
     // Water consent is separate and never inferred from approving that content.
     internal static GUO.Store.StoreWaterPolicy ShardPolicy => GUO.Host.ShardSession.Active
@@ -744,6 +771,7 @@ internal static class WaterRender
             // Weather.Wind also drives the rain angle. Calm weather still has
             // a gentle swell; storms steepen and advect the same wave field.
             batcher.SetWaterUniform("water_wind", Wind(world, ProfileManager.CurrentProfile));
+            batcher.SetWaterUniform("water_storm", Storm(world));
             ClearLightTarget(batcher);
         }
 
@@ -773,7 +801,7 @@ internal static class WaterRender
         // x strength (0 = off, the shader skips it), y shard daylight for the caustics.
         batcher.SetWaterUniform("water_shallow", new Vector2(ShallowStrength(ProfileManager.CurrentProfile),
             Daylight(world, ProfileManager.CurrentProfile)));
-        batcher.SetWaterUniform("water_time", (float)(Time.Ticks % 3_600_000L) / 1000f);
+        batcher.SetWaterUniform("water_time", ClockSeconds);
         if (FrozenSeconds is float still) batcher.SetWaterUniform("water_time", still);
         if (CaptureOverrides != null) foreach (var o in CaptureOverrides) batcher.SetWaterUniform(o.Key, o.Value);
 #if TOOLS
@@ -812,6 +840,8 @@ internal static class WaterRender
         if (_mask.Update(world, world.Player.X, world.Player.Y))
         {
             batcher.SetWaterUniform("water_mask", _mask.Texture);
+            batcher.SetWaterUniform("water_look", _mask.LookTexture);
+            batcher.SetWaterUniform("water_has_look", System.Environment.GetEnvironmentVariable("GUO_WATER_LOOK") != "0");
             batcher.SetWaterUniform("water_mask_origin", new Vector2(_mask.OriginX, _mask.OriginY));
         }
 
@@ -864,6 +894,17 @@ internal sealed class WaterMask
     private const int Recentre = 8;
 
     private readonly byte[] _pixels = new byte[Size * Size * 4];
+    // THE LOOK MAP (uo_water.gdshaderinc, water_look): per cell, R the water's depth over its bed
+    // and G the rounded shore distance. Data, not art, so the shader may filter it.
+    private readonly byte[] _look = new byte[Size * Size * 2];
+    private readonly short[] _bed = new short[Size * Size];       // ring order: the bed's z under a wet cell, NoBed when it has none
+    private readonly ushort[] _chamfer = new ushort[Size * Size]; // window order: shore distance in thirds of a cell
+    private readonly float[] _depth = new float[Size * Size];     // window order
+    private readonly float[] _blur = new float[Size * Size];
+    private const short NoBed = short.MinValue;
+    private Image _lookImage;
+    private ImageTexture _lookTexture;
+    public Texture2D LookTexture => _lookTexture;
     private Image _image;
     private ImageTexture _texture;
     private int _centreX = -100_000, _centreY = -100_000, _map = -1;
@@ -1080,8 +1121,11 @@ internal sealed class WaterMask
                     int dryZ = int.MinValue;
                     int postBase = int.MinValue;
                     bool drawnDry = false;
+                    int landZ = int.MinValue;
                     for (GameObject o = chunk.GetHeadObject(cx, cy); o != null; o = o.TNext)
                     {
+                        // A bed is dry land under the surface. Water stacked on water (Trinsic bay) has none.
+                        if (o is Land ground && !ground.TileData.IsWet) landZ = ground.Z;
                         bool w = o switch
                         {
                             Land land => land.TileData.IsWet,
@@ -1117,6 +1161,8 @@ internal sealed class WaterMask
 
                     // G is the water's height, or for a dry cell its ground's,
                     // so a style can tell a beach from a cliff.
+                    // The bed: land lying under the surface (a staged sea floor, a dug shallow). Open sea is its own land: no bed.
+                    _bed[at >> 2] = wet && landZ != int.MinValue && landZ < z ? (short)landZ : NoBed;
                     _pixels[at] = wet ? (byte)255 : (byte)0;
                     _pixels[at + 2] = 0;
                     _pixels[at + 3] = wet && postBase <= z && postBase >= z - 10 ? (byte)4 : (byte)0;
@@ -1275,6 +1321,7 @@ internal sealed class WaterMask
         OriginY = y - Size / 2;
         for (int i = 0; i < _pixels.Length; i += 4)
             WriteUnknown(i);
+        Array.Fill(_bed, NoBed);
         if (mapW <= 0 || mapH <= 0) return;
         for (int row = 0; row < Size; row++)
         {
@@ -1310,10 +1357,124 @@ internal sealed class WaterMask
         _pixels[at + 3] = 0;
     }
 
+    /// <summary>
+    /// The look map. G: distance to the nearest dry cell by a 3-4 chamfer (rounded contours, where
+    /// the Chebyshev distance of mask A draws squares), in eighths of a cell, capped at 255.
+    /// R: the water's depth over its bed in quarter z units (up to 62 z), smoothed over three cells so
+    /// a bed that stops along a tile edge fades instead of stepping. A cell with no bed (open sea,
+    /// whose land is the surface) takes a depth that grows with the shore distance. Dry is 0 and 0.
+    /// </summary>
+    private void BuildLook()
+    {
+        const int M = Size - 1;
+        const ushort Far = 60000;
+        ushort[] d = _chamfer;
+        for (int y = 0; y < Size; y++)
+        {
+            int ry = ((OriginY + y) & M) * Size;
+            for (int x = 0; x < Size; x++)
+            {
+                int at = (ry + ((OriginX + x) & M)) * 4;
+                // Dry is R 0 with a legal distance in A. Unknown (A 0) is not a shore.
+                d[y * Size + x] = _pixels[at] == 0 && _pixels[at + 3] != 0 ? (ushort)0 : Far;
+            }
+        }
+        for (int y = 0; y < Size; y++)
+        {
+            for (int x = 0; x < Size; x++)
+            {
+                int i = y * Size + x;
+                int v = d[i];
+                if (v == 0) continue;
+                if (x > 0) v = Math.Min(v, d[i - 1] + 3);
+                if (y > 0)
+                {
+                    v = Math.Min(v, d[i - Size] + 3);
+                    if (x > 0) v = Math.Min(v, d[i - Size - 1] + 4);
+                    if (x < M) v = Math.Min(v, d[i - Size + 1] + 4);
+                }
+                d[i] = (ushort)v;
+            }
+        }
+        for (int y = Size - 1; y >= 0; y--)
+        {
+            int ry = ((OriginY + y) & M) * Size;
+            for (int x = Size - 1; x >= 0; x--)
+            {
+                int i = y * Size + x;
+                int v = d[i];
+                if (v != 0)
+                {
+                    if (x < M) v = Math.Min(v, d[i + 1] + 3);
+                    if (y < M)
+                    {
+                        v = Math.Min(v, d[i + Size] + 3);
+                        if (x < M) v = Math.Min(v, d[i + Size + 1] + 4);
+                        if (x > 0) v = Math.Min(v, d[i + Size - 1] + 4);
+                    }
+                    d[i] = (ushort)v;
+                }
+                int ring = ry + ((OriginX + x) & M);
+                float cells = v / 3f;
+                float depth;
+                if (v == 0)
+                {
+                    depth = 0f;
+                }
+                else if (_pixels[ring * 4] != 0 && _bed[ring] != NoBed)
+                {
+                    depth = Math.Clamp(_pixels[ring * 4 + 1] - 128 - _bed[ring], 1, 62);
+                }
+                else
+                {
+                    depth = Math.Clamp(3f + cells * 4f, 3f, 62f);
+                }
+                _depth[i] = depth;
+                _look[ring * 2 + 1] = (byte)Math.Min(255, v * 8 / 3);
+            }
+        }
+        // Box blur, radius 3, rows then columns; the window edge repeats its last cell.
+        const int R = 3;
+        for (int y = 0; y < Size; y++)
+        {
+            int row = y * Size;
+            float sum = 0f;
+            for (int k = -R; k <= R; k++) sum += _depth[row + Math.Clamp(k, 0, M)];
+            for (int x = 0; x < Size; x++)
+            {
+                _blur[row + x] = sum;
+                sum += _depth[row + Math.Min(x + R + 1, M)] - _depth[row + Math.Max(x - R, 0)];
+            }
+        }
+        const float Norm = 1f / ((2 * R + 1) * (2 * R + 1));
+        for (int x = 0; x < Size; x++)
+        {
+            float sum = 0f;
+            for (int k = -R; k <= R; k++) sum += _blur[Math.Clamp(k, 0, M) * Size + x];
+            for (int y = 0; y < Size; y++)
+            {
+                int ring = ((OriginY + y) & M) * Size + ((OriginX + x) & M);
+                _look[ring * 2] = d[y * Size + x] == 0 ? (byte)0 : (byte)Math.Clamp(sum * Norm * 4f, 1f, 255f);
+                sum += _blur[Math.Min(y + R + 1, M) * Size + x] - _blur[Math.Max(y - R, 0) * Size + x];
+            }
+        }
+        if (_lookImage == null)
+        {
+            _lookImage = Image.CreateFromData(Size, Size, false, Image.Format.Rg8, _look);
+            _lookTexture = ImageTexture.CreateFromImage(_lookImage);
+        }
+        else
+        {
+            _lookImage.SetData(Size, Size, false, Image.Format.Rg8, _look);
+            _lookTexture.Update(_lookImage);
+        }
+    }
+
     private void Finish(long start)
     {
         LongDistance();
         ShoreDistance();
+        BuildLook();
         if (_image == null)
         {
             _image = Image.CreateFromData(Size, Size, false, Image.Format.Rgba8, _pixels);

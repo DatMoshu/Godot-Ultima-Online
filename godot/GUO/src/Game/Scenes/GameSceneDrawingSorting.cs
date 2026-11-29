@@ -753,8 +753,13 @@ namespace GUO.Game.Scenes
         {
             MeshHueOf(obj, gatherInputs, out float hueX, out float hueY);
 
-            // PORT DEVIATION (GUO): keep the water bit on Wet land under a water style (ADR-0037).
-            hueY += GUO.Renderer.Water.WaterRender.Flag(obj is Land wetLand && wetLand.TileData.IsWet);
+            // PORT DEVIATION (GUO): keep the water bit on Wet land and on a meshed Wet static under a water
+            // style (ADR-0037). Coastal water is statics over dry land: without this they drew as Classic art
+            // beside a styled open sea.
+            if (obj is Land wetLand)
+                hueY += GUO.Renderer.Water.WaterRender.Flag(wetLand.TileData.IsWet);
+            else if (obj is Static or Multi)
+                hueY += GUO.Renderer.Water.WaterRender.Flag(GUO.Game.Map.ChunkMesh.ItemDataOf(obj).IsWet, obj.Graphic);
 
             layer.SetHue(obj.MeshSpriteIndex, hueX, hueY);
         }
