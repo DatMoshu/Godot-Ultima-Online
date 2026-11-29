@@ -50,7 +50,8 @@
         "control": {
           "type": "StbTextBox"
         },
-        "text": "$account"
+        "text": "$account",
+        "clear": 20
       },
       "say": "Type the account name."
     },
@@ -61,7 +62,8 @@
         "control": {
           "type": "PasswordStbTextBox"
         },
-        "text": "$password"
+        "text": "$password",
+        "clear": 20
       },
       "say": "Type the password."
     },
