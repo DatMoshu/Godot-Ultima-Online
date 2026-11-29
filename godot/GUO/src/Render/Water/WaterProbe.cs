@@ -86,10 +86,13 @@ public partial class WaterProbe : Node
             WakeChecks();
             CreatureChecks();
             RecentreChecks();
+            MaskChecks();
+
+            StageChecks();
 
             int packs = PackStyles();
 
-            GD.Print($"[water] PASS: Classic default and persistence, unknown styles Classic, --water-style override, upstream effect replaced, choices, mode byte, ripples spread, follow and calm, boat wakes follow speed, {packs} Store pack styles installed, mounted and bound");
+            GD.Print($"[water] PASS: Classic default and persistence, unknown styles Classic, --water-style override, upstream effect replaced, choices, mode byte, ripples spread, follow and calm, boat wakes follow speed, unknown shore cells, chunk-set rebuild, map-edge sea, {packs} Store pack styles installed, mounted and bound");
             return true;
         }
         catch (Exception ex)
@@ -177,6 +180,81 @@ public partial class WaterProbe : Node
         float y2 = 2000;
         for (int i = 0; i < 120; i++) { y2 -= 3f * dt; closed.Wake(other, hull, 2000, y2, (_, _) => false); }
         Require(closed.Stamps == 0, "no wake is made on land or under a pier");
+    }
+
+    /// <summary>
+    /// Shore map: a withheld land chunk is unknown (no surf or shallows on the water),
+    /// and surf appears only when that chunk arrives. A different chunk at the same
+    /// count rebuilds. The map's last column, and a void cell, are open sea.
+    /// </summary>
+    private static void MaskChecks()
+    {
+        var water = new System.Collections.Generic.List<WaterMask.ProbeCell>();
+        for (int x = 80; x <= 87; x++)
+        for (int y = 80; y <= 87; y++)
+            water.Add(new WaterMask.ProbeCell(x, y, -5, WaterMask.ProbeGround.Wet));
+        var withheld = new[] { (10, 10) };
+        var arrived = new[] { (11, 10), (10, 10) };
+        Require(WaterMask.ChunkSignature(withheld) != WaterMask.ChunkSignature(arrived)
+            && WaterMask.ChunkSignature(arrived) == WaterMask.ChunkSignature(new[] { (10, 10), (11, 10) }),
+            "a chunk swap must change the set hash, independent of order");
+
+        var mask = new WaterMask();
+        Require(mask.RebuildProbe(128, 128, 256, 256, withheld, water.ToArray()), "the first mask builds");
+        Require(mask.KindAt(88, 84) == WaterMask.MaskKind.Unknown, "land that has not arrived is unknown");
+        Require(mask.KindAt(87, 84) == WaterMask.MaskKind.Water, "the loaded water stays water");
+        Require(mask.ShoreDistanceAt(87, 84) == WaterMask.LongCap && mask.ShoreBandAt(87, 84) == 255,
+            "unknown land raises no surf and no shallows");
+        Require(mask.KindAt(79, 84) == WaterMask.MaskKind.Unknown, "the other unloaded side stays unknown");
+
+        var landed = new System.Collections.Generic.List<WaterMask.ProbeCell>(water);
+        for (int x = 88; x <= 95; x++)
+        for (int y = 80; y <= 87; y++)
+            landed.Add(new WaterMask.ProbeCell(x, y, 0, WaterMask.ProbeGround.Dry));
+        int built = mask.Rebuilds;
+        Require(mask.RebuildProbe(128, 128, 256, 256, arrived, landed.ToArray()), "the arriving chunk rebuilds");
+        Require(mask.Rebuilds == built + 1, "one rebuild for the new chunk");
+        Require(mask.KindAt(88, 84) == WaterMask.MaskKind.Dry, "the arrived chunk is the shore");
+        Require(mask.ShoreDistanceAt(87, 84) == 1 && mask.ShoreBandAt(87, 84) == 255 / 5,
+            "the only new surf is on the true shore");
+        Require(mask.ShoreBandAt(80, 84) == 255, "water farther than five cells gains no shallows");
+        Require(mask.KindAt(100, 84) == WaterMask.MaskKind.Unknown && mask.ShoreBandAt(79, 84) == 255,
+            "cells still unloaded stay unknown and raise no shallows");
+
+        var one = new[] { (0, 0) };
+        var other = new[] { (4, 1) };
+        Require(WaterMask.ChunkSignature(one) != WaterMask.ChunkSignature(other) && WaterMask.ChunkSignature(one) != 0, "two single chunks at different coordinates are different sets");
+        var swap = new WaterMask();
+        var first = new[] { new WaterMask.ProbeCell(8, 8, -5, WaterMask.ProbeGround.Wet) };
+        Require(swap.RebuildProbe(16, 16, 64, 64, one, first), "chunk set one builds");
+        int swaps = swap.Rebuilds;
+        Require(!swap.RebuildProbe(16, 16, 64, 64, one, first) && swap.Rebuilds == swaps,
+            "the same chunk set does not rebuild");
+        var second = new[] { new WaterMask.ProbeCell(40, 40, -5, WaterMask.ProbeGround.Wet) };
+        Require(swap.RebuildProbe(16, 16, 64, 64, other, second) && swap.Rebuilds == swaps + 1,
+            "replacing the only loaded chunk rebuilds even though the count is unchanged");
+        Require(swap.KindAt(40, 40) == WaterMask.MaskKind.Water && swap.KindAt(8, 8) == WaterMask.MaskKind.Unknown,
+            "the replacement chunk is the one in the mask");
+
+        var edge = new WaterMask();
+        var edgeCells = new[]
+        {
+            new WaterMask.ProbeCell(31, 50, -5, WaterMask.ProbeGround.Wet),
+            new WaterMask.ProbeCell(32, 50, 0, WaterMask.ProbeGround.Dry),
+            new WaterMask.ProbeCell(19, 50, -5, WaterMask.ProbeGround.Wet),
+            new WaterMask.ProbeCell(20, 50, 0, WaterMask.ProbeGround.Void),
+            new WaterMask.ProbeCell(10, 10, 0, WaterMask.ProbeGround.Dry),
+            new WaterMask.ProbeCell(11, 10, -5, WaterMask.ProbeGround.Wet),
+        };
+        Require(edge.RebuildProbe(16, 32, 32, 64, new[] { (3, 4) }, edgeCells), "the edge mask builds");
+        Require(edge.KindAt(32, 50) == WaterMask.MaskKind.Water, "past the map is open sea, not the dry cell written there");
+        Require(edge.KindAt(31, 50) == WaterMask.MaskKind.Water
+            && edge.ShoreDistanceAt(31, 50) == WaterMask.LongCap && edge.ShoreBandAt(31, 50) == 255,
+            "water on the last column has no surf");
+        Require(edge.KindAt(20, 50) == WaterMask.MaskKind.Water && edge.ShoreBandAt(19, 50) == 255,
+            "a void cell is open sea and raises no shallows");
+        Require(edge.KindAt(10, 10) == WaterMask.MaskKind.Dry && edge.ShoreDistanceAt(11, 10) == 1,
+            "a real beach still makes a shore");
     }
 
     /// <summary>
@@ -409,6 +487,72 @@ public partial class WaterProbe : Node
             GUO.Host.ShardSession.FilePath = file;
             Settings.GlobalSettings = settings;
             if (System.IO.File.Exists(temporary)) System.IO.File.Delete(temporary);
+        }
+    }
+
+    /// <summary>
+    /// A staged map's stage.json (guo/stage@1): none leaves the choice alone, "shader" never draws
+    /// Classic, "art" never draws a style, unknown keys and values are ignored, and the saved
+    /// choice is never rewritten.
+    /// </summary>
+    private static void StageChecks()
+    {
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "guo-water-stage-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        string Stage(string name, string json)
+        {
+            string file = System.IO.Path.Combine(dir, name + ".json");
+            if (json != null) System.IO.File.WriteAllText(file, json);
+            return file;
+        }
+        try
+        {
+            var classic = new Profile();
+            var styled = new Profile { WaterStyle = "uo" };
+
+            WaterRender.ProbeStageFile = Stage("missing", null);
+            Require(WaterRender.StageWater == null && WaterRender.Resolve(classic) == null && WaterRender.Resolve(styled)?.Id == "uo"
+                && WaterRender.StageDescription(classic) == null, "no stage file changes nothing");
+
+            WaterRender.ProbeStageFile = Stage("shader", "{\"schema\":\"guo/stage@1\",\"water\":\"shader\",\"generator\":\"probe\",\"map_hash\":[1,2]}");
+            Require(WaterRender.StageWater == "shader", "a shader stage is read, unknown keys ignored");
+            Require(WaterRender.Resolve(classic) != null, "a shader stage never draws Classic tiles");
+            Require(WaterRender.Resolve(styled)?.Id == "uo", "a shader stage keeps the player's style");
+            WaterRender.Override = WaterRender.Classic;
+            Require(WaterRender.Resolve(styled)?.Id == "uo", "a shader stage under --water-style classic draws the player's style");
+            WaterRender.Override = null;
+            Require(WaterRender.PlayerChoiceLists(classic).Ids.Length == 1 && WaterRender.StageDescription(classic) != null, "Options says the map sets the water");
+            var gone = new Profile { WaterStyle = "removed-pack:sea" };
+            Require(WaterRender.Resolve(gone)?.Id == "lighting", "a shader stage with a removed saved style draws Lighting, never Classic");
+            Require(WaterRender.PlayerChoiceLists(gone).Ids[0] == "lighting" && gone.WaterStyle == "removed-pack:sea", "the map-set entry names the style in use and the saved value stays");
+            WaterRender.Override = "no-such-style";
+            Require(WaterRender.Resolve(classic)?.Id == "lighting", "a shader stage under an unknown --water-style draws Lighting");
+            WaterRender.Override = null;
+            Require(WaterRender.Resolve(classic) != null, "a shader stage still never draws Classic after a bad style was seen");
+            WaterRender.SetPlayerChoice(classic, "uo");
+            Require(classic.WaterStyle == WaterRender.Classic, "the saved choice is not rewritten on a shader stage");
+
+            WaterRender.ProbeStageFile = Stage("art", "{\"schema\":\"guo/stage@1\",\"water\":\"art\"}");
+            Require(WaterRender.Resolve(styled) == null && WaterRender.Resolve(classic) == null && !WaterRender.IsStyled(styled), "an art stage never draws a style");
+            WaterRender.Override = "uo";
+            Require(WaterRender.Resolve(classic) == null, "an art stage wins over --water-style");
+            WaterRender.Override = null;
+            WaterRender.SetPlayerChoice(styled, WaterRender.Classic);
+            Require(styled.WaterStyle == "uo", "the saved choice is not rewritten on an art stage");
+
+            foreach ((string name, string json) in new[] { ("other-schema", "{\"schema\":\"guo/stage@9\",\"water\":\"art\"}"), ("unknown-water", "{\"schema\":\"guo/stage@1\",\"water\":\"lava\"}"),
+                ("no-water", "{\"schema\":\"guo/stage@1\"}"), ("broken", "{not json"), ("array", "[]") })
+            {
+                WaterRender.ProbeStageFile = Stage(name, json);
+                Require(WaterRender.StageWater == null && WaterRender.Resolve(styled)?.Id == "uo" && WaterRender.Resolve(classic) == null, $"stage.json '{name}' is ignored");
+            }
+            GD.Print("[water stage] PASS: no file, shader never Classic, art never styled, unknown keys and bad files ignored, saved choice kept");
+        }
+        finally
+        {
+            WaterRender.ProbeStageFile = null;
+            WaterRender.Override = null;
+            System.IO.Directory.Delete(dir, true);
         }
     }
 

@@ -117,6 +117,7 @@ public partial class WaterShoreProbe : Node
                 }
                 cases++;
             }
+            await UnknownAndEdge(viewport, mask, texture, material, shader);
             // Exercise the real hue core with Classic's unset water bit:
             // binding UO+ uniforms must not change any native output bytes.
             shader.Code = """
@@ -161,6 +162,71 @@ public partial class WaterShoreProbe : Node
             GD.PrintErr("[water shore] FAIL: " + ex.Message);
             GetTree().Quit(1);
         }
+    }
+
+    /// <summary>
+    /// Unknown is R 0, A 0, which the previous shader read as dry land. A withheld
+    /// coast and the open sea past the map must not surf; a real beach still does.
+    /// A water tile on an unknown cell keeps its own colour instead of the debug tint.
+    /// </summary>
+    private async System.Threading.Tasks.Task UnknownAndEdge(SubViewport viewport, Image mask, ImageTexture texture, ShaderMaterial material, Shader shader)
+    {
+        shader.Code = """
+            shader_type canvas_item;
+            render_mode unshaded;
+            #include "res://src/Render/shaders/uo_water.gdshaderinc"
+            void fragment() {
+                int at = int(FRAGCOORD.x);
+                if (at >= 4) {
+                    vec3 base = vec3(0.2, 0.4, 0.6);
+                    vec2 target = at == 4 ? vec2(0.0, 372.0) : vec2(0.0, 240.0);
+                    COLOR = vec4(water_shade(base, target), 1.0);
+                } else {
+                    vec2 cell = vec2(15.0, 3.0);
+                    if (at == 1) { cell = vec2(15.0, 13.0); }
+                    if (at == 2) { cell = vec2(15.0, 23.0); }
+                    float shore = water_shore(cell, vec2(0.5, 0.5));
+                    float depth = water_shore_depth(cell + vec2(0.5, 0.5));
+                    COLOR = vec4(shore, depth, 0.0, 1.0);
+                }
+            }
+            """;
+        var unknown = new Color(0f, 0f, 1f, 0f);
+        var sea = new Color(1f, 123f / 255f, 1f, 15f / 255f);
+        var dry = new Color(0f, 128f / 255f, 0f, 1f);
+        for (int y = 0; y < 128; y++)
+        for (int x = 0; x < 128; x++)
+        {
+            Color px = unknown;
+            if (y <= 7) px = x < 16 ? sea : unknown;
+            else if (y >= 10 && y <= 17) px = x < 16 ? sea : dry;
+            else if (y >= 20 && y <= 27) px = sea;
+            if (x == 5 && y == 5) px = sea;
+            if (x == 8 && y == 8) px = unknown;
+            mask.SetPixel(x, y, px);
+        }
+        texture.Update(mask);
+        material.SetShaderParameter("water_mask_origin", Vector2.Zero);
+        material.SetShaderParameter("water_target_to_world", new Vector4(1f, 1f, 0f, 0f));
+        material.SetShaderParameter("water_debug", 1);
+        await DrawFrame();
+        using var rendered = viewport.GetTexture().GetImage();
+        Color withheld = rendered.GetPixel(0, 0);
+        Require(withheld.R < 0.02f && withheld.G > 0.9f,
+            "a coast whose land chunk is unknown has no surf and no shallows");
+        Color beach = rendered.GetPixel(1, 0);
+        Require(beach.R > 0.95f && beach.G < 0.75f && beach.G > 0.2f,
+            "when that land arrives the surf is on the true shore");
+        Color edge = rendered.GetPixel(2, 0);
+        Require(edge.R < 0.02f && edge.G > 0.9f, "open sea past the map raises no surf");
+        Color own = rendered.GetPixel(4, 0);
+        Require(own.R < 0.35f && own.G > 0.25f && own.B < 0.75f,
+            "a water tile on an unknown cell keeps its own art");
+        Color marked = rendered.GetPixel(5, 0);
+        Require(marked.R > 0.95f && marked.G < 0.05f && marked.B > 0.95f,
+            "a known water cell still takes the water branch");
+        material.SetShaderParameter("water_debug", 0);
+        GD.Print("[water shore] unknown coast, arriving shore, map edge and own-art cell checked");
     }
 
     private async System.Threading.Tasks.Task DrawFrame()

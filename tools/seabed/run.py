@@ -80,6 +80,8 @@ def main(argv=None) -> int:
             (out / "files_override.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
             stats["seconds"] = round(time.time() - t0, 1)
             (out / "seabed.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
+            # Which water the stage was built for; the client reads it (docs/data_formats.md section 58).
+            (out / "stage.json").write_text(json.dumps(S.stage_tag(shader), indent=2) + "\n", encoding="utf-8")
             print(f"[seabed] staged in {out}")
     return 0
 

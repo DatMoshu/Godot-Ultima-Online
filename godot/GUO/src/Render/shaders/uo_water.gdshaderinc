@@ -28,8 +28,10 @@
 //   A  255 - (long shore distance * 8 + post * 4): the Chebyshev distance to
 //      the nearest dry cell, capped at 30, and whether a submerged dock post
 //      stands in the cell (water_mask_far, water_mask_post)
-// Cells outside water_mask_origin .. + N are unknown and read as deep water,
-// so a stale texel never draws foam.
+// Unknown (chunk not loaded, or outside the window) is R 0, G 0, B 1, A 0.
+// A 0 is not a legal distance. Unknown is not a shore: no surf, no shallows,
+// and a water tile on that cell keeps its own art. Open sea past the map is
+// ordinary deep water, not unknown.
 
 const int WATER_BIT = 0x40;
 const int WATER_FLOOR_BIT = 0x20;
@@ -106,17 +108,38 @@ vec4 water_mask_at(vec2 cell) {
 	vec2 rel = cell - water_mask_origin;
 	float n = float(textureSize(water_mask, 0).x);
 	if (rel.x < 0.0 || rel.y < 0.0 || rel.x >= n || rel.y >= n) {
-		return vec4(1.0, 123.0 / 255.0, 1.0, 15.0 / 255.0);
+		return vec4(0.0, 0.0, 1.0, 0.0);
 	}
 	return texelFetch(water_mask, ivec2(mod(cell, n)), 0);
 }
 
+// A 0 is unknown: not loaded, or outside the window. Not a legal shore distance.
+bool water_mask_unknown(vec4 m) {
+	return floor(m.a * 255.0 + 0.5) < 0.5;
+}
+
+// Wetness for colour blends. Unknown must not pull a neighbour toward land.
+float water_mask_wet(vec4 m) {
+	return water_mask_unknown(m) ? 1.0 : m.r;
+}
+
+// Weight when averaging height or counting wet cells. Unknown does not vote.
+float water_mask_cover(vec4 m) {
+	return water_mask_unknown(m) ? 0.0 : m.r;
+}
+
+float water_mask_depth(vec4 m) {
+	return water_mask_unknown(m) ? 1.0 : m.b;
+}
+
 // Mask A unpacked: the long shore distance in cells (0 dry .. 30), and the post flag.
 float water_mask_far(vec4 m) {
+	if (water_mask_unknown(m)) { return 30.0; }
 	return floor((255.0 - floor(m.a * 255.0 + 0.5)) / 8.0);
 }
 
 bool water_mask_post(vec4 m) {
+	if (water_mask_unknown(m)) { return false; }
 	return mod(255.0 - floor(m.a * 255.0 + 0.5), 8.0) >= 4.0;
 }
 
@@ -136,9 +159,9 @@ float water_far_linear(vec2 xy) {
 float water_wet_linear(vec2 xy) {
 	vec2 lo = floor(xy);
 	vec2 blend = fract(xy);
-	return mix(mix(water_mask_at(lo).r, water_mask_at(lo + vec2(1.0, 0.0)).r, blend.x),
-			mix(water_mask_at(lo + vec2(0.0, 1.0)).r,
-			water_mask_at(lo + vec2(1.0, 1.0)).r, blend.x), blend.y);
+	return mix(mix(water_mask_wet(water_mask_at(lo)), water_mask_wet(water_mask_at(lo + vec2(1.0, 0.0))), blend.x),
+			mix(water_mask_wet(water_mask_at(lo + vec2(0.0, 1.0))),
+			water_mask_wet(water_mask_at(lo + vec2(1.0, 1.0))), blend.x), blend.y);
 }
 
 // The world cell under a world pixel, and where in that cell's diamond it
@@ -154,7 +177,7 @@ vec2 water_cell(vec2 world, out vec2 frac_xy) {
 		xy = vec2((u + v) * 0.5, (v - u) * 0.5);
 		cell = floor(xy + 0.5);
 		vec4 m = water_mask_at(cell);
-		if (m.r > 0.5) {
+		if (!water_mask_unknown(m) && m.r > 0.5) {
 			z = floor(m.g * 255.0 + 0.5) - 128.0;
 		}
 	}
@@ -227,6 +250,7 @@ float water_wake(vec2 xy) {
 // One neighbour's share of the shore for water_shore: dry, and its ground no
 // more than 8 above this water, so a beach makes surf and a cliff does not.
 float water_low_dry(vec4 m, float wz) {
+	if (water_mask_unknown(m)) { return 0.0; }
 	return (1.0 - step(0.5, m.r)) * step(floor(m.g * 255.0 + 0.5) - 128.0 - wz, 8.0);
 }
 
@@ -246,8 +270,12 @@ float water_shore(vec2 cell, vec2 f) {
 	vec4 md = water_mask_at(lo + vec2(1.0, 1.0));
 	// Shore art may overlap a dry cell; take the surface height from water,
 	// never that dry cell's ground height (which would make cliffs low).
-	float count = ma.r + mb.r + mc.r + md.r;
-	float wz = floor((ma.g * ma.r + mb.g * mb.r + mc.g * mc.r + md.g * md.r)
+	float ra = water_mask_cover(ma);
+	float rb = water_mask_cover(mb);
+	float rc = water_mask_cover(mc);
+	float rd = water_mask_cover(md);
+	float count = ra + rb + rc + rd;
+	float wz = floor((ma.g * ra + mb.g * rb + mc.g * rc + md.g * rd)
 			/ max(count, 1.0) * 255.0 + 0.5) - 128.0;
 	float a = water_low_dry(ma, wz);
 	float b = water_low_dry(mb, wz);
@@ -348,8 +376,8 @@ vec3 water_cel(vec3 base, vec2 cell, vec2 f, float t, float light, float ripple,
 // the chop above.
 vec3 water_realistic(vec3 base, vec2 cell, vec2 f, vec2 world, float t, float light, float ripple, float rs) {
 	float edge = water_shore(cell, f);
-	float open_w = water_mask_at(cell + vec2(2.0, 0.0)).r * water_mask_at(cell - vec2(2.0, 0.0)).r
-			* water_mask_at(cell + vec2(0.0, 2.0)).r * water_mask_at(cell - vec2(0.0, 2.0)).r;
+	float open_w = water_mask_wet(water_mask_at(cell + vec2(2.0, 0.0))) * water_mask_wet(water_mask_at(cell - vec2(2.0, 0.0)))
+			* water_mask_wet(water_mask_at(cell + vec2(0.0, 2.0))) * water_mask_wet(water_mask_at(cell - vec2(0.0, 2.0)));
 	float luma = dot(base, vec3(0.299, 0.587, 0.114));
 	vec3 deep = water_tint.rgb * (0.5 + 1.2 * luma);
 	vec3 c = mix(base, deep, 0.35 + 0.35 * open_w * (1.0 - edge));
@@ -449,9 +477,9 @@ uniform vec2 water_shallow = vec2(0.0, 1.0);
 float water_shore_depth(vec2 xy) {
 	vec2 lo = floor(xy);
 	vec2 blend = fract(xy);
-	return mix(mix(water_mask_at(lo).b, water_mask_at(lo + vec2(1.0, 0.0)).b, blend.x),
-			mix(water_mask_at(lo + vec2(0.0, 1.0)).b,
-			water_mask_at(lo + vec2(1.0, 1.0)).b, blend.x), blend.y);
+	return mix(mix(water_mask_depth(water_mask_at(lo)), water_mask_depth(water_mask_at(lo + vec2(1.0, 0.0))), blend.x),
+			mix(water_mask_depth(water_mask_at(lo + vec2(0.0, 1.0))),
+			water_mask_depth(water_mask_at(lo + vec2(1.0, 1.0))), blend.x), blend.y);
 }
 
 // One scrolling caustic layer: bright thin ridges of a noise field.
@@ -522,10 +550,6 @@ vec3 water_shallow_apply(vec3 c, vec2 cell, vec2 f, vec2 world, float t) {
 }
 
 vec3 water_shade_core(vec3 base, vec2 target_px) {
-	// GUO_WATER_DEBUG: 1 paints the water magenta, 2 shows the ripple field.
-	if (water_debug == 1) {
-		return vec3(1.0, 0.0, 1.0);
-	}
 	// Snap to the art's pixel grid so the water keeps the tiles' pixels at
 	// any zoom (AGENTS.md rule 7: native art is never filtered).
 	// A coarser grain makes bigger water pixels, still on whole art pixels.
@@ -535,6 +559,15 @@ vec3 water_shade_core(vec3 base, vec2 target_px) {
 
 	vec2 f;
 	vec2 cell = water_cell(world, f);
+	// A water tile over a chunk that has not arrived keeps its own art.
+	// Debug magenta is the water branch; this cell never takes it.
+	if (water_mask_unknown(water_mask_at(cell))) {
+		return base;
+	}
+	// GUO_WATER_DEBUG: 1 paints the water magenta, 2 shows the ripple field.
+	if (water_debug == 1) {
+		return vec3(1.0, 0.0, 1.0);
+	}
 
 	if (water_model == WATER_CLASSICPLUS) {
 		// Keep the actual, already hued/lit native texel. No replacement ramp,
@@ -681,6 +714,7 @@ float water_seam_alpha(float alpha, vec2 target_px) {
 	vec2 world = (floor((target_px * water_target_to_world.xy + water_target_to_world.zw) / grain) + 0.5) * grain;
 	vec2 f;
 	vec2 cell = water_cell(world, f);
+	if (water_mask_unknown(water_mask_at(cell))) { return alpha; }
 	float z = floor(water_mask_at(cell).g * 255.0 + 0.5) - 128.0;
 	// Pixel centres are half-integers, so these sums are whole numbers: a
 	// boundary along X where the first is a multiple of 44, along Y the second.
@@ -694,10 +728,10 @@ float water_seam_alpha(float alpha, vec2 target_px) {
 	float u = world.x / 22.0;
 	float v = (world.y + 4.0 * z) / 22.0;
 	vec2 hi = floor(vec2((u + v) * 0.5, (v - u) * 0.5) + 0.5 + vec2(on_x ? 0.25 : 0.0, on_y ? 0.25 : 0.0));
-	float n = water_mask_at(hi).r;
-	if (on_x) { n += water_mask_at(hi - vec2(1.0, 0.0)).r; }
-	if (on_y) { n += water_mask_at(hi - vec2(0.0, 1.0)).r; }
-	if (on_x && on_y) { n += water_mask_at(hi - vec2(1.0, 1.0)).r; }
+	float n = water_mask_cover(water_mask_at(hi));
+	if (on_x) { n += water_mask_cover(water_mask_at(hi - vec2(1.0, 0.0))); }
+	if (on_y) { n += water_mask_cover(water_mask_at(hi - vec2(0.0, 1.0))); }
+	if (on_x && on_y) { n += water_mask_cover(water_mask_at(hi - vec2(1.0, 1.0))); }
 	n = max(floor(n + 0.5), 1.0);
 	return 1.0 - pow(1.0 - alpha, 1.0 / n);
 }
@@ -732,6 +766,7 @@ vec3 water_floor_shade(vec3 base, vec2 target_px) {
 	vec2 f;
 	// The floor lies below the surface; the distance is the surface cell's.
 	vec2 cell = water_cell(world, f);
+	if (water_mask_unknown(water_mask_at(cell))) { return base; }
 	float wobble = (water_noise(world * 0.021) - 0.5) * 2.4 + (water_noise(world * 0.067 + 9.0) - 0.5) * 0.9;
 	float d = max(water_far_linear(cell + f) + wobble - 1.5, 0.0);
 	float p = clamp(d / max(water_floor_look.x, 1.0), 0.0, 1.0);
@@ -746,6 +781,7 @@ float water_alpha(float alpha, vec2 target_px) {
 	vec2 world = target_px * water_target_to_world.xy + water_target_to_world.zw;
 	vec2 f;
 	vec2 cell = water_cell(world, f);
+	if (water_mask_unknown(water_mask_at(cell))) { return alpha; }
 	// The distance is Chebyshev, so its contours are straight along the tile
 	// axes; a slow wobble of a cell or so keeps the fade from tracing them.
 	float wobble = (water_noise(world * 0.021) - 0.5) * 2.4 + (water_noise(world * 0.067 + 9.0) - 0.5) * 0.9;
@@ -785,6 +821,7 @@ vec3 water_shade(vec3 base, vec2 target_px) {
 	vec2 world = (floor((target_px * water_target_to_world.xy + water_target_to_world.zw) / grain) + 0.5) * grain;
 	vec2 f;
 	vec2 cell = water_cell(world, f);
+	if (water_mask_unknown(water_mask_at(cell))) { return c; }
 	float t = water_time * water_params.x;
 	if (water_params2.w > 0.0) { c = water_wake_apply(c, cell, f, world, t); }
 	if (water_shallow.x <= 0.0) { return c; }

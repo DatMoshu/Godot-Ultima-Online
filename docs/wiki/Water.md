@@ -30,6 +30,13 @@ the same as with Classic tiles.
 ClassicUO's own **Animated water effect** option still works with Classic
 tiles. A water style replaces it while the style is on.
 
+## Maps built for one kind of water
+
+A custom map with a see-through sea and a seabed is built either for a water style or for Classic
+tiles, and looks wrong with the other. Such a map says which it wants, and GUO draws that water
+while you play it. The Water list then shows one entry, marked "set by this map". Your own choice
+is kept and comes back on a stock map.
+
 ## More styles from the Store
 
 Four more styles come as Store packs:
@@ -68,6 +75,10 @@ checks the draw list against ClassicUO's, and takes stills. The perf probe has
 on. For the pack styles, `python tools/asset_store/water_packs.py --deploy DIR`
 installs all four and prints what to set for the scenario
 `client.render.water_pack`, which is run once per style.
+
+`client.render.water_stage` plays a staged map built for a water style (`--var stage=<files_override.txt>`,
+`facet`, `x`, `y`, `z`) with `--var style=classic` and again with a style that does not exist; both
+must show one moving sea.
 
 The pack scenario also checks a low sandy beach and holds the east docks
 shore and bay cameras for motion review. Run it with `--var style=classic` for the native
