@@ -746,20 +746,23 @@ internal static class WaterRender
 /// </summary>
 /// <remarks>
 /// 256 cells, not 128: a 3840-wide view at zoom 1 reaches 67 cells from the
-/// player, and a cell outside the window reads as open sea, so a coast near
-/// the edge of a large screen lost its surf and shallows and got them back
-/// when the window re-centred. The long shore distance (A) needs its reach
+/// player. A cell outside the window is unknown, so the coast it belongs to
+/// has to sit inside the window. The long shore distance (A) needs its reach
 /// (LongCap) inside the window on every side as well.
 /// </remarks>
 internal sealed class WaterMask
 {
     public const int Size = 256;
+    /// <summary>The black land tile that fills a facet past its playable area (tiledata NoName, art all black).</summary>
+    private const ushort VoidLand = 0x244;
     private const int Recentre = 8;
 
     private readonly byte[] _pixels = new byte[Size * Size * 4];
     private Image _image;
     private ImageTexture _texture;
-    private int _centreX = -100_000, _centreY = -100_000, _chunks = -1, _map = -1;
+    private int _centreX = -100_000, _centreY = -100_000, _map = -1;
+    private int _signature, _boundsW, _boundsH;
+    private bool _signatureValid;
     private long _nextCount;
 
     public int OriginX { get; private set; }
@@ -768,7 +771,7 @@ internal sealed class WaterMask
     public int Rebuilds { get; private set; }
     public Texture2D Texture => _texture;
 
-    /// <summary>Whether the last build saw water at a cell, and its height. False outside the window.</summary>
+    /// <summary>Whether the last build saw water at a cell, and its height. False for unknown, dry, and outside the window. Open sea counts as water at z -5.</summary>
     public bool WaterAt(int x, int y, out int z)
     {
         z = 0;
@@ -776,8 +779,8 @@ internal sealed class WaterMask
         {
             return false;
         }
-        int at = (((y & (Size - 1)) * Size) + (x & (Size - 1))) * 4;
-        if (_pixels[at] == 0)
+        int at = Index(x, y);
+        if (IsUnknown(at) || _pixels[at] == 0)
         {
             return false;
         }
@@ -798,7 +801,8 @@ internal sealed class WaterMask
 
     /// <summary>
     /// A: Chebyshev distance of each wet cell to the nearest dry one, by the usual two sweeps
-    /// (each cell takes its eight neighbours' least + 1). Cells outside the window count as far.
+    /// (each cell takes its eight neighbours' least + 1). Unknown cells are not dry and do not
+    /// carry a distance; the shader treats the outside of the window the same way.
     /// </summary>
     private void LongDistance()
     {
@@ -810,7 +814,10 @@ internal sealed class WaterMask
             for (int x = 0; x < Size; x++)
             {
                 int at = ry + ((OriginX + x) & M);
-                d[y * Size + x] = _pixels[at * 4] == 0 ? (byte)0 : (byte)LongCap;
+                int px = at * 4;
+                // Unknown stays out of the distance field. Dry is 0. Water and open sea start far.
+                d[y * Size + x] = IsUnknown(px) ? (byte)255
+                    : _pixels[px] == 0 ? (byte)0 : (byte)LongCap;
             }
         }
         for (int y = 0; y < Size; y++)
@@ -819,13 +826,13 @@ internal sealed class WaterMask
             {
                 int i = y * Size + x;
                 int v = d[i];
-                if (v == 0) continue;
-                if (x > 0) v = Math.Min(v, d[i - 1] + 1);
+                if (v == 0 || v == 255) continue;
+                if (x > 0 && d[i - 1] != 255) v = Math.Min(v, d[i - 1] + 1);
                 if (y > 0)
                 {
-                    v = Math.Min(v, d[i - Size] + 1);
-                    if (x > 0) v = Math.Min(v, d[i - Size - 1] + 1);
-                    if (x < M) v = Math.Min(v, d[i - Size + 1] + 1);
+                    if (d[i - Size] != 255) v = Math.Min(v, d[i - Size] + 1);
+                    if (x > 0 && d[i - Size - 1] != 255) v = Math.Min(v, d[i - Size - 1] + 1);
+                    if (x < M && d[i - Size + 1] != 255) v = Math.Min(v, d[i - Size + 1] + 1);
                 }
                 d[i] = (byte)v;
             }
@@ -837,14 +844,15 @@ internal sealed class WaterMask
             {
                 int i = y * Size + x;
                 int v = d[i];
+                if (v == 255) continue;
                 if (v != 0)
                 {
-                    if (x < M) v = Math.Min(v, d[i + 1] + 1);
+                    if (x < M && d[i + 1] != 255) v = Math.Min(v, d[i + 1] + 1);
                     if (y < M)
                     {
-                        v = Math.Min(v, d[i + Size] + 1);
-                        if (x < M) v = Math.Min(v, d[i + Size + 1] + 1);
-                        if (x > 0) v = Math.Min(v, d[i + Size - 1] + 1);
+                        if (d[i + Size] != 255) v = Math.Min(v, d[i + Size] + 1);
+                        if (x < M && d[i + Size + 1] != 255) v = Math.Min(v, d[i + Size + 1] + 1);
+                        if (x > 0 && d[i + Size - 1] != 255) v = Math.Min(v, d[i + Size - 1] + 1);
                     }
                     d[i] = (byte)v;
                 }
@@ -859,13 +867,15 @@ internal sealed class WaterMask
     internal int ShoreDistanceAt(int x, int y)
     {
         if (_texture == null || x < OriginX || y < OriginY || x >= OriginX + Size || y >= OriginY + Size) return LongCap;
-        return (255 - _pixels[((((y & (Size - 1)) * Size) + (x & (Size - 1))) * 4) + 3]) >> 3;
+        int at = Index(x, y);
+        if (IsUnknown(at)) return LongCap;
+        return (255 - _pixels[at + 3]) >> 3;
     }
 
     /// <summary>
     /// B channel: for a wet cell, the distance in cells to the nearest dry
     /// cell found along the eight directions (capped at ShoreCap), scaled to
-    /// 0..255; 0 for dry. Unloaded and off-window cells read as water.
+    /// 0..255; 0 for dry. Unknown is not dry and does not carry shallows.
     /// </summary>
     private void ShoreDistance()
     {
@@ -875,6 +885,7 @@ internal sealed class WaterMask
             for (int x = 0; x < Size; x++)
             {
                 int at = ((((OriginY + y) & (Size - 1)) * Size) + ((OriginX + x) & (Size - 1))) * 4;
+                if (IsUnknown(at)) { _pixels[at + 2] = 255; continue; }
                 if (_pixels[at] == 0) { _pixels[at + 2] = 0; continue; }
                 // No dry cell within ShoreCap in any direction (the long distance, already known):
                 // none along the eight rays either. Most of a sea skips the walk.
@@ -890,6 +901,7 @@ internal sealed class WaterMask
                             int nx = x + dx * s, ny = y + dy * s;
                             if (nx < 0 || ny < 0 || nx >= Size || ny >= Size) break;
                             int n = ((((OriginY + ny) & (Size - 1)) * Size) + ((OriginX + nx) & (Size - 1))) * 4;
+                            if (IsUnknown(n)) break;
                             if (_pixels[n] == 0) { best = s; break; }
                         }
                     }
@@ -901,49 +913,36 @@ internal sealed class WaterMask
 
     public void Invalidate()
     {
-        _chunks = -1;
+        _signatureValid = false;
         _nextCount = 0;
     }
 
     /// <summary>Rebuilds when needed; true when the texture or origin changed.</summary>
     public bool Update(World world, int x, int y)
     {
-        bool moved = Math.Abs(x - _centreX) >= Recentre || Math.Abs(y - _centreY) >= Recentre;
-        // Counting the loaded chunks walks the map's list; four times a
-        // second is soon enough to see new ground arrive.
-        if (_texture != null && !moved && world.Map.Index == _map && Time.Ticks < _nextCount)
+        // The loaded-chunk walk is four times a second: soon enough to see ground arrive.
+        if (_texture != null && Time.Ticks < _nextCount && !Stale(x, y, world.Map.Index, _boundsW, _boundsH, _signature))
         {
             return false;
         }
         _nextCount = Time.Ticks + 250;
 
-        int chunks = 0;
-        foreach (var _ in world.Map.GetUsedChunks())
+        int mapW = 0, mapH = 0;
+        var maps = Client.Game?.UO?.FileManager?.Maps;
+        int mapIndex = world.Map.Index;
+        if (maps != null && mapIndex >= 0 && mapIndex < maps.MapsDefaultSize.GetLength(0))
         {
-            chunks++;
+            mapW = maps.MapsDefaultSize[mapIndex, 0];
+            mapH = maps.MapsDefaultSize[mapIndex, 1];
         }
-
-        if (_texture != null && chunks == _chunks && world.Map.Index == _map && !moved)
+        int signature = Signature(world);
+        if (!Stale(x, y, mapIndex, mapW, mapH, signature))
         {
             return false;
         }
 
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
-        _centreX = x;
-        _centreY = y;
-        _chunks = chunks;
-        _map = world.Map.Index;
-        OriginX = x - Size / 2;
-        OriginY = y - Size / 2;
-
-        // Unknown cells read as water at the usual sea height: no foam.
-        for (int i = 0; i < _pixels.Length; i += 4)
-        {
-            _pixels[i] = 255;
-            _pixels[i + 1] = 123;
-            _pixels[i + 2] = 255;
-            _pixels[i + 3] = 0;
-        }
+        Begin(x, y, mapIndex, mapW, mapH, signature);
 
         foreach (var chunk in world.Map.GetUsedChunks())
         {
@@ -963,10 +962,18 @@ internal sealed class WaterMask
                         continue;
                     }
 
+                    int at = Index(wx, wy);
+                    if (OutsideMap(wx, wy))
+                    {
+                        WriteSea(at);
+                        continue;
+                    }
+
                     bool wet = false;
                     int z = int.MinValue;
                     int dryZ = int.MinValue;
                     int postBase = int.MinValue;
+                    bool drawnDry = false;
                     for (GameObject o = chunk.GetHeadObject(cx, cy); o != null; o = o.TNext)
                     {
                         bool w = o switch
@@ -980,8 +987,14 @@ internal sealed class WaterMask
                             wet = true;
                             z = Math.Max(z, o.Z);
                         }
+                        else if (o is Land voidLand && (voidLand.Graphic <= 2 || voidLand.Graphic == VoidLand))
+                        {
+                            // Undrawn land and the black void tile are the blank past a facet's content, not a beach:
+                            // Felucca's sea ends at x 5120 against a wall of 0x244, and surf was drawn along it.
+                        }
                         else if (o is Land || o is Static)
                         {
+                            drawnDry = true;
                             dryZ = Math.Max(dryZ, o.Z);
                             // The Britain dock's submerged support is a 10-Z post.
                             // Upper pier caps, planks and cargo never write contact.
@@ -990,9 +1003,14 @@ internal sealed class WaterMask
                         }
                     }
 
+                    if (!wet && !drawnDry)
+                    {
+                        WriteSea(at);
+                        continue;
+                    }
+
                     // G is the water's height, or for a dry cell its ground's,
                     // so a style can tell a beach from a cliff.
-                    int at = (((wy & (Size - 1)) * Size) + (wx & (Size - 1))) * 4;
                     _pixels[at] = wet ? (byte)255 : (byte)0;
                     _pixels[at + 2] = 0;
                     _pixels[at + 3] = wet && postBase <= z && postBase >= z - 10 ? (byte)4 : (byte)0;
@@ -1002,9 +1020,194 @@ internal sealed class WaterMask
             }
         }
 
+        Finish(start);
+        return true;
+    }
+
+    /// <summary>What a probe cell is, without tiledata.</summary>
+    internal enum ProbeGround : byte { Wet, Dry, Void }
+
+    internal readonly struct ProbeCell
+    {
+        public readonly int X, Y, Z;
+        public readonly ProbeGround Ground;
+        public readonly bool Post;
+        public ProbeCell(int x, int y, int z, ProbeGround ground, bool post = false)
+        {
+            X = x; Y = y; Z = z; Ground = ground; Post = post;
+        }
+    }
+
+    internal enum MaskKind : byte { Outside, Unknown, Dry, Water }
+
+    /// <summary>
+    /// Identity of a loaded chunk set: the count, and the wrapping sum of each chunk's mixed
+    /// coordinates. Sum, not XOR, so a pair of changes cannot cancel; the count is folded in so
+    /// one arrival and one departure at equal hashes still differ. MixChunk is never 0.
+    /// </summary>
+    internal struct ChunkSet
+    {
+        private int _count, _sum;
+
+        public void Add(int x, int y)
+        {
+            _count++;
+            _sum = unchecked(_sum + MixChunk(x, y));
+        }
+
+        public readonly int Signature => unchecked(_sum ^ (_count * (int)0x9E3779B1u));
+    }
+
+    /// <summary>Signature of the chunk set Update would see for this world.</summary>
+    private static int Signature(World world)
+    {
+        var set = default(ChunkSet);
+        foreach (var chunk in world.Map.GetUsedChunks())
+        {
+            if (chunk != null) set.Add(chunk.X, chunk.Y);
+        }
+        return set.Signature;
+    }
+
+    /// <summary>Signature of a chunk set given by coordinates, as Update computes it.</summary>
+    internal static int ChunkSignature(System.Collections.Generic.IEnumerable<(int X, int Y)> chunks)
+    {
+        var set = default(ChunkSet);
+        if (chunks != null)
+        {
+            foreach (var c in chunks) set.Add(c.X, c.Y);
+        }
+        return set.Signature;
+    }
+
+    /// <summary>
+    /// The one rebuild decision, used by Update and by RebuildProbe: a rebuild is due when there
+    /// is no texture yet, the player moved past the recentre distance, the map changed or its
+    /// size is different, or the loaded-chunk signature differs from the one last built.
+    /// </summary>
+    private bool Stale(int x, int y, int mapIndex, int mapW, int mapH, int signature)
+    {
+        bool moved = Math.Abs(x - _centreX) >= Recentre || Math.Abs(y - _centreY) >= Recentre;
+        return _texture == null || !_signatureValid || moved || signature != _signature
+            || mapIndex != _map || mapW != _boundsW || mapH != _boundsH;
+    }
+
+    /// <summary>
+    /// The same rebuild Update runs, fed synthetic cells and a chunk set. The decision is
+    /// Stale, shared with Update. A listed cell past the map is open sea; an unlisted in-bounds
+    /// cell stays unknown.
+    /// </summary>
+    internal bool RebuildProbe(int x, int y, int mapW, int mapH, System.Collections.Generic.IEnumerable<(int X, int Y)> chunks, ProbeCell[] cells)
+    {
+        int signature = ChunkSignature(chunks);
+        if (!Stale(x, y, 0, mapW, mapH, signature))
+            return false;
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        Begin(x, y, 0, mapW, mapH, signature);
+        if (cells != null)
+        {
+            foreach (var c in cells)
+            {
+                if (c.X < OriginX || c.Y < OriginY || c.X >= OriginX + Size || c.Y >= OriginY + Size)
+                    continue;
+                int at = Index(c.X, c.Y);
+                if (OutsideMap(c.X, c.Y) || c.Ground == ProbeGround.Void)
+                {
+                    WriteSea(at);
+                    continue;
+                }
+                bool wet = c.Ground == ProbeGround.Wet;
+                _pixels[at] = wet ? (byte)255 : (byte)0;
+                _pixels[at + 2] = 0;
+                _pixels[at + 3] = wet && c.Post ? (byte)4 : (byte)0;
+                _pixels[at + 1] = (byte)Math.Clamp(c.Z + 128, 0, 255);
+            }
+        }
+        Finish(start);
+        return true;
+    }
+
+    internal MaskKind KindAt(int x, int y)
+    {
+        if (_texture == null || x < OriginX || y < OriginY || x >= OriginX + Size || y >= OriginY + Size)
+            return MaskKind.Outside;
+        int at = Index(x, y);
+        if (IsUnknown(at)) return MaskKind.Unknown;
+        return _pixels[at] == 0 ? MaskKind.Dry : MaskKind.Water;
+    }
+
+    /// <summary>B channel, 0 on land through 255 in open water.</summary>
+    internal int ShoreBandAt(int x, int y)
+    {
+        if (_texture == null || x < OriginX || y < OriginY || x >= OriginX + Size || y >= OriginY + Size) return 255;
+        return _pixels[Index(x, y) + 2];
+    }
+
+    private static int MixChunk(int x, int y)
+    {
+        unchecked
+        {
+            uint h = (uint)x * 73856093u ^ (uint)y * 19349663u;
+            h ^= h >> 16;
+            h *= 2246822519u;
+            h ^= h >> 13;
+            // Never 0: the empty set is 0 and a chunk at the origin must still change the signature.
+            return (int)(h | 1u);
+        }
+    }
+
+    private void Begin(int x, int y, int mapIndex, int mapW, int mapH, int signature)
+    {
+        _centreX = x;
+        _centreY = y;
+        _map = mapIndex;
+        _boundsW = mapW;
+        _boundsH = mapH;
+        _signature = signature;
+        _signatureValid = true;
+        OriginX = x - Size / 2;
+        OriginY = y - Size / 2;
+        for (int i = 0; i < _pixels.Length; i += 4)
+            WriteUnknown(i);
+        if (mapW <= 0 || mapH <= 0) return;
+        for (int row = 0; row < Size; row++)
+        {
+            for (int col = 0; col < Size; col++)
+            {
+                int wx = OriginX + col, wy = OriginY + row;
+                if (OutsideMap(wx, wy)) WriteSea(Index(wx, wy));
+            }
+        }
+    }
+
+    private bool OutsideMap(int wx, int wy) =>
+        _boundsW > 0 && _boundsH > 0 && (wx < 0 || wy < 0 || wx >= _boundsW || wy >= _boundsH);
+
+    private static int Index(int x, int y) => (((y & (Size - 1)) * Size) + (x & (Size - 1))) * 4;
+
+    // R 0, B 255, A 0. Distance encoding never writes A 0, so this survives both passes.
+    private bool IsUnknown(int at) => _pixels[at] == 0 && _pixels[at + 2] == 255 && _pixels[at + 3] == 0;
+
+    private void WriteUnknown(int at)
+    {
+        _pixels[at] = 0;
+        _pixels[at + 1] = 0;
+        _pixels[at + 2] = 255;
+        _pixels[at + 3] = 0;
+    }
+
+    private void WriteSea(int at)
+    {
+        _pixels[at] = 255;
+        _pixels[at + 1] = 123;
+        _pixels[at + 2] = 255;
+        _pixels[at + 3] = 0;
+    }
+
+    private void Finish(long start)
+    {
         LongDistance();
         ShoreDistance();
-
         if (_image == null)
         {
             _image = Image.CreateFromData(Size, Size, false, Image.Format.Rgba8, _pixels);
@@ -1015,9 +1218,7 @@ internal sealed class WaterMask
             _image.SetData(Size, Size, false, Image.Format.Rgba8, _pixels);
             _texture.Update(_image);
         }
-
         Rebuilds++;
         LastBuildMs = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        return true;
     }
 }

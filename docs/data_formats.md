@@ -3234,12 +3234,12 @@ bit 6, circle-of-transparency in bit 7). Classic never sets it.
 | `water_model` | int | 0 Classic (branch never taken), 1 `uo`, 2 `pixel`, 3 `cel`, 4 `realistic`, 5 `classicplus` |
 | `water_time` | float | seconds from the client clock |
 | `water_target_to_world` | vec4 | world px = target px * xy + zw; a tile's centre is ((X - Y) * 22, (X + Y) * 22 - 4 Z) |
-| `water_mask` | sampler2D | 256 x 256 RGBA8 ring of world cells (texel x mod N, y mod N; the shader takes N from the texture, so a 128-cell probe mask still works): R 255 water / 0 dry; G + 128 is the water's z, or for a dry cell its highest land or static z (0 when it has none); B shore distance along the eight directions, capped at 5, as distance / 5; A `255 - (far * 8 + post * 4)`, where `far` is the Chebyshev distance to the nearest dry cell capped at 30 (0 dry) and `post` marks a submerged dock post |
+| `water_mask` | sampler2D | 256 x 256 RGBA8 ring of world cells (texel x mod N, y mod N; the shader takes N from the texture, so a 128-cell probe mask still works). Three cell states. **Water:** R 255; G + 128 is the water's z. **Dry:** R 0 and A nonzero; G + 128 is the highest drawn land or static z (0 when it has none). **Unknown** (chunk not loaded, or outside the window): R 0, G 0, B 255, A 0. B is the shore distance of a wet cell along the eight directions, capped at 5, as distance / 5 (0 dry, 1 open sea or unknown). A is `255 - (far * 8 + post * 4)` for a known cell, where `far` is the Chebyshev distance to the nearest dry cell capped at 30 (0 dry) and `post` marks a submerged dock post. A is 0 only for unknown, which is not a legal distance. Unknown is not dry and not a shore: it raises no surf and no shallows on its neighbours, and a water tile drawn on an unknown cell keeps that tile's own art |
 | `water_depth_fade` | vec2 | cells from land at which a translucent water tile starts to thicken (x) and is opaque (y); y <= x leaves the tile's alpha alone. Default 9.5, 13 |
 | `water_floor_look` | vec2 | the seabed floor: x the cells from land at which it would reach the deep colour (default 17), y how much lighter its sand bars are (default 0.5) |
 | `water_floor_deep` | vec3 | the colour the seabed floor leans to with distance from land |
 | `water_seams` | float | 1 (default): a translucent water pixel on a cell boundary takes the alpha that, blended once per wet cell sharing it, adds up to the tile's own, so overlapping diamonds draw no line. 0: alpha untouched, for water art trimmed to tile once (`tools/seabed --seams art`) |
-| `water_mask_origin` | vec2 | the ring's first cell; cells outside it read as water at z -5 |
+| `water_mask_origin` | vec2 | the ring's first cell. `water_mask_at` returns unknown (R 0, G 0, B 1, A 0) outside that window, not open sea |
 | `water_tint` | vec4 | the colour swells lean towards |
 | `water_params` | vec4 | speed, scale (1 / world px), wave strength, foam strength |
 | `water_params2` | vec4 | glint, foam width (cells), brightness levels (0 smooth), ripple strength (0 ignores ripples) |
@@ -3248,8 +3248,13 @@ bit 6, circle-of-transparency in bit 7). Classic never sets it.
 | `water_wake_look` | vec2 | wake foam: x strength (0 none), y the grain of its breaking noise |
 | `water_ripples_origin` | vec2 | the ripple window's first cell; outside it the surface is flat |
 
-The mask is rebuilt on the CPU when the player moves 8 cells or the loaded
-chunks change.
+The mask is rebuilt on the CPU when the player moves 8 cells or the set of
+loaded chunk coordinates changes. That set is a running hash of the chunk
+coordinates, taken on the existing four-times-a-second walk; a swap that keeps
+the same count still rebuilds. Cells the walk does not cover stay unknown.
+Cells outside the facet, and loaded cells whose only ground is undrawn land
+(graphics 0, 1 and 2), the black void tile (land 0x244) or nothing at all, are open sea at z -5: the edge of the
+world is not a shore.
 
 **Labs rain input** (L4, UO+, default off; 2026-10-21):
 `WeatherLab.RainIntensity(World)` supplies 0..1 (rain/brewing count / 70;
@@ -3306,12 +3311,12 @@ number, 0..400 clamped, default 100 (= as authored, so a profile without them dr
 before): `WaterTuneSpeed` (water_params.x), `WaterTuneWave` (water_params.z),
 `WaterTuneFoam` (water_params.w), `WaterTuneGlint` (water_params2.x). Classic tiles ignore them.
 
-**Shallow shores** (`ShallowShores`, UO+ flag 512, Options > World, default off) work only under a 
-non-Classic water style; the density is the strength (0 = off). `WaterMask` gains a B channel: for a wet 
-cell the distance in cells to the nearest dry cell along the eight directions, capped at 5, stored as 
-distance / 5 (0 for dry cells, 1 for unknown cells). The shader blends the four nearest cells so the band fades 
-across tile boundaries, tints water toward a sandy-teal floor near land, and adds two procedural caustic 
-layers scrolling in different directions, scaled by shard daylight. No art is loaded. Off, `water_shallow.x` 
+**Shallow shores** (`ShallowShores`, UO+ flag 512, Options > World, default off) work only under a
+non-Classic water style; the density is the strength (0 = off). `WaterMask` gains a B channel: for a wet
+cell the distance in cells to the nearest dry cell along the eight directions, capped at 5, stored as
+distance / 5 (0 for dry cells, 1 for open sea and for unknown cells). An unknown neighbour does not pull the band toward land. The shader blends the four nearest cells so the band fades
+across tile boundaries, tints water toward a sandy-teal floor near land, and adds two procedural caustic
+layers scrolling in different directions, scaled by shard daylight. No art is loaded. Off, `water_shallow.x`
 is 0 and the shader returns the style's colour unchanged.
 
 **Ripples** (`WaterRipples`, WATER-03) are a two-buffer wave equation stepped

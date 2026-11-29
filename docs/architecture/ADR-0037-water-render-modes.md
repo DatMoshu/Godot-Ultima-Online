@@ -333,3 +333,15 @@ opaque water under any style, draw as before.
 - A boat's own parts (tiller, planks, hold) no longer splash as "items
   arriving on water": that drew rings and wedges of waves round every hull
   under way.
+
+## Unknown shore cells (2026-11-29)
+
+A cell whose chunk is not loaded, and a cell outside the mask window, is a
+third state, unknown. It is not recorded as water at z -5. Unknown raises no
+surf and no shallows on its neighbours, and a styled water tile drawn on an
+unknown cell keeps that tile's own art. The mask rebuilds when the set of
+loaded chunk coordinates changes (a hash on the existing four-times-a-second
+walk), including a swap that leaves the count the same. Cells outside the
+facet, and loaded cells that hold only undrawn land (graphics 0, 1 and 2) or the black void tile (0x244, which walls Felucca's sea at x 5120) or
+no ground, are open sea, so the last column of the map is not a shore. Classic
+still does not read the mask. The encoding is `docs/data_formats.md` section 44.
