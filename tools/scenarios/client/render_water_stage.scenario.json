@@ -1,0 +1,166 @@
+{
+  "id": "client.render.water_stage",
+  "title": "A staged map built for a water style never draws Classic tiles: $stage with $style selected (classic, or a style that does not exist)",
+  "surface": "client",
+  "requires": {
+    "shard": "dev",
+    "account": "$account",
+    "build": "debug"
+  },
+  "timeouts": {
+    "step_s": 60,
+    "run_s": 600
+  },
+  "steps": [
+    {
+      "id": "launch",
+      "do": {
+        "kind": "launch",
+        "args": [
+          "--scratch-profile",
+          "--water-style",
+          "$style",
+          "--files-override",
+          "$stage"
+        ],
+        "settings": {
+          "autologin": true
+        }
+      },
+      "say": "Start GUO on a staged map built for a water style, with $style selected.",
+      "timeout_s": 240,
+      "expect": {
+        "scene": "LoginScene",
+        "within_s": 60
+      }
+    },
+    {
+      "id": "login_screen",
+      "do": {
+        "kind": "wait",
+        "seconds": 2
+      },
+      "say": "The login screen is up.",
+      "shot": true
+    },
+    {
+      "id": "type_account",
+      "do": {
+        "kind": "ui.fill",
+        "control": {
+          "type": "StbTextBox"
+        },
+        "text": "$account"
+      },
+      "say": "Type the account name."
+    },
+    {
+      "id": "type_password",
+      "do": {
+        "kind": "ui.fill",
+        "control": {
+          "type": "PasswordStbTextBox"
+        },
+        "text": "$password"
+      },
+      "say": "Type the password."
+    },
+    {
+      "id": "log_in",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "Button",
+          "system": "classic",
+          "index": 2
+        }
+      },
+      "say": "Press Login.",
+      "expect": {
+        "scene": "GameScene",
+        "within_s": 60
+      }
+    },
+    {
+      "id": "in_world",
+      "do": {
+        "kind": "wait",
+        "seconds": 4
+      },
+      "say": "We are in the world.",
+      "shot": true,
+      "expect": {
+        "ui.exists": "WorldViewportGump"
+      }
+    },
+    {
+      "id": "stage_read",
+      "do": {
+        "kind": "wait",
+        "seconds": 1
+      },
+      "say": "The client read the stage's water tag.",
+      "expect": {
+        "log.contains": "[water] this map was built for a water style"
+      }
+    },
+    {
+      "id": "go_facet",
+      "do": {
+        "kind": "chat",
+        "text": "[go $facet"
+      },
+      "say": "Go to the stage's facet."
+    },
+    {
+      "id": "go_coast",
+      "do": {
+        "kind": "chat",
+        "text": "[go $x $y $z"
+      },
+      "say": "Go to a coast on the staged map.",
+      "expect": {
+        "world.position": {
+          "x": "$x",
+          "y": "$y",
+          "tolerance": 3
+        },
+        "within_s": 20
+      }
+    },
+    {
+      "id": "settle",
+      "do": {
+        "kind": "wait",
+        "seconds": 8
+      },
+      "say": "Let the coast load."
+    },
+    {
+      "id": "shot_coast",
+      "do": {
+        "kind": "wait",
+        "seconds": 1
+      },
+      "say": "One sea: no line on the tile edges and no stepped boundary into the deep.",
+      "shot": true
+    },
+    {
+      "id": "shot_coast_later",
+      "do": {
+        "kind": "wait",
+        "seconds": 2
+      },
+      "say": "The water moves: a style is drawing it.",
+      "shot": true
+    },
+    {
+      "id": "summary",
+      "do": {
+        "kind": "note",
+        "text": "A stage's stage.json (guo/stage@1, data_formats section 58) names the water it was built for. With water shader the client draws a style whatever is selected: the player's own, or Lighting when the selection is Classic, unknown or from a removed pack. Run once with style=classic and once with style=no-such-style; the second run's log also holds 'this map needs a water style'."
+      },
+      "say": "What this proves."
+    }
+  ]
+}

@@ -33,6 +33,7 @@ need an isolated target and explicit review. Run commands through
 | `client.realtime.lights` | Shared light core (CPU realtime lights retired): ambient ramp, wall classification, profiles, spell-light table / `client` | [JSON](../../tools/scenarios/client/realtime_lights.scenario.json) |
 | `client.render.water` | Realtime water: same draw list as ClassicUO, animated water and ripples at the docks and the bay / `client` | [JSON](../../tools/scenarios/client/render_water.scenario.json) |
 | `client.render.water_pack` | A Store water pack's style at the docks, the bay and around a wading player / `client` | [JSON](../../tools/scenarios/client/render_water_pack.scenario.json) |
+| `client.render.water_stage` | A staged map built for a water style never draws Classic tiles, with Classic or an unknown style selected / `client` | [JSON](../../tools/scenarios/client/render_water_stage.scenario.json) |
 | `client.selection.seam` | Selection seam: replacement picks forward to the original object / `client` | [JSON](../../tools/scenarios/client/selection_seam.scenario.json) |
 | `client.spell.lighting` | UO+ spell lighting: cast and impact tiles, heal, expiry and shared budget / `client` | [JSON](../../tools/scenarios/client/spell_lighting.scenario.json) |
 | `client.store.hosted_catalogue` | A hosted catalogue: approve its key, list signed packs from two hosts, install one / `client` | [JSON](../../tools/scenarios/client/store_hosted_catalogue.scenario.json) |

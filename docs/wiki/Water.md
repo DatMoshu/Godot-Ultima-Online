@@ -76,6 +76,10 @@ on. For the pack styles, `python tools/asset_store/water_packs.py --deploy DIR`
 installs all four and prints what to set for the scenario
 `client.render.water_pack`, which is run once per style.
 
+`client.render.water_stage` plays a staged map built for a water style (`--var stage=<files_override.txt>`,
+`facet`, `x`, `y`, `z`) with `--var style=classic` and again with a style that does not exist; both
+must show one moving sea.
+
 The pack scenario also checks a low sandy beach and holds the east docks
 shore and bay cameras for motion review. Run it with `--var style=classic` for the native
 comparison. The synthetic `res://src/Render/Water/WaterShoreProbe.tscn`
