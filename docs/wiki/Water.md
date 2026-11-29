@@ -30,6 +30,13 @@ the same as with Classic tiles.
 ClassicUO's own **Animated water effect** option still works with Classic
 tiles. A water style replaces it while the style is on.
 
+## Maps built for one kind of water
+
+A custom map with a see-through sea and a seabed is built either for a water style or for Classic
+tiles, and looks wrong with the other. Such a map says which it wants, and GUO draws that water
+while you play it. The Water list then shows one entry, marked "set by this map". Your own choice
+is kept and comes back on a stock map.
+
 ## More styles from the Store
 
 Four more styles come as Store packs:
