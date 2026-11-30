@@ -2147,6 +2147,9 @@ public partial class EditorSmoke : Node
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
+    internal static void SmokeLifecycle(string action) =>
+        GD.Print($"[GUO editor] smoke lifecycle: {DateTimeOffset.UtcNow:O} pid={System.Environment.ProcessId} {action}");
+
     private void Finish()
     {
         _report["ok"] = _failures.Count == 0;
@@ -2164,9 +2167,12 @@ public partial class EditorSmoke : Node
         Directory.CreateDirectory(_out);
         File.WriteAllText(Path.Combine(_out, "report.json"), JsonSerializer.Serialize(_report, JsonOptions));
 
+        SmokeLifecycle("report written");
         GD.Print($"[GUO editor] smoke {(_failures.Count == 0 ? "OK" : "FAILED")}: {string.Join("; ", _failures)}");
         _stage = 10;
-        GetTree().Quit(_failures.Count == 0 ? 0 : 1);
+        int exitCode = _failures.Count == 0 ? 0 : 1;
+        SmokeLifecycle($"quit requested ({exitCode})");
+        GetTree().Quit(exitCode);
     }
 }
 #endif

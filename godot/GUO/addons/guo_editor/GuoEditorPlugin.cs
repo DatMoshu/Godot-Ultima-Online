@@ -661,6 +661,8 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
 
     private void TearDown()
     {
+        bool traceSmoke = _smoke != null;
+        if (traceSmoke) EditorSmoke.SmokeLifecycle("plugin teardown started");
         _inspector?.Metadata?.StashDrafts();
         _inspector?.Strings?.StashDrafts();
         _inspector?.Sound?.StashDrafts();
@@ -763,7 +765,9 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
 
         if (_art != null)
         {
+            if (traceSmoke) EditorSmoke.SmokeLifecycle("Art shutdown started");
             _art.Shutdown();
+            if (traceSmoke) EditorSmoke.SmokeLifecycle("Art shutdown ended");
             RemoveDock(_art);
             _art.QueueFree();
             _art = null;
@@ -813,8 +817,10 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
             StoreMain = null;
         }
 
+        if (traceSmoke) EditorSmoke.SmokeLifecycle("dock shutdown ended");
         if (_world != null)
         {
+            if (traceSmoke) EditorSmoke.SmokeLifecycle("World shutdown started");
             // Frees the embedded controller's render resources and releases
             // Client.Game, so an assembly reload finds nothing held.
             _worldWasVisible = _world.Visible;
@@ -824,6 +830,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
             _world = null;
         }
 
+        if (traceSmoke) EditorSmoke.SmokeLifecycle("World shutdown ended");
         RemoveToolMenuItem(ResetMenuLabel);
 
         if (_assets != null)
@@ -866,8 +873,10 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
 
         // The loaders map the install's files: close them rather than leave
         // the handles to the finalizers of an assembly being unloaded.
+        if (traceSmoke) EditorSmoke.SmokeLifecycle("editor data disposal started");
         _data?.Dispose();
         _data = null;
+        if (traceSmoke) EditorSmoke.SmokeLifecycle("plugin teardown ended");
     }
 }
 #endif

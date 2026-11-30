@@ -25,6 +25,8 @@ public partial class EditorSmoke
 {
     private readonly Dictionary<string, object> _aiReport = new();
     private Task _aiTask;
+    private string _aiFixture;
+    private long _aiFixtureStartedMs;
 
     private void AiFail(string why)
     {
@@ -35,6 +37,7 @@ public partial class EditorSmoke
 
     private void AiCheck(string name, bool ok, string detail = "")
     {
+        GD.Print($"[GUO editor] smoke AI +{_aiClock.ElapsedMilliseconds} ms: {_aiFixture} / {name}: {(ok ? "ok" : "failed")}");
         _aiReport[name] = ok;
         if (!ok)
         {
@@ -59,8 +62,8 @@ public partial class EditorSmoke
         if (_aiTask == null)
         {
             _aiReport["ok"] = true;
-            _aiTask = RunAiAsync();
             _aiClock.Restart();
+            _aiTask = RunAiAsync();
         }
 
         if (_aiTask.IsCompleted)
@@ -70,6 +73,7 @@ public partial class EditorSmoke
                 AiFail($"threw {_aiTask.Exception?.GetBaseException().GetType().Name}: {_aiTask.Exception?.GetBaseException().Message}");
             }
 
+            AiFixtureFinished();
             _report["ai"] = _aiReport;
             return true;
         }
@@ -77,6 +81,7 @@ public partial class EditorSmoke
         if (_aiClock.Elapsed.TotalSeconds > 120)
         {
             AiFail("the stage did not finish within 120 s");
+            GD.Print($"[GUO editor] smoke AI deadline: {_aiFixture} active for {_aiClock.ElapsedMilliseconds - _aiFixtureStartedMs} ms");
             _report["ai"] = _aiReport;
             return true;
         }
@@ -85,6 +90,21 @@ public partial class EditorSmoke
     }
 
     private readonly Stopwatch _aiClock = new();
+
+    private void AiFixture(string name)
+    {
+        AiFixtureFinished();
+        _aiFixture = name;
+        _aiFixtureStartedMs = _aiClock.ElapsedMilliseconds;
+        GD.Print($"[GUO editor] smoke AI +{_aiFixtureStartedMs} ms: {name} started");
+    }
+
+    private void AiFixtureFinished()
+    {
+        if (_aiFixture == null) return;
+        long now = _aiClock.ElapsedMilliseconds;
+        GD.Print($"[GUO editor] smoke AI +{now} ms: {_aiFixture} ended after {now - _aiFixtureStartedMs} ms");
+    }
 
     private async Task Delay(double seconds) =>
         await ToSignal(GetTree().CreateTimer(seconds), SceneTreeTimer.SignalName.Timeout);
@@ -131,6 +151,7 @@ public partial class EditorSmoke
         string python = QueueClient.FindPython();
         string temp = Path.Combine(_out, "ai");
         Directory.CreateDirectory(temp);
+        AiFixture("editor MCP");
         await CheckEditorMcpAsync();
 
         if (python == null || !File.Exists(fake))
@@ -140,6 +161,7 @@ public partial class EditorSmoke
         }
 
         // --- (a) ACP against the fake agent -------------------------------------------------------
+        AiFixture("ACP fake agent");
         using (var client = new AcpClient())
         {
             var kinds = new List<string>();
@@ -201,6 +223,7 @@ public partial class EditorSmoke
             }
         }
 
+        AiFixture("ACP silent agent");
         using (var silent = new AcpClient())
         {
             bool ok = silent.Start(python, new[] { fake, "--silent" }, temp, out string why);
@@ -223,6 +246,7 @@ public partial class EditorSmoke
         }
 
         // --- (b) Ollama and an OpenAI-compatible endpoint against stub servers ---------------------
+        AiFixture("HTTP provider stubs");
         using (var stub = new StubServer())
         {
             using var ollama = new OllamaProvider(stub.Url);
@@ -284,6 +308,7 @@ public partial class EditorSmoke
                 return;
             }
 
+            AiFixture("dock setup and ACP");
             Ai.ShowTab("Agents");
             bool hadSetupSetting = EditorInterface.Singleton.GetEditorSettings().HasSetting(AiSetupTab.CompletedSetting);
             Variant oldSetupSetting = hadSetupSetting ? EditorInterface.Singleton.GetEditorSettings().GetSetting(AiSetupTab.CompletedSetting) : false;
@@ -370,6 +395,7 @@ public partial class EditorSmoke
             }
 
             // Chat with the stub Ollama.
+            AiFixture("dock chat and composer");
             Ai.ShowTab("Chat");
             Ai.Chat.OllamaUrl = stub.Url;
             AiCheck("chat_picks_ollama", Ai.Chat.SelectProvider("ollama"));
@@ -411,6 +437,7 @@ public partial class EditorSmoke
             }
 
             // --- (c) the queue, in a temporary database -----------------------------------------------
+            AiFixture("scratch queue and Queue tab");
             string db = Path.Combine(temp, $"queue{Suffix}.db");
             var q = new QueueClient(root, db);
             AiCheck("queue_available", q.Available, q.Why);
@@ -475,12 +502,15 @@ public partial class EditorSmoke
             }
 
             // --- (d) the Sessions tab, against a fake home folder ----------------------------------------
+            AiFixture("Sessions and retired scans");
             await CheckSessionsAsync(temp, db);
 
             // --- (e) services, editor tools, vision attach ------------------------------------------------
+            AiFixture("Services, tools and vision");
             await CheckServicesAndToolsAsync(stub, temp);
 
             // --- shutdown: every child process dies ---------------------------------------------------
+            AiFixture("dock shutdown");
             Ai.Shutdown();
             await Delay(0.4);
             if (fakePid != 0)
@@ -489,6 +519,7 @@ public partial class EditorSmoke
             }
         }
 
+        AiFixture("AI toggle, world reopen and retirement");
         await CheckAiToggleAsync();
         _aiReport["chunks_streamed"] = _aiReport.GetValueOrDefault("acp_chunks");
     }
