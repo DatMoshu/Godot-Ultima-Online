@@ -18,6 +18,21 @@
    coordinate. The tab exports on facet 0 at origin (0, 0). Continue manual terrain and static
    edits in World. Deploying to a shard is a separate workflow.
 
+## Generate seeded geography
+
+Install the optional terrain requirements into the Python environment the editor uses:
+
+```text
+python -m pip install -r tools/mapgen/shape/requirements.txt
+```
+
+In **MapGen → Setup**, pick a size and seed and enable **Generate seeded
+geography**. Select **Generate**, then **Export map files** and **Open in UO
+World**. This path builds island elevations, drainage, rivers and biomes
+before compiling them to map files. The default generator remains available
+with the checkbox cleared. For the CLI, add `--seeded-world` to the normal
+`run` command.
+
 ## Import a generic world
 
 In **MapGen → Setup**, select **Import world…** and choose the folder's

@@ -78,6 +78,7 @@ public partial class MapGenView : VBoxContainer
     private string _tableFile;
     private string _draftFile, _worldFile;
     private Button _pickDraft, _pickWorld, _clearDraft;
+    private CheckBox _seededTerrain;
     private string _selectedTable = "guo";
     private LineEdit _seed;
     private CheckBox _fast, _stepPreviews;
@@ -200,6 +201,9 @@ public partial class MapGenView : VBoxContainer
             TooltipText = "Choose world.json from a uomap.world/1 folder. Its rasters supply the map dimensions." };
         _pickWorld.Pressed += PickWorld;
         col.AddChild(_pickWorld);
+        _seededTerrain = new CheckBox { Text = "Generate seeded geography",
+            TooltipText = "Build an island with rivers and climate-driven biomes. Requires the optional MapGen Python packages." };
+        col.AddChild(_seededTerrain);
 
         col.AddChild(Heading("Transition table"));
         _table = new OptionButton { FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
@@ -589,6 +593,8 @@ public partial class MapGenView : VBoxContainer
             _worldFile = path;
             _pickWorld.Text = $"World: {Path.GetFileName(Path.GetDirectoryName(path))}";
             _size.Visible = false;
+            _seededTerrain.ButtonPressed = false;
+            _seededTerrain.Disabled = true;
             _clearDraft.Visible = true;
             dialog.QueueFree();
         };
@@ -605,6 +611,8 @@ public partial class MapGenView : VBoxContainer
         _pickDraft.Text = path == null ? "Use painted draft…" : Path.GetFileName(path);
         _clearDraft.Visible = path != null;
         _size.Visible = path == null;
+        if (path != null) _seededTerrain.ButtonPressed = false;
+        _seededTerrain.Disabled = path != null;
         ApplyFilter(_filter.Text);
     }
 
@@ -881,6 +889,8 @@ public partial class MapGenView : VBoxContainer
             args.AddRange(new[] { "--painted-draft", _draftFile });
         else
             args.AddRange(new[] { "--width", size[0], "--height", size[1] });
+        if (_seededTerrain.ButtonPressed)
+            args.Add("--seeded-world");
         if (CurrentTable != "guo" && CurrentTable != FileChoice)
         {
             args.AddRange(new[] { "--brushes", CurrentTable });
@@ -1417,6 +1427,7 @@ public partial class MapGenView : VBoxContainer
         _progress.Indeterminate = busy;
         _preset.Disabled = busy;
         _pickDraft.Disabled = _pickWorld.Disabled = _clearDraft.Disabled = busy;
+        _seededTerrain.Disabled = busy || _draftFile != null || _worldFile != null;
         _export.Disabled = busy || _lastRun == null || _lastWorld != null;
         _savePreset.Disabled = busy || _lastRun == null;
         _openWorld.Disabled = busy || _lastWorld == null || OpenInWorld == null;

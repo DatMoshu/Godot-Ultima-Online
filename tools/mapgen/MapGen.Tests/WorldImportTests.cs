@@ -229,7 +229,9 @@ public class WorldImportTests : IDisposable
             Assert.False(steps.First(s => s.Pass.Name == n).Enabled, n);
         foreach (var n in new[] { "Slope Derive", "Land ID Resolve", "Auto Coast", "Dig Shore", "Land Transitions", "Slope Re-derive", "Map Validator" })
             Assert.True(steps.First(s => s.Pass.Name == n).Enabled, n);
-        Assert.Equal(7, skipped.Count);
+        foreach (var roadlessPass in new[] { "Road Graph", "Town Roads", "Mountain Path", "Town Sites", "POI Stamps", "Town Stamps" })
+            Assert.Contains(skipped, item => item.Pass == roadlessPass);
+        Assert.Equal(13, skipped.Count);
         PipelineRunner.Validate(steps);
 
         // With slope, roads and places in the world, the passes that would invent them also give way.
