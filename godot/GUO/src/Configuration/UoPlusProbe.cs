@@ -37,7 +37,8 @@ public partial class UoPlusProbe : Node
                 ProfileJsonContext.DefaultToUse.Profile);
             Check(freshCopy.WaterStyle == "lighting" && WaterRender.RipplesEnabled(freshCopy)
                 && UoPlusOptions.Density(freshCopy, UoPlusFeature.WaterRipples) == 65
-                && System.Math.Abs(WaterRender.ShallowStrength(freshCopy) - 0.20f) < 0.001f,
+                && WaterRender.ShallowStrength(freshCopy) == 0f
+                && UoPlusOptions.Density(freshCopy, UoPlusFeature.ShallowShores) == 20,
                 "fresh character harbor style and disturbances survive reload");
             Check(freshCopy.WaterTuneSpeed == 60 && freshCopy.WaterTuneWave == 60
                 && freshCopy.WaterTuneFoam == 25 && freshCopy.WaterTuneGlint == 15,

@@ -21,6 +21,7 @@ public partial class WaterProbe : Node
     internal static bool Run()
     {
         string savedOverride = WaterRender.Override;
+        int? savedShallowOverride = WaterRender.ShallowOverride;
         try
         {
             WaterRender.Override = null;
@@ -46,6 +47,18 @@ public partial class WaterProbe : Node
             Require(WaterRender.UpstreamWobble(restored), "Classic keeps upstream's Animated water effect");
             restored.WaterStyle = "uo";
             Require(!WaterRender.UpstreamWobble(restored), "a water style replaces upstream's Animated water effect");
+
+            UoPlusOptions.Set(restored, UoPlusFeature.ShallowShores, true, 37);
+            restored.WaterStyle = "lighting";
+            WaterRender.ShallowOverride = null;
+            Require(WaterRender.ShallowStrength(restored) == 0f, "Lighting uses only look-map depth and caustics");
+            WaterRender.ShallowOverride = 75;
+            Require(WaterRender.ShallowStrength(restored) == 0f, "Lighting also ignores session shallow strength");
+            WaterRender.ShallowOverride = null;
+            restored.WaterStyle = "uo";
+            Require(Math.Abs(WaterRender.ShallowStrength(restored) - 0.37f) < 1e-6f, "Realtime still uses saved shallow strength");
+            Require(UoPlusOptions.Enabled(restored, UoPlusFeature.ShallowShores)
+                && UoPlusOptions.Density(restored, UoPlusFeature.ShallowShores) == 37, "style selection preserves saved shallows");
 
             (string[] ids, string[] names) = WaterRender.ChoiceLists();
             Require(ids.Length == names.Length && ids.Length >= 2 && ids[0] == WaterRender.Classic, "Classic must be the first choice");
@@ -92,7 +105,7 @@ public partial class WaterProbe : Node
 
             int packs = PackStyles();
 
-            GD.Print($"[water] PASS: Classic default and persistence, unknown styles Classic, --water-style override, upstream effect replaced, choices, mode byte, ripples spread, follow and calm, boat wakes follow speed, unknown shore cells, chunk-set rebuild, map-edge sea, {packs} Store pack styles installed, mounted and bound");
+            GD.Print($"[water] PASS: Classic default and persistence, unknown styles Classic, --water-style override, upstream effect replaced, choices, style-specific shallows, mode byte, ripples spread, follow and calm, boat wakes follow speed, unknown shore cells, chunk-set rebuild, map-edge sea, {packs} Store pack styles installed, mounted and bound");
             return true;
         }
         catch (Exception ex)
@@ -103,6 +116,7 @@ public partial class WaterProbe : Node
         finally
         {
             WaterRender.Override = savedOverride;
+            WaterRender.ShallowOverride = savedShallowOverride;
             WaterRender.ProbePackStyles = null;
         }
     }

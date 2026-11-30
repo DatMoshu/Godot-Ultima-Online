@@ -13,6 +13,7 @@ using GUO.Configuration;
 using GUO.Game.Managers;
 using GUO.Host;
 using GUO.Game.UI.Controls;
+using ClassicButton = GUO.Game.UI.Controls.Button;
 using GUO.Renderer.Lights;
 using GUO.Renderer.SpeedMode;
 using GUO.Renderer.Water;
@@ -315,10 +316,15 @@ public partial class GuoOptionsFlowProbe : Node
             if (choices.Ids.Length > 1)
             {
                 var wp = Panel(world, p, GuoSection.World);
-                F<Combobox>(wp, "_water").SelectedIndex = 1;
+                wp.OnButtonClick(6);
+                var waterPanel = UIManager.GetGump<WaterQuickGump>();
+                Check(waterPanel != null, "World panel opens live Water settings");
+                if (waterPanel == null) return;
+                F<Combobox>(waterPanel, "_style").SelectedIndex = 1;
+                waterPanel.Dispose();
                 Check(wp.ApplyChanges(save: false), "world panel applies");
                 string water = p.WaterStyle;
-                Check(WaterRender.PlayerChoiceIndex(p) == 1, "world panel set water index 1, got style " + water);
+                Check(WaterRender.PlayerChoiceIndex(p) == 1, "Water panel set water index 1, got style " + water);
                 Invoke(options, "Apply");
                 Check(p.WaterStyle == water && WaterRender.PlayerChoiceIndex(p) == 1, $"water survives Options Apply ({water} -> {p.WaterStyle})");
                 wp.Dispose();
@@ -400,15 +406,18 @@ public partial class GuoOptionsFlowProbe : Node
         const string Speed = "Lighting speed mode (GPU per-pixel lights)", Real = "Classic realtime lights (CPU)", Fog = "Fog banks", WFog = "Weather fog";
         var l = Panel(world, p, GuoSection.Lighting);
         Check(!Has(l, Real) && Has(l, Speed) && !Has(l, Fog) && !Has(l, WFog), "Lighting: speed only (realtime retired), no fog");
-        Check(F<Combobox>(l, "_water") == null && F<Checkbox>(l, "_overview") == null, "Lighting: no water/overview");
+        Check(F<ClassicButton>(l, "_waterSettings") == null && F<Checkbox>(l, "_overview") == null, "Lighting: no water/overview");
         Check(F<HSliderBar>(l, "_speedNightFloor") != null && F<HSliderBar>(l, "_cap") == null, "Lighting: night floor, no ambient cap");
         var w = Panel(world, p, GuoSection.Weather);
         Check(Has(w, Fog) && Has(w, WFog) && !Has(w, Speed) && !Has(w, Real), "Weather: fog, no speed/realtime");
-        Check(F<Combobox>(w, "_water") == null && F<Combobox>(w, "_speedLampShadows") == null, "Weather: no water/lamp shadows");
+        Check(F<ClassicButton>(w, "_waterSettings") == null && F<Combobox>(w, "_speedLampShadows") == null, "Weather: no water/lamp shadows");
         var o = Panel(world, p, GuoSection.World);
-        Check(F<Combobox>(o, "_water") != null && F<Checkbox>(o, "_overview") != null && !Has(o, Fog) && !Has(o, Speed) && !Has(o, Real), "World: water+overview only");
+        Check(F<ClassicButton>(o, "_waterSettings") != null && F<Checkbox>(o, "_overview") != null && !Has(o, Fog) && !Has(o, Speed) && !Has(o, Real), "World: water+overview only");
+        Check(F<Label>(o, "_waterStyle")?.Text == "Water style: Classic tiles"
+            && !Has(o, "Water ripples and wakes") && !Has(o, "Shallow shores and caustics"),
+            "World: read-only style and no duplicate water controls");
         var a = Panel(world, p, GuoSection.All);
-        Check(Has(a, Speed) && !Has(a, Real) && Has(a, Fog) && Has(a, WFog) && F<Combobox>(a, "_water") != null && F<Checkbox>(a, "_overview") != null, "All: everything");
+        Check(Has(a, Speed) && !Has(a, Real) && Has(a, Fog) && Has(a, WFog) && F<ClassicButton>(a, "_waterSettings") != null && F<Checkbox>(a, "_overview") != null, "All: everything");
         l.Dispose(); w.Dispose(); o.Dispose(); a.Dispose();
     }
 
@@ -699,7 +708,7 @@ public partial class GuoOptionsFlowProbe : Node
             Check(WaterRender.PlayerChoiceLists(p).Ids.Contains("uo"), "locked choice list contains the shard default");
             if (box2 == null) return;
             box2.IsChecked = false;
-            Check(!F<Combobox>(again, "_water").IsEnabled, "toggling consent off disables the style combo until reopen");
+            Check(!F<ClassicButton>(again, "_waterSettings").IsEnabled, "staged consent disables Water settings until Apply");
             Check(again.ApplyChanges(save: false), "apply revoke");
             Check(p.ShardWaterConsent == "" && !WaterRender.ShardAccepted(p), "revoke clears consent");
             Check(p.WaterStyle == personal, "personal WaterStyle still untouched after revoke");

@@ -100,10 +100,9 @@ internal static class GuoOptions
             p.ExperimentalWorldOverview = false;
             p.WorldOverviewStyle = 0;
             p.TouchUi = null;
-            p.WaterStyle = WaterRender.Classic;
-            p.ShardWaterStyle = "";
         }
-        var mask = FeaturesOf(section);
+        // Water tuning has its own live reset in the Water panel.
+        var mask = FeaturesOf(section) & ~WorldFeatures;
         foreach (var f in UoPlusOptions.Features)
         {
             if ((f.Id & mask) == 0) continue;

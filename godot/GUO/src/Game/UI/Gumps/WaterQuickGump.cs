@@ -2,7 +2,7 @@
 // GUO-owned (owner request 2026-11-21): one small window with every water
 // setting, applied live while you look at the sea. Open it with the "-water"
 // chat command or the "Water..." button on the Options GUO page. Writes the
-// same profile fields Options and the GUO World panel write; nothing else.
+// player's profile, with a temporary storm preview.
 using System;
 using GUO.Configuration;
 using GUO.Game.Managers;
@@ -13,19 +13,26 @@ namespace GUO.Game.UI.Gumps;
 
 internal sealed class WaterQuickGump : Gump
 {
-    private const int W = 360;
+    private const int W = 405;
     private readonly Profile _profile;
     private readonly Combobox _style;
     private readonly string[] _ids;
     private readonly Checkbox _ripples, _shallow;
-    private readonly HSliderBar _shallowStrength, _speed, _wave, _foam, _glint, _depth, _shore, _caustics, _stormPreview;
+    private readonly HSliderBar _ripplesDensity, _wind, _speed, _wave, _foam, _glint;
+    private readonly (Label Caption, HSliderBar Slider) _shallowStrength, _depth, _shore, _caustics, _stormPreview;
     private readonly Label _note;
 
     internal static void Toggle(World world)
     {
         var open = UIManager.GetGump<WaterQuickGump>();
         if (open != null) { open.Dispose(); return; }
-        UIManager.Add(new WaterQuickGump(world));
+        Open(world);
+    }
+
+    internal static void Open(World world)
+    {
+        if (UIManager.GetGump<WaterQuickGump>() == null)
+            UIManager.Add(new WaterQuickGump(world));
     }
 
     private WaterQuickGump(World world) : base(world, 0, 0)
@@ -36,13 +43,12 @@ internal sealed class WaterQuickGump : Gump
         AcceptMouseInput = true;
         WantUpdateSize = false;
         Width = W;
-        Height = 532;
+        Height = 490;
         X = Math.Max(0, Client.Game.ClientBounds.Width - W - 20);
         Y = 60;
 
-        Add(new AlphaBlendControl(0.92f) { Width = W, Height = Height });
+        Add(new ResizePic(0x2436) { Width = W, Height = Height });
         Add(new Label("Water", true, 0x0035, font: 1) { X = 14, Y = 10 });
-        Add(new Label("Changes apply as you make them.", true, 0x0386, W - 28, font: 1) { X = 70, Y = 12 });
 
         int y = 40;
         Add(new Label("Style", true, 0xFFFF, font: 1) { X = 14, Y = y + 2 });
@@ -58,87 +64,136 @@ internal sealed class WaterQuickGump : Gump
         Add(_style);
         y += 34;
 
+        Heading("Surface", ref y);
+        _speed = Slider("Wave speed", ref y, 300, _profile.WaterTuneSpeed, v => _profile.WaterTuneSpeed = v).Slider;
+        _wave = Slider("Wave height", ref y, 300, _profile.WaterTuneWave, v => _profile.WaterTuneWave = v).Slider;
+        _glint = Slider("Sun glints", ref y, 300, _profile.WaterTuneGlint, v => _profile.WaterTuneGlint = v).Slider;
+        _wind = Slider("Wind", ref y, 100, (int)MathF.Round(_profile.WindStrength * 100),
+            v => _profile.WindStrength = v / 100f).Slider;
         _ripples = new Checkbox(0xD2, 0xD3, "Ripples and wakes", 1, 0xFFFF)
             { X = 14, Y = y, IsChecked = UoPlusOptions.Enabled(_profile, UoPlusFeature.WaterRipples) };
         _ripples.ValueChanged += (_, _) => SetFeature(UoPlusFeature.WaterRipples, _ripples.IsChecked);
         Add(_ripples);
-        y += 28;
+        y += 22;
+        _ripplesDensity = Slider("Ripple density", ref y, 100, UoPlusOptions.Density(_profile, UoPlusFeature.WaterRipples),
+            v => UoPlusOptions.Set(_profile, UoPlusFeature.WaterRipples, _ripples.IsChecked, v)).Slider;
 
-        _shallow = new Checkbox(0xD2, 0xD3, "Shallow shores and caustics", 1, 0xFFFF)
-            { X = 14, Y = y, IsChecked = UoPlusOptions.Enabled(_profile, UoPlusFeature.ShallowShores) };
+        Heading("Shore", ref y);
+        _foam = Slider("Surf and foam", ref y, 300, _profile.WaterTuneFoam, v => _profile.WaterTuneFoam = v).Slider;
+        _shore = Slider("Shore waves", ref y, 300, _profile.WaterTuneShore, v => _profile.WaterTuneShore = v);
+
+        Heading("Depth and sea floor", ref y);
+        string mapText = WaterRender.StageWater switch
+        {
+            "shader" => "This map has a sea floor (set by the map)",
+            "art" => "This map draws its own water art",
+            _ => "Stock map: depth follows the distance from land",
+        };
+        Add(new Label(mapText, true, 0xFFFF, font: 1) { X = 14, Y = y });
+        y += 22;
+        int depthY = y;
+        _depth = Slider("Depth colour", ref y, 250, _profile.WaterTuneDepth, v => _profile.WaterTuneDepth = v);
+        _caustics = Slider("Caustics", ref y, 300, _profile.WaterTuneCaustics, v => _profile.WaterTuneCaustics = v);
+        _shallow = new Checkbox(0xD2, 0xD3, "Shallow shores", 1, 0xFFFF)
+            { X = 14, Y = depthY, IsChecked = UoPlusOptions.Enabled(_profile, UoPlusFeature.ShallowShores) };
         _shallow.ValueChanged += (_, _) => SetFeature(UoPlusFeature.ShallowShores, _shallow.IsChecked);
         Add(_shallow);
-        y += 26;
-        _shallowStrength = Slider("Shore strength", ref y, 0, 100, UoPlusOptions.Density(_profile, UoPlusFeature.ShallowShores),
+        depthY += 22;
+        _shallowStrength = Slider("Shore strength", ref depthY, 100, UoPlusOptions.Density(_profile, UoPlusFeature.ShallowShores),
             v => UoPlusOptions.Set(_profile, UoPlusFeature.ShallowShores, _shallow.IsChecked, v));
-        y += 6;
 
-        Add(new Label("Tuning (percent of the style's own look)", true, 0x0386, W - 28, font: 1) { X = 14, Y = y });
-        y += 24;
-        _speed = Slider("Wave speed", ref y, 0, 300, _profile.WaterTuneSpeed, v => _profile.WaterTuneSpeed = v);
-        _wave = Slider("Wave height", ref y, 0, 300, _profile.WaterTuneWave, v => _profile.WaterTuneWave = v);
-        _foam = Slider("Surf and foam", ref y, 0, 300, _profile.WaterTuneFoam, v => _profile.WaterTuneFoam = v);
-        _glint = Slider("Sun glints", ref y, 0, 300, _profile.WaterTuneGlint, v => _profile.WaterTuneGlint = v);
-        y += 6;
+        _stormPreview = Slider("Storm (preview)", ref y, 100, 0,
+            v => WaterRender.StormPreview = v > 0 ? v / 100f : null);
 
-        Add(new Label("Sea look (Lighting style only)", true, 0x0386, W - 28, font: 1) { X = 14, Y = y });
-        y += 24;
-        _depth = Slider("Depth colour", ref y, 0, 250, _profile.WaterTuneDepth, v => _profile.WaterTuneDepth = v);
-        _shore = Slider("Shore waves", ref y, 0, 300, _profile.WaterTuneShore, v => _profile.WaterTuneShore = v);
-        _caustics = Slider("Caustics", ref y, 0, 300, _profile.WaterTuneCaustics, v => _profile.WaterTuneCaustics = v);
-        // A preview only: the real value follows the shard's rain and storms. Closing the panel hands it back.
-        _stormPreview = Slider("Storm (preview)", ref y, 0, 100, 0, v => WaterRender.StormPreview = v > 0 ? v / 100f : null);
-
-        _note = new Label("", true, 0x0021, W - 28, font: 1) { X = 14, Y = y + 2 };
+        _note = new Label("", true, 0xFFFF, W - 28, font: 1) { X = 14, Y = y };
         Add(_note);
 
-        var reset = new NiceButton(14, Height - 34, 150, 24, ButtonAction.Activate, "Reset tuning") { ButtonParameter = 1 };
-        reset.MouseUp += (_, _) =>
-        {
-            _speed.Value = _wave.Value = _foam.Value = _glint.Value = 100;
-            _depth.Value = _shore.Value = _caustics.Value = 100;
-            _stormPreview.Value = 0;
-        };
-        Add(reset);
-        var close = new NiceButton(W - 114, Height - 34, 100, 24, ButtonAction.Activate, "Close") { ButtonParameter = 2 };
-        close.MouseUp += (_, _) => Dispose();
+        Add(Plate(1, 14, Height - 36, "Reset tuning"));
+        var close = Plate(2, 0, Height - 36, "Close");
+        close.X = W - close.Width - 14;
         Add(close);
 
         Refresh();
     }
 
-    private HSliderBar Slider(string text, ref int y, int min, int max, int value, Action<int> write)
+    private void Heading(string text, ref int y)
     {
-        Add(new Label(text, true, 0xFFFF, font: 1) { X = 30, Y = y });
-        var s = new HSliderBar(150, y + 2, W - 210, min, max, Math.Clamp(value, min, max),
-            HSliderBarStyle.MetalWidgetRecessedBar, true, 1, 0xFFFF);
-        s.ValueChanged += (_, _) => write(s.Value);
-        Add(s);
-        y += 26;
-        return s;
+        Add(new Label(text, true, 0x0035, font: 1) { X = 14, Y = y });
+        y += 21;
+    }
+
+    private (Label Caption, HSliderBar Slider) Slider(string text, ref int y, int max, int value, Action<int> write)
+    {
+        var caption = new Label("", true, 0xFFFF, font: 1) { X = 26, Y = y };
+        var slider = new HSliderBar(175, y + 2, 167, 0, max, Math.Clamp(value, 0, max),
+            HSliderBarStyle.MetalWidgetRecessedBar);
+        void UpdateCaption() => caption.Text = $"{text} {slider.Value}%";
+        UpdateCaption();
+        slider.ValueChanged += (_, _) =>
+        {
+            write(slider.Value);
+            UpdateCaption();
+        };
+        Add(caption);
+        Add(slider);
+        y += 24;
+        return (caption, slider);
     }
 
     private void SetFeature(UoPlusFeature id, bool on)
     {
-        int density = id == UoPlusFeature.ShallowShores && _shallowStrength != null
-            ? _shallowStrength.Value : UoPlusOptions.Density(_profile, id);
-        UoPlusOptions.Set(_profile, id, on, density);
+        UoPlusOptions.Set(_profile, id, on, UoPlusOptions.Density(_profile, id));
         Refresh();
     }
 
-    // Everything but Style needs a styled (non-Classic) water; say so instead of hiding it.
+    private void ResetTuning()
+    {
+        bool lighting = WaterRender.EnvironmentEnabled(_profile);
+        Profile defaults = lighting ? Profile.CreatePlayerDefaults() : new Profile();
+        _speed.Value = defaults.WaterTuneSpeed;
+        _wave.Value = defaults.WaterTuneWave;
+        _foam.Value = defaults.WaterTuneFoam;
+        _glint.Value = defaults.WaterTuneGlint;
+        _depth.Slider.Value = defaults.WaterTuneDepth;
+        _shore.Slider.Value = defaults.WaterTuneShore;
+        _caustics.Slider.Value = defaults.WaterTuneCaustics;
+        _ripplesDensity.Value = lighting ? UoPlusOptions.Density(defaults, UoPlusFeature.WaterRipples) : 100;
+        _shallowStrength.Slider.Value = lighting ? UoPlusOptions.Density(defaults, UoPlusFeature.ShallowShores) : 100;
+        _wind.Value = lighting ? (int)MathF.Round(defaults.WindStrength * 100) : 100;
+        _profile.WindStrength = _wind.Value / 100f;
+        _stormPreview.Slider.Value = 0;
+        _note.Text = lighting ? "Lighting player defaults restored." : "Style tuning reset to 100%.";
+    }
+
     private void Refresh()
     {
         bool styled = WaterRender.IsStyled(_profile);
-        _ripples.IsEnabled = _shallow.IsEnabled = styled;
-        foreach (var s in new[] { _shallowStrength, _speed, _wave, _foam, _glint }) if (s != null) s.IsEnabled = styled;
-        bool lighting = styled && string.Equals(WaterRender.Resolve(_profile)?.Id, "lighting", StringComparison.OrdinalIgnoreCase);
-        foreach (var s in new[] { _depth, _shore, _caustics, _stormPreview }) if (s != null) s.IsEnabled = lighting;
-        if (_shallowStrength != null) _shallowStrength.IsEnabled = styled && _shallow.IsChecked;
-        _note.Text = styled ? "" : "Pick a style other than Classic tiles to use the rest.";
+        bool lighting = WaterRender.EnvironmentEnabled(_profile);
+        _ripples.IsEnabled = _speed.IsEnabled = _wave.IsEnabled = _foam.IsEnabled = _glint.IsEnabled = styled;
+        _wind.IsEnabled = lighting;
+        _ripplesDensity.IsEnabled = styled && _ripples.IsChecked;
+
+        _shallow.IsVisible = _shallowStrength.Caption.IsVisible = _shallowStrength.Slider.IsVisible = styled && !lighting;
+        _shallowStrength.Slider.IsEnabled = _shallow.IsChecked;
+        _depth.Caption.IsVisible = _depth.Slider.IsVisible = lighting;
+        _caustics.Caption.IsVisible = _caustics.Slider.IsVisible = lighting;
+        _shore.Caption.IsVisible = _shore.Slider.IsVisible = lighting;
+        _stormPreview.Caption.IsVisible = _stormPreview.Slider.IsVisible = lighting;
+        if (!lighting) _stormPreview.Slider.Value = 0;
+        _note.Text = styled ? "" : "Choose a water style to enable tuning.";
     }
 
-    public override void OnButtonClick(int buttonID) { }
+    internal static Button Plate(int id, int x, int y, string caption) =>
+        new(id, 0x098D, 0x098D, caption: caption, font: 1, normalHue: 0, hoverHue: 0x0036)
+        {
+            X = x, Y = y, FontCenter = true, ContainsByBounds = true, ButtonAction = ButtonAction.Activate,
+        };
+
+    public override void OnButtonClick(int buttonID)
+    {
+        if (buttonID == 1) ResetTuning();
+        if (buttonID == 2) Dispose();
+    }
 
     public override void Dispose()
     {
