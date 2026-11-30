@@ -25,6 +25,85 @@ GUO = HERE / "profiles" / "guo-dev.profile.json"
 VPS = HERE / "profiles" / "guo-vps.profile.json"
 FULL = HERE / "tests" / "fixtures" / "full.profile.json"
 GOLDEN = HERE / "tests" / "golden"
+BASH_TIMEOUT = 30
+# The backup fixture starts several utilities in sequence.
+BACKUP_BASH_TIMEOUT = 90
+
+
+def _windows_bash() -> str | None:
+    # Windows ships a bash.exe that starts WSL. Use a native MSYS executable
+    # with its runtime beside it, including when only Git's cmd/ is on PATH.
+    directories = [Path(entry.strip('"')) for entry in os.get_exec_path()]
+    git = shutil.which("git")
+    if git:
+        directories.append(Path(git).parent)
+    for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        if root := os.environ.get(key):
+            install = Path(root) / "Programs" if key == "LOCALAPPDATA" else Path(root)
+            directories.append(install / "Git" / "cmd")
+    for directory in directories:
+        if not directory.is_absolute():
+            continue
+        for native in (directory, directory.parent / "usr" / "bin"):
+            bash = native / "bash.exe"
+            if (native / "msys-2.0.dll").is_file() and bash.is_file():
+                return str(bash)
+    return None
+
+
+@pytest.fixture(scope="module")
+def bash_path():
+    if sys.platform == "win32":
+        return _windows_bash()
+    bash = shutil.which("bash")
+    return os.path.abspath(bash) if bash else None
+
+
+def _run_bash(bash, *args, cwd=None, timeout=BASH_TIMEOUT):
+    if bash is None:
+        reason = (
+            "Install Git for Windows or put native MSYS Bash on PATH"
+            if sys.platform == "win32" else "Install Bash and put it on PATH"
+        )
+        pytest.skip(reason)
+    env = os.environ.copy()
+    env.pop("BASH_ENV", None)
+    options = {}
+    if sys.platform == "win32":
+        env["PATH"] = str(Path(bash).parent) + os.pathsep + env.get("PATH", "")
+        options["creationflags"] = subprocess.CREATE_NO_WINDOW
+    # The guard owns the whole tree, including commands started by the backup
+    # and patch fixtures. Give it time to report and reap after its deadline.
+    guard = REPO / "tools" / "guo" / "build_guard.py"
+    command = [sys.executable, str(guard), "--timeout", str(timeout), "--",
+               bash, "--noprofile", "--norc", *args]
+    try:
+        result = subprocess.run(command, cwd=cwd, env=env, capture_output=True,
+                                text=True, timeout=timeout + 15, **options)
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"Bash process guard did not exit for {bash} {args!r}")
+    if result.returncode == 124:
+        pytest.fail(f"Bash exceeded {timeout} s: {bash} {args!r}\n{result.stdout}{result.stderr}")
+    return result
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Bash resolution")
+def test_windows_bash_skips_wsl_launcher(tmp_path, monkeypatch):
+    system = tmp_path / "Windows" / "System32"
+    system.mkdir(parents=True)
+    (system / "bash.exe").touch()
+    git = tmp_path / "Git" / "cmd"
+    git.mkdir(parents=True)
+    native = git.parent / "usr" / "bin"
+    native.mkdir(parents=True)
+    (native / "bash.exe").touch()
+    for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, (system, git))))
+    assert Path(shutil.which("bash")) == system / "bash.exe"
+    assert _windows_bash() is None
+    (native / "msys-2.0.dll").touch()
+    assert _windows_bash() == str(native / "bash.exe")
 
 
 def good() -> dict:
@@ -236,18 +315,16 @@ def test_plan_matches_golden(name, verb, profile):
 
 
 @pytest.mark.parametrize("name,verb,profile", CASES)
-def test_plan_is_valid_bash_and_clean(name, verb, profile, tmp_path):
+def test_plan_is_valid_bash_and_clean(name, verb, profile, tmp_path, bash_path):
     got = text(verb, profile)
     assert "\r" not in got
     for needle in ["C:\\", "C:/", "/Users/", "ssh ", "sudo "]:
         assert needle not in got, needle
     assert not re.search(r"(?i)MUO_ADMIN_PASSWORD=\S", got)
-    bash = shutil.which("bash")
-    if bash:
-        f = tmp_path / "s.sh"
-        f.write_bytes(got.encode("utf-8"))
-        r = subprocess.run([bash, "-n", str(f)], capture_output=True, text=True)
-        assert r.returncode == 0, r.stderr
+    f = tmp_path / "s.sh"
+    f.write_bytes(got.encode("utf-8"))
+    r = _run_bash(bash_path, "-n", f.name, cwd=tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_plan_runs_nothing_and_prints_nothing_but_the_script(capsys, monkeypatch):
@@ -424,16 +501,15 @@ def test_m2_plan_matches_golden(name, fn, profile):
 
 
 @pytest.mark.parametrize("name,fn,profile", M2_CASES)
-def test_m2_plan_is_valid_bash_and_clean(name, fn, profile, tmp_path):
+def test_m2_plan_is_valid_bash_and_clean(name, fn, profile, tmp_path, bash_path):
     got = fn(sp.load(profile))
     assert "\r" not in got and not re.search(r"(?i)PASSWORD=\S", got)
     for needle in ["C:\\", "C:/", "/Users/", "ssh ", "sudo "]:
         assert needle not in got, needle
-    bash = shutil.which("bash")
-    if bash:
-        f = tmp_path / "s.sh"
-        f.write_bytes(got.encode("utf-8"))
-        assert subprocess.run([bash, "-n", str(f)], capture_output=True, text=True).returncode == 0
+    f = tmp_path / "s.sh"
+    f.write_bytes(got.encode("utf-8"))
+    r = _run_bash(bash_path, "-n", f.name, cwd=tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_m2_cli_verbs(capsys):
@@ -511,29 +587,29 @@ def _sandbox_helper(tmp_path: Path, keep: int):
     # translated incorrectly by Git Bash and silently select the real tar.
     text = text.replace("set -euo pipefail\n", 'set -euo pipefail\nexport PATH="$(cd -- "$(dirname -- "$0")/bin" && pwd):$PATH"\n', 1)
     helper.write_bytes(text.encode("utf-8"))
-    return helper, tmp_path / "bk", dict(os.environ)
+    return helper, tmp_path / "bk"
 
 
-@pytest.mark.skipif(not shutil.which("bash"), reason="needs bash")
-def test_backup_prunes_to_keep_and_spares_named_snapshots(tmp_path):
-    helper, bk, env = _sandbox_helper(tmp_path, keep=3)
+def test_backup_prunes_to_keep_and_spares_named_snapshots(tmp_path, bash_path):
+    helper, bk = _sandbox_helper(tmp_path, keep=3)
     for stamp in ["20260101_010101", "20260102_010101", "20260103_010101", "20260104_010101", "20260105_010101"]:
         (bk / f"{stamp}.tar.zst").write_text("old")
     (bk / "seed.tar.zst").write_text("seed")
-    r = subprocess.run([shutil.which("bash"), helper.as_posix(), "20260106_010101"], capture_output=True, text=True, env=env)
+    r = _run_bash(bash_path, helper.name, "20260106_010101", cwd=tmp_path, timeout=BACKUP_BASH_TIMEOUT)
     assert r.returncode == 0, r.stderr
     left = sorted(f.name for f in bk.iterdir())
     assert left == ["20260104_010101.tar.zst", "20260105_010101.tar.zst", "20260106_010101.tar.zst", "seed.tar.zst"]
 
 
-@pytest.mark.skipif(not shutil.which("bash"), reason="needs bash")
-def test_backup_with_nothing_to_prune_and_a_name_clash(tmp_path):
-    helper, bk, env = _sandbox_helper(tmp_path, keep=14)
-    assert subprocess.run([shutil.which("bash"), helper.as_posix(), "seed"], capture_output=True, text=True, env=env).returncode == 0
+def test_backup_with_nothing_to_prune_and_a_name_clash(tmp_path, bash_path):
+    helper, bk = _sandbox_helper(tmp_path, keep=14)
+    result = _run_bash(bash_path, helper.name, "seed", cwd=tmp_path, timeout=BACKUP_BASH_TIMEOUT)
+    assert result.returncode == 0, result.stdout + result.stderr
     assert [f.name for f in bk.iterdir()] == ["seed.tar.zst"]
-    again = subprocess.run([shutil.which("bash"), helper.as_posix(), "seed"], capture_output=True, text=True, env=env)
+    again = _run_bash(bash_path, helper.name, "seed", cwd=tmp_path, timeout=BACKUP_BASH_TIMEOUT)
     assert again.returncode == 1 and "already exists" in again.stderr
-    assert subprocess.run([shutil.which("bash"), helper.as_posix(), "../x"], capture_output=True, text=True, env=env).returncode == 1
+    bad = _run_bash(bash_path, helper.name, "../x", cwd=tmp_path, timeout=BACKUP_BASH_TIMEOUT)
+    assert bad.returncode == 1
 
 
 # --- secrets: a fake ssh, no real host
@@ -631,11 +707,11 @@ def test_secrets_refuses_a_pipe(monkeypatch, capsys):
 # ------------------------------------------------------------ SF3: a patch that does not apply is fatal
 
 
-def _patch_run(tmp_path, original: str, patch_from: str, patch_to: str):
+def _patch_run(tmp_path, bash, original: str, patch_from: str, patch_to: str):
     """Make a checkout holding `original`, a patch turning `patch_from` into `patch_to`, and run the deploy's patch step on it."""
-    bash, git = shutil.which("bash"), shutil.which("git")
-    if not bash or not git:
-        pytest.skip("no bash or git")
+    git = shutil.which("git")
+    if not git:
+        pytest.skip("Install Git and put it on PATH")
     gitc = [git, "-c", "user.name=t", "-c", "user.email=test", "-c", "core.autocrlf=false"]
     src = tmp_path / "src"
     src.mkdir()
@@ -660,26 +736,26 @@ def _patch_run(tmp_path, original: str, patch_from: str, patch_to: str):
         "",
     ])
     (tmp_path / "s.sh").write_bytes(script.encode())
-    r = subprocess.run([bash, "s.sh"], cwd=tmp_path, capture_output=True, text=True)
+    r = _run_bash(bash, "s.sh", cwd=tmp_path)
     return r, f.read_bytes().decode()
 
 
-def test_patch_that_applies_is_applied(tmp_path):
-    r, after = _patch_run(tmp_path, "one\ntwo\n", "one\ntwo\n", "one\nTWO\n")
+def test_patch_that_applies_is_applied(tmp_path, bash_path):
+    r, after = _patch_run(tmp_path, bash_path, "one\ntwo\n", "one\ntwo\n", "one\nTWO\n")
     assert r.returncode == 0, r.stderr
     assert after == "one\nTWO\n" and "reached-the-build" in r.stdout
 
 
-def test_patch_already_applied_is_skipped(tmp_path):
-    r, after = _patch_run(tmp_path, "one\nTWO\n", "one\ntwo\n", "one\nTWO\n")
+def test_patch_already_applied_is_skipped(tmp_path, bash_path):
+    r, after = _patch_run(tmp_path, bash_path, "one\nTWO\n", "one\ntwo\n", "one\nTWO\n")
     assert r.returncode == 0, r.stderr
     assert "0001-x.patch already applied, skipping" in r.stdout
     assert after == "one\nTWO\n" and "reached-the-build" in r.stdout
 
 
-def test_patch_that_does_not_apply_stops_the_plan(tmp_path):
+def test_patch_that_does_not_apply_stops_the_plan(tmp_path, bash_path):
     # neither forward nor reverse applies: before SF3 this was reported "already applied" and the build went on
-    r, after = _patch_run(tmp_path, "one\nsomething else\n", "one\ntwo\n", "one\nTWO\n")
+    r, after = _patch_run(tmp_path, bash_path, "one\nsomething else\n", "one\ntwo\n", "one\nTWO\n")
     assert r.returncode != 0
     assert "already applied" not in r.stdout and "reached-the-build" not in r.stdout
     assert "0001-x.patch does not apply to the checkout at deadbeef; stopping" in r.stderr
