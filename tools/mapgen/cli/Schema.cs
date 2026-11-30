@@ -131,6 +131,7 @@ public static class SchemaCommand
             var display = prop.GetCustomAttribute<TunableDisplayAttribute>();
             var range = prop.GetCustomAttribute<TunableRangeAttribute>();
             var tileSet = prop.GetCustomAttribute<TunableTileSetAttribute>();
+            var reference = prop.GetCustomAttribute<TunableRefAttribute>();
             var t = prop.PropertyType;
             string type = TypeName(t);
             var entry = new Dictionary<string, object?>
@@ -145,6 +146,7 @@ public static class SchemaCommand
             };
             if (range is not null) { entry["min"] = range.Min; entry["max"] = range.Max; }
             if (tileSet is not null) entry["tile_set"] = tileSet.Category;
+            if (reference is not null) entry["ref"] = reference.Kind;
             if (t.IsEnum) entry["options"] = Enum.GetNames(t);
             list.Add(entry);
         }

@@ -75,6 +75,26 @@ public partial class EditorSmoke
                 MapGenCheck("tab_table_picker", view.TableChoices.Contains("guo") && core && bi >= 0 && coreArgs[bi + 1] == "guo-core",
                     $"{string.Join(",", view.TableChoices)}; {string.Join(' ', coreArgs)}");
                 view.SelectTable("guo");
+
+                // Settings that name a tile are asset fields; a changed one sends the same --set as a typed number.
+                AssetField cobble = view.FindChildren("*", "", true, false).OfType<AssetField>()
+                    .FirstOrDefault(f => f.TooltipText.Contains(".CobbleTileId"));
+                bool atlasPath = view.FindChildren("*", "", true, false).OfType<PathField>().Any(f => f.TooltipText.Contains(".AtlasPath"));
+                MapGenCheck("tile_ref_renders_asset_field", cobble != null && cobble.Kind == AssetPickKind.Land && atlasPath,
+                    $"cobble {(cobble == null ? "missing" : cobble.Kind.ToString())}, atlas path box {atlasPath}");
+                if (cobble != null)
+                {
+                    string key = cobble.TooltipText.Split('\n').Select(l => l.Split("  ")[0]).First(l => l.EndsWith(".CobbleTileId"));
+                    int preset = cobble.Value;
+                    cobble.Edit.Text = "0x03EA";
+                    cobble.CommitTyped();
+                    List<string> refArgs = view.BuildRunArgs("x");
+                    int si = refArgs.IndexOf($"{key}=1002");
+                    cobble.SetValue(preset, false);
+                    bool back = !view.BuildRunArgs("x").Any(a => a.StartsWith(key + "="));
+                    MapGenCheck("tile_ref_roundtrips_run_args", si > 0 && refArgs[si - 1] == "--set" && back,
+                        $"{key}: {string.Join(' ', refArgs.Where(a => a.Contains("TileId")))}; back to preset {back}");
+                }
             }
             else
             {

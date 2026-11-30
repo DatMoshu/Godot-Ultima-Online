@@ -9,7 +9,7 @@ namespace CentrED.MapGen.Passes.Rooms;
 
 public sealed class DungeonSpawnerEmitParams
 {
-    [TunableDisplay("Roster JSON path (repo-relative)")]
+    [TunableRef("file")] [TunableDisplay("Roster JSON path (repo-relative)")]
     public string RosterJsonPath { get; set; } = "tools/mapgen/data/dungeon-roster.json";
 
     [TunableDisplay("Output dir", Tooltip = "Where to write <basename>-<seed>.json. Empty (default) = write nothing: the JSON is kept on the pass (LastJson) and the run has no file side effects. Set it (or let the commit step set it) to emit the file.")]

@@ -8,7 +8,7 @@ namespace CentrED.MapGen.Passes.Biome;
 
 public sealed class ReferenceCoastParams
 {
-    [TunableDisplay("Coast atlas", Tooltip = "Local atlas mined by handoff/analyzer/coast_atlas.py. Contains tile frequencies and source hashes; never modifies the reference map.")]
+    [TunableRef("file")] [TunableDisplay("Coast atlas", Tooltip = "Local atlas mined by handoff/analyzer/coast_atlas.py. Contains tile frequencies and source hashes; never modifies the reference map.")]
     public string AtlasPath { get; set; } = "Data/map-mining/felucca-coast-atlas.json";
     [TunableDisplay("Minimum reference support")]
     [TunableRange(1, 1000)]

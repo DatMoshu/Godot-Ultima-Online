@@ -7,7 +7,7 @@ namespace CentrED.MapGen.Passes.Rooms;
 
 public sealed class DungeonDecorScatterParams
 {
-    [TunableDisplay("Decor frequencies JSON path (repo-relative)")]
+    [TunableRef("file")] [TunableDisplay("Decor frequencies JSON path (repo-relative)")]
     public string DecorJsonPath { get; set; } = "tools/mapgen/data/dungeon-decor-frequencies.json";
 
     [TunableDisplay("Global density multiplier")]

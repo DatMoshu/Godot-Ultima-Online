@@ -46,7 +46,6 @@ public partial class EditorSmoke
         await Wait(() => view.PassGroupCount > 0, "MapGen schema");
         Button ButtonWith(string label) => view.FindChildren("*","Button",true,false).OfType<Button>().Single(b => b.Text == label);
         void Press(Button b) => b.EmitSignal(BaseButton.SignalName.Pressed);
-        var choose = ButtonWith("Use painted draft…");
         var generate = ButtonWith("Generate");
         var export = ButtonWith("Export map files");
         async Task Generate()
@@ -54,11 +53,13 @@ public partial class EditorSmoke
             Press(generate);
             await Wait(() => !generate.Disabled, "Generate");
         }
-        Press(choose);
-        var dialog = view.GetChildren().OfType<FileDialog>().Single(d => d.Visible);
+        // The draft is a path box: its file dialog picks the terrain image, and the line under it names the altitude.
+        view.DraftPath.OpenDialog();
+        FileDialog dialog = view.DraftPath.LastDialog;
         dialog.CurrentPath = terrain;
         dialog.GetOkButton().EmitSignal(BaseButton.SignalName.Pressed);
         if (!view.BuildRunArgs("trial").Contains("--painted-draft")) throw new IOException("Picker did not select the pair");
+        if (view.AltitudeLine != "altitude: inlet.altitude.png") throw new IOException("Altitude line reads: " + view.AltitudeLine);
         view.FindChildren("*","LineEdit",true,false).OfType<LineEdit>()
             .Single(l => l.TooltipText.StartsWith("Signed 64-bit")).Text = "528";
         await Generate();
@@ -108,8 +109,106 @@ public partial class EditorSmoke
         Press(inspect);
         await Wait(() => _world.Host.X == 56 && _world.Host.Y == 24, "World at draft warning");
         heights.SavePng(altitude);
+
+        // Slice 6: refusal without the altitude image, the stale note, Recent runs, reopening, the replace confirm.
+        var checks = new System.Collections.Generic.Dictionary<string, object>();
+        void Expect(string name, bool ok, string detail)
+        {
+            checks[name] = ok;
+            if (!ok) _failures.Add($"painted_draft: {name} {detail}");
+        }
+
+        EditorInterface.Singleton.SetMainScreenEditor(MapGenView.TabName);
+        string aside = altitude + ".aside";
+        File.Move(altitude, aside);
+        Press(generate);
+        await Frames(3);
+        Expect("draft_missing_altitude_refused", view.LastRun == tuned && view.AltitudeLine == "missing inlet.altitude.png"
+            && view.StatusText.Contains("missing inlet.altitude.png"), $"'{view.AltitudeLine}' / '{view.StatusText}' run {view.LastRun}");
+        File.Move(aside, altitude);
+
+        var seedBox = view.FindChildren("*","LineEdit",true,false).OfType<LineEdit>().Single(l => l.TooltipText.StartsWith("Signed 64-bit"));
+        view.UpdateStale();
+        bool freshNote = view.StaleShown;
+        seedBox.Text = "529";
+        view.UpdateStale();
+        bool changed = view.StaleShown;
+        seedBox.Text = "528";
+        view.UpdateStale();
+        Expect("stale_note", !freshNote && changed && !view.StaleShown, $"fresh {freshNote}, changed {changed}, back {view.StaleShown}");
+
+        // A folder whose run never finished is listed, disabled, with the reason.
+        string broken = Path.Combine(MapGenCli.RunsRoot, $"smoke-unfinished-{DateTime.Now:yyyyMMdd-HHmmss}");
+        Directory.CreateDirectory(broken);
+        File.WriteAllText(Path.Combine(broken, "preset.json"), "{}");
+        view.RefreshRecent();
+        var listed = view.RecentRuns;
+        string Norm(string p) => Path.GetFullPath(p).TrimEnd('\\', '/');
+        bool hasTuned = listed.Any(r => Norm(r.Dir) == Norm(tuned) && r.Missing == null && r.Text.Contains("inlet.terrain.png"));
+        bool hasFirst = listed.Any(r => Norm(r.Dir) == Norm(first) && r.Missing == null);
+        Expect("recent_runs_lists_completed", hasTuned && hasFirst && listed.Count <= 20, $"{listed.Count} listed, tuned {hasTuned}, first {hasFirst}");
+        MapGenView.RecentRun brokenEntry = listed.FirstOrDefault(r => Norm(r.Dir) == Norm(broken));
+        int brokenIndex = brokenEntry == null ? -1 : listed.ToList().IndexOf(brokenEntry);
+        PopupMenu recentMenu = view.RecentMenu.GetPopup();
+        bool disabledItem = brokenIndex >= 0 && recentMenu.IsItemDisabled(brokenIndex) && recentMenu.GetItemText(brokenIndex).Contains("no run.json");
+        bool refused = !view.ReopenRun(broken) && view.LastRun == tuned;
+        Expect("reopen_missing_receipt_disabled", disabledItem && refused, $"entry {brokenEntry?.Missing}, menu disabled {disabledItem}, refused {refused}");
+        Directory.Delete(broken, true);
+
+        // Captures: the Recent runs menu, and a tile setting shown as an asset field.
+        PopupMenu menuPopup = view.RecentMenu.GetPopup();
+        view.RecentMenu.ShowPopup();
+        await Frames(6);
+        menuPopup.GetTexture().GetImage()?.SavePng(Path.Combine(_out, "mapgen_recent_runs_menu.png"));
+        GetViewport().GetTexture().GetImage()?.SavePng(Path.Combine(_out, "mapgen_recent_runs.png"));
+        menuPopup.Hide();
+        var filterBox = view.FindChildren("*","LineEdit",true,false).OfType<LineEdit>().Single(l => l.PlaceholderText == "Filter passes and settings");
+        view.FindChildren("*","TabContainer",true,false).OfType<TabContainer>().First().CurrentTab = 1;
+        filterBox.Text = "tile id";
+        filterBox.EmitSignal(LineEdit.SignalName.TextChanged, "tile id");
+        Press(ButtonWith("Open all"));
+        await Frames(6);
+        GetViewport().GetTexture().GetImage()?.SavePng(Path.Combine(_out, "mapgen_tile_setting_asset_field.png"));
+        filterBox.Text = "";
+        filterBox.EmitSignal(LineEdit.SignalName.TextChanged, "");
+        view.FindChildren("*","TabContainer",true,false).OfType<TabContainer>().First().CurrentTab = 0;
+
+        // A fresh tab reopens the tuned run from its folder alone: same hash, previews, steps and verified export.
+        var fresh = new MapGenView { OpenInWorld = (_, _, _, _) => { }, Data = view.Data };
+        AddChild(fresh);
+        await Frames(2);
+        bool reopened = fresh.ReopenRun(tuned);
+        Expect("reopen_restores_preview_stats_export_state", reopened && fresh.ResultHash == run.RootElement.GetProperty("hash").GetString()
+            && fresh.PreviewShown && fresh.StepCount == view.StepCount && fresh.StepCount > 0 && fresh.LastWorld != null
+            && Norm(fresh.LastWorld) == Norm(world) && fresh.OpenWorldEnabled,
+            $"reopened {reopened}, hash {fresh.ResultHash}, preview {fresh.PreviewShown}, steps {fresh.StepCount}/{view.StepCount}, world {fresh.LastWorld}, open {fresh.OpenWorldEnabled}");
+        fresh.QueueFree();
+
+        // Open in UO World over a project with undo history asks first; Cancel changes nothing.
+        EditorInterface.Singleton.SetMainScreenEditor("World");
+        await Frames(3);
+        var cell = (X: 20, Y: 20);
+        _world.Editor.Altitude(_world.Host.Facet, cell.X, cell.Y, 1);
+        int undo = _world.Editor.UndoCount;
+        string other = Path.Combine(Path.GetDirectoryName(world)!, "generated-smoke-other");
+        view.OpenInWorld(other, 0, 10, 10);
+        await Frames(3);
+        ConfirmationDialog confirm = GuoEditorPlugin.PendingWorldReplace;
+        bool asked = confirm != null && confirm.Visible && confirm.DialogText.Contains(Path.GetFileName(world));
+        if (asked)
+        {
+            await Frames(4);
+            confirm.GetTexture().GetImage()?.SavePng(Path.Combine(_out, "mapgen_replace_confirm.png"));
+            confirm.EmitSignal(AcceptDialog.SignalName.Canceled);
+            await Frames(3);
+        }
+        bool unchanged = Norm(_world.Host.Project.Root) == Norm(world) && _world.Editor.UndoCount == undo;
+        Expect("open_in_world_confirms_when_history", asked && unchanged && undo > 0, $"asked {asked}, unchanged {unchanged}, undo {undo}");
+        _world.Editor.Undo();
+        EditorInterface.Singleton.SetMainScreenEditor(MapGenView.TabName);
+
         _report["painted_draft"] = new { first, tuned, world, witnesses, mismatch_recovered=true,
-            inspected_warning = new[] { _world.Host.X, _world.Host.Y } };
+            inspected_warning = new[] { _world.Host.X, _world.Host.Y }, checks };
     }
 }
 #endif

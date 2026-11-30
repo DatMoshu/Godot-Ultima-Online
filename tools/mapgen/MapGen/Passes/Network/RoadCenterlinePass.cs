@@ -12,13 +12,13 @@ public sealed class RoadCenterlineParams
     public int Width { get; set; } = 2;
 
     // 0x518 (the old default) has no land texture; it now maps to cobblestones 0x3E9-0x3EC.
-    [TunableDisplay("Cobble tile id", Tooltip = "Any of 0x3E9-0x3EC = the cobblestone family (varied per tile).")]
+    [TunableRef("land")] [TunableDisplay("Cobble tile id", Tooltip = "Any of 0x3E9-0x3EC = the cobblestone family (varied per tile).")]
     public int CobbleTileId { get; set; } = 0x3E9;
 
-    [TunableDisplay("Dirt path tile id", Tooltip = "Any of 0x71-0x78 = the dirt family (varied per tile).")]
+    [TunableRef("land")] [TunableDisplay("Dirt path tile id", Tooltip = "Any of 0x71-0x78 = the dirt family (varied per tile).")]
     public int DirtTileId { get; set; } = 0x71;
 
-    [TunableDisplay("Stone road tile id")] public int StoneTileId { get; set; } = 0x53B;
+    [TunableRef("land")] [TunableDisplay("Stone road tile id")] public int StoneTileId { get; set; } = 0x53B;
 
     [TunableDisplay("Flatten radius", Tooltip = "Tiles beside the road whose Z is blended toward the road surface.")]
     [TunableRange(0, 6)]

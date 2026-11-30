@@ -8,7 +8,7 @@ namespace CentrED.MapGen.Passes.Pois;
 
 public sealed class PoiStampParams
 {
-    [TunableDisplay("Quadrant boundaries JSON path")]
+    [TunableRef("file")] [TunableDisplay("Quadrant boundaries JSON path")]
     public string QuadrantBoundariesPath { get; set; } = "";
 
     [TunableDisplay("Auto-grid quadrants X")] [TunableRange(1, 16)]

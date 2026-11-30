@@ -8,9 +8,9 @@ namespace CentrED.MapGen.Passes.Scatter;
 
 public sealed class ForestScatterParams
 {
-    [TunableDisplay("Tree assembly catalogue", Tooltip = "Optional tree-only Norad catalogue. Emits complete weighted trunk/canopy assemblies, including XY/Z offsets and hues.")]
+    [TunableRef("file")] [TunableDisplay("Tree assembly catalogue", Tooltip = "Optional tree-only Norad catalogue. Emits complete weighted trunk/canopy assemblies, including XY/Z offsets and hues.")]
     public string TreeCataloguePath { get; set; } = "";
-    [TunableDisplay("Species tables override", Tooltip = "Optional tile-table JSON for tree species and densities. Terrain tile pools are unchanged.")]
+    [TunableRef("file")] [TunableDisplay("Species tables override", Tooltip = "Optional tile-table JSON for tree species and densities. Terrain tile pools are unchanged.")]
     public string SpeciesTablesPath { get; set; } = "";
 
     [TunableDisplay("Min radius (tiles)")] [TunableRange(2, 32)]

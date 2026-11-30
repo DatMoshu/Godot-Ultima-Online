@@ -5,16 +5,16 @@ namespace CentrED.MapGen.Passes.Rooms;
 
 public sealed class RoomsStampParams
 {
-    [TunableDisplay("Wall corner/post static ID", Tooltip = "Used where walls meet, end or are thicker than one tile. Felucca's stone set: 0x0080 corner, 0x0082 north-south run, 0x0081 east-west run.")]
+    [TunableRef("static")] [TunableDisplay("Wall corner/post static ID", Tooltip = "Used where walls meet, end or are thicker than one tile. Felucca's stone set: 0x0080 corner, 0x0082 north-south run, 0x0081 east-west run.")]
     public int WallId { get; set; } = 0x0080;
 
-    [TunableDisplay("Wall north-south run static ID")]
+    [TunableRef("static")] [TunableDisplay("Wall north-south run static ID")]
     public int WallIdNS { get; set; } = 0x0082;
 
-    [TunableDisplay("Wall east-west run static ID")]
+    [TunableRef("static")] [TunableDisplay("Wall east-west run static ID")]
     public int WallIdEW { get; set; } = 0x0081;
 
-    [TunableDisplay("Marble floor static ID")]
+    [TunableRef("static")] [TunableDisplay("Marble floor static ID")]
     public int FloorId { get; set; } = 0x0513;
 
     [TunableDisplay("Flatten Z to floor level")]
