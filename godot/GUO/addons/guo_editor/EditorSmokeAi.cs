@@ -26,6 +26,7 @@ public partial class EditorSmoke
     private readonly Dictionary<string, object> _aiReport = new();
     private Task _aiTask;
     private CancellationTokenSource _aiDeadline;
+    private AiDock _aiFixtureDock;
     private string _aiFixture;
     private long _aiFixtureStartedMs;
 
@@ -80,6 +81,14 @@ public partial class EditorSmoke
         // Keep pumping the editor while the fixture's task unwinds. Moving to Store here
         // used to leave the AI continuation free to change the dock, World and report.
         if (!_aiTask.IsCompleted) return false;
+
+        if ((_aiDeadline.IsCancellationRequested || !_aiTask.IsCompletedSuccessfully)
+            && IsInstanceValid(_aiFixtureDock))
+        {
+            _aiFixtureDock.Shutdown();
+            GD.Print($"[GUO editor] smoke AI +{_aiClock.ElapsedMilliseconds} ms: fixture dock shut down after failure");
+        }
+        _aiFixtureDock = null;
 
         if (_aiTask.IsFaulted)
         {
@@ -320,6 +329,7 @@ public partial class EditorSmoke
             }
 
             AiFixture("dock setup and ACP");
+            _aiFixtureDock = Ai;
             Ai.ShowTab("Agents");
             bool hadSetupSetting = EditorInterface.Singleton.GetEditorSettings().HasSetting(AiSetupTab.CompletedSetting);
             Variant oldSetupSetting = hadSetupSetting ? EditorInterface.Singleton.GetEditorSettings().GetSetting(AiSetupTab.CompletedSetting) : false;
@@ -357,6 +367,8 @@ public partial class EditorSmoke
             bool up = await Ai.Agents.StartAsync(AgentCatalog.Codex, "Fake", python, new[] { fake });
             AiCheck("dock_agent_started", up && Ai.Hub.Sessions.Count == 1 && Ai.Hub.Sessions[0].Ready, Ai.Hub.Sessions.FirstOrDefault()?.Error);
             int fakePid = Ai.Hub.Sessions.FirstOrDefault()?.Client.ProcessId ?? 0;
+            if (fakePid != 0)
+                GD.Print($"[GUO editor] smoke AI +{_aiClock.ElapsedMilliseconds} ms: dock agent pid={fakePid}");
             if (!up)
             {
                 EditorSettings setupSettings = EditorInterface.Singleton.GetEditorSettings();
