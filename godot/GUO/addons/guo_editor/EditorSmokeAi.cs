@@ -49,19 +49,21 @@ public partial class EditorSmoke
     /// <summary>One tick of the stage; true when it is finished.</summary>
     private bool StepAi()
     {
-        if (!AiFeatures.Enabled)
-        {
-            _report["ai"] = new Dictionary<string, object> { ["ok"] = true, ["skipped"] = "AI features disabled" };
-            return true;
-        }
-
-        if (System.Environment.GetEnvironmentVariable("GUO_AI_SKIP") != null)
-        {
-            return true;
-        }
-
         if (_aiTask == null)
         {
+            // Starting the stage respects the editor preference. The running fixture
+            // deliberately toggles that preference and must finish restoring it.
+            if (!AiFeatures.Enabled)
+            {
+                _report["ai"] = new Dictionary<string, object> { ["ok"] = true, ["skipped"] = "AI features disabled" };
+                return true;
+            }
+
+            if (System.Environment.GetEnvironmentVariable("GUO_AI_SKIP") != null)
+            {
+                return true;
+            }
+
             _aiReport["ok"] = true;
             _aiClock.Restart();
             _aiDeadline = new CancellationTokenSource();

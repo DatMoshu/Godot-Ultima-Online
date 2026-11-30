@@ -304,6 +304,10 @@ def main() -> int:
     if args.reload:
         cmd.append("--guo-editor-smoke-reload")
     env = build_child_env()
+    if sys.platform == "win32":
+        # Godot's console wrapper waits for the whole editor process tree.
+        # Build helpers inside smoke can otherwise leave an idle MSBuild node.
+        env["MSBUILDDISABLENODEREUSE"] = "1"
     if args.painted_draft:
         cmd.append("--guo-editor-painted-draft")
         env.update(UO_WORLD_PROJECT=str(out / "world" / "default"), UO_BUILD_DIR=str(out / "build"))
