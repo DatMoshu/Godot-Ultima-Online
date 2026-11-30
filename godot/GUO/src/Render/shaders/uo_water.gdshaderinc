@@ -436,6 +436,25 @@ vec3 water_look_at(vec2 xy) {
 	return vec3(v.r * 63.75, v.g * 31.875, v.b);
 }
 
+// A water pixel that lands on a dry cell is either shore art lapping a beach, or water at another height
+// drawn across a cliff's cells (a lake at z 25). Stray: no water beside the cell, or its ground stands
+// more than 20 above the water beside it. A beach of any ordinary height is not stray.
+bool water_stray(vec2 cell) {
+	vec4 m = water_mask_at(cell);
+	if (water_mask_unknown(m) || m.r > 0.5) { return false; }
+	float ground = floor(m.g * 255.0 + 0.5) - 128.0;
+	float surface = -999.0;
+	for (int dy = -1; dy <= 1; dy++) {
+		for (int dx = -1; dx <= 1; dx++) {
+			vec4 n = water_mask_at(cell + vec2(float(dx), float(dy)));
+			if (!water_mask_unknown(n) && n.r > 0.5) {
+				surface = max(surface, floor(n.g * 255.0 + 0.5) - 128.0);
+			}
+		}
+	}
+	return surface < -900.0 || ground - surface > 20.0;
+}
+
 float water_look_caustic(vec2 p, vec2 dir, float t) {
 	float n = water_noise(p + dir * t);
 	return pow(1.0 - abs(2.0 * n - 1.0), 5.0);
@@ -463,7 +482,7 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		look = water_look_at(cell + f);
 		// A water pixel over a dry cell that is no beach is water at another height drawn across a
 		// cliff's cells (a lake at z 25): the map there says land. It is not a bright shelf.
-		if (water_mask_at(cell).r < 0.5 && edge <= 0.001) { look.x = max(look.x, 16.0); }
+		if (water_stray(cell)) { look.x = max(look.x, 16.0); }
 		depth = 1.0 - exp(-look.x / 13.0);
 		// Where the bed shows through, the water in front of it is the bright shelf colour, deepening
 		// with the distance from land: blended over sand it must stay green-blue, not go grey.
@@ -543,7 +562,7 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		float linger = (1.0 - smoothstep(0.9, 1.6, shore_d)) * 0.4 * lace2;
 		// A water pixel that lands on a dry cell is shore art lapping a beach, or water at another height
 		// drawn over a cliff's cells. Only the beach (where the old shore edge exists) takes wash.
-		float beach = water_mask_at(cell).r < 0.5 ? step(0.001, edge) : 1.0;
+		float beach = water_stray(cell) ? 0.0 : 1.0;
 		wash *= beach;
 		linger *= beach;
 		// Whitecaps on open water, in a storm only.
