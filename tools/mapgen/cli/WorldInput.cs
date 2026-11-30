@@ -56,13 +56,18 @@ public sealed record WorldInput(
 
         string dest = Path.Combine(run.WorkingPath, FolderName);
         Directory.CreateDirectory(dest);
-        File.Copy(Path.Combine(src, WorldImporter.ManifestFile), Path.Combine(dest, WorldImporter.ManifestFile));
-        foreach (var layer in summary.LayerSha256.Keys)
+        string retainedManifest = Path.Combine(dest, WorldImporter.ManifestFile);
+        File.Copy(Path.Combine(src, WorldImporter.ManifestFile), retainedManifest);
+        if (Hash(retainedManifest) != summary.ManifestSha256)
+            throw new CliError("The world manifest changed during import. Select the source again.");
+        foreach (var (layer, sha) in summary.LayerSha256)
         {
-            string rel = LayerFile(src, layer).Replace('/', Path.DirectorySeparatorChar);
+            string rel = LayerFile(dest, layer).Replace('/', Path.DirectorySeparatorChar);
             string to = Path.Combine(dest, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
             File.Copy(Path.Combine(src, rel), to);
+            if (Hash(to) != sha)
+                throw new CliError($"World layer {layer} failed its integrity check. Check the source and retry.");
         }
 
         string? aliasesSha = null;
