@@ -17,7 +17,7 @@ internal sealed class WaterQuickGump : Gump
     private readonly Profile _profile;
     private readonly Combobox _style;
     private readonly string[] _ids;
-    private readonly Checkbox _ripples, _shallow;
+    private readonly Checkbox _ripples, _shallow, _boats;
     private readonly HSliderBar _ripplesDensity, _wind, _speed, _wave, _foam, _glint;
     private readonly (Label Caption, HSliderBar Slider) _shallowStrength, _depth, _shore, _caustics, _stormPreview;
     private readonly Label _note;
@@ -43,7 +43,7 @@ internal sealed class WaterQuickGump : Gump
         AcceptMouseInput = true;
         WantUpdateSize = false;
         Width = W;
-        Height = 490;
+        Height = 514;
         X = Math.Max(0, Client.Game.ClientBounds.Width - W - 20);
         Y = 60;
 
@@ -77,6 +77,11 @@ internal sealed class WaterQuickGump : Gump
         y += 22;
         _ripplesDensity = Slider("Ripple density", ref y, 100, UoPlusOptions.Density(_profile, UoPlusFeature.WaterRipples),
             v => UoPlusOptions.Set(_profile, UoPlusFeature.WaterRipples, _ripples.IsChecked, v)).Slider;
+        _boats = new Checkbox(0xD2, 0xD3, "Boats ride the swell, harbour floor", 1, 0xFFFF)
+            { X = 14, Y = y, IsChecked = _profile.WaterBoatsRide };
+        _boats.ValueChanged += (_, _) => _profile.WaterBoatsRide = _boats.IsChecked;
+        Add(_boats);
+        y += 24;
 
         Heading("Shore", ref y);
         _foam = Slider("Surf and foam", ref y, 300, _profile.WaterTuneFoam, v => _profile.WaterTuneFoam = v).Slider;
@@ -172,6 +177,7 @@ internal sealed class WaterQuickGump : Gump
         _ripples.IsEnabled = _speed.IsEnabled = _wave.IsEnabled = _foam.IsEnabled = _glint.IsEnabled = styled;
         _wind.IsEnabled = lighting;
         _ripplesDensity.IsEnabled = styled && _ripples.IsChecked;
+        _boats.IsEnabled = lighting && _ripples.IsChecked;
 
         _shallow.IsVisible = _shallowStrength.Caption.IsVisible = _shallowStrength.Slider.IsVisible = styled && !lighting;
         _shallowStrength.Slider.IsEnabled = _shallow.IsChecked;

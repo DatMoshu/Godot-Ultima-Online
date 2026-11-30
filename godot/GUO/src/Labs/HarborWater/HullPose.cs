@@ -9,7 +9,9 @@ namespace GUO.Labs.HarborWater;
 
 internal static class HullPose
 {
-    internal static readonly bool Enabled = Environment.GetEnvironmentVariable("GUO_HARBOR_POSE") == "1";
+    private static readonly bool Forced = Environment.GetEnvironmentVariable("GUO_HARBOR_POSE") == "1";
+    /// <summary>Boats ride the swell and the harbour bed shows stones and fish: the Water panel's choice, or GUO_HARBOR_POSE=1.</summary>
+    internal static bool Enabled => Forced || GUO.Configuration.ProfileManager.CurrentProfile?.WaterBoatsRide == true;
     private static Dictionary<GameObject, int> previous = new();
     private static Dictionary<GameObject, int> current = new();
 

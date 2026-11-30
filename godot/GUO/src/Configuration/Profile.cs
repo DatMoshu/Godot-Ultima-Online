@@ -535,6 +535,8 @@ namespace GUO.Configuration
         public int WaterTuneDepth { get; set; } = 100;
         public int WaterTuneShore { get; set; } = 100;
         public int WaterTuneCaustics { get; set; } = 100;
+        // Boats rise and fall with the swell and a harbour bed shows stones and fish (Lighting, with ripples on). Off by default.
+        public bool WaterBoatsRide { get; set; }
 
         // PORT DEVIATION (GUO): the first character without a saved default
         // gets the harbor look. Raw initializers above also decode sparse legacy profiles.
