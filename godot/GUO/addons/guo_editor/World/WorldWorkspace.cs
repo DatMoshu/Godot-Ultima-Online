@@ -576,6 +576,12 @@ public partial class WorldView
             _ => "Inspect & navigate",
         };
         _previewLabel.Text = $"{ToolLabel} · {destination} · map{_host.Facet}";
+        try { UpdateBrushHint(); }
+        finally { _previewLabel.Text += ViewHint(); }
+    }
+
+    private void UpdateBrushHint()
+    {
         _guides.PlaneZ = null;
         if (Tool != WorldTool.Brush || _host.Picked is not GameObject h || _modeNode?.Data == null) return;
 
@@ -638,6 +644,9 @@ public partial class WorldView
                 case Key.M: Tool = WorldTool.Measure; return true;
                 case Key.G: Tool = WorldTool.Area; return true;
                 case Key.N: Tool = WorldTool.PickRegion; return true;
+                case Key.Home: ToggleAllHeights(); return true;
+                case Key.Pageup: StepFloor(1); return true;
+                case Key.Pagedown: StepFloor(-1); return true;
                 case Key.Bracketleft: _numbers["Size (tiles)"].Value--; return true;
                 case Key.Bracketright: _numbers["Size (tiles)"].Value++; return true;
             }

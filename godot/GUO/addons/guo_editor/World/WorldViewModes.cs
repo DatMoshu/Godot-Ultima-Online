@@ -88,8 +88,7 @@ public partial class WorldView
         };
         row.AddChild(_scenePackButton);
 
-        _cursor = new Label { Text = "", SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true };
-        row.AddChild(_cursor);
+        // What is under the pointer now shows on the view itself (WorldViewReadout).
     }
 
     /// <summary>Chooses a render mode by name ("Height", "Walkability", ...) or "Off". False when there is no such mode.</summary>

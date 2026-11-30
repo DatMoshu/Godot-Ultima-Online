@@ -24,6 +24,16 @@ public partial class WorldView : VBoxContainer
 
     /// <summary>The view's height state (range, cutaway, ghost roofs); session only.</summary>
     internal WorldViewState ViewState => _viewState;
+    private WorldViewOverlay _overlay;
+    private WorldViewReadout _readout;
+    private string _seenStatus = "", _autoStatus = "";
+    private ulong _seenStatusAt;
+
+    /// <summary>The controls on the view (depth, mode slot); null before the tab is built.</summary>
+    internal WorldViewOverlay ViewOverlay => _overlay;
+
+    /// <summary>The pointer readout, bottom-right of the view.</summary>
+    internal WorldViewReadout Readout => _readout;
     private readonly WorldEditor _editor;
     private WorldGuides _guides;
     private WorldModes _modeNode;
@@ -426,9 +436,13 @@ public partial class WorldView : VBoxContainer
 
         BuildWorkspace(bar, tools);
         RestoreLayerTicks();
+        BuildViewOverlay();
         _viewState.Changed += ApplyViewState;
         _viewState.Load();
         ApplyViewState();
+        ViewModesChanged += OnViewModesChanged;
+        TreeExiting += () => ViewModesChanged -= OnViewModesChanged;
+        _overlay.SyncModes();
 
         VisibilityChanged += OnVisibilityChanged;
     }
@@ -446,6 +460,94 @@ public partial class WorldView : VBoxContainer
         if (_numbers.TryGetValue("Visible Z min", out SpinBox min)) min.SetValueNoSignal(_viewState.ZMin);
         if (_numbers.TryGetValue("Visible Z max", out SpinBox max)) max.SetValueNoSignal(_viewState.ZMax);
         if (_checks.TryGetValue("Ghost roofs", out CheckBox ghost)) ghost.SetPressedNoSignal(_viewState.GhostRoofs);
+        _overlay?.Sync();
+        _nearbyRangeDirty = true;
+    }
+
+    private void BuildViewOverlay()
+    {
+        float scale = (float)EditorInterface.Singleton.GetEditorScale();
+        _overlay = new WorldViewOverlay(this, _numbers["Visible Z min"].GetParent<Control>(), _numbers["Visible Z max"].GetParent<Control>());
+        _stage.AddChild(_overlay);
+        _overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft, LayoutPresetMode.Minsize, (int)(10 * scale));
+        _overlay.GrowVertical = GrowDirection.Begin;
+        _readout = new WorldViewReadout();
+        _stage.AddChild(_readout);
+        _readout.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight, LayoutPresetMode.Minsize, (int)(10 * scale));
+        _readout.GrowHorizontal = GrowDirection.Begin;
+        _readout.GrowVertical = GrowDirection.Begin;
+        if (_checks.TryGetValue("Ghost roofs", out CheckBox ghost)) ghost.Visible = false;
+        _container.MouseEntered += FocusMapUnlessTyping;
+        _stage.Resized += () => _overlay.CheckCollapse();
+    }
+
+    /// <summary>Gives the map the keyboard (Escape in the overlay, Enter in a Z box).</summary>
+    internal void FocusMap()
+    {
+        if (_container != null && _container.IsVisibleInTree()) _container.GrabFocus();
+    }
+
+    // Pointing at the map takes the keyboard, except from a field being typed in.
+    private void FocusMapUnlessTyping()
+    {
+        Control owner = GetViewport()?.GuiGetFocusOwner();
+        if (owner is LineEdit or TextEdit) return;
+        FocusMap();
+    }
+
+    /// <summary>
+    /// Floor down / up: from all heights, the 20-high storey standing on the
+    /// land at the view centre; otherwise the slice moves by one storey.
+    /// </summary>
+    internal void StepFloor(int direction)
+    {
+        if (_viewState.IsFullRange)
+        {
+            int land = _host.IsBooted ? _host.World.Map.GetTileZ(_host.X, _host.Y) : 0;
+            _viewState.SetRange(land, land + WorldViewOverlay.Storey - 1);
+        }
+        else
+        {
+            int step = direction * WorldViewOverlay.Storey;
+            int min = Math.Clamp(_viewState.ZMin + step, WorldViewState.Bottom, WorldViewState.Top);
+            int max = Math.Clamp(_viewState.ZMax + step, WorldViewState.Bottom, WorldViewState.Top);
+            if (min != _viewState.ZMin + step) max = min + (_viewState.ZMax - _viewState.ZMin);
+            if (max != _viewState.ZMax + step) min = max - (_viewState.ZMax - _viewState.ZMin);
+            _viewState.SetRange(min, max);
+        }
+
+        _status.Text = $"Showing Z {_viewState.ZMin}..{_viewState.ZMax}";
+    }
+
+    /// <summary>All heights: full range and no cutaway; again, back to the last slice.</summary>
+    internal void ToggleAllHeights() => _overlay?.AllHeightsButton.EmitSignal(BaseButton.SignalName.Pressed);
+
+    /// <summary>The hint line's view part: range, cutaway, placement outside the range.</summary>
+    private string ViewHint()
+    {
+        string hint = "";
+        if (!_viewState.IsFullRange) hint += $" · showing Z {_viewState.ZMin}..{_viewState.ZMax} · Erase and Hue act inside it";
+        if (_host.CutawayAtCentre) hint += " · cut away above the view centre";
+        int? place = Tool switch
+        {
+            WorldTool.Brush or WorldTool.Stamp when _recipe.FixedHeight => _recipe.Height,
+            WorldTool.PlaceItem => _itemPlacementZ,
+            _ => null,
+        };
+        if (place is int z && (z < _viewState.ZMin || z > _viewState.ZMax)) hint += $" · placing at Z {z}, outside the visible range";
+        return hint;
+    }
+
+    private string ReadoutText(Vector2I? mouse)
+    {
+        if (mouse == null || _host.Picked is not GameObject o) return "";
+        string what = o switch
+        {
+            Land => $"{_data?.NameOf(o.Graphic) ?? "land"} 0x{o.Graphic:X4}",
+            Static or Multi => $"{_data?.NameOf(EditorData.LandCount + (uint)o.Graphic) ?? "static"} 0x{o.Graphic:X4}",
+            _ => o.GetType().Name,
+        };
+        return $"map{_host.Facet} {o.X},{o.Y} · Z {o.Z} · {what}";
     }
 
     private void OnVisibilityChanged()
@@ -635,15 +737,35 @@ public partial class WorldView : VBoxContainer
 
         _facet.Select(_facet.GetItemIndex(_host.Facet));
         _coords.Text = $"{_host.X},{_host.Y}";
+        // A result someone else wrote stays readable for four seconds.
+        if (_status.Text != _autoStatus && _status.Text.Length > 0 && Godot.Time.GetTicksMsec() - _seenStatusAt < 4000)
+        {
+            return;
+        }
+
         string project = _host.Project != null ? $"project {_host.Project.Name} ({_host.Project.Blocks(_host.Facet).Count} blocks here)   " : "";
-        _status.Text = $"{project}map{_host.Facet} {_host.X},{_host.Y} z {_host.Z}   zoom {_host.Scene.Camera.Zoom:0.0}   "
-            + $"{_host.Scene.RenderedObjectsCount} objects   (arrows / right-drag pan, wheel zoom, click inspects)";
+        _autoStatus = $"{project}zoom {_host.Scene.Camera.Zoom:0.0}   {_host.Scene.RenderedObjectsCount} objects   (arrows / right-drag pan, wheel zoom, click inspects)";
+        _status.Text = _autoStatus;
+        _seenStatus = _autoStatus;
     }
 
     public override void _Process(double delta)
     {
         if (!Visible || !_host.IsBooted || _viewport == null)
         {
+            return;
+        }
+
+        if (_status.Text != _seenStatus)
+        {
+            _seenStatus = _status.Text;
+            _seenStatusAt = Godot.Time.GetTicksMsec();
+        }
+
+        // Another view mode is in front: it draws and picks for itself.
+        if (_activeMode != null)
+        {
+            _readout?.Show("");
             return;
         }
 
@@ -670,7 +792,7 @@ public partial class WorldView : VBoxContainer
         UpdateWorkspace(delta);
         UpdateModeUi();
         Vector2 local = _container.GetLocalMousePosition();
-        Vector2I? mouse = ForcedMouse ?? (new Rect2(Vector2.Zero, _container.Size).HasPoint(local)
+        Vector2I? mouse = ForcedMouse ?? (new Rect2(Vector2.Zero, _container.Size).HasPoint(local) && !OverOverlay()
             ? new Vector2I((int)local.X, (int)local.Y)
             : null);
         CellGeometry liveGeo = _mapLayers.Live.On && mouse != null ? CellGeometry.From(_host) : null;
@@ -682,6 +804,7 @@ public partial class WorldView : VBoxContainer
         {
             _host.Draw(_canvas, size, mouse);
             _lastDrawMouse = mouse;
+            _readout?.Show(ReadoutText(mouse));
             if (_painting && mouse != null) ExtendStroke();
             _guides.MoveSource = _moving is Guid source ? _objects.Objects?.Find(source) switch
             {
@@ -699,6 +822,13 @@ public partial class WorldView : VBoxContainer
             GD.PrintErr($"[GUO editor] world draw: {ex}");
             SetProcess(false);
         }
+    }
+
+    // The overlay sits on the map; the pointer over it is not over the map.
+    private bool OverOverlay()
+    {
+        if (_overlay == null || !_overlay.Visible) return false;
+        return _overlay.GetGlobalRect().HasPoint(_overlay.GetGlobalMousePosition());
     }
 
     private void OnInput(InputEvent e)

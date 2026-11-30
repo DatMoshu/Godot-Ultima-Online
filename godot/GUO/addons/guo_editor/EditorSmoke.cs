@@ -188,6 +188,9 @@ public partial class EditorSmoke : Node
             return;
         }
 
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), ViewOverlayFlag) >= 0 && _stage is not (4 or 5 or 10))
+        { StepViewOverlay(); return; }
+
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), ViewDepthFlag) >= 0 && _stage is not (4 or 5 or 10))
         { StepViewDepth(); return; }
 

@@ -147,3 +147,45 @@ components, and a choice in the editor World view's Layers menu. It shades Wet
 land and Wet statics through one shader mode in the shared world material and
 keeps ADR-0001's ordering, depth and picking. ADR-0037 holds the decision,
 the ripple model, shard control and the perf budget.
+
+## Amendment, 30 November 2026: View depth controls, view state and the view-mode slot
+
+**Controls on the view.** The World view's height controls live on the map,
+bottom-left (`WorldViewOverlay`): All heights (pressed while every height is
+shown; click resets to all heights with the cutaway off, click again returns
+to the last slice; `Home`), Z min and Z max, Floor down and Floor up (from all
+heights, the 20-high storey on the land at the view centre; otherwise one
+storey lower or higher; `Page Down` / `Page Up`), the game's cutaway and ghost
+roofs. The panel takes every mouse press, release and wheel it receives, so a
+click on it never paints, pans or zooms the map, and the pointer over it is not
+over the map. Below 520 scaled px of view width, or whenever the full row
+would not fit, the range and floor steps fold into one "Z a..b" button. A
+readout bottom-right shows what is under the pointer (`map0 1320,1624 · Z 50 ·
+stone wall 0x0082`) and is empty off the map. The map's context menu offers
+"Hide everything above this (Z n)" and, when the range is not full, "Show all
+heights". The hint line says when the range is not full (Erase and Hue act
+inside it), when the cutaway is on, and when the placement height is outside
+the visible range.
+
+**View state.** `WorldViewState` (ADR-0015 amendment) is the single source for
+the range, cutaway and ghost roofs. It is editor session state, never written
+to a world project, a preset or disk.
+
+**View-mode slot.** `IWorldViewMode` (`Name`, `Tooltip`, `Enter(state, host)`
+returning the control shown over the 2D view, `Exit(state)` writing the centre
+and zoom back first) and `WorldView.RegisterViewMode` / `UnregisterViewMode`
+with a static registry, so a companion plugin can register before or after the
+tab is built. While no provider is registered the slot is hidden. Entering a
+mode cancels the pointer, hides the 2D view and its hint line, and puts the
+provider's control under the overlay; 2D tools, picking and painting are
+suspended and the provider owns its own picking. Leaving frees the control and
+returns the 2D view to the state's centre and zoom. The range, layer ticks and
+readout work in both. **No mode other than 2D ships in this repository.**
+
+**Validation.** `python tools/editor_smoke/run.py --windowed --view-overlay`:
+`overlay_blocks_map_input`, `all_heights_toggles`, `floor_step`,
+`hide_above_from_menu`, `readout_follows_pointer`,
+`mode_slot_hidden_without_provider`, `mode_slot_round_trip` (a fake provider
+compiled only into the smoke), `narrow_overlay_collapses`,
+`overlay_inside_stage` at 1920, 1366 and 1024 px, and
+`project_untouched_by_view_controls`.

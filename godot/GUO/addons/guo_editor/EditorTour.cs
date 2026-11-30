@@ -659,7 +659,7 @@ public partial class EditorTour : Node
                 ("we_view", "Moving around the map", WeView),
                 ("we_edit", "Changing one item: colour, height, erase", WeEdit),
                 ("we_land", "Shaping the ground: Raise and Lower", WeLand),
-                ("we_heights", "Heights: Fixed Z, Z min and max, Ghost roofs", WeHeights),
+                ("we_heights", "Heights: Fixed Z, Z min and max, All heights, Floor, Ghost roofs", WeHeights),
                 ("we_brush", "The Brush: Single, Scatter, Sculpt, Terrain", WeBrush),
                 ("we_settings", "Brush settings: size, density, spacing, seed", WeSettings),
                 ("we_variations", "Brush variations: several items in one stroke", WeVariations),

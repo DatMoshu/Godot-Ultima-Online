@@ -48,6 +48,8 @@ public partial class EditorSmoke
                 return;
             }
 
+            EditorInterface.Singleton.SetMainScreenEditor(GuoEditorPlugin.WorldTabName);
+            _world.Visible = true;
             _world.SetFixedSize(new Vector2I(1600, 900));
             _depthSteps = _afterReload ? AfterReloadDepthSteps() : DepthSteps();
             _depthStep = 0; _depthWait = 0;

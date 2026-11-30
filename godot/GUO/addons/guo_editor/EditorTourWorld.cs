@@ -1210,31 +1210,63 @@ public partial class EditorTour
         _overlay.ClearMarks();
         _world.ForcedMouse = null;
 
-        Say("Z min and Z max hide everything below or above a height, to work on one floor of a building. Z min 20 hides the ground and leaves the floating crate.");
+        // The heights panel sits at the bottom of the map: captions go to the top while it is in use.
+        Say("The heights panel sits on the map, bottom left. Z min and Z max hide everything below or above a height, to work on one floor of a building. Z min 20 hides the ground and leaves the floating crate.", top: true);
         await SetNumber("Visible Z min", 20);
         await Frames(25);
         Check(_world.Host.MinVisibleZ == 20, "Z min 20 is the lowest height drawn");
         await Shot();
         _overlay.ClearMarks();
-        await SetNumber("Visible Z min", -128);
+        Say("All heights shows everything again in one click. Click it again and your slice comes back; Home does the same.", top: true);
+        await PressControl(_world.ViewOverlay?.AllHeightsButton, "All heights");
         await Frames(15);
-        Check(_world.Host.MinVisibleZ == -128, "Z min is back at -128");
-        Say("Z min back at -128 shows everything again.");
+        Check(_world.ViewState.IsFullRange && _world.Host.MinVisibleZ == -128, "All heights shows every height");
         await Shot();
         _overlay.ClearMarks();
+        await PressControl(_world.ViewOverlay?.AllHeightsButton, "All heights");
+        await Frames(15);
+        Check(_world.Host.MinVisibleZ == 20, "All heights again brought back Z min 20");
+        await Shot();
+        _overlay.ClearMarks();
+        await PressControl(_world.ViewOverlay?.AllHeightsButton, "All heights");
+        await Frames(5);
+        _overlay.ClearMarks();
 
-        Say("Ghost roofs. This is the bank in Britain with its roof on, so you cannot see inside.");
+        Say("Ghost roofs. This is the bank in Britain with its roof on, so you cannot see inside.", top: true);
         await OpenWe(1434, 1697);
         await Frames(10);
         await Shot();
-        Say("Tick Ghost roofs: roofs turn into faint outlines, so you can see and work inside the building.");
-        await SetCheck("Ghost roofs", true);
+        Say("Floor down shows one storey, 20 high, starting on the ground at the centre of the view. Page Up and Page Down step a storey.", top: true);
+        await PressControl(_world.ViewOverlay?.FloorDownButton, "Floor down");
+        await Frames(20);
+        int land = _world.Host.World.Map.GetTileZ(_world.Host.X, _world.Host.Y);
+        Check(_world.ViewState.ZMin == land && _world.ViewState.ZMax == land + 19, $"Floor down shows Z {land}..{land + 19}");
+        await Shot();
+        _overlay.ClearMarks();
+        await PressControl(_world.ViewOverlay?.AllHeightsButton, "All heights");
+        await Frames(5);
+        _overlay.ClearMarks();
+        Say("Ghost roofs: roofs turn into faint outlines, so you can see and work inside the building.", top: true);
+        await PressControl(_world.ViewOverlay?.GhostRoofsButton, "Ghost roofs", true);
         await Frames(30);
         Check(_world.Host.GhostRoofs, "Ghost roofs is on");
         await Shot();
-        await SetCheck("Ghost roofs", false);
+        await PressControl(_world.ViewOverlay?.GhostRoofsButton, "Ghost roofs", false);
         _overlay.ClearMarks();
         _world.ForcedMouse = null;
+    }
+
+    /// <summary>Clicks a button on the view's own panel; a toggle is set to <paramref name="on"/> when given.</summary>
+    private async Task PressControl(Button b, string what, bool? on = null)
+    {
+        Check(b != null && b.IsVisibleInTree(), $"the '{what}' control is on the map");
+        if (b == null) return;
+        MarkControl(b, what);
+        PointAt(b);
+        await Shot(1.5);
+        if (on is bool want) { if (b.ButtonPressed != want) { b.ButtonPressed = want; } }
+        else b.EmitSignal(BaseButton.SignalName.Pressed);
+        await Frames(4);
     }
 
 

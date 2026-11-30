@@ -28,6 +28,12 @@ internal sealed class WorldViewState
     /// <summary>The last range that was not full, for "back to my slice".</summary>
     public (int Min, int Max)? LastCustom { get; private set; }
 
+    // Where the view looks, for a view mode handing back to 2D (WorldViewModeSlot).
+    public int Facet { get; set; }
+    public int CentreX { get; set; }
+    public int CentreY { get; set; }
+    public float Zoom { get; set; } = 1f;
+
     public bool Cutaway { get => _cutaway; set { if (_cutaway != value) { _cutaway = value; Raise(); } } }
     public bool GhostRoofs { get => _ghostRoofs; set { if (_ghostRoofs != value) { _ghostRoofs = value; Raise(); } } }
 
