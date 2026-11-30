@@ -37,8 +37,8 @@ public partial class EditorSmoke
         }
     }
 
-    // CLI checks use their own scratch directories and can run while Store,
-    // Logs and Live layer are using the editor. Load and check the UI later.
+    // CLI checks use their own scratch directories and can run during the
+    // service probes. Load and check the MapGen UI later.
     private void StartMapGenCli()
     {
         if (_mapgenTask != null || System.Environment.GetEnvironmentVariable("GUO_MAPGEN_SKIP") != null)

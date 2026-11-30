@@ -198,60 +198,11 @@ public partial class EditorSmoke
             return;
         }
 
-        string where = bench.Root;
-
-        // --- Browse: a new catalogue asks for its key, exactly as the game's Store window does ------------------
-        browse.AddCatalogueUrl(url);
-        StoreCheck("browse_waits_for_approval", await StoreUntil(() => !browse.IsBusy && browse.PendingApprovals == 1, 30) && browse.EntryCount == 0, browse.Status);
-        StoreCheck("browse_shows_fingerprint", browse.PendingFingerprint == fingerprint, $"{browse.PendingFingerprint} vs {fingerprint}");
-        browse.ApproveFirstPending();
-        StoreCheck("browse_lists_packs_after_approval", await StoreUntil(() => !browse.IsBusy && browse.EntryCount >= 9, 30), browse.Status);
-        _storeReport["browse_status"] = browse.Status;
-
-        browse.SetSearch("combined");
-        StoreCheck("browse_search", browse.ShownCount == 1, $"{browse.ShownCount} shown");
-        browse.Select("sample-content-combined");
-        bool details = await StoreUntil(() => browse.Details.Contains("Kind: content"), 20);
-        StoreCheck("browse_details", details && browse.Details.Contains("Target: combined") && browse.Details.Contains("signature verified")
-            && browse.Details.Contains("Depends on: nothing") && browse.Details.Contains("checked when installed"), browse.Details);
-
-        // install and remove a sample pack (the standalone art pack), then install the deploy candidate
-        browse.SetSearch("");
-        browse.Select("sample-content-art");
-        await Delay(0.3);
-        await browse.InstallSelectedAsync();
-        StoreCheck("install_pack", browse.IsInstalled("sample-content-art") && Directory.Exists(Path.Combine(where, "sample-content-art", "1.0.0")), browse.Status);
-        browse.Select("sample-content-art");
-        StoreCheck("installed_policy_verdict", await StoreUntil(() => browse.Details.Contains("Content policy (automatic): pass"), 30), browse.Details);
-        await browse.RemoveSelectedAsync();
-        StoreCheck("remove_pack", !browse.IsInstalled("sample-content-art") && !Directory.Exists(Path.Combine(where, "sample-content-art", "1.0.0")), browse.Status);
-
-        browse.Select("sample-content-server");
-        await Delay(0.3);
-        await browse.InstallSelectedAsync();
-        StoreCheck("install_pulls_dependencies", browse.IsInstalled("sample-content-server") && browse.IsInstalled("sample-content-art"), browse.Status);
-        browse.SetSearch("");
-        browse.Select("sample-content-combined");
-        await Delay(0.3);
-        await browse.InstallSelectedAsync();
-        StoreCheck("install_deploy_candidate", browse.IsInstalled("sample-content-combined"), browse.Status);
-        StoreCheck("store_is_project_local", where.Contains("store") && !where.Contains("user://") && File.Exists(Path.Combine(where, ".catalogues.json")), where);
-
-        // --- Publish: verify a good pack and a bad one, publish to a temp store, prepare a PR --------------------
-        string good = Path.Combine(zips, "sample-content-combined.zip");
-        await publish.VerifyAsync(good);
-        StoreCheck("verify_good_pack", publish.Verdict == "pass" && publish.ReportText.Contains("Hashes: every payload") && publish.ReportText.Contains("Schema guo/store-pack@2") && publish.CanPublish, publish.ReportText);
-        await publish.VerifyAsync(bad);
-        StoreCheck("verify_refuses_bad_pack", publish.Verdict == "refused" && !publish.CanPublish && publish.ReportText.Contains("tool.png"), publish.ReportText);
-        await publish.VerifyAsync(good);
-        string temp = Path.Combine(dir, "publish_store");
-        publish.SetStoreFolder(temp);
-        await publish.PublishAsync();
-        StoreCheck("publish_local", File.Exists(Path.Combine(temp, "packs", "sample-content-combined", "1.0.0.zip")) && publish.Log.Contains("Published sample-content-combined"), publish.Log);
-        string pr = Path.Combine(dir, "pr");
-        await publish.PrepareAsync("https://example.org/sample-content-combined-1.0.0.zip", "Procedural CC0 starter art, no client files", pr);
-        string listing = Path.Combine(pr, "packs", "sample-content-combined", "1.0.0.json");
-        StoreCheck("prepare_catalogue_pr", File.Exists(listing) && publish.Log.Contains("gh pr create --repo DatMoshu/GodotUO-packs") && publish.Log.Contains("no signing key"), publish.Log);
+        // Browse installs from the fixture CDN. Publish reads the source
+        // archives and writes to separate scratch folders.
+        await Task.WhenAll(RunStoreBrowseChecksAsync(bench, browse, url, fingerprint),
+            RunStorePublishChecksAsync(publish, zips, bad, dir));
+        SmokeStage("Store browse and publish finished");
 
         // --- Server content: a profile, a pack, slots; dry run, deploy, status -----------------------------------
         string shard = Path.Combine(dir, "shard");
@@ -321,6 +272,67 @@ public partial class EditorSmoke
 
         server.ProfilesOverride = null;
         browse.SetSearch("");
+    }
+
+    private async Task RunStoreBrowseChecksAsync(StoreBench bench, StoreBrowseTab browse, string url, string fingerprint)
+    {
+        string where = bench.Root;
+
+        // --- Browse: a new catalogue asks for its key, exactly as the game's Store window does ------------------
+        browse.AddCatalogueUrl(url);
+        StoreCheck("browse_waits_for_approval", await StoreUntil(() => !browse.IsBusy && browse.PendingApprovals == 1, 30) && browse.EntryCount == 0, browse.Status);
+        StoreCheck("browse_shows_fingerprint", browse.PendingFingerprint == fingerprint, $"{browse.PendingFingerprint} vs {fingerprint}");
+        browse.ApproveFirstPending();
+        StoreCheck("browse_lists_packs_after_approval", await StoreUntil(() => !browse.IsBusy && browse.EntryCount >= 9, 30), browse.Status);
+        _storeReport["browse_status"] = browse.Status;
+
+        browse.SetSearch("combined");
+        StoreCheck("browse_search", browse.ShownCount == 1, $"{browse.ShownCount} shown");
+        browse.Select("sample-content-combined");
+        bool details = await StoreUntil(() => browse.Details.Contains("Kind: content"), 20);
+        StoreCheck("browse_details", details && browse.Details.Contains("Target: combined") && browse.Details.Contains("signature verified")
+            && browse.Details.Contains("Depends on: nothing") && browse.Details.Contains("checked when installed"), browse.Details);
+
+        // install and remove a sample pack (the standalone art pack), then install the deploy candidate
+        browse.SetSearch("");
+        browse.Select("sample-content-art");
+        await Delay(0.3);
+        await browse.InstallSelectedAsync();
+        StoreCheck("install_pack", browse.IsInstalled("sample-content-art") && Directory.Exists(Path.Combine(where, "sample-content-art", "1.0.0")), browse.Status);
+        browse.Select("sample-content-art");
+        StoreCheck("installed_policy_verdict", await StoreUntil(() => browse.Details.Contains("Content policy (automatic): pass"), 30), browse.Details);
+        await browse.RemoveSelectedAsync();
+        StoreCheck("remove_pack", !browse.IsInstalled("sample-content-art") && !Directory.Exists(Path.Combine(where, "sample-content-art", "1.0.0")), browse.Status);
+
+        browse.Select("sample-content-server");
+        await Delay(0.3);
+        await browse.InstallSelectedAsync();
+        StoreCheck("install_pulls_dependencies", browse.IsInstalled("sample-content-server") && browse.IsInstalled("sample-content-art"), browse.Status);
+        browse.SetSearch("");
+        browse.Select("sample-content-combined");
+        await Delay(0.3);
+        await browse.InstallSelectedAsync();
+        StoreCheck("install_deploy_candidate", browse.IsInstalled("sample-content-combined"), browse.Status);
+        StoreCheck("store_is_project_local", where.Contains("store") && !where.Contains("user://") && File.Exists(Path.Combine(where, ".catalogues.json")), where);
+    }
+
+    private async Task RunStorePublishChecksAsync(StorePublishTab publish, string zips, string bad, string dir)
+    {
+        // --- Publish: verify a good pack and a bad one, publish to a temp store, prepare a PR --------------------
+        string good = Path.Combine(zips, "sample-content-combined.zip");
+        await publish.VerifyAsync(good);
+        StoreCheck("verify_good_pack", publish.Verdict == "pass" && publish.ReportText.Contains("Hashes: every payload") && publish.ReportText.Contains("Schema guo/store-pack@2") && publish.CanPublish, publish.ReportText);
+        await publish.VerifyAsync(bad);
+        StoreCheck("verify_refuses_bad_pack", publish.Verdict == "refused" && !publish.CanPublish && publish.ReportText.Contains("tool.png"), publish.ReportText);
+        await publish.VerifyAsync(good);
+        string temp = Path.Combine(dir, "publish_store");
+        publish.SetStoreFolder(temp);
+        await publish.PublishAsync();
+        StoreCheck("publish_local", File.Exists(Path.Combine(temp, "packs", "sample-content-combined", "1.0.0.zip")) && publish.Log.Contains("Published sample-content-combined"), publish.Log);
+        string pr = Path.Combine(dir, "pr");
+        await publish.PrepareAsync("https://example.org/sample-content-combined-1.0.0.zip", "Procedural CC0 starter art, no client files", pr);
+        string listing = Path.Combine(pr, "packs", "sample-content-combined", "1.0.0.json");
+        StoreCheck("prepare_catalogue_pr", File.Exists(listing) && publish.Log.Contains("gh pr create --repo DatMoshu/GodotUO-packs") && publish.Log.Contains("no signing key"), publish.Log);
     }
 }
 #endif
