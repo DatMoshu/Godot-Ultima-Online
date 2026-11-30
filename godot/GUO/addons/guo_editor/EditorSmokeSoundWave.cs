@@ -16,6 +16,14 @@ public partial class EditorSmoke
     private static bool SoundWaveRefused(Action action)
     { try { action(); return false; } catch (Exception e) when (e is ArgumentException or IOException) { return true; } }
 
+    // Emitting a dialog signal directly bypasses Godot's native dismissal.
+    // Hide first so callbacks can open another modal in the same smoke tick.
+    private static void DismissSoundDialog(Window dialog, StringName signal, params Variant[] arguments)
+    {
+        dialog.Hide();
+        dialog.EmitSignal(signal, arguments);
+    }
+
     private bool IndependentWave(string wave, string pcm, bool expectValid = true)
     {
         const string script = "import pathlib,sys,wave; expected=pathlib.Path(sys.argv[2]).read_bytes(); f=wave.open(sys.argv[1],'rb'); assert (f.getnchannels(),f.getsampwidth(),f.getframerate(),f.getnframes(),f.getcomptype())==(1,2,22050,len(expected)//2,'NONE'); assert f.readframes(f.getnframes())==expected; f.close(); print('PCM exact')";
@@ -68,9 +76,10 @@ public partial class EditorSmoke
         var dialog = panel.OpenWavExport(id);
         SoundWaveCheck("native_wav_picker", dialog.GetParent() == panel && dialog.FileMode == EditorFileDialog.FileModeEnum.SaveFile
             && dialog.Filters.Length == 1 && dialog.Filters[0].Contains("*.wav"));
-        dialog.EmitSignal(EditorFileDialog.SignalName.Canceled);
+        DismissSoundDialog(dialog, EditorFileDialog.SignalName.Canceled);
         SoundWaveCheck("picker_cancel_writes_nothing", !File.Exists(actualWav));
-        dialog = panel.OpenWavExport(id); dialog.EmitSignal(EditorFileDialog.SignalName.FileSelected, actualWav);
+        dialog = panel.OpenWavExport(id);
+        DismissSoundDialog(dialog, EditorFileDialog.SignalName.FileSelected, actualWav);
         SoundWaveCheck("native_picker_export_pcm_exact", File.Exists(actualWav) && IndependentWave(actualWav, actualRaw));
         SoundWaveCheck("source_archives_unchanged", stamps.All(row => row.Value == (new FileInfo(row.Key).Length, File.GetLastWriteTimeUtc(row.Key), Hash(row.Key))));
         _assetReport["sound_wave_source_sha256"] = stamps.ToDictionary(row => Path.GetFileName(row.Key), row => row.Value.Item3);

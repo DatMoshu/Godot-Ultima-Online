@@ -144,17 +144,21 @@ public partial class EditorSmoke
         SoundImportCheck("typed_import_action", _inspector.Current.Actions.Exists(a => a.Id == "import-wav"));
         var picker = panel.OpenWavImport(id);
         SoundImportCheck("native_import_picker", picker.GetParent() == panel && picker.FileMode == EditorFileDialog.FileModeEnum.OpenFile && picker.Filters.Single().Contains("*.wav"));
-        picker.EmitSignal(EditorFileDialog.SignalName.Canceled);
+        DismissSoundDialog(picker, EditorFileDialog.SignalName.Canceled);
         SoundImportCheck("picker_cancel_no_mutation", document.Pcm().AsSpan().SequenceEqual(original));
         string path = Path.Combine(root, "review.wav"); File.WriteAllBytes(path, wave);
-        var review = panel.OpenImportReview(id, path); review.EmitSignal(ConfirmationDialog.SignalName.Canceled);
+        var review = panel.OpenImportReview(id, path);
+        DismissSoundDialog(review, ConfirmationDialog.SignalName.Canceled);
         SoundImportCheck("review_cancel_no_mutation", document.Pcm().AsSpan().SequenceEqual(original) && document.CurrentName == originalName);
         review = panel.OpenImportReview(id, path); document.DraftName = "changed during review"; review.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
         SoundImportCheck("changed_document_review_refused", document.Pcm().AsSpan().SequenceEqual(original)
             && GodotUi.Walk(review).OfType<Label>().Any(label => label.Visible && label.Text.Contains("changed while")));
-        review.EmitSignal(ConfirmationDialog.SignalName.Canceled); document.DraftName = document.CurrentName;
-        picker = panel.OpenWavImport(id); picker.EmitSignal(EditorFileDialog.SignalName.FileSelected, path);
+        DismissSoundDialog(review, ConfirmationDialog.SignalName.Canceled); document.DraftName = document.CurrentName;
+        picker = panel.OpenWavImport(id);
+        DismissSoundDialog(picker, EditorFileDialog.SignalName.FileSelected, path);
         review = panel.GetChildren().OfType<SoundImportDialog>().Last(); File.WriteAllBytes(path, new byte[44]); review.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
+        SoundImportCheck("confirmed_review_closes", review.IsQueuedForDeletion());
+        review.Hide();
         SoundImportCheck("confirmed_captured_candidate", document.Pcm().AsSpan().SequenceEqual(incoming) && document.CurrentName == originalName
             && _inspector.Current.Origin.Contains("Project PCM") && _inspector.Current.Fields.Any(field => field.Item1 == "Samples" && field.Item2 == document.Samples.ToString()));
         SoundImportCheck("project_preview_play_stop", panel.Play(id, false) && panel.ProjectPreviewPlaying && panel.ProjectPreviewSamples == incoming.Length / 2);
@@ -162,17 +166,23 @@ public partial class EditorSmoke
         SoundImportCheck("project_pcm_ui_save", _inspector.Sound.Save() && !document.IsDirty);
         string output = Path.Combine(root, "panel-export.wav"); panel.ExportWav(id, output);
         SoundImportCheck("panel_export_project_pcm", IndependentWave(output, Path.Combine(root, "input.pcm")));
-        panel.ReopenButton.EmitSignal(Button.SignalName.Pressed); var reopen = panel.GetChildren().OfType<ConfirmationDialog>().Last(); reopen.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
+        panel.ReopenButton.EmitSignal(Button.SignalName.Pressed); var reopen = panel.GetChildren().OfType<ConfirmationDialog>().Last();
+        DismissSoundDialog(reopen, ConfirmationDialog.SignalName.Confirmed);
         SoundImportCheck("panel_pcm_reopen", panel.WorkingDocument(id) != document && panel.WorkingDocument(id).Pcm().AsSpan().SequenceEqual(incoming));
         document = panel.WorkingDocument(id); string manifest = File.ReadAllText(document.DocumentPath); File.WriteAllText(document.DocumentPath, "{}");
-        panel.ReopenButton.EmitSignal(Button.SignalName.Pressed); reopen = panel.GetChildren().OfType<ConfirmationDialog>().Last(); reopen.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
+        panel.ReopenButton.EmitSignal(Button.SignalName.Pressed); reopen = panel.GetChildren().OfType<ConfirmationDialog>().Last();
+        DismissSoundDialog(reopen, ConfirmationDialog.SignalName.Confirmed);
         byte[] exported = File.ReadAllBytes(output);
         SoundImportCheck("invalid_project_refuses_export_fallback", panel.WorkingDocument(id) == null && SoundDocumentRefused(() => panel.ExportWav(id, output))
             && File.ReadAllBytes(output).AsSpan().SequenceEqual(exported));
         File.WriteAllText(document.DocumentPath, manifest); panel.ReopenButton.EmitSignal(Button.SignalName.Pressed);
-        reopen = panel.GetChildren().OfType<ConfirmationDialog>().Last(); reopen.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
-        picker = panel.OpenWavImport(id); picker.EmitSignal(EditorFileDialog.SignalName.FileSelected, path);
-        SoundImportCheck("invalid_picker_owned_error", panel.GetChildren().OfType<AcceptDialog>().Any(dialog => dialog.Title == "Import sound WAV"));
+        reopen = panel.GetChildren().OfType<ConfirmationDialog>().Last();
+        DismissSoundDialog(reopen, ConfirmationDialog.SignalName.Confirmed);
+        picker = panel.OpenWavImport(id);
+        DismissSoundDialog(picker, EditorFileDialog.SignalName.FileSelected, path);
+        var error = panel.GetChildren().OfType<AcceptDialog>().LastOrDefault(dialog => dialog.Title == "Import sound WAV");
+        SoundImportCheck("invalid_picker_owned_error", error != null);
+        if (error != null) DismissSoundDialog(error, AcceptDialog.SignalName.Confirmed);
         document = panel.WorkingDocument(id); document.Revert(); document.Save(); panel.OnAssetsChanged(); panel.Shutdown();
         SoundImportCheck("shutdown_releases_project_audio", !panel.ProjectPreviewPlaying && panel.ProjectPreviewSamples == 0);
         SoundImportCheck("native_sound_files_unchanged", stamps.All(row => row.Value == (new FileInfo(row.Key).Length, File.GetLastWriteTimeUtc(row.Key), Hash(row.Key))));
