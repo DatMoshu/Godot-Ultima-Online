@@ -550,18 +550,23 @@ public partial class EditorSmoke
         using Process p = Process.Start(start);
         int pid = p.Id;
         GD.Print($"[GUO editor] smoke AI +{_aiClock.ElapsedMilliseconds} ms: queue {args[0]} pid={pid} started");
-        Task<string> output = p.StandardOutput.ReadToEndAsync(deadline);
-        Task<string> error = p.StandardError.ReadToEndAsync(deadline);
+        Task<string> output = p.StandardOutput.ReadToEndAsync();
+        Task<string> error = p.StandardError.ReadToEndAsync();
+        Task pipes = Task.WhenAll(output, error);
         try
         {
-            await Task.WhenAll(p.WaitForExitAsync(deadline), output, error);
+            await p.WaitForExitAsync(deadline);
+            await pipes;
+            deadline.ThrowIfCancellationRequested();
             return (p.ExitCode, await error);
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested)
         {
+            // On Windows a pending read can wait for the child's handles to close.
             try { if (!p.HasExited) p.Kill(entireProcessTree: true); }
             catch (InvalidOperationException) when (p.HasExited) { }
             await p.WaitForExitAsync();
+            await pipes;
             throw;
         }
         finally
