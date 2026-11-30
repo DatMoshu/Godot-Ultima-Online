@@ -558,7 +558,11 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		float wash = 1.0 - smoothstep(wash_edge - 0.45, wash_edge, shore_d);
 		// The leading edge of the wash is a bright, broken line.
 		wash = max(wash, (1.0 - smoothstep(0.0, 0.14, abs(shore_d - wash_edge))) * (0.5 + 0.5 * broken));
-		float lace2 = smoothstep(0.30, 0.62, water_noise(world * 0.2 + vec2(t * 0.25, t * 0.1)));
+		// Lace: two octaves on a turned grid, thresholded softly. One octave of value noise cut hard
+		// drew its own lattice as a checker of white and bare squares.
+		vec2 lw = vec2(world.x * 0.83 - world.y * 0.56, world.x * 0.56 + world.y * 0.83);
+		float lace2 = smoothstep(0.22, 0.78, 0.62 * water_noise(lw * 0.071 + vec2(t * 0.16, t * 0.07))
+				+ 0.38 * water_noise(lw * 0.19 - vec2(t * 0.11, -t * 0.19)));
 		float linger = (1.0 - smoothstep(0.9, 1.6, shore_d)) * 0.4 * lace2;
 		// A water pixel that lands on a dry cell is shore art lapping a beach, or water at another height
 		// drawn over a cliff's cells. Only the beach (where the old shore edge exists) takes wash.
@@ -574,11 +578,11 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 				* water_storm * smoothstep(3.0, 8.0, shore_d);
 		// Under a waterfall the water is white and boiling, thinning to lace as it spreads.
 		float churn = look.z * smoothstep(0.25, 0.75, water_noise(world * 0.16 + vec2(t * 0.9, -t * 1.3)) + look.z * 0.6);
-		foam = min(max(max(wash * (0.55 + 0.45 * lace2), linger), max(sets, cap * 0.7)) * water_params.w, 0.92);
+		foam = min(max(max(wash * (0.72 + 0.28 * lace2), linger), max(sets, cap * 0.7)) * water_params.w, 0.92);
 		foam = max(foam, min(churn, 0.95));
 		// Over a visible bed there is no shore art to carry the surf: the wash does, at no less than a fair strength.
 		if (water_bed_clear < 0.999) {
-			foam = max(foam, min(max(wash * (0.55 + 0.45 * lace2), linger) * max(water_params.w, 0.7), 0.92));
+			foam = max(foam, min(max(wash * (0.72 + 0.28 * lace2), linger) * max(water_params.w, 0.7), 0.92));
 		}
 	}
 	vec3 foam_color = vec3(0.88, 0.93, 0.96);
