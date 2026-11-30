@@ -93,6 +93,10 @@ def run_seeded_world(exe: Path, argv: list[str], env: dict[str, str]) -> int:
         print(json.dumps({"event": "phase", "name": message}), flush=True)
 
     output = args.out.resolve()
+    if env.get("UO_CLIENT_DATA") and output.is_relative_to(Path(env["UO_CLIENT_DATA"]).resolve()):
+        parser.error("MapGen output must be outside UO_CLIENT_DATA")
+    if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        parser.error("choose a new or empty output folder")
     scratch_root = output.parent
     try:
         scratch_root.mkdir(parents=True, exist_ok=True)
