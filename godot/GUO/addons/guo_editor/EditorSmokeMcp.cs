@@ -25,7 +25,8 @@ public partial class EditorSmoke
         string token = new('x', 48);
         var server = new EditorMcpServer(host, 0, token);
         int port = server.Port;
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_aiDeadline.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
         try
         {
             using (var bad = new TcpClient())
@@ -43,11 +44,11 @@ public partial class EditorSmoke
             NetworkStream stream = client.GetStream();
             using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
             using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
-            await writer.WriteLineAsync(token);
+            await writer.WriteLineAsync(token.AsMemory(), deadline.Token);
             int id = 0;
             async Task<JsonNode> Call(string method, JsonObject p = null)
             {
-                await writer.WriteLineAsync(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = ++id, ["method"] = method, ["params"] = p }.ToJsonString());
+                await writer.WriteLineAsync(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = ++id, ["method"] = method, ["params"] = p }.ToJsonString().AsMemory(), deadline.Token);
                 return JsonNode.Parse(await reader.ReadLineAsync(deadline.Token));
             }
             JsonNode early = await Call("tools/list");
@@ -66,7 +67,7 @@ public partial class EditorSmoke
             AiCheck("editor_mcp_approved_write", (bool?)changed["result"]?["isError"] == false && mutations == 1);
             JsonNode unknown = await Call("tools/call", Tool("unknown"));
             AiCheck("editor_mcp_unknown_tool", (int?)unknown["error"]?["code"] == -32602);
-            await writer.WriteLineAsync("{broken");
+            await writer.WriteLineAsync("{broken".AsMemory(), deadline.Token);
             JsonNode parse = JsonNode.Parse(await reader.ReadLineAsync(deadline.Token));
             AiCheck("editor_mcp_parse_error", (int?)parse["error"]?["code"] == -32700);
             AiCheck("editor_mcp_parse_recovers", (await Call("ping"))["result"] is JsonObject);
