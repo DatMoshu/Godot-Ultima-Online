@@ -41,6 +41,9 @@ from guo.config import load_config  # noqa: E402
 
 WORLD_KINDS = {"Mobile", "Item", "PlayerMobile", "GameEffect"}
 LAND = "Land"
+# Tile windows are centred on each player. Diagnostic compare lines up only
+# this overlap; a strict scenario refuses to treat an empty overlap as a match.
+RADIUS = 24
 
 
 def load(path: Path) -> dict:
@@ -129,8 +132,7 @@ def compare(cuo: dict, guo: dict) -> list[str]:
 
     # The tile windows are centred on each player; compare only the overlap.
     def inside(obj: dict, other: dict) -> bool:
-        r = 24
-        return abs(obj["tx"] - other["player"]["x"]) <= r and abs(obj["ty"] - other["player"]["y"]) <= r
+        return abs(obj["tx"] - other["player"]["x"]) <= RADIUS and abs(obj["ty"] - other["player"]["y"]) <= RADIUS
 
     only_cuo = [o for o in only_cuo if inside(o, guo)]
     only_guo = [o for o in only_guo if inside(o, cuo)]
@@ -200,6 +202,73 @@ def compare(cuo: dict, guo: dict) -> list[str]:
         )
 
     return out
+
+
+def coverage(cuo: dict, guo: dict) -> dict:
+    """How many objects the diagnostic report actually lines up.
+
+    Shared keys are compared wherever they sit. An object only one client has
+    counts only when it falls inside the other client's tile window, which is
+    the same filter `compare` uses. A pair of dumps taken far apart therefore
+    covers nothing, and a strict check must not read that as zero differences.
+    """
+    ci, gi = index(cuo), index(guo)
+
+    def inside(obj: dict, other: dict) -> bool:
+        return abs(obj["tx"] - other["player"]["x"]) <= RADIUS and abs(obj["ty"] - other["player"]["y"]) <= RADIUS
+
+    only_cuo = [ci[k][0] for k in ci if k not in gi and inside(ci[k][0], guo)]
+    only_guo = [gi[k][0] for k in gi if k not in ci and inside(gi[k][0], cuo)]
+    shared = 0
+    for k in ci.keys() & gi.keys():
+        shared += min(len(ci[k]), len(gi[k]))
+    return {
+        "shared": shared,
+        "only_cuo": len(only_cuo),
+        "only_guo": len(only_guo),
+        "compared": shared + len(only_cuo) + len(only_guo),
+    }
+
+
+def strict_problems(cuo: dict, guo: dict) -> list[str]:
+    """Why a scenario must not treat this pair as the same view.
+
+    Diagnostic `compare` still reports the overlap, including a warning and
+    zero map rows when the players stand far apart. A strict step rejects a
+    different facet, a different player x/y/z, or an empty overlap before
+    those zero rows can pass.
+    """
+    problems = []
+    if int(cuo["map"]) != int(guo["map"]):
+        problems.append(f"facet {cuo['map']} vs {guo['map']}")
+    for axis in ("x", "y", "z"):
+        if int(cuo["player"][axis]) != int(guo["player"][axis]):
+            problems.append(f"player {axis} {cuo['player'][axis]} vs {guo['player'][axis]}")
+    if coverage(cuo, guo)["compared"] == 0:
+        problems.append("empty comparison coverage")
+    return problems
+
+
+def player_serial(dump: dict) -> int | None:
+    """Read the local PlayerMobile; other mobiles can occupy its tile."""
+    player = dump["player"]
+    explicit = player.get("serial")
+    if "serial" in player and (type(explicit) is not int or not 0 < explicit < 0x40000000):
+        return None
+    found = set()
+    for tile in dump.get("tiles", []):
+        for obj in tile.get("objects", []):
+            if obj.get("kind") != "PlayerMobile":
+                continue
+            serial = obj.get("serial")
+            if type(serial) is not int or not 0 < serial < 0x40000000:
+                return None
+            if any(obj.get(axis) != player[axis] for axis in ("x", "y", "z")):
+                return None
+            found.add(serial)
+    if explicit is not None:
+        return explicit if not found or found == {explicit} else None
+    return next(iter(found)) if len(found) == 1 else None
 
 
 def main(argv: list[str] | None = None) -> int:

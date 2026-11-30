@@ -19,9 +19,9 @@ def obj(kind, graphic, z=0, **kw):
             "allowed": True, "drawn": "mesh", **kw}
 
 
-def dump(label, objects):
-    return {"label": label, "player": {"x": 10, "y": 10, "z": 0}, "map": 0, "max_ground_z": 0, "lists": {},
-            "tiles": [{"x": 10, "y": 10, "objects": objects}]}
+def dump(label, objects, x=10, y=10, z=0, map_=0):
+    return {"label": label, "player": {"x": x, "y": y, "z": z}, "map": map_, "max_ground_z": 0, "lists": {},
+            "tiles": [{"x": x, "y": y, "objects": objects}]}
 
 
 BASE = [obj("Land", 3), obj("Static", 100, 1)]
@@ -36,31 +36,31 @@ def write(path: Path, data: dict) -> None:
 class DumpingClient:
     """The fake game MCP: saying `renderdump NAME` writes the run's guo.json, as the client does with GUO_RENDER_DUMP_DIR."""
 
-    def __init__(self, inner, run_dir, objects):
-        self.inner, self.run_dir, self.objects = inner, run_dir, objects
+    def __init__(self, inner, run_dir, objects, at=None):
+        self.inner, self.run_dir, self.objects, self.at = inner, run_dir, objects, at
 
     def call(self, tool, arguments=None, timeout=45.0):
         if tool == "guo_input" and arguments.get("kind") == "text" and arguments["text"].startswith("renderdump "):
             name = arguments["text"].split()[1]
             if self.objects is not None:
-                write(self.run_dir / "render_dump" / name / "guo.json", dump("guo", self.objects))
+                write(self.run_dir / "render_dump" / name / "guo.json", dump("guo", self.objects, **(self.at or {})))
         return self.inner.call(tool, arguments, timeout)
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
 
 
-def run_steps(tmp_path, monkeypatch, steps, guo_objects, ref_objects=None, ref_env=False):
+def run_steps(tmp_path, monkeypatch, steps, guo_objects, ref_objects=None, ref_env=False, guo_at=None, ref_at=None):
     monkeypatch.delenv("GUO_RENDER_REF_DIR", raising=False)
     runner, client, session, log, run_dir = make_client(tmp_path, steps)
-    runner.fake = DumpingClient(client, run_dir, guo_objects)
+    runner.fake = DumpingClient(client, run_dir, guo_objects, guo_at)
     runner._connect = lambda s: runner.fake
     ref_root = runner.repo_root / "build" / "render_dump"
     if ref_env:
         ref_root = tmp_path / "elsewhere"
         monkeypatch.setenv("GUO_RENDER_REF_DIR", str(ref_root))
     if ref_objects is not None:
-        write(ref_root / "spot" / "cuo.json", dump("cuo", ref_objects))
+        write(ref_root / "spot" / "cuo.json", dump("cuo", ref_objects, **(ref_at or {})))
     return runner.run(), runner, session, log, run_dir
 
 
@@ -137,6 +137,36 @@ def test_render_diff_missing_reference_names_the_path(tmp_path, monkeypatch):
     result, *_ = run_steps(tmp_path, monkeypatch, steps, BASE, None)
     why = result["steps"][-1]["detail"]
     assert not result["ok"] and "ClassicUO reference is missing" in why and "build/render_dump/spot/cuo.json" in why
+
+
+def test_render_diff_rejects_a_different_place_even_when_the_overlap_is_empty(tmp_path, monkeypatch):
+    """The false pass: players at (110,110) and (10,10) share no tiles, so the diagnostic counts are 0/0/0."""
+    steps = [LAUNCH, step("d", "renderdump", name="spot"), step("f", "render_diff", name="spot")]
+    result, _, _, log, run_dir = run_steps(
+        tmp_path, monkeypatch, steps, BASE, BASE, guo_at={"x": 10, "y": 10}, ref_at={"x": 110, "y": 110})
+    assert not result["ok"]
+    end = [e for e in log.events if e["kind"] == "step_end" and e.get("step") == "f"][0]
+    assert end["detail"]["map"] == 0 and end["detail"]["fields"] == 0 and end["detail"]["drawn"] == 0
+    assert end["detail"]["coverage"] == 0
+    assert any("player x" in reason for reason in end["detail"]["strict"])
+    assert any("empty comparison coverage" in reason for reason in end["detail"]["strict"])
+    text = (run_dir / "diff.md").read_text(encoding="utf-8")
+    assert "The players are not on the same tile" in text
+    assert "## Strict: rejected" in text
+
+
+def test_render_diff_rejects_a_different_facet_or_z(tmp_path, monkeypatch):
+    steps = [LAUNCH, step("d", "renderdump", name="spot"), step("f", "render_diff", name="spot")]
+    facet, *_ = run_steps(tmp_path, monkeypatch, steps, BASE, BASE, ref_at={"map_": 1})
+    assert not facet["ok"] and any("facet" in s["detail"] for s in facet["steps"])
+    height, *_ = run_steps(tmp_path, monkeypatch, steps, BASE, BASE, ref_at={"z": 4})
+    assert not height["ok"] and any("player z" in s["detail"] for s in height["steps"])
+
+
+def test_render_diff_rejects_an_empty_view_at_the_same_place(tmp_path, monkeypatch):
+    steps = [LAUNCH, step("d", "renderdump", name="spot"), step("f", "render_diff", name="spot")]
+    result, *_ = run_steps(tmp_path, monkeypatch, steps, [], [])
+    assert not result["ok"] and "empty comparison coverage" in result["steps"][-1]["detail"]
 
 
 def test_render_diff_reads_the_reference_from_guo_render_ref_dir(tmp_path, monkeypatch):
