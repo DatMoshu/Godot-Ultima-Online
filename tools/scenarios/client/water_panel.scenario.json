@@ -1,0 +1,317 @@
+{
+  "id": "client.options.water_panel",
+  "title": "Open Water settings and change a live profile value",
+  "surface": "client",
+  "requires": {
+    "shard": "dev",
+    "account": "$account",
+    "build": "debug"
+  },
+  "timeouts": {
+    "step_s": 60,
+    "run_s": 600
+  },
+  "steps": [
+    {
+      "id": "launch",
+      "do": {
+        "kind": "launch",
+        "settings": {
+          "autologin": true
+        }
+      },
+      "say": "Launch GUO in an isolated profile.",
+      "timeout_s": 240,
+      "expect": {
+        "scene": "LoginScene",
+        "within_s": 60
+      }
+    },
+    {
+      "id": "login_screen",
+      "do": {
+        "kind": "wait",
+        "seconds": 2
+      },
+      "say": "The login screen is up.",
+      "shot": true
+    },
+    {
+      "id": "type_account",
+      "do": {
+        "kind": "ui.fill",
+        "control": {
+          "type": "StbTextBox"
+        },
+        "text": "$account",
+        "clear": 20
+      },
+      "say": "Type the account name."
+    },
+    {
+      "id": "type_password",
+      "do": {
+        "kind": "ui.fill",
+        "control": {
+          "type": "PasswordStbTextBox"
+        },
+        "text": "$password",
+        "clear": 20
+      },
+      "say": "Type the password."
+    },
+    {
+      "id": "log_in",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "Button",
+          "system": "classic",
+          "index": 2
+        }
+      },
+      "say": "Press Login.",
+      "expect": {
+        "scene": "GameScene",
+        "within_s": 60
+      }
+    },
+    {
+      "id": "in_world",
+      "do": {
+        "kind": "wait",
+        "seconds": 4
+      },
+      "say": "We are in the world.",
+      "expect": {
+        "ui.exists": "WorldViewportGump"
+      }
+    },
+    {
+      "id": "open_water_prefix",
+      "do": {
+        "kind": "ui.fill",
+        "control": {
+          "gump": "WorldViewportGump",
+          "type": "StbTextBox"
+        },
+        "text": "-"
+      }
+    },
+    {
+      "id": "open_water_mode",
+      "do": {
+        "kind": "wait",
+        "seconds": 0.3
+      }
+    },
+    {
+      "id": "open_water_type",
+      "do": {
+        "kind": "ui.fill",
+        "control": {
+          "gump": "WorldViewportGump",
+          "type": "StbTextBox"
+        },
+        "text": "water"
+      }
+    },
+    {
+      "id": "open_water",
+      "do": {
+        "kind": "ui.key",
+        "key": "Enter"
+      },
+      "expect": {
+        "ui.exists": "WaterQuickGump",
+        "within_s": 5
+      }
+    },
+    {
+      "id": "style_list",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "WaterQuickGump",
+          "type": "Combobox"
+        }
+      }
+    },
+    {
+      "id": "choose_style",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "HoveredLabel",
+          "gump": "ComboboxGump",
+          "contains": "$style_name"
+        }
+      }
+    },
+    {
+      "id": "surface",
+      "do": {
+        "kind": "wait",
+        "seconds": 0
+      },
+      "expect": {
+        "ui.exists": {
+          "gump": "WaterQuickGump",
+          "text": "Surface"
+        }
+      }
+    },
+    {
+      "id": "shore",
+      "do": {
+        "kind": "wait",
+        "seconds": 0
+      },
+      "expect": {
+        "ui.exists": {
+          "gump": "WaterQuickGump",
+          "text": "Shore"
+        }
+      }
+    },
+    {
+      "id": "depth",
+      "do": {
+        "kind": "wait",
+        "seconds": 0
+      },
+      "expect": {
+        "ui.exists": {
+          "gump": "WaterQuickGump",
+          "text": "Depth and sea floor"
+        }
+      }
+    },
+    {
+      "id": "reset",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "WaterQuickGump",
+          "type": "Button",
+          "button_id": 1
+        }
+      },
+      "expect": {
+        "ui.exists": {
+          "gump": "WaterQuickGump",
+          "text": "Wave speed $default_speed%"
+        },
+        "within_s": 5
+      }
+    },
+    {
+      "id": "panel",
+      "do": {
+        "kind": "wait",
+        "seconds": 1
+      },
+      "shot": true
+    },
+    {
+      "id": "move_wave_speed",
+      "do": {
+        "kind": "ui.drag",
+        "from": {
+          "gump": "WaterQuickGump",
+          "type": "HSliderBar",
+          "index": 0
+        },
+        "to": {
+          "gump": "WaterQuickGump",
+          "type": "HSliderBar",
+          "index": 0
+        },
+        "to_offset": {
+          "x": -83
+        }
+      },
+      "expect": {
+        "ui.exists": {
+          "gump": "WaterQuickGump",
+          "text": "Wave speed 0%"
+        },
+        "within_s": 5
+      }
+    },
+    {
+      "id": "close_water",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "WaterQuickGump",
+          "type": "Button",
+          "button_id": 2
+        }
+      },
+      "expect": {
+        "ui.absent": "WaterQuickGump",
+        "within_s": 5
+      }
+    },
+    {
+      "id": "read_live_profile_prefix",
+      "do": {
+        "kind": "ui.fill",
+        "control": {
+          "gump": "WorldViewportGump",
+          "type": "StbTextBox"
+        },
+        "text": "-"
+      }
+    },
+    {
+      "id": "read_live_profile_mode",
+      "do": {
+        "kind": "wait",
+        "seconds": 0.3
+      }
+    },
+    {
+      "id": "read_live_profile_type",
+      "do": {
+        "kind": "ui.fill",
+        "control": {
+          "gump": "WorldViewportGump",
+          "type": "StbTextBox"
+        },
+        "text": "water"
+      }
+    },
+    {
+      "id": "read_live_profile",
+      "do": {
+        "kind": "ui.key",
+        "key": "Enter"
+      },
+      "expect": {
+        "ui.exists": {
+          "gump": "WaterQuickGump",
+          "text": "Wave speed 0%"
+        },
+        "within_s": 5
+      },
+      "say": "The reopened panel reads wave speed from the profile, including the change."
+    },
+    {
+      "id": "close_after_check",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "WaterQuickGump",
+          "type": "Button",
+          "button_id": 2
+        }
+      },
+      "expect": {
+        "ui.absent": "WaterQuickGump",
+        "within_s": 5
+      }
+    }
+  ]
+}
