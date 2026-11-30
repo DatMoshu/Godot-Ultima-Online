@@ -557,6 +557,10 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		float churn = look.z * smoothstep(0.25, 0.75, water_noise(world * 0.16 + vec2(t * 0.9, -t * 1.3)) + look.z * 0.6);
 		foam = min(max(max(wash * (0.55 + 0.45 * lace2), linger), max(sets, cap * 0.7)) * water_params.w, 0.92);
 		foam = max(foam, min(churn, 0.95));
+		// Over a visible bed there is no shore art to carry the surf: the wash does, at no less than a fair strength.
+		if (water_bed_clear < 0.999) {
+			foam = max(foam, min(max(wash * (0.55 + 0.45 * lace2), linger) * max(water_params.w, 0.7), 0.92));
+		}
 	}
 	vec3 foam_color = vec3(0.88, 0.93, 0.96);
 	if (water_environment) { foam_color *= mix(vec3(0.45, 0.57, 0.8), vec3(1.0), water_daylight); }
@@ -897,7 +901,9 @@ float water_bed_alpha(float alpha, vec2 target_px) {
 	vec3 lk = water_look_at(cell + f);
 	// Clear at the shore, closing over ten cells, and shut before the bed itself ends.
 	float over_bed = (1.0 - smoothstep(11.0, 16.0, lk.x)) * (1.0 - smoothstep(2.5, 10.0, lk.y));
-	return mix(alpha, water_bed_clear, over_bed);
+	// The surf line itself stays nearly solid, so the wash reads as white water and not as a film on sand.
+	float surf = 1.0 - smoothstep(0.7, 1.5, lk.y);
+	return mix(alpha, mix(water_bed_clear, 0.92, surf), over_bed);
 }
 
 float water_alpha(float alpha, vec2 target_px) {
