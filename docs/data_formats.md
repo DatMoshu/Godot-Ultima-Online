@@ -3082,6 +3082,8 @@ Profile fields `WaterTuneDepth`, `WaterTuneShore` and `WaterTuneCaustics` (perce
 
 **Stage map sizes (2026-11-30).** `stage.json` may carry `"map": {"4": [1024, 1024]}`: the facet's width and height in tiles, whole blocks of 8. It wins over the slot's default size and the size inference, for land and statics alike (`StageMapSize`, applied in `MapLoader.Load`). A files override that names `mapN.mul` and not `mapNLegacyMUL.uop` now loads that `.mul`; before, a UOP install's own `.uop` won and the stage's statics stood on the stock facet's land.
 
+**Seeing the bed (2026-11-30).** `stage.json` may carry `"bed": "visible"` with `"water": "shader"`. Opaque water over a real bed (dry land under a Wet static) is then drawn at alpha 0.55 (`water_bed_clear`, `water_bed_alpha`), closing with the distance from land as translucent staged water does. For a stage whose bed is made to be seen: a sand land id and decor statics on it. A grey rock bed (land 0x64) shows as grey murk.
+
 A meshed Wet static keeps the water bit through the per-frame hue update (`ApplyMeshHue`); before, only land did, and coastal water statics drew as Classic art beside a styled sea.
 
 ## 45. Realtime lights (`Profile.RealtimeLights`, ADR-0039; drawing path retired)

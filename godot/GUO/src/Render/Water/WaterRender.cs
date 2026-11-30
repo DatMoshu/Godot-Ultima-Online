@@ -482,6 +482,10 @@ internal static class WaterRender
     /// it does not say. Read from stage.json beside the files override (guo/stage@1,
     /// docs/data_formats.md section 58), once per override file. Unknown keys are ignored.
     /// </summary>
+    private static float _stageBedAlpha = 1f;
+    /// <summary>The alpha of water over a real bed on this stage: below 1 when its stage.json says "bed": "visible".</summary>
+    internal static float StageBedAlpha { get { _ = StageWater; return _stageBedAlpha; } }
+
     internal static string StageWater
     {
         get
@@ -498,6 +502,7 @@ internal static class WaterRender
             }
             _stageFile = file;
             _stageWater = null;
+            _stageBedAlpha = 1f;
             try
             {
                 if (file.Length > 0 && System.IO.File.Exists(file))
@@ -512,6 +517,12 @@ internal static class WaterRender
                         if (value == StageShader || value == StageArt)
                         {
                             _stageWater = value;
+                            // "bed": "visible" asks for see-through water over the stage's bed. For a stage whose water
+                            // art is opaque and whose bed is made to be seen (sand, decor); one that staged translucent
+                            // water art needs nothing.
+                            if (value == StageShader && doc.RootElement.TryGetProperty("bed", out var bed)
+                                && bed.ValueKind == System.Text.Json.JsonValueKind.String && bed.GetString() == "visible")
+                                _stageBedAlpha = 0.55f;
                             Log.Info($"[water] this map was built for {(value == StageShader ? "a water style" : "Classic tiles")}: {file}");
                         }
                         else
@@ -903,6 +914,7 @@ internal static class WaterRender
         {
             batcher.SetWaterUniform("water_mask", _mask.Texture);
             batcher.SetWaterUniform("water_look", _mask.LookTexture);
+            batcher.SetWaterUniform("water_bed_clear", StageBedAlpha);
             batcher.SetWaterUniform("water_has_look", System.Environment.GetEnvironmentVariable("GUO_WATER_LOOK") != "0");
             batcher.SetWaterUniform("water_mask_origin", new Vector2(_mask.OriginX, _mask.OriginY));
         }
