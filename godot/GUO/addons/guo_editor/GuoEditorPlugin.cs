@@ -307,7 +307,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
 
         // The Map Generator (ADR-0030): a main-screen tab (GuoMapGenPlugin owns its button). It runs
         // tools/mapgen as a process and opens what it exports in the World tab.
-        _mapgen = new MapGenView { OpenInWorld = OpenGeneratedWorld };
+        _mapgen = new MapGenView { OpenInWorld = OpenGeneratedWorld, Data = _data };
         MapGenMain = _mapgen;
         EditorInterface.Singleton.GetEditorMainScreen().AddChild(_mapgen);
         _mapgen.Visible = _mapgenWasVisible;
@@ -529,10 +529,41 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
     }
 
     /// <summary>Opens a generated world project in the World tab at a cell.</summary>
+    /// <summary>The confirm shown when Open in UO World would replace a project with undo history (smoke).</summary>
+    internal static ConfirmationDialog PendingWorldReplace { get; private set; }
+
     private void OpenGeneratedWorld(string root, int facet, int x, int y)
     {
-        ShowInWorld(facet, x, y);
-        _world?.OpenProject(root);
+        void Open()
+        {
+            ShowInWorld(facet, x, y);
+            _world?.OpenProject(root);
+        }
+
+        // Another project with edits in its undo history: say what ends before replacing it.
+        string current = _world?.Host?.Project?.Root;
+        bool other = current != null && !string.Equals(System.IO.Path.GetFullPath(current).TrimEnd('\\', '/'), System.IO.Path.GetFullPath(root).TrimEnd('\\', '/'), System.StringComparison.OrdinalIgnoreCase);
+        if (!other || (_world.Editor?.UndoCount ?? 0) == 0)
+        {
+            Open();
+            return;
+        }
+
+        var confirm = new ConfirmationDialog
+        {
+            Title = "Open the generated map in UO World?",
+            DialogText = $"UO World has {System.IO.Path.GetFileName(current.TrimEnd('\\', '/'))} open. Opening the generated map replaces it there, "
+                + "and its undo history ends. Its edits are already saved in its folder.",
+            OkButtonText = "Open generated map",
+            DialogAutowrap = true,
+        };
+        confirm.Confirmed += () => { Open(); confirm.QueueFree(); };
+        confirm.Canceled += confirm.QueueFree;
+        confirm.TreeExiting += () => { if (PendingWorldReplace == confirm) PendingWorldReplace = null; };
+        EditorInterface.Singleton.GetBaseControl().AddChild(confirm);
+        PendingWorldReplace = confirm;
+        float scale = EditorInterface.Singleton.GetEditorScale();
+        confirm.PopupCentered(new Vector2I((int)(560 * scale), (int)(170 * scale)));
     }
 
     /// <summary>Brings the Multi Editor tab forward.</summary>

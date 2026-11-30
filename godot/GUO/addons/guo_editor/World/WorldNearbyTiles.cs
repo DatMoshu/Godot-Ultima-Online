@@ -62,8 +62,16 @@ public partial class WorldView
         _nearby.AddChild(new Label { Text = "3×3 terrain · click a cell · double-click a tile to pick", ClipText = true });
     }
 
+    private bool _nearbyRangeDirty;
+
     private void UpdateNearbyTiles()
     {
+        if (_nearbyRangeDirty && _nearbyPosition != null)
+        {
+            _nearbyRangeDirty = false;
+            _nearbyPosition.TooltipText = _viewState.IsFullRange ? "" : $"Showing Z {_viewState.ZMin}..{_viewState.ZMax} only";
+        }
+
         if (_nearby?.IsVisibleInTree() != true || _modeNode?.Data == null) return;
         if (!_pinNearby.ButtonPressed && _host.Picked is GameObject picked &&
             (ForcedMouse != null || _container.GetGlobalRect().HasPoint(_container.GetGlobalMousePosition())))

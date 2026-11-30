@@ -20,11 +20,25 @@ public partial class WorldView : VBoxContainer
 {
     private readonly EditorData _data;
     private readonly WorldHost _host = new();
+    private readonly WorldViewState _viewState = new();
+
+    /// <summary>The view's height state (range, cutaway, ghost roofs); session only.</summary>
+    internal WorldViewState ViewState => _viewState;
+    private WorldViewOverlay _overlay;
+    private WorldViewReadout _readout;
+    private string _seenStatus = "", _autoStatus = "";
+    private ulong _seenStatusAt;
+
+    /// <summary>The controls on the view (depth, mode slot); null before the tab is built.</summary>
+    internal WorldViewOverlay ViewOverlay => _overlay;
+
+    /// <summary>The pointer readout, bottom-right of the view.</summary>
+    internal WorldViewReadout Readout => _readout;
     private readonly WorldEditor _editor;
     private WorldGuides _guides;
     private WorldModes _modeNode;
     private LegendChip _chip;
-    private MenuButton _viewMenu, _layerMenu, _layersAgain;
+    private MenuButton _viewMenu, _layerMenu;
     private Label _cursor;
     private readonly MapLayers _mapLayers;
     private OptionButton _tool;
@@ -81,7 +95,7 @@ public partial class WorldView : VBoxContainer
             }
         }
 
-        return false;
+        return _virtualToggles.ContainsKey(label) && SetToggle(label, on);
     }
 
     /// <summary>Whether a Layers or Guides item is checked.</summary>
@@ -99,7 +113,7 @@ public partial class WorldView : VBoxContainer
             }
         }
 
-        return false;
+        return _virtualToggles.TryGetValue(label, out var v) && v.Get();
     }
     private SubViewport _viewport;
     private Node2D _canvas;
@@ -211,6 +225,7 @@ public partial class WorldView : VBoxContainer
             ProjectRoot = () => _host.Project?.Root,
             Objects = () => _objects.Objects,
         };
+        RegisterLiveToggles();
         _editor = new WorldEditor(_host);
         _editor.Changed += what =>
         {
@@ -260,19 +275,6 @@ public partial class WorldView : VBoxContainer
         overlay.Pressed += () => ReloadOverlay();
         bar.AddChild(overlay);
 
-        // A second, always-visible Layers menu: the original lives in the
-        // toolbar below (and moves with workspace layouts), which left
-        // people with no clickable Layers in some arrangements. A real
-        // MenuButton, so the engine positions its popup on the right
-        // monitor; its items drive the original menu through SetToggle.
-        _layersAgain = new MenuButton
-        {
-            Text = "Layers",
-            TooltipText = "What the world draws: land, statics, multis, roofs, world objects, live",
-        };
-        _layersAgain.GetPopup().HideOnCheckableItemSelection = false;
-        bar.AddChild(_layersAgain);
-
         _status = new Label
         {
             Text = "the world starts the first time this tab is shown",
@@ -299,7 +301,8 @@ public partial class WorldView : VBoxContainer
             SizeFlagsHorizontal = SizeFlags.Fill,
             CustomMinimumSize = new Vector2(190 * EditorInterface.Singleton.GetEditorScale(), 0),
             Placeholder = "name or id",
-            TooltipText = "What Stamp places: type a name (torch) or an id (0x0A0F), pick in UO Assets, or drag a static here",
+            TooltipText = "What Stamp and the brush place: type a name (torch) or an id (0x0A0F), pick in UO Assets, or drag a static or a land tile here",
+            AcceptKinds = new[] { AssetPickKind.Static, AssetPickKind.Land },
         };
         _brush.Committed += id =>
         {
@@ -339,10 +342,7 @@ public partial class WorldView : VBoxContainer
         // ADR-0037: the realtime water style, as the client's Options offer it.
         MenuToggle(_layers, "Realtime water", false, v => _host.WaterStyle = v ? "uo" : GUO.Renderer.Water.WaterRender.Classic);
         MenuToggle(_layers, "Objects", true, v => _objects.Visible = v);
-        MenuToggle(_layers, "Live", false, v => SetLayer("Live", v));
-        MenuToggle(_layers, "Live players", true, v => SetLiveKinds(v, _mapLayers.Live.Mobiles));
-        MenuToggle(_layers, "Live mobiles", true, v => SetLiveKinds(_mapLayers.Live.Players, v));
-        MirrorLayersMenu();
+        // Live, Live players and Live mobiles are in Map layers (RegisterLiveToggles).
         tools.AddChild(new Label { Text = "spawns" });
         _spawnEntry = new LineEdit
         {
@@ -422,8 +422,119 @@ public partial class WorldView : VBoxContainer
 
         BuildWorkspace(bar, tools);
         RestoreLayerTicks();
+        BuildViewOverlay();
+        _viewState.Changed += ApplyViewState;
+        _viewState.Load();
+        ApplyViewState();
+        ViewModesChanged += OnViewModesChanged;
+        TreeExiting += () => ViewModesChanged -= OnViewModesChanged;
+        _overlay.SyncModes();
 
         VisibilityChanged += OnVisibilityChanged;
+    }
+
+    /// <summary>
+    /// Puts the view state into the host and the panel's controls. The
+    /// controls write through the state, so setting them here is quiet.
+    /// </summary>
+    private void ApplyViewState()
+    {
+        _host.MinVisibleZ = _viewState.ZMin;
+        _host.MaxVisibleZ = _viewState.ZMax;
+        _host.GhostRoofs = _viewState.GhostRoofs;
+        _host.CutawayAtCentre = _viewState.Cutaway;
+        if (_numbers.TryGetValue("Visible Z min", out SpinBox min)) min.SetValueNoSignal(_viewState.ZMin);
+        if (_numbers.TryGetValue("Visible Z max", out SpinBox max)) max.SetValueNoSignal(_viewState.ZMax);
+        if (_checks.TryGetValue("Ghost roofs", out CheckBox ghost)) ghost.SetPressedNoSignal(_viewState.GhostRoofs);
+        _overlay?.Sync();
+        _nearbyRangeDirty = true;
+    }
+
+    private void BuildViewOverlay()
+    {
+        float scale = (float)EditorInterface.Singleton.GetEditorScale();
+        _overlay = new WorldViewOverlay(this, _numbers["Visible Z min"].GetParent<Control>(), _numbers["Visible Z max"].GetParent<Control>());
+        _stage.AddChild(_overlay);
+        _overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft, LayoutPresetMode.Minsize, (int)(10 * scale));
+        _overlay.GrowVertical = GrowDirection.Begin;
+        _readout = new WorldViewReadout();
+        _stage.AddChild(_readout);
+        _readout.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight, LayoutPresetMode.Minsize, (int)(10 * scale));
+        _readout.GrowHorizontal = GrowDirection.Begin;
+        _readout.GrowVertical = GrowDirection.Begin;
+        if (_checks.TryGetValue("Ghost roofs", out CheckBox ghost)) ghost.Visible = false;
+        _container.MouseEntered += FocusMapUnlessTyping;
+        _stage.Resized += () => _overlay.CheckCollapse();
+    }
+
+    /// <summary>Gives the map the keyboard (Escape in the overlay, Enter in a Z box).</summary>
+    internal void FocusMap()
+    {
+        if (_container != null && _container.IsVisibleInTree()) _container.GrabFocus();
+    }
+
+    // Pointing at the map takes the keyboard, except from a field being typed in.
+    private void FocusMapUnlessTyping()
+    {
+        Control owner = GetViewport()?.GuiGetFocusOwner();
+        if (owner is LineEdit or TextEdit) return;
+        FocusMap();
+    }
+
+    /// <summary>
+    /// Floor down / up: from all heights, the 20-high storey standing on the
+    /// land at the view centre; otherwise the slice moves by one storey.
+    /// </summary>
+    internal void StepFloor(int direction)
+    {
+        if (_viewState.IsFullRange)
+        {
+            int land = _host.IsBooted ? _host.World.Map.GetTileZ(_host.X, _host.Y) : 0;
+            _viewState.SetRange(land, land + WorldViewOverlay.Storey - 1);
+        }
+        else
+        {
+            int step = direction * WorldViewOverlay.Storey;
+            int min = Math.Clamp(_viewState.ZMin + step, WorldViewState.Bottom, WorldViewState.Top);
+            int max = Math.Clamp(_viewState.ZMax + step, WorldViewState.Bottom, WorldViewState.Top);
+            if (min != _viewState.ZMin + step) max = min + (_viewState.ZMax - _viewState.ZMin);
+            if (max != _viewState.ZMax + step) min = max - (_viewState.ZMax - _viewState.ZMin);
+            _viewState.SetRange(min, max);
+        }
+
+        _status.Text = $"Showing Z {_viewState.ZMin}..{_viewState.ZMax}";
+    }
+
+    /// <summary>All heights: full range and no cutaway; again, back to the last slice.</summary>
+    internal void ToggleAllHeights() => _overlay?.AllHeightsButton.EmitSignal(BaseButton.SignalName.Pressed);
+
+    /// <summary>The hint line's view part: range, cutaway, placement outside the range.</summary>
+    private string ViewHint()
+    {
+        string hint = "";
+        if (!_viewState.IsFullRange) hint += $" · showing Z {_viewState.ZMin}..{_viewState.ZMax} · Erase and Hue act inside it";
+        if (_host.CutawayAtCentre) hint += " · cut away above the view centre";
+        int? place = Tool switch
+        {
+            WorldTool.Brush or WorldTool.Stamp when _recipe.FixedHeight => _recipe.Height,
+            WorldTool.PlaceItem => _itemPlacementZ,
+            _ => null,
+        };
+        if (Tool == WorldTool.PlaceItem && _itemPlacementZ is sbyte items) hint += $" · items at Z {items} (Esc: automatic)";
+        if (place is int z && (z < _viewState.ZMin || z > _viewState.ZMax)) hint += $" · placing at Z {z}, outside the visible range";
+        return hint;
+    }
+
+    private string ReadoutText(Vector2I? mouse)
+    {
+        if (mouse == null || _host.Picked is not GameObject o) return "";
+        string what = o switch
+        {
+            Land => $"{_data?.NameOf(o.Graphic) ?? "land"} 0x{o.Graphic:X4}",
+            Static or Multi => $"{_data?.NameOf(EditorData.LandCount + (uint)o.Graphic) ?? "static"} 0x{o.Graphic:X4}",
+            _ => o.GetType().Name,
+        };
+        return $"map{_host.Facet} {o.X},{o.Y} · Z {o.Z} · {what}";
     }
 
     private void OnVisibilityChanged()
@@ -481,6 +592,11 @@ public partial class WorldView : VBoxContainer
         // roofs on: put the tick back.
         _host.ShowRoofs = GetToggle("Roofs") ?? true;
         _host.WaterStyle = GetToggle("Realtime water") == true ? "uo" : GUO.Renderer.Water.WaterRender.Classic;
+        ApplyViewState();
+        if (!_host.DepthPinAvailable)
+        {
+            _status.Text = "Stable view depth is unavailable in this build; the view cuts away at its centre";
+        }
 
         // The world project (ADR-0011): whole replaced blocks over the
         // install, from UO_WORLD_PROJECT.
@@ -608,15 +724,35 @@ public partial class WorldView : VBoxContainer
 
         _facet.Select(_facet.GetItemIndex(_host.Facet));
         _coords.Text = $"{_host.X},{_host.Y}";
+        // A result someone else wrote stays readable for four seconds.
+        if (_status.Text != _autoStatus && _status.Text.Length > 0 && Godot.Time.GetTicksMsec() - _seenStatusAt < 4000)
+        {
+            return;
+        }
+
         string project = _host.Project != null ? $"project {_host.Project.Name} ({_host.Project.Blocks(_host.Facet).Count} blocks here)   " : "";
-        _status.Text = $"{project}map{_host.Facet} {_host.X},{_host.Y} z {_host.Z}   zoom {_host.Scene.Camera.Zoom:0.0}   "
-            + $"{_host.Scene.RenderedObjectsCount} objects   (arrows / right-drag pan, wheel zoom, click inspects)";
+        _autoStatus = $"{project}zoom {_host.Scene.Camera.Zoom:0.0}   {_host.Scene.RenderedObjectsCount} objects   (arrows / right-drag pan, wheel zoom, click inspects)";
+        _status.Text = _autoStatus;
+        _seenStatus = _autoStatus;
     }
 
     public override void _Process(double delta)
     {
         if (!Visible || !_host.IsBooted || _viewport == null)
         {
+            return;
+        }
+
+        if (_status.Text != _seenStatus)
+        {
+            _seenStatus = _status.Text;
+            _seenStatusAt = Godot.Time.GetTicksMsec();
+        }
+
+        // Another view mode is in front: it draws and picks for itself.
+        if (_activeMode != null)
+        {
+            _readout?.Show("");
             return;
         }
 
@@ -643,7 +779,7 @@ public partial class WorldView : VBoxContainer
         UpdateWorkspace(delta);
         UpdateModeUi();
         Vector2 local = _container.GetLocalMousePosition();
-        Vector2I? mouse = ForcedMouse ?? (new Rect2(Vector2.Zero, _container.Size).HasPoint(local)
+        Vector2I? mouse = ForcedMouse ?? (new Rect2(Vector2.Zero, _container.Size).HasPoint(local) && !OverOverlay()
             ? new Vector2I((int)local.X, (int)local.Y)
             : null);
         CellGeometry liveGeo = _mapLayers.Live.On && mouse != null ? CellGeometry.From(_host) : null;
@@ -655,6 +791,7 @@ public partial class WorldView : VBoxContainer
         {
             _host.Draw(_canvas, size, mouse);
             _lastDrawMouse = mouse;
+            _readout?.Show(ReadoutText(mouse));
             if (_painting && mouse != null) ExtendStroke();
             _guides.MoveSource = _moving is Guid source ? _objects.Objects?.Find(source) switch
             {
@@ -672,6 +809,13 @@ public partial class WorldView : VBoxContainer
             GD.PrintErr($"[GUO editor] world draw: {ex}");
             SetProcess(false);
         }
+    }
+
+    // The overlay sits on the map; the pointer over it is not over the map.
+    private bool OverOverlay()
+    {
+        if (_overlay == null || !_overlay.Visible) return false;
+        return _overlay.GetGlobalRect().HasPoint(_overlay.GetGlobalMousePosition());
     }
 
     private void OnInput(InputEvent e)
@@ -966,7 +1110,13 @@ public partial class WorldView : VBoxContainer
             ticks[pm.GetItemText(i)] = pm.IsItemChecked(i);
         }
 
+        foreach (var (label, v) in _virtualToggles)
+        {
+            ticks[label] = v.Get();
+        }
+
         EditorInterface.Singleton.SetMeta(LayerTicksMeta, ticks);
+        SyncIconToggles();
     }
 
     /// <summary>The session's Layers ticks by label; empty until one is changed.</summary>
@@ -984,80 +1134,30 @@ public partial class WorldView : VBoxContainer
             {
                 SetToggle(label, on);
             }
-        }
-    }
-
-    /// <summary>
-    /// Copies the Layers menu's items into the first-row duplicate, keeping
-    /// checks in sync both ways: presses in the copy drive the original
-    /// through SetToggle, and either popup refreshes the copy on open.
-    /// </summary>
-    private void MirrorLayersMenu()
-    {
-        if (_layersAgain == null || _layers == null)
-        {
-            return;
-        }
-
-        PopupMenu src = _layers.GetPopup();
-        PopupMenu dst = _layersAgain.GetPopup();
-        dst.Clear();
-        for (int s = 0; s < src.ItemCount; s++)
-        {
-            string text = src.GetItemText(s);
-            int id = dst.ItemCount;
-            dst.AddCheckItem(text, id);
-            dst.SetItemChecked(id, src.IsItemChecked(s));
-        }
-
-        dst.AboutToPopup += SyncLayersMirror;
-        dst.IdPressed += pressed =>
-        {
-            string text = dst.GetItemText((int)pressed);
-            bool? now = GetToggle(text);
-            if (now == null)
+            else if (_virtualToggles.TryGetValue(label, out var v) && v.Get() != on)
             {
-                return;
-            }
-
-            if (SetToggle(text, !now.Value))
-            {
-                dst.SetItemChecked((int)pressed, !now.Value);
-            }
-        };
-        src.IdPressed += _ => SyncLayersMirror();
-    }
-
-    /// <summary>Copies the Layers menu's check states into the first-row duplicate.</summary>
-    private void SyncLayersMirror()
-    {
-        if (_layersAgain == null || _layers == null)
-        {
-            return;
-        }
-
-        PopupMenu src = _layers.GetPopup();
-        PopupMenu dst = _layersAgain.GetPopup();
-        for (int d = 0; d < dst.ItemCount; d++)
-        {
-            string text = dst.GetItemText(d);
-            bool? now = GetToggle(text);
-            if (now != null)
-            {
-                dst.SetItemChecked(d, now.Value);
+                SetToggle(label, on);
             }
         }
     }
 
     /// <summary>The Layers and Guides menu items by name (Land, Statics, Multis, Roofs, Objects, Grid, Altitude, Blocks, ...), for F3.</summary>
-    internal System.Collections.Generic.IReadOnlyList<string> ToggleNames => new System.Collections.Generic.List<string>(_toggles.Keys);
+    internal System.Collections.Generic.IReadOnlyList<string> ToggleNames => _toggles.Keys.Concat(_virtualToggles.Keys).ToList();
 
     /// <summary>A layer or guide's state; null when there is no such toggle (or the tab has not been built).</summary>
-    internal bool? GetToggle(string name) => _toggles.TryGetValue(name, out var t) ? t.Menu.IsItemChecked(t.Id) : null;
+    internal bool? GetToggle(string name) => _toggles.TryGetValue(name, out var t) ? t.Menu.IsItemChecked(t.Id)
+        : _virtualToggles.TryGetValue(name, out var v) ? v.Get() : null;
 
     /// <summary>Sets a layer or guide through its menu item, so the menu and the world agree.</summary>
     internal bool SetToggle(string name, bool on)
     {
+        if (_virtualToggles.TryGetValue(name, out var v))
+        {
+            v.Set(on);
+            RememberLayerTicks();
+            return true;
+        }
+
         if (!_toggles.TryGetValue(name, out var t))
         {
             return false;

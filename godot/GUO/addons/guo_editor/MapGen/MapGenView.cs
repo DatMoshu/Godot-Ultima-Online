@@ -44,7 +44,7 @@ public partial class MapGenView : VBoxContainer
 
     private sealed class Tunable
     {
-        public string Pass, Key, Label, Tooltip, Type;
+        public string Pass, Key, Label, Tooltip, Type, Ref;
         public bool Editable;
         public JsonElement PresetValue;
         public double? Min, Max;
@@ -72,12 +72,13 @@ public partial class MapGenView : VBoxContainer
     private readonly List<(int Index, string Name, string File)> _steps = new();
     private readonly Random _random = new();
 
-    private OptionButton _preset, _size, _layer, _table;
+    private OptionButton _preset, _size, _table;
+    private SegmentedChoice _layer;
     private readonly List<string> _presetValues = new();
     private readonly List<string> _tableValues = new();
     private string _tableFile;
     private string _draftFile, _worldFile;
-    private Button _pickDraft, _pickWorld, _clearDraft;
+    private Button _pickWorld, _clearDraft;
     private CheckBox _seededTerrain;
     private string _selectedTable = "guo";
     private LineEdit _seed;
@@ -101,7 +102,14 @@ public partial class MapGenView : VBoxContainer
     private Vector2I? _draftWarningCell;
     private sealed record CompletedRun(string Run, string World, string Label, string Hash, int Width, int Height,
         int Facet, int X, int Y, JsonElement Stats, bool RadarColours, int Warnings, string Log,
-        (int Index, string Name, string File)[] Steps, Vector2I? DraftWarningCell);
+        (int Index, string Name, string File)[] Steps, Vector2I? DraftWarningCell, string Signature);
+    internal sealed record RecentRun(string Dir, string Text, string Missing);
+    private readonly List<RecentRun> _recentRuns = new();
+    private MenuButton _recent;
+    private Label _staleNote, _altitudeLine;
+    private PathField _draftPath;
+    private string _runSignature;
+    private double _staleClock;
     private JsonElement _resultStats;
     private int _mapW, _mapH, _facet, _originX, _originY;
     private JsonElement? _schema;
@@ -111,6 +119,21 @@ public partial class MapGenView : VBoxContainer
     public int PassGroupCount => _passes.Count;
     public int TunableControlCount => _passes.Sum(p => p.Tunables.Count);
     public string LastRun => _lastRun;
+
+    /// <summary>The client data, for asset fields in pass settings (null: plain number boxes).</summary>
+    public EditorData Data { get; set; }
+
+    internal string ResultHash => _resultHash;
+    internal string LastWorld => _lastWorld;
+    internal bool OpenWorldEnabled => !_openWorld.Disabled;
+    internal int StepCount => _steps.Count;
+    internal bool PreviewShown => _preview.Texture != null;
+    internal bool StaleShown => _staleNote.Visible;
+    internal string AltitudeLine => _altitudeLine.Text;
+    internal string StatusText => _status.Text;
+    internal PathField DraftPath => _draftPath;
+    internal IReadOnlyList<RecentRun> RecentRuns => _recentRuns;
+    internal MenuButton RecentMenu => _recent;
 
     /// <summary>The transition table the next run uses: guo, guo-core, dragon or a file path.</summary>
     public string CurrentTable => _selectedTable;
@@ -189,14 +212,17 @@ public partial class MapGenView : VBoxContainer
         col.AddChild(_size);
         var draftRow = new HBoxContainer();
         col.AddChild(draftRow);
-        _pickDraft = new Button { Text = "Use painted draft…", SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-            TooltipText = "Choose NAME.terrain.png. Its matching NAME.altitude.png supplies elevation. Both images set the map dimensions." };
-        _pickDraft.Pressed += PickDraft;
-        draftRow.AddChild(_pickDraft);
-        _clearDraft = new Button { Text = "Clear", Visible = false, TooltipText = "Return to generated terrain and the selected map size" };
+        draftRow.AddChild(new Label { Text = "Painted draft" });
+        _draftPath = new PathField { Name = "PaintedDraft", SizeFlagsHorizontal = SizeFlags.ExpandFill, Placeholder = "none: generated terrain",
+            DialogTitle = "Choose the painted terrain PNG", Filters = new[] { "*.terrain.png;Terrain PNG with matching altitude PNG" },
+            TooltipText = "NAME.terrain.png. Its matching NAME.altitude.png supplies elevation. Both images set the map dimensions. Empty: generated terrain at the size above." };
+        _draftPath.Committed += path => SelectDraft(path.Length == 0 ? null : path);
+        draftRow.AddChild(_draftPath);
+        _clearDraft = new Button { Text = "Clear", Visible = false, TooltipText = "Clear the selected world or painted draft" };
         _clearDraft.Pressed += () => SelectDraft(null);
         draftRow.AddChild(_clearDraft);
+        _altitudeLine = new Label { Visible = false, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        col.AddChild(_altitudeLine);
         _pickWorld = new Button { Text = "Import world…", TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             TooltipText = "Choose world.json from a uomap.world/1 folder. Its rasters supply the map dimensions." };
         _pickWorld.Pressed += PickWorld;
@@ -312,10 +338,22 @@ public partial class MapGenView : VBoxContainer
     private Control BuildRight()
     {
         var col = new VBoxContainer();
-        _resultLabel = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, Text = "No completed run", ThemeTypeVariation = "HeaderSmall" };
-        col.AddChild(_resultLabel);
+        var head = new HBoxContainer();
+        col.AddChild(head);
+        _resultLabel = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, Text = "No completed run", ThemeTypeVariation = "HeaderSmall",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        head.AddChild(_resultLabel);
+        _recent = new MenuButton { Text = "Recent runs", Flat = false, SizeFlagsVertical = SizeFlags.ShrinkBegin,
+            TooltipText = "Reopen an earlier run from its folder: preview, passes, stats and its verified export" };
+        _recent.AboutToPopup += RefreshRecent;
+        _recent.GetPopup().IdPressed += id => { if (id >= 0 && id < _recentRuns.Count) ReopenRun(_recentRuns[(int)id].Dir); };
+        head.AddChild(_recent);
+        _staleNote = new Label { Text = "Settings changed since this run", Visible = false,
+            TooltipText = "Seed, size, table, options or pass settings differ from the ones that made the map shown. Generate to see them, or set them back." };
+        _staleNote.AddThemeColorOverride("font_color", new Color(1f, 0.75f, 0.3f));
+        col.AddChild(_staleNote);
         var bar = new HBoxContainer();
-        _layer = new OptionButton { FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+        _layer = new SegmentedChoice { Name = "ColourLayer", GroupName = "Colour layer", AllowCollapse = true,
             SizeFlagsHorizontal = SizeFlags.ExpandFill, TooltipText = "Colour layer for the final map." };
         _layer.AddItem("Radar");
         _layer.AddItem("Biomes");
@@ -571,17 +609,6 @@ public partial class MapGenView : VBoxContainer
         dialog.PopupCenteredRatio(0.8f);
     }
 
-    private void PickDraft()
-    {
-        var dialog = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenFile,
-            Access = FileDialog.AccessEnum.Filesystem, Title = "Choose the painted terrain PNG" };
-        dialog.AddFilter("*.terrain.png", "Terrain PNG with matching altitude PNG");
-        dialog.FileSelected += path => { SelectDraft(path); dialog.QueueFree(); };
-        dialog.Canceled += dialog.QueueFree;
-        AddChild(dialog);
-        dialog.PopupCenteredRatio(0.8f);
-    }
-
     private void PickWorld()
     {
         var dialog = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenFile,
@@ -589,13 +616,7 @@ public partial class MapGenView : VBoxContainer
         dialog.AddFilter("world.json", "Generic world manifest");
         dialog.FileSelected += path =>
         {
-            SelectDraft(null);
-            _worldFile = path;
-            _pickWorld.Text = $"World: {Path.GetFileName(Path.GetDirectoryName(path))}";
-            _size.Visible = false;
-            _seededTerrain.ButtonPressed = false;
-            _seededTerrain.Disabled = true;
-            _clearDraft.Visible = true;
+            if (!_busy) SelectInput(null, path);
             dialog.QueueFree();
         };
         dialog.Canceled += dialog.QueueFree;
@@ -605,15 +626,57 @@ public partial class MapGenView : VBoxContainer
 
     private void SelectDraft(string path)
     {
-        _worldFile = null;
-        _pickWorld.Text = "Import world…";
-        _draftFile = path;
-        _pickDraft.Text = path == null ? "Use painted draft…" : Path.GetFileName(path);
-        _clearDraft.Visible = path != null;
-        _size.Visible = path == null;
-        if (path != null) _seededTerrain.ButtonPressed = false;
-        _seededTerrain.Disabled = path != null;
+        if (!_busy) SelectInput(path, null);
+    }
+
+    private void SelectInput(string draft, string world)
+    {
+        _draftFile = draft;
+        _worldFile = world;
+        _draftPath.Text = draft ?? "";
+        _pickWorld.Text = world == null ? "Import world…" : $"World: {Path.GetFileName(Path.GetDirectoryName(world))}";
+        if (draft != null || world != null) _seededTerrain.SetPressedNoSignal(false);
+        UpdateInputControls();
+        DraftProblem();
         ApplyFilter(_filter.Text);
+    }
+
+    private void UpdateInputControls()
+    {
+        bool fromFile = _draftFile != null || _worldFile != null;
+        _size.Visible = !fromFile;
+        _size.Disabled = _busy;
+        _draftPath.Editable = !_busy;
+        _pickWorld.Disabled = _clearDraft.Disabled = _busy;
+        _clearDraft.Visible = fromFile;
+        _seededTerrain.Disabled = _busy || fromFile;
+    }
+
+    /// <summary>
+    /// The altitude line under the draft: the matching NAME.altitude.png, or in the error colour what is
+    /// missing. Returns the problem (null when the pair is there).
+    /// </summary>
+    private string DraftProblem()
+    {
+        if (_draftFile == null) { _altitudeLine.Visible = false; return null; }
+        string problem = null, line;
+        const string suffix = ".terrain.png";
+        if (!_draftFile.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            problem = line = "choose a NAME.terrain.png";
+        else if (!File.Exists(_draftFile))
+            problem = line = "missing " + Path.GetFileName(_draftFile);
+        else
+        {
+            string altitude = _draftFile[..^suffix.Length] + ".altitude.png";
+            line = "altitude: " + Path.GetFileName(altitude);
+            if (!File.Exists(altitude)) problem = line = "missing " + Path.GetFileName(altitude);
+        }
+
+        _altitudeLine.Text = line;
+        _altitudeLine.Visible = true;
+        if (problem != null) _altitudeLine.AddThemeColorOverride("font_color", GetThemeColor("error_color", "Editor"));
+        else _altitudeLine.RemoveThemeColorOverride("font_color");
+        return problem;
     }
 
     private void FillSizes(JsonElement schema)
@@ -686,6 +749,7 @@ public partial class MapGenView : VBoxContainer
                 Min = t.TryGetProperty("min", out JsonElement mn) ? mn.GetDouble() : null,
                 Max = t.TryGetProperty("max", out JsonElement mx) ? mx.GetDouble() : null,
                 Options = t.TryGetProperty("options", out JsonElement o) ? o.EnumerateArray().Select(e => e.GetString()).ToArray() : null,
+                Ref = t.TryGetProperty("ref", out JsonElement rf) && rf.ValueKind == JsonValueKind.String ? rf.GetString() : null,
             };
             string tooltip = (tu.Tooltip ?? tu.Label) + $"\n{g.Name}.{tu.Key}"
                 + (tu.Min.HasValue ? $"  [{Num(tu.Min.Value)} .. {Num(tu.Max ?? 0)}]" : "")
@@ -712,9 +776,23 @@ public partial class MapGenView : VBoxContainer
         return g;
     }
 
-    private static Control MakeControl(Tunable t)
+    private Control MakeControl(Tunable t)
     {
         JsonElement v = t.PresetValue;
+        // A setting that names one asset or one path (schema "ref", data_formats section 26). The value
+        // the run gets is the same integer or string the plain box sends.
+        if (t.Editable && Data != null && t.Type == "int" && t.Ref is "land" or "static")
+        {
+            return new AssetField(Data, t.Ref == "land" ? AssetPickKind.Land : AssetPickKind.Static,
+                v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0) { AllowZero = true, CustomMinimumSize = new Vector2(120, 0) };
+        }
+
+        if (t.Editable && t.Type == "string" && t.Ref is "file" or "dir")
+        {
+            return new PathField { Text = v.GetString() ?? "", Folder = t.Ref == "dir", CustomMinimumSize = new Vector2(120, 0),
+                DialogTitle = t.Ref == "dir" ? "Choose a folder" : "Choose a file", Filters = new[] { "*.json;JSON", "*" } };
+        }
+
         switch (t.Type)
         {
             case "int":
@@ -781,6 +859,8 @@ public partial class MapGenView : VBoxContainer
         CheckBox c => c.ButtonPressed ? "true" : "false",
         OptionButton o => o.ItemCount > 0 ? o.GetItemText(o.Selected) : "",
         LineEdit l => l.Text,
+        AssetField a => a.Value.ToString(CultureInfo.InvariantCulture),
+        PathField p => p.Text,
         _ => null,
     };
 
@@ -809,6 +889,12 @@ public partial class MapGenView : VBoxContainer
                 break;
             case LineEdit l:
                 l.Text = v.GetString() ?? "";
+                break;
+            case AssetField a when v.ValueKind == JsonValueKind.Number:
+                a.SetValue(v.GetInt32(), false);
+                break;
+            case PathField p:
+                p.Text = v.GetString() ?? "";
                 break;
         }
     }
@@ -888,9 +974,10 @@ public partial class MapGenView : VBoxContainer
         else if (_draftFile != null)
             args.AddRange(new[] { "--painted-draft", _draftFile });
         else
+        {
             args.AddRange(new[] { "--width", size[0], "--height", size[1] });
-        if (_seededTerrain.ButtonPressed)
-            args.Add("--seeded-world");
+            if (_seededTerrain.ButtonPressed) args.Add("--seeded-world");
+        }
         if (CurrentTable != "guo" && CurrentTable != FileChoice)
         {
             args.AddRange(new[] { "--brushes", CurrentTable });
@@ -953,15 +1040,24 @@ public partial class MapGenView : VBoxContainer
             return;
         }
 
+        if (DraftProblem() is string draftProblem)
+        {
+            _status.Text = $"Painted draft: {draftProblem}. Put it beside the terrain image, or clear the draft.";
+            return;
+        }
+
         string preset = CurrentPreset();
         string outDir = MapGenCli.NewRunDir(preset, seed);
+        string signature = Signature();
         List<string> args = BuildRunArgs(outDir);
         bool fast = args.Contains("--fast");
         string setup = $"{_preset.GetItemText(_preset.Selected)} · seed {seed} · {(_worldFile != null ? _pickWorld.Text : _draftFile != null ? Path.GetFileName(_draftFile) : _size.GetItemText(_size.Selected))}";
         if (_lastRun != null)
             _previous = new CompletedRun(_lastRun, _lastWorld, _resultText, _resultHash, _mapW, _mapH, _facet,
-                _originX, _originY, _resultStats, _radarColours, _warningCount, _log.GetParsedText(), _steps.ToArray(), _draftWarningCell);
+                _originX, _originY, _resultStats, _radarColours, _warningCount, _log.GetParsedText(), _steps.ToArray(), _draftWarningCell, _runSignature);
         _draftWarningCell = null;
+        _runSignature = null;
+        _staleNote.Visible = false;
         _steps.Clear();
         _resultLabel.Text = $"Generating {(fast ? "fast draft" : "map")}\n{setup}";
         _resultLabel.TooltipText = "";
@@ -1011,6 +1107,7 @@ public partial class MapGenView : VBoxContainer
                 JsonElement d = done.Value;
                 string hash = d.GetProperty("hash").GetString();
                 _lastRun = outDir;
+                _runSignature = signature;
                 _previous = null;
                 _resultStats = d.GetProperty("stats");
                 if (d.TryGetProperty("draft_warnings", out var warnings) && warnings.GetArrayLength() > 0)
@@ -1046,6 +1143,7 @@ public partial class MapGenView : VBoxContainer
         if (_busy || _lastRun != null || _previous is not { } previous) return;
         _previous = null;
         _draftWarningCell = previous.DraftWarningCell;
+        _runSignature = previous.Signature;
         (_lastRun, _lastWorld, _resultText, _resultHash, _mapW, _mapH, _facet, _originX, _originY, _resultStats, _radarColours) =
             (previous.Run, previous.World, previous.Label, previous.Hash, previous.Width, previous.Height,
                 previous.Facet, previous.X, previous.Y, previous.Stats, previous.RadarColours);
@@ -1426,8 +1524,8 @@ public partial class MapGenView : VBoxContainer
         _progress.Visible = busy;
         _progress.Indeterminate = busy;
         _preset.Disabled = busy;
-        _pickDraft.Disabled = _pickWorld.Disabled = _clearDraft.Disabled = busy;
-        _seededTerrain.Disabled = busy || _draftFile != null || _worldFile != null;
+        UpdateInputControls();
+        _recent.Disabled = busy;
         _export.Disabled = busy || _lastRun == null || _lastWorld != null;
         _savePreset.Disabled = busy || _lastRun == null;
         _openWorld.Disabled = busy || _lastWorld == null || OpenInWorld == null;
@@ -1448,6 +1546,212 @@ public partial class MapGenView : VBoxContainer
     private static string Num(double v) => v.ToString("0.####", CultureInfo.InvariantCulture);
 
     private static Label Heading(string text) => new() { Text = text, ThemeTypeVariation = "HeaderSmall" };
+
+    // ---------------------------------------------------------------- stale note
+
+    /// <summary>Everything that decides a run, as one string (the output folder left out).</summary>
+    private string Signature() => string.Join("\u001f", BuildRunArgs(""));
+
+    public override void _Process(double delta)
+    {
+        if (!Visible || _busy || _lastRun == null) return;
+        _staleClock += delta;
+        if (_staleClock < 0.3) return;
+        _staleClock = 0;
+        UpdateStale();
+    }
+
+    internal void UpdateStale() => _staleNote.Visible = _lastRun != null && _runSignature != null && Signature() != _runSignature;
+
+    // ---------------------------------------------------------------- recent runs
+
+    /// <summary>The run folders under the runs root, newest first, at most 20; one that lacks a receipt says which.</summary>
+    internal void RefreshRecent()
+    {
+        _recentRuns.Clear();
+        PopupMenu menu = _recent.GetPopup();
+        menu.Clear();
+        if (Directory.Exists(MapGenCli.RunsRoot))
+        {
+            foreach (var (dir, _) in new DirectoryInfo(MapGenCli.RunsRoot).GetDirectories()
+                         .Select(d => (d.FullName, When: File.Exists(Path.Combine(d.FullName, "run.json")) ? File.GetLastWriteTimeUtc(Path.Combine(d.FullName, "run.json")) : d.CreationTimeUtc))
+                         .OrderByDescending(d => d.When).Take(20))
+            {
+                _recentRuns.Add(DescribeRun(dir));
+            }
+        }
+
+        for (int i = 0; i < _recentRuns.Count; i++)
+        {
+            RecentRun r = _recentRuns[i];
+            menu.AddItem(r.Missing == null ? r.Text : $"{Path.GetFileName(r.Dir)} · {r.Missing}", i);
+            menu.SetItemDisabled(i, r.Missing != null);
+            menu.SetItemTooltip(i, r.Missing == null ? r.Dir : $"{r.Dir}\nCannot reopen: {r.Missing}");
+        }
+
+        if (_recentRuns.Count == 0)
+        {
+            menu.AddItem("No runs yet", -1);
+            menu.SetItemDisabled(0, true);
+        }
+    }
+
+    private string PresetLabel(string id)
+    {
+        int i = _presetValues.IndexOf(id);
+        if (i < 0) i = _presetValues.FindIndex(v => Path.GetFileNameWithoutExtension(v).Replace(".preset", "") == id);
+        return i >= 0 && i < _preset.ItemCount ? _preset.GetItemText(i) : id;
+    }
+
+    private RecentRun DescribeRun(string dir)
+    {
+        string manifest = Path.Combine(dir, "run.json");
+        if (!File.Exists(manifest)) return new RecentRun(dir, null, "no run.json (the run did not finish)");
+        if (!File.Exists(Path.Combine(dir, "radar.png"))) return new RecentRun(dir, null, "no radar.png");
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(manifest));
+            JsonElement r = doc.RootElement;
+            return new RecentRun(dir, RunSummary(r, dir), null);
+        }
+        catch (Exception e) when (IsRunReadError(e))
+        {
+            return new RecentRun(dir, null, "run.json unreadable");
+        }
+    }
+
+    private string RunSummary(JsonElement run, string dir)
+    {
+        string hash = run.GetProperty("hash").GetString() ?? throw new JsonException("Missing run hash.");
+        string when = File.GetLastWriteTime(Path.Combine(dir, "run.json")).ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
+        return $"{when} · {RunSetupLabel(run)} · {hash[..Math.Min(12, hash.Length)]}";
+    }
+
+    private string RunSetupLabel(JsonElement run)
+    {
+        string size = run.TryGetProperty("painted_draft", out JsonElement draft) && draft.ValueKind == JsonValueKind.Object
+            ? draft.GetProperty("terrain_name").GetString()
+            : $"{run.GetProperty("width").GetInt32()} x {run.GetProperty("height").GetInt32()}";
+        return $"{PresetLabel(run.GetProperty("preset").GetString())} · seed {run.GetProperty("seed")} · {size}";
+    }
+
+    private static bool IsRunReadError(Exception e) =>
+        e is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException
+            or InvalidOperationException or FormatException or IndexOutOfRangeException;
+
+    /// <summary>Reads and checks the saved result before changing the current preview.</summary>
+    internal bool ReopenRun(string dir)
+    {
+        if (_busy) return false;
+        CompletedRun saved;
+        string[] warnings;
+        string manifest = Path.Combine(dir, "run.json");
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(manifest));
+            JsonElement run = doc.RootElement;
+            if (!File.Exists(Path.Combine(dir, "radar.png")))
+                throw new FileNotFoundException("no radar.png");
+            saved = ReadCompletedRun(dir, run);
+            warnings = run.TryGetProperty("warnings", out JsonElement items) && items.ValueKind == JsonValueKind.Array
+                ? items.EnumerateArray().Select(item => item.GetString()).ToArray()
+                : Array.Empty<string>();
+        }
+        catch (Exception e) when (IsRunReadError(e))
+        {
+            string reason = !File.Exists(manifest) ? "no run.json" : !File.Exists(Path.Combine(dir, "radar.png"))
+                ? "no radar.png" : "run.json or its saved result is invalid";
+            _status.Text = _status.TooltipText = $"Cannot reopen {Path.GetFileName(dir)}: {reason}.";
+            return false;
+        }
+
+        _previous = null;
+        _lastRun = dir;
+        _lastWorld = saved.World;
+        _resultHash = saved.Hash;
+        (_mapW, _mapH, _facet, _originX, _originY) = (saved.Width, saved.Height, saved.Facet, saved.X, saved.Y);
+        _resultStats = saved.Stats;
+        _radarColours = saved.RadarColours;
+        _draftWarningCell = saved.DraftWarningCell;
+        _steps.Clear();
+        _steps.AddRange(saved.Steps);
+        _resultText = saved.Label;
+        _resultLabel.Text = (_lastWorld != null ? "Verified export\n" : "") + _resultText;
+        _resultLabel.TooltipText = $"{_resultHash}\n{dir}";
+        _log.Clear();
+        Log($"[b]Reopened[/b] {Escape(dir)}" + (_lastWorld != null ? $". World project: {Escape(_lastWorld)}" : ""));
+        foreach (string warning in warnings)
+            Log($"[color=orange]{Escape(warning)}[/color]");
+        _warningCount = warnings.Length;
+        UpdateWarnings();
+        // The tab's settings were not read from the run, so there is nothing to compare them with.
+        _runSignature = null;
+        _staleNote.Visible = false;
+        _cellLabel.Text = "";
+        ShowFinal();
+        ShowStats(_resultStats);
+        SetBusy(false, _lastWorld != null ? $"Reopened {Path.GetFileName(dir)} with its verified export" : $"Reopened {Path.GetFileName(dir)}; Export map files to open it in UO World");
+        return true;
+    }
+
+    private CompletedRun ReadCompletedRun(string dir, JsonElement run)
+    {
+        string hash = run.GetProperty("hash").GetString() ?? throw new JsonException("Missing run hash.");
+        int width = run.GetProperty("width").GetInt32(), height = run.GetProperty("height").GetInt32();
+        JsonElement stats = run.GetProperty("stats");
+        // Validate the values ShowStats reads before committing the new result.
+        if (stats.TryGetProperty("available", out JsonElement available) && available.GetBoolean())
+        {
+            _ = stats.GetProperty("score").GetDouble();
+            JsonElement felucca = stats.GetProperty("felucca");
+            foreach (JsonProperty metric in stats.GetProperty("measured").EnumerateObject())
+            {
+                _ = metric.Value.GetDouble();
+                if (felucca.TryGetProperty(metric.Name, out JsonElement value)) _ = value.GetDouble();
+            }
+        }
+
+        bool radar = run.TryGetProperty("radar_colours", out JsonElement rc) && rc.ValueKind == JsonValueKind.True;
+        Vector2I? warning = null;
+        if (run.TryGetProperty("draft_warnings", out JsonElement dw) && dw.ValueKind == JsonValueKind.Array && dw.GetArrayLength() > 0)
+        {
+            JsonElement first = dw[0].GetProperty("first");
+            warning = new Vector2I(first[0].GetInt32(), first[1].GetInt32());
+        }
+
+        var steps = new List<(int Index, string Name, string File)>();
+        string stepsDir = Path.Combine(dir, "steps");
+        bool hasPreviews = Directory.Exists(stepsDir);
+        if (run.TryGetProperty("passes", out JsonElement passes))
+        {
+            foreach (JsonElement pass in passes.EnumerateArray())
+            {
+                if (!pass.GetProperty("enabled").GetBoolean()) continue;
+                int index = pass.GetProperty("index").GetInt32();
+                string name = pass.GetProperty("name").GetString();
+                string file = hasPreviews ? Directory.GetFiles(stepsDir, $"{index:D2}-*.png").FirstOrDefault() : null;
+                if (file != null) steps.Add((index, name, file));
+            }
+        }
+
+        // The export counts only when its receipts verify this run's hash.
+        string world = MapGenCli.FindWorldProject(dir, hash);
+        int facet = 0, x = 0, y = 0;
+        if (world != null && ReadPublishedExport(dir, world) is JsonElement published && published.GetProperty("ok").GetBoolean()
+            && published.GetProperty("hash").GetString() == hash && published.GetProperty("world").GetProperty("hash").GetString() == hash)
+        {
+            JsonElement generated = published.GetProperty("world");
+            facet = generated.GetProperty("facet").GetInt32();
+            x = generated.GetProperty("origin")[0].GetInt32();
+            y = generated.GetProperty("origin")[1].GetInt32();
+        }
+        else world = null;
+
+        bool fast = run.TryGetProperty("fast", out JsonElement f) && f.ValueKind == JsonValueKind.True;
+        string label = $"{(fast ? "Fast draft complete" : "Completed run")} · {hash[..Math.Min(12, hash.Length)]}\n{RunSetupLabel(run)}";
+        return new CompletedRun(dir, world, label, hash, width, height, facet, x, y, stats.Clone(), radar,
+            0, "", steps.ToArray(), warning, null);
+    }
 
     /// <summary>Stops a run in progress (TearDown, before an assembly reload).</summary>
     public void Shutdown()

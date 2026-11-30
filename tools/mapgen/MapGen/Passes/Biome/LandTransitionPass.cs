@@ -9,7 +9,7 @@ public sealed class LandTransitionParams
 {
     [TunableDisplay("Grass mud banks", Tooltip = "With a Dragon table (--brushes dragon): use its grass2water-dark brush for grass coasts.")]
     public bool GrassMudBanks { get; set; } = false;
-    [TunableDisplay("Measured transition atlas", Tooltip = "Optional local exact-mask frequencies (guo-mapgen prepare --measure writes Data/map-mining/guo-transition-atlas.json). Missing masks keep the transition table's tiles.")]
+    [TunableRef("file")] [TunableDisplay("Measured transition atlas", Tooltip = "Optional local exact-mask frequencies (guo-mapgen prepare --measure writes Data/map-mining/guo-transition-atlas.json). Missing masks keep the transition table's tiles.")]
     public string ReferenceAtlasPath { get; set; } = "";
     [TunableDisplay("Minimum transition samples")]
     [TunableRange(1, 1000)]

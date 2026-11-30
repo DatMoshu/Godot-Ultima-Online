@@ -62,6 +62,47 @@ internal sealed class WorldHost : IDisposable
     public bool ShowStatics { get => _showStatics; set { _showStatics = value; _layersTouched = true; } }
     public bool ShowMultis { get => _showMultis; set { _showMultis = value; _layersTouched = true; } }
 
+    private readonly DepthPin _depthPin = new DepthPin();
+    private bool _cutawayAtCentre;
+    private bool _pointerOnView;
+
+    /// <summary>
+    /// True when the editor can hold the scene's ceiling at the top of the
+    /// world (ADR-0015, Stable view depth). False only if the game's private
+    /// fields changed shape; the view then cuts away at its centre as the
+    /// client does.
+    /// </summary>
+    public bool DepthPinAvailable => _depthPin.Bound;
+
+    /// <summary>
+    /// The game's indoor cutaway: hide what stands over the view centre, as
+    /// the client does over the player. Off by default in the editor, where
+    /// the centre moves with every pan.
+    /// </summary>
+    public bool CutawayAtCentre
+    {
+        get => _cutawayAtCentre || !_depthPin.Bound;
+        set
+        {
+            if (_cutawayAtCentre == value)
+            {
+                return;
+            }
+
+            _cutawayAtCentre = value;
+            if (value)
+            {
+                _scene?.UpdateMaxDrawZ(true);
+            }
+        }
+    }
+
+    /// <summary>The scene's current draw ceiling (smoke and the overlay).</summary>
+    public int Ceiling => _depthPin.Bound && _scene != null ? _depthPin.MaxZ(_scene) : 127;
+
+    /// <summary>True when the scene skips roofs this frame.</summary>
+    public bool RoofsHidden => _depthPin.Bound && _scene != null ? _depthPin.NoDrawRoofs(_scene) : !ShowRoofs;
+
     /// <summary>
     /// The water style the view draws (ADR-0037): the editor profile's
     /// WaterStyle, "classic" or a style id. The renderer rebuilds the meshes
@@ -88,8 +129,12 @@ internal sealed class WorldHost : IDisposable
             {
                 ProfileManager.CurrentProfile.DrawRoofs = value;
                 // The game reads DrawRoofs when the player moves; the editor's
-                // view may not move, so read it now.
-                _scene?.UpdateMaxDrawZ(true);
+                // view may not move, so read it now. With the depth pinned the
+                // next Draw writes the roof flag itself.
+                if (_cutawayAtCentre || !_depthPin.Bound)
+                {
+                    _scene?.UpdateMaxDrawZ(true);
+                }
             }
         }
     }
@@ -222,6 +267,11 @@ internal sealed class WorldHost : IDisposable
             world.Player.Graphic = 0;
 
             _scene = new GameScene(world);
+            if (!_depthPin.Bind())
+            {
+                GD.PrintErr("[GUO editor] GameScene's draw-ceiling fields changed; stable view depth is off and the view cuts away at its centre");
+            }
+
             _game.SetEmbeddedScene(_scene);
             // The map tool zooms far out (whole regions); the game client
             // keeps its own closer range (see Camera.SetZoomRange).
@@ -298,10 +348,17 @@ internal sealed class WorldHost : IDisposable
         GUO.Time.Ticks = CaptureTicks ?? (uint)Godot.Time.GetTicksMsec();
         _scene.Camera.Bounds = new Rectangle(0, 0, size.X, size.Y);
 
+        _pointerOnView = mouse.HasValue;
         CPoint m = mouse.HasValue ? new CPoint(mouse.Value.X, mouse.Value.Y) : new CPoint(-1, -1);
         Mouse.Position = m;
         _scene.Camera.Update(true, 0.016f, m);
         SelectedObject.TranslatedMousePositionByViewport = _scene.Camera.MouseToWorldPosition();
+
+        if (_depthPin.Bound && !_cutawayAtCentre && World?.Player != null)
+        {
+            PlayerMobile p = World.Player;
+            _depthPin.Pin(_scene, p.X, p.Y, p.Z, !ShowRoofs);
+        }
 
         EnforceLayers();
         _game.DrawEmbedded(host, new Rectangle(0, 0, size.X, size.Y));
@@ -656,7 +713,57 @@ internal sealed class WorldHost : IDisposable
     }
 
     /// <summary>What the game's picking found under the pointer on the last draw.</summary>
-    public BaseGameObject Picked => SelectedObject.Object;
+    public BaseGameObject Picked => _pointerOnView ? SelectedObject.Object : null;
+
+    /// <summary>
+    /// Holds GameScene's draw ceiling at the top of the world. GameScene
+    /// recomputes it only when the player moved (UpdateMaxDrawZ); writing the
+    /// player's position into its "old" fields with the ceiling at 127 makes
+    /// that call return early. Bound once; a missing or retyped field turns
+    /// the pin off rather than writing the wrong thing.
+    /// </summary>
+    private sealed class DepthPin
+    {
+        private const System.Reflection.BindingFlags Flags =
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+
+        private System.Reflection.FieldInfo _oldX, _oldY, _oldZ, _maxZ, _maxGroundZ, _noDrawRoofs;
+
+        public bool Bound { get; private set; }
+
+        public bool Bind()
+        {
+            Type t = typeof(GameScene);
+            _oldX = Field(t, "_oldPlayerX", typeof(int));
+            _oldY = Field(t, "_oldPlayerY", typeof(int));
+            _oldZ = Field(t, "_oldPlayerZ", typeof(int));
+            _maxZ = Field(t, "_maxZ", typeof(int));
+            _maxGroundZ = Field(t, "_maxGroundZ", typeof(sbyte));
+            _noDrawRoofs = Field(t, "_noDrawRoofs", typeof(bool));
+            Bound = _oldX != null && _oldY != null && _oldZ != null && _maxZ != null && _maxGroundZ != null && _noDrawRoofs != null;
+            return Bound;
+        }
+
+        private static System.Reflection.FieldInfo Field(Type t, string name, Type expected)
+        {
+            System.Reflection.FieldInfo f = t.GetField(name, Flags);
+            return f != null && f.FieldType == expected ? f : null;
+        }
+
+        public void Pin(GameScene scene, int x, int y, int z, bool noRoofs)
+        {
+            _oldX.SetValue(scene, x);
+            _oldY.SetValue(scene, y);
+            _oldZ.SetValue(scene, z);
+            _maxZ.SetValue(scene, 127);
+            _maxGroundZ.SetValue(scene, (sbyte)127);
+            _noDrawRoofs.SetValue(scene, noRoofs);
+        }
+
+        public int MaxZ(GameScene scene) => (int)_maxZ.GetValue(scene);
+
+        public bool NoDrawRoofs(GameScene scene) => (bool)_noDrawRoofs.GetValue(scene);
+    }
 
     public void Dispose()
     {

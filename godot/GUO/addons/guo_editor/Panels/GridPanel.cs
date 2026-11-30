@@ -29,6 +29,52 @@ public abstract partial class GridPanel : AssetPanel
 
     protected LineEdit SearchBox { get; private set; }
 
+    /// <summary>The search box, for the browse window and the smoke.</summary>
+    internal LineEdit SearchInput => SearchBox;
+
+    /// <summary>The result list, for the browse window and the smoke.</summary>
+    internal ItemList List => _list;
+
+    /// <summary>
+    /// The browse window behind an asset field: the search filters as it is
+    /// typed, Down moves from the search into the list, and Enter picks.
+    /// </summary>
+    public bool PickerMode { get; set; }
+
+    /// <summary>
+    /// Locks a browse window to the kinds its field takes: a panel hides the
+    /// switches that would leave them (ArtPanel's kind and source, SoundPanel's
+    /// kind). One kind hides the switch; two keep it, limited to those two.
+    /// </summary>
+    public virtual void LockKinds(AssetPickKind[] kinds)
+    {
+    }
+
+    /// <summary>The kind the panel shows now, for a field that takes two.</summary>
+    public virtual AssetPickKind? ShownKind => null;
+
+    /// <summary>
+    /// Lists everything, selects <paramref name="id"/> and scrolls it into
+    /// view, leaving the search box empty (the browse window opens on the
+    /// current value without typing it).
+    /// </summary>
+    public void RevealId(int id)
+    {
+        EnsureUi();
+        SearchBox.Text = "";
+        _pending = false;
+        Refresh(showResults: false);
+        int at = _results.IndexOf(id);
+        ShowPage(at >= 0 ? at / PageSize : 0);
+        if (at >= 0)
+        {
+            _list.DeselectAll();
+            _list.Select(at % PageSize);
+            _list.EnsureCurrentIsVisible();
+            Selected = id;
+        }
+    }
+
     /// <summary>The id last picked, or null.</summary>
     public int? Selected { get; private set; }
     public event Action<int> Activated;
@@ -66,6 +112,9 @@ public abstract partial class GridPanel : AssetPanel
 
     /// <summary>What dragging this id out of the list carries (the Multi Editor drops it), or null for nothing.</summary>
     protected virtual Godot.Collections.Dictionary DragPayload(int id) => null;
+
+    /// <summary>The panel's own drag payload for an id (the smoke drops it on fields).</summary>
+    internal Godot.Collections.Dictionary PayloadForSmoke(int id) => DragPayload(id);
 
     private Variant DragData(Vector2 at)
     {
@@ -138,6 +187,20 @@ public abstract partial class GridPanel : AssetPanel
             ClearButtonEnabled = true,
         };
         SearchBox.TextSubmitted += _ => Refresh();
+        SearchBox.TextChanged += _ => { if (PickerMode) Refresh(); };
+        SearchBox.GuiInput += e =>
+        {
+            // Down from the search goes into the list, as in any picker.
+            if (PickerMode && e is InputEventKey { Pressed: true, Keycode: Key.Down } && _list.ItemCount > 0)
+            {
+                _list.GrabFocus();
+                if (_list.GetSelectedItems().Length == 0) _list.Select(0);
+                int sel = _list.GetSelectedItems()[0];
+                Selected = (int)(long)_list.GetItemMetadata(sel);
+                _list.EnsureCurrentIsVisible();
+                SearchBox.AcceptEvent();
+            }
+        };
         bar.AddChild(SearchBox);
         SearchUiReady();
 

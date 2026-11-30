@@ -227,5 +227,8 @@ public partial class MultiPanel : GridPanel
 
         return canvas;
     }
+
+    /// <summary>What dragging a row carries: an asset field of this kind takes it.</summary>
+    protected override Godot.Collections.Dictionary DragPayload(int id) => new() { ["guo_multi"] = id };
 }
 #endif

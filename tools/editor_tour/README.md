@@ -48,7 +48,7 @@ live on the private shard, server console, the Live layer, outro.
 Eighteen segments drive every World-tab map-editing feature with real input events (`WorldView.TourInput`), in plain
 captions over the map: `we_stamp`, `we_select`, `we_stack` (piles, Nearby tiles, Alt+wheel), `we_view` (pan, zoom,
 Brushes, Precision, Focus), `we_edit` (Hue, Set Z / hue, Erase), `we_land` (Raise, Lower, Lock terrain), `we_heights`
-(Fixed Z, Z min, Ghost roofs), `we_brush`, `we_settings`, `we_variations`, `we_rules`, `we_presets`, `we_objects`,
+(Fixed Z, Z min on the map's heights panel, All heights, Floor down, Ghost roofs), `we_brush`, `we_settings`, `we_variations`, `we_rules`, `we_presets`, `we_objects`,
 `we_maptools`, `we_layers`, `we_modes`, `we_maplayers`, `we_undo`; `we_export` exports and verifies the edited project.
 They need `godot:runtime` held and edit only `<out>/edit_project`. `tour.json` carries a `steps` list (caption, frame,
 wall time).

@@ -11,7 +11,22 @@ using Godot;
 /// </summary>
 public static class AssetPicker
 {
-    public static AcceptDialog Open(Node host, AssetPickKind kind, EditorData data, int current, Action<int> picked)
+    public static AcceptDialog Open(Node host, AssetPickKind kind, EditorData data, int current, Action<int> picked) =>
+        Open(host, kind, new[] { kind }, data, current, (_, id) => picked(id));
+
+    /// <summary>The last browse window opened, for the smoke.</summary>
+    internal static AcceptDialog Last { get; private set; }
+
+    /// <summary>The grid inside the last browse window, for the smoke.</summary>
+    internal static GridPanel LastPanel { get; private set; }
+
+    /// <summary>
+    /// A browse window locked to <paramref name="kinds"/>: it opens with the
+    /// search empty and focused and the current value selected; typing
+    /// filters, Down enters the list, Enter picks, Escape leaves the field as
+    /// it was. <paramref name="picked"/> gets the kind shown at the pick.
+    /// </summary>
+    public static AcceptDialog Open(Node host, AssetPickKind kind, AssetPickKind[] kinds, EditorData data, int current, Action<AssetPickKind, int> picked)
     {
         GridPanel panel = kind switch
         {
@@ -23,11 +38,12 @@ public static class AssetPicker
             _ => new MultiPanel(),
         };
         panel.MinimumGridHeight = 320;
+        panel.PickerMode = true;
 
         string noun = AssetCatalog.Noun(kind);
         var dialog = new AcceptDialog
         {
-            Title = kind == AssetPickKind.Gump ? "Choose gump art" : $"Choose a {noun}",
+            Title = $"Choose a {noun}",
             Size = (Vector2I)(new Vector2(860, 600) * EditorInterface.Singleton.GetEditorScale()),
             OkButtonText = "Use selected",
             DialogHideOnOk = false,
@@ -53,8 +69,9 @@ public static class AssetPicker
         void Choose(int id)
         {
             Close();
-            AssetCatalog.Remember(kind, id);
-            picked(id);
+            AssetPickKind shown = panel.ShownKind ?? kind;
+            AssetCatalog.Remember(shown, id);
+            picked(shown, id);
         }
 
         panel.Activated += Choose;
@@ -67,6 +84,8 @@ public static class AssetPicker
         };
         dialog.Canceled += Close;
         dialog.PopupCentered();
+        Last = dialog;
+        LastPanel = panel;
 
         void Fill()
         {
@@ -79,8 +98,11 @@ public static class AssetPicker
                 sound.SelectKind(kind == AssetPickKind.Music);
             }
 
+            panel.LockKinds(kinds);
             panel.OnDataLoaded();
-            panel.Search(current > 0 || kind == AssetPickKind.Gump ? AssetCatalog.Format(kind, current) : "");
+            panel.RevealId(current);
+            if (panel.SearchInput.IsVisibleInTree()) panel.SearchInput.GrabFocus();
+            panel.SearchInput.CallDeferred(Control.MethodName.GrabFocus);
         }
 
         if (data?.IsLoaded == true)

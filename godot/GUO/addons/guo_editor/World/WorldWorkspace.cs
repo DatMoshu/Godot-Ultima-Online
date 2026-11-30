@@ -47,7 +47,8 @@ public partial class WorldView
     private (int X, int Y)? _lastStroke;
     private readonly Dictionary<string, SpinBox> _numbers = new();
     private readonly Dictionary<string, CheckBox> _checks = new();
-    private OptionButton _operation, _targetPick;
+    private OptionButton _operation;
+    private SegmentedChoice _targetPick;
     private LineEdit _weights, _allowed, _edges, _presetName;
     private ItemList _presets, _stack;
     private CheckBox _lockTerrain;
@@ -111,7 +112,7 @@ public partial class WorldView
             (WorldTool.Select, "ToolSelect", "V"), (WorldTool.Brush, "Edit", "B"), (WorldTool.Stamp, "Duplicate", "S"),
             (WorldTool.Erase, "Remove", "E"), (WorldTool.Raise, "MoveUp", "R"), (WorldTool.Lower, "MoveDown", "F"),
             (WorldTool.Hue, "ColorPick", "H"),
-            (WorldTool.Area, "ToolSelect", "G"), (WorldTool.PickRegion, "RegionEdit", "N"),
+            (WorldTool.Area, "RectangleShape2D", "G"), (WorldTool.PickRegion, "RegionEdit", "N"),
             (WorldTool.AudioZones, "AudioStreamPlayer", ""),
             (WorldTool.PlaceItem, "Node3D", ""), (WorldTool.PlaceSpawner, "MemberSignal", ""),
             (WorldTool.MoveObject, "ToolMove", ""), (WorldTool.DeleteObject, "Trash", ""),
@@ -208,7 +209,8 @@ public partial class WorldView
         _operation = new OptionButton();
         foreach (string op in new[] { "Paint", "Erase statics", "Hue statics", "Raise", "Lower", "Flatten", "Smooth", WorldCoastPair.Operation }) _operation.AddItem(op);
         _operation.ItemSelected += i => _recipe.Operation = _operation.GetItemText((int)i); operationRow.AddChild(_operation); _operation.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _targetPick = new OptionButton(); _targetPick.AddItem("Statics"); _targetPick.AddItem("Terrain");
+        _targetPick = new SegmentedChoice { Name = "BrushTarget", GroupName = "Brush target" }; _targetPick.AddItem("Statics"); _targetPick.AddItem("Terrain");
+        _targetPick.SetItemTooltip(0, "The brush places and changes statics"); _targetPick.SetItemTooltip(1, "The brush paints and shapes the terrain");
         _targetPick.ItemSelected += i => { SetBrushTarget(i == 1); _brushArt.SelectKind(i == 1); _brushArt.Search(""); };
         operationRow.AddChild(_targetPick); _targetPick.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         var values = new GridContainer { Columns = 2 }; brushSettings.AddChild(values);
@@ -234,28 +236,47 @@ public partial class WorldView
         var variation = Section(advancedOptions, "Variation & rules", true);
         Number(variation, "Seed", 1, 0, 999999, v => _recipe.Seed = v);
         _variantRows = new VBoxContainer(); variation.AddChild(_variantRows);
-        variation.AddChild(new Label { Text = "Advanced weights: ID:weight" });
-        _weights = new LineEdit { PlaceholderText = "Blank = selected art" }; variation.AddChild(_weights);
+        AcceptAssetDrops(_variantRows, AddVariant);
+        // The stored form, ID:weight, stays editable as text under a closed fold.
+        var weightsText = Section(variation, "Edit variations as text");
+        weightsText.AddChild(new Label { Text = "ID:weight, comma separated" });
+        _weights = new LineEdit { PlaceholderText = "Blank = selected art" }; weightsText.AddChild(_weights);
         _weights.TextChanged += t => _recipe.Variants = t;
         _weights.TextSubmitted += _ => RebuildVariants();
         Check(variation, "Keep existing statics", true, v => _recipe.KeepStatics = v);
         Check(variation, "Avoid water", true, v => _recipe.AvoidWater = v);
         Number(variation, "Maximum slope", 127, 0, 127, v => _recipe.MaxSlope = v);
+        variation.AddChild(new Label { Text = "Paint only on these land tiles (none = any)" });
+        _allowedChips = new HFlowContainer(); variation.AddChild(_allowedChips);
+        AcceptAssetDrops(_allowedChips, (kind, id) => { if (kind == AssetPickKind.Land) AddAllowed(id); });
+        var allowedText = Section(variation, "Edit allowed land as text");
         _allowed = new LineEdit { PlaceholderText = "Allowed land IDs (blank = any)", TooltipText = "Comma-separated decimal or 0x IDs. Restrict painting to grass to avoid roads." };
-        variation.AddChild(_allowed); _allowed.TextChanged += t => _recipe.AllowedLand = t;
+        allowedText.AddChild(_allowed); _allowed.TextChanged += t => { _recipe.AllowedLand = t; RebuildAllowed(); };
         _edges = new LineEdit { PlaceholderText = "Terrain edge rules: mask=ID", TooltipText = "Optional transitions: N=1 E=2 S=4 W=8. Example 3=0x123. Connects to existing terrain using the chosen tile, variants and edge IDs as one family." };
         variation.AddChild(_edges); _edges.TextChanged += t => _recipe.Edges = t;
 
+        // Where placed things stand: on the ground plus an offset, or on one fixed plane.
+        _placement = new SegmentedChoice { Name = "Placement", GroupName = "Placement height" };
+        _placement.AddItem("Follow ground");
+        _placement.AddItem("Fixed Z");
+        _placement.SetItemTooltip(0, "Follow ground: each item stands on the ground under it, raised by the offset");
+        _placement.SetItemTooltip(1, "Fixed Z: every item goes at one height, whatever the ground does");
+        values.AddChild(_placement);
+        values.AddChild(new Control());
         Number(values, "Z / ground offset", 0, -128, 127, v => _recipe.Height = v);
-        Number(values, "Visible Z min", -128, -128, 127, v => _host.MinVisibleZ = v);
-        Number(values, "Visible Z max", 127, -128, 127, v => _host.MaxVisibleZ = v);
+        _zCaption = _numbers["Z / ground offset"].GetParent().GetChild<Label>(0);
+        Number(values, "Visible Z min", -128, -128, 127, v => _viewState.SetMin(v));
+        Number(values, "Visible Z max", 127, -128, 127, v => _viewState.SetMax(v));
         var toggles = new GridContainer { Columns = 2 }; options.AddChild(toggles);
         Check(toggles, "Square footprint", false, v => _recipe.Square = v).Text = "Square";
-        Check(toggles, "Fixed placement plane", false, v => _recipe.FixedHeight = v).Text = "Fixed Z";
-        Check(toggles, "Ghost roofs", false, v => _host.GhostRoofs = v);
+        CheckBox fixedPlane = Check(toggles, "Fixed placement plane", false, v => { _recipe.FixedHeight = v; _placement.Select(v ? 1 : 0); UpdatePlacementCaption(); });
+        fixedPlane.Text = "Fixed Z";
+        // The segmented choice is the visible control; the check box stays the state (presets, tour, smoke).
+        fixedPlane.Visible = false;
+        _placement.ItemSelected += i => fixedPlane.ButtonPressed = i == 1;
+        Check(toggles, "Ghost roofs", false, v => _viewState.GhostRoofs = v);
         _lockTerrain = Check(toggles, "Lock terrain", false, _ => { });
         var visibility = new HBoxContainer(); options.AddChild(visibility);
-        _layers.Reparent(visibility); _guideMenu.Reparent(visibility);
         ActionButton(visibility, "Pick", PickBrushFromWorld, "Alt-click the map to sample art and hue");
         ActionButton(visibility, "Set Z / hue", TransformStackSelection, "Apply to the selected Nearby stack row");
         var advanced = Section(advancedOptions, "World & overlays");
@@ -272,10 +293,17 @@ public partial class WorldView
         // The View and Map layers menus stay on the top bar, beside Reload
         // project: overlays are one click away instead of buried in Advanced.
         // (Scene pack and the cursor readout stay in World & overlays.)
-        _viewMenu.Reparent(bar);
-        _layerMenu.Reparent(bar);
-        bar.MoveChild(_viewMenu, _layersAgain.GetIndex() + 1);
-        bar.MoveChild(_layerMenu, _layersAgain.GetIndex() + 2);
+        // Layers and Guides join them (ADR-0027): one row, the menus first,
+        // then one-click icons for the six layers and four guides.
+        int at = bar.GetChildren().OfType<Button>().First(b => b.Text == "Reload project").GetIndex() + 1;
+        foreach (MenuButton m in new[] { _layers, _guideMenu, _viewMenu, _layerMenu })
+        {
+            m.Reparent(bar);
+            bar.MoveChild(m, at++);
+        }
+
+        BuildViewQuick(bar);
+        BuildQuickBar(bar, _layerMenu.GetIndex() + 1);
         _historyLabel = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         var history = Section(advancedOptions, "History"); history.AddChild(_historyLabel);
 
@@ -284,8 +312,9 @@ public partial class WorldView
         _status.CustomMinimumSize = Vector2.Zero;
         _commandBar = bar;
         var spacer = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill }; bar.AddChild(spacer);
-        ActionButton(bar, "Undo", () => _editor.Undo(), "Ctrl+Z");
-        ActionButton(bar, "Redo", () => _editor.Redo(), "Ctrl+Y");
+        _undoButton = ActionButton(bar, "Undo", () => _editor.Undo(), "Ctrl+Z");
+        _redoButton = ActionButton(bar, "Redo", () => _editor.Redo(), "Ctrl+Y");
+        RefreshHistoryButtons();
         ActionButton(bar, "Brushes", () =>
         {
             _autoLibrary = false;
@@ -298,7 +327,7 @@ public partial class WorldView
             _leftWorkspace.Show();
             _library.Hide();
             _settings.Show();
-        });
+        }, "Precision: the tool settings in full, without the brush library");
         ActionButton(bar, "Focus", ToggleWorkspaceFocus, "Tab: hide panels and Godot docks");
         _previewLabel = new Label { ClipText = true, MouseFilter = MouseFilterEnum.Ignore };
         _stage.AddChild(_previewLabel);
@@ -330,7 +359,7 @@ public partial class WorldView
     }
 
     // Presets reload too: their rows name what they paint, which needs the art names.
-    private void OnBrushDataLoaded() { _brushArt?.OnDataLoaded(); LoadBrushPresets(); RebuildVariants(); }
+    private void OnBrushDataLoaded() { _brushArt?.OnDataLoaded(); LoadBrushPresets(); RebuildVariants(); RebuildAllowed(); }
     internal bool TerrainLocked { get => _lockTerrain?.ButtonPressed == true; set { if (_lockTerrain != null) _lockTerrain.ButtonPressed = value; } }
     internal string BrushStatus => _status?.Text;
     // The active tool and, for the brush, which recipe it is: "Brush · Single 1×1 100%", "Brush · Scatter 7×7 35%".
@@ -403,21 +432,119 @@ public partial class WorldView
             : "Choose a tree or shrub. Add weighted variations for an irregular woodland edge.";
     }
 
+    private HFlowContainer _allowedChips;
+    private SegmentedChoice _placement;
+    private Label _zCaption;
+
+    internal SegmentedChoice TourPlacement => _placement;
+    internal string PlacementCaption => _zCaption?.Text ?? "";
+
+    /// <summary>The height box says what its number is: an offset, the plane, or the target of Set Z.</summary>
+    private void UpdatePlacementCaption()
+    {
+        if (_zCaption == null) return;
+        _zCaption.Text = _stackIndex >= 0 ? "Target Z" : _recipe.FixedHeight ? "Plane Z" : "Offset";
+        _zCaption.TooltipText = _stackIndex >= 0 ? "The height Set Z / hue gives the chosen Nearby row"
+            : _recipe.FixedHeight ? "Every placed item goes at this height" : "Placed items stand this far above the ground";
+    }
+    private AssetPickKind TargetKind => _recipe.Land ? AssetPickKind.Land : AssetPickKind.Static;
+
+    private void WriteVariants(List<(ushort Id, int Weight)> list)
+    {
+        _recipe.Variants = _weights.Text = string.Join(", ", list.Select(t => $"0x{t.Id:X4}:{t.Weight}"));
+        RebuildVariants();
+    }
+
+    /// <summary>A dropped or added asset becomes a variation with weight 1 (only the brush's own kind).</summary>
+    private void AddVariant(AssetPickKind kind, int id)
+    {
+        if (kind != TargetKind) { _status.Text = $"The brush paints {(_recipe.Land ? "land tiles" : "statics")}; that was a {AssetCatalog.Noun(kind)}"; return; }
+        var list = WorldBrush.ParseVariants(_recipe.Variants);
+        list.Add(((ushort)id, 1));
+        WriteVariants(list);
+    }
+
+    internal void AddVariantForSmoke(AssetPickKind kind, int id) => AddVariant(kind, id);
+
+    private List<ushort> AllowedIds() => WorldBrush.ParseVariants(_recipe.AllowedLand).Select(v => v.Id).ToList();
+
+    private void WriteAllowed(IEnumerable<ushort> ids)
+    {
+        _allowed.Text = string.Join(", ", ids.Select(i => $"0x{i:X4}"));
+        _recipe.AllowedLand = _allowed.Text;
+        RebuildAllowed();
+    }
+
+    private void AddAllowed(int id)
+    {
+        var ids = AllowedIds();
+        if (!ids.Contains((ushort)id)) ids.Add((ushort)id);
+        WriteAllowed(ids);
+    }
+
+    internal IEnumerable<string> AllowedChipsForSmoke() => _allowedChips.GetChildren().OfType<HBoxContainer>().Select(c => c.GetMeta("label").AsString());
+
+    /// <summary>Allowed land as chips: picture, name, remove; a last box adds one by name or id.</summary>
+    private void RebuildAllowed()
+    {
+        if (_allowedChips == null) return;
+        foreach (Node n in _allowedChips.GetChildren()) { _allowedChips.RemoveChild(n); n.QueueFree(); }
+        foreach (ushort id in AllowedIds())
+        {
+            ushort chipId = id;
+            var chip = new HBoxContainer { TooltipText = $"0x{id:X4}" };
+            chip.SetMeta("label", NameThenId(id, id));
+            using Image img = _data?.ArtImage(id);
+            chip.AddChild(new TextureRect { Texture = img == null ? null : ImageTexture.CreateFromImage(img), CustomMinimumSize = new Vector2(22, 22) * EditorInterface.Singleton.GetEditorScale(),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, TextureFilter = TextureFilterEnum.Nearest });
+            chip.AddChild(new Label { Text = NameThenId(id, id) });
+            var remove = new Button { Text = "×", Flat = true, TooltipText = "Remove", AccessibilityName = $"Remove 0x{id:X4}" };
+            remove.Pressed += () => WriteAllowed(AllowedIds().Where(i => i != chipId));
+            chip.AddChild(remove);
+            _allowedChips.AddChild(chip);
+        }
+
+        var add = new AssetField(_data, AssetPickKind.Land) { QuickAdd = true, Placeholder = "add a land tile", CustomMinimumSize = new Vector2(150 * EditorInterface.Singleton.GetEditorScale(), 0),
+            TooltipText = "Type a land tile's name or id, or drop one from the library" };
+        add.Committed += id => Callable.From(() => AddAllowed(id)).CallDeferred();
+        _allowedChips.AddChild(add);
+    }
+
+    /// <summary>A list that takes a library drop anywhere on it.</summary>
+    private static void AcceptAssetDrops(Control target, Action<AssetPickKind, int> add)
+    {
+        target.MouseFilter = MouseFilterEnum.Stop;
+        target.CustomMinimumSize = new Vector2(0, 24);
+        target.SetDragForwarding(default,
+            Callable.From<Vector2, Variant, bool>((_, data) => AssetField.PayloadKind(data) is AssetPickKind.Static or AssetPickKind.Land),
+            Callable.From<Vector2, Variant>((_, data) =>
+            {
+                if (AssetField.PayloadKind(data) is AssetPickKind kind)
+                    add(kind, data.AsGodotDictionary()[AssetField.DropKey(kind)].AsInt32());
+            }));
+    }
+
     private void RebuildVariants()
     {
         if (_variantRows == null) return;
         foreach (Node n in _variantRows.GetChildren()) { _variantRows.RemoveChild(n); n.QueueFree(); }
         var variants = WorldBrush.ParseVariants(_recipe.Variants);
-        if (variants.Count == 0) { _variantRows.AddChild(new Label { Text = "Use + Variation to mix selected assets" }); return; }
-        int total = variants.Sum(v => v.Weight);
+        if (variants.Count == 0) _variantRows.AddChild(new Label { Text = "Drop items here, add one below, or use + Variation" });
+        int total = Math.Max(1, variants.Sum(v => v.Weight));
         for (int i = 0; i < Math.Min(12, variants.Count); i++)
         {
             int index = i; var v = variants[i]; uint art = (_recipe.Land ? 0 : EditorData.LandCount) + v.Id;
             var row = new HBoxContainer(); _variantRows.AddChild(row);
-            using Image img = _data?.ArtImage(art);
-            row.AddChild(new TextureRect { Texture = img == null ? null : ImageTexture.CreateFromImage(img), CustomMinimumSize = new Vector2(32, 32),
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, TextureFilter = TextureFilterEnum.Nearest });
-            row.AddChild(new Label { Text = NameThenId(art, v.Id), ClipText = true, SizeFlagsHorizontal = SizeFlags.ExpandFill });
+            row.SetMeta("label", NameThenId(art, v.Id));
+            var field = new AssetField(_data, TargetKind, v.Id) { SizeFlagsHorizontal = SizeFlags.ExpandFill, TooltipText = "This variation's item: type, pick or drop another" };
+            field.Committed += id =>
+            {
+                var current = WorldBrush.ParseVariants(_recipe.Variants);
+                if (index >= current.Count) return;
+                current[index] = ((ushort)id, current[index].Weight);
+                Callable.From(() => WriteVariants(current)).CallDeferred();
+            };
+            row.AddChild(field);
             var weight = new SpinBox { Value = v.Weight, MinValue = 1, MaxValue = 10000, TooltipText = $"Relative weight ({v.Weight * 100 / total}% at these settings)" };
             row.AddChild(weight);
             weight.ValueChanged += value =>
@@ -433,6 +560,10 @@ public partial class WorldView
                 _recipe.Variants = _weights.Text = string.Join(", ", current.Select(t => $"0x{t.Id:X4}:{t.Weight}")); RebuildVariants();
             });
         }
+
+        var addRow = new AssetField(_data, TargetKind) { QuickAdd = true, Placeholder = "add a variation", TooltipText = "Type a name or an id, or drop from the library: added with weight 1" };
+        addRow.Committed += id => Callable.From(() => AddVariant(TargetKind, id)).CallDeferred();
+        _variantRows.AddChild(addRow);
     }
     private void SyncToolButtons()
     {
@@ -512,13 +643,11 @@ public partial class WorldView
 
     private void SetBrushTarget(bool land)
     {
-        if (_recipe.Land != land)
-        {
-            _recipe.Variants = _weights.Text = "";
-            RebuildVariants();
-        }
+        bool changed = _recipe.Land != land;
+        if (changed) _recipe.Variants = _weights.Text = "";
         _recipe.Land = land;
         _targetPick.Select(land ? 1 : 0);
+        if (changed) RebuildVariants();
     }
 
     private void ShowQuickFavorites()
@@ -546,6 +675,8 @@ public partial class WorldView
         _workspaceClock = 0;
         UpdateNearbyTiles();
         _historyLabel.Text = $"Undo {_editor.UndoCount} · Redo {_editor.RedoCount}\n{_editor.LastWhat}";
+        UpdatePlacementCaption();
+        RefreshHistoryButtons();
         if (_pinNearby?.ButtonPressed != true && _host.Picked is GameObject o && !_painting && _stackIndex < 0 && _stackCell != ((int)o.X, (int)o.Y)) RefreshStack(o.X, o.Y);
         _guides.BrushCells.Clear();
         _guides.BrushRepairs.Clear();
@@ -576,6 +707,12 @@ public partial class WorldView
             _ => "Inspect & navigate",
         };
         _previewLabel.Text = $"{ToolLabel} · {destination} · map{_host.Facet}";
+        try { UpdateBrushHint(); }
+        finally { _previewLabel.Text += ViewHint(); }
+    }
+
+    private void UpdateBrushHint()
+    {
         _guides.PlaneZ = null;
         if (Tool != WorldTool.Brush || _host.Picked is not GameObject h || _modeNode?.Data == null) return;
 
@@ -618,6 +755,7 @@ public partial class WorldView
                 case Key.Q: ShowQuickFavorites(); return true;
                 case Key.Escape:
                     if (_pointerButton != MouseButton.None) CancelPointer();
+                    else if (_itemPlacementZ != null) { _itemPlacementZ = null; _status.Text = "Items go on the ground again (automatic elevation)."; }
                     else if (BoundaryTool) ClearBoundary();
                     else
                     {
@@ -638,6 +776,9 @@ public partial class WorldView
                 case Key.M: Tool = WorldTool.Measure; return true;
                 case Key.G: Tool = WorldTool.Area; return true;
                 case Key.N: Tool = WorldTool.PickRegion; return true;
+                case Key.Home: ToggleAllHeights(); return true;
+                case Key.Pageup: StepFloor(1); return true;
+                case Key.Pagedown: StepFloor(-1); return true;
                 case Key.Bracketleft: _numbers["Size (tiles)"].Value--; return true;
                 case Key.Bracketright: _numbers["Size (tiles)"].Value++; return true;
             }
@@ -902,6 +1043,11 @@ public partial class WorldView
         foreach (string id in file.GetValue("favorites", "art", "").AsString().Split(',')) if (uint.TryParse(id, out uint n)) _favorites.Add(n);
         RebuildFavorites();
     }
+    // View state (ADR-0015, Stable view depth) and the terrain lock are
+    // session switches, not part of a brush: never saved, and ignored in
+    // presets written before they were split out.
+    private static readonly HashSet<string> NotInPresets = new() { "Visible Z min", "Visible Z max", "Ghost roofs", "Lock terrain" };
+
     private void SaveBrushPreset()
     {
         string name = _presetName.Text.Trim();
@@ -909,8 +1055,8 @@ public partial class WorldView
         try
         {
             using var file = ReadPresetFile(); string section = "brush:" + name;
-            foreach (var n in _numbers) file.SetValue(section, n.Key, n.Value.Value);
-            foreach (var c in _checks) file.SetValue(section, c.Key, c.Value.ButtonPressed);
+            foreach (var n in _numbers) if (!NotInPresets.Contains(n.Key)) file.SetValue(section, n.Key, n.Value.Value);
+            foreach (var c in _checks) if (!NotInPresets.Contains(c.Key)) file.SetValue(section, c.Key, c.Value.ButtonPressed);
             file.SetValue(section, "operation", _operation.Selected); file.SetValue(section, "target", _targetPick.Selected);
             file.SetValue(section, "variants", _weights.Text); file.SetValue(section, "allowed", _allowed.Text); file.SetValue(section, "edges", _edges.Text);
             file.SetValue(section, "coast_pair", _recipe.Operation == WorldCoastPair.Operation ? _recipe.Coast?.PresetJson ?? "" : "");
@@ -921,13 +1067,15 @@ public partial class WorldView
     }
     private string PresetName(int row) => _presets.GetItemMetadata(row).AsString();
     internal void SavePresetForSmoke(string name) { _presetName.Text = name; SaveBrushPreset(); }
+    internal void LoadPresetForSmoke(string name) => ReadPreset(name);
+    internal string PresetPathForSmoke => PresetPath;
     internal void SetVariantsForSmoke(string text) { _weights.Text = text; _recipe.Variants = text; RebuildVariants(); }
     internal void SetZHueForSmoke() { _stackIndex = -1; TransformStackSelection(); }
     internal IEnumerable<string> StackRowsForSmoke() => Enumerable.Range(0, _stack.ItemCount).Select(i => _stack.GetItemText(i));
     internal void ChooseStackRowForSmoke(int row) { _stack.Select(row); _stack.EmitSignal(ItemList.SignalName.ItemSelected, row); }
     internal void ShowInspectorTabForSmoke() { _pinNearby.ButtonPressed = false; _detailTabs.CurrentTab = 0; }
     internal IEnumerable<string> PresetRowsForSmoke() => Enumerable.Range(0, _presets.ItemCount).Select(i => _presets.GetItemText(i));
-    internal IEnumerable<string> VariantRowsForSmoke() => _variantRows.GetChildren().OfType<HBoxContainer>().Select(r => r.GetChildren().OfType<Label>().First().Text);
+    internal IEnumerable<string> VariantRowsForSmoke() => _variantRows.GetChildren().OfType<HBoxContainer>().Select(r => r.GetMeta("label").AsString());
     private void ReadPreset(string name)
     {
         using var file = ReadPresetFile(); string section = "brush:" + name;
@@ -944,13 +1092,13 @@ public partial class WorldView
             { _status.Text = $"Cannot load saved coast pair: {ex.Message}"; return; }
         }
         _recipe.Coast = coast;
-        foreach (var n in _numbers) n.Value.Value = file.GetValue(section, n.Key, n.Value.Value).AsDouble();
-        foreach (var c in _checks) c.Value.ButtonPressed = file.GetValue(section, c.Key, c.Value.ButtonPressed).AsBool();
+        foreach (var n in _numbers) if (!NotInPresets.Contains(n.Key)) n.Value.Value = file.GetValue(section, n.Key, n.Value.Value).AsDouble();
+        foreach (var c in _checks) if (!NotInPresets.Contains(c.Key)) c.Value.ButtonPressed = file.GetValue(section, c.Key, c.Value.ButtonPressed).AsBool();
         _operation.Select(operationIndex);
         _recipe.Operation = _operation.GetItemText(_operation.Selected);
         _targetPick.Select(Math.Clamp(file.GetValue(section, "target", 0).AsInt32(), 0, 1)); _recipe.Land = _targetPick.Selected == 1;
         _weights.Text = file.GetValue(section, "variants", "").AsString(); _recipe.Variants = _weights.Text;
-        _allowed.Text = file.GetValue(section, "allowed", "").AsString(); _recipe.AllowedLand = _allowed.Text;
+        _allowed.Text = file.GetValue(section, "allowed", "").AsString(); _recipe.AllowedLand = _allowed.Text; RebuildAllowed();
         _edges.Text = file.GetValue(section, "edges", "").AsString(); _recipe.Edges = _edges.Text;
         if (_data != null) _data.CurrentArt = (uint)file.GetValue(section, "art", 0).AsInt64();
         BrushHue = (ushort)file.GetValue(section, "hue", 0).AsInt32(); _presetName.Text = name; Tool = WorldTool.Brush;

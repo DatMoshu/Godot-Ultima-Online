@@ -225,6 +225,35 @@ public partial class EditorTour
         await Shot();
         _overlay.ClearMarks();
 
+        // Asset boxes as references: a library drag lights a box that takes it, and one that does not says why.
+        if (_world.TourArtBox is AssetField box)
+        {
+            await ShowControl(box);
+            Say("Every asset box takes a drop from the library. Dragging a tree over the item box lights it up.");
+            MarkControl(box, "item box");
+            box.DragFeedback(new Godot.Collections.Dictionary { ["guo_static"] = (int)tree });
+            await Frames(4);
+            Check(box.DragHighlighted, "a static dragged over the item box lights it up");
+            await Shot();
+            Say("A hue dragged over the same box is refused, and the box says why.");
+            box.DragFeedback(new Godot.Collections.Dictionary { ["guo_hue"] = 0x21 });
+            await Frames(4);
+            Check(box.NameText == "takes a static, not a hue", $"the item box refuses a hue with a reason ('{box.NameText}')");
+            await Shot();
+            box.DragEnded();
+            _overlay.ClearMarks();
+            Say("The round button at its right end opens a finder for this kind only, on the current item, ready to type.");
+            MarkControl(box.FinderButton, "find");
+            PointAt(box.FinderButton);
+            box.OpenBrowser();
+            await Frames(12);
+            Check(AssetPicker.LastPanel?.SearchInput.Text == "", "the finder opens with an empty search");
+            await Shot();
+            AssetPicker.Last?.EmitSignal(AcceptDialog.SignalName.Canceled);
+            await Frames(4);
+            _overlay.ClearMarks();
+        }
+
         Say("One stroke now plants trees and rocks together.");
         await Stroke(Line(cx - 3, cy - 3, cx + 3, cy));
         int trees = StaticCount(cx - 8, cy - 8, cx + 8, cy + 5, tree), rocks = StaticCount(cx - 8, cy - 8, cx + 8, cy + 5, rock);

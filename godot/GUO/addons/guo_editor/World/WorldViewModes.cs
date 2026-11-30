@@ -88,8 +88,7 @@ public partial class WorldView
         };
         row.AddChild(_scenePackButton);
 
-        _cursor = new Label { Text = "", SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true };
-        row.AddChild(_cursor);
+        // What is under the pointer now shows on the view itself (WorldViewReadout).
     }
 
     /// <summary>Chooses a render mode by name ("Height", "Walkability", ...) or "Off". False when there is no such mode.</summary>
@@ -100,6 +99,7 @@ public partial class WorldView
             return false;
         }
 
+        RefreshViewLabels();
         for (int i = 0; _viewPopup != null && i < _viewPopup.ItemCount; i++)
         {
             string text = _viewPopup.GetItemText(i);
@@ -154,6 +154,8 @@ public partial class WorldView
             lp.SetItemChecked(i, on);
         }
 
+        RefreshViewLabels();
+
         return true;
     }
 
@@ -174,19 +176,8 @@ public partial class WorldView
         }
     }
 
-    private void SetLiveMenuCheck(string label, bool on)
-    {
-        PopupMenu menu = _layers?.GetPopup();
-        for (int i = 0; menu != null && i < menu.ItemCount; i++)
-        {
-            if (menu.GetItemText(i) == label)
-            {
-                menu.SetItemChecked(i, on);
-                RememberLayerTicks();
-                return;
-            }
-        }
-    }
+    // Live and its filters are Map layers items now; the session ticks still record them.
+    private void SetLiveMenuCheck(string label, bool on) => RememberLayerTicks();
 
     public System.Collections.Generic.IReadOnlyList<string> LayerNames => _mapLayers.All.Select(l => l.Name).ToList();
 

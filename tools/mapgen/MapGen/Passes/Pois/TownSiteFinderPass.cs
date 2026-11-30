@@ -7,7 +7,7 @@ namespace CentrED.MapGen.Passes.Pois;
 
 public sealed class TownSiteFinderParams
 {
-    [TunableDisplay("Quadrant boundaries JSON path",
+    [TunableRef("file")] [TunableDisplay("Quadrant boundaries JSON path",
         Tooltip = "Optional; falls back to AutoGridX×AutoGridY if missing.")]
     public string QuadrantBoundariesPath { get; set; } = "";
 

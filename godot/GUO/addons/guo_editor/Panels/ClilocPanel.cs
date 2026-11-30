@@ -312,5 +312,8 @@ public partial class ClilocPanel : GridPanel
     }
 
     private static string EscapeBbcode(string s) => s.Replace("[", "[lb]");
+
+    /// <summary>What dragging a row carries: an asset field of this kind takes it.</summary>
+    protected override Godot.Collections.Dictionary DragPayload(int id) => new() { ["guo_cliloc"] = id };
 }
 #endif

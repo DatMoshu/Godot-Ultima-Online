@@ -188,6 +188,12 @@ public partial class EditorSmoke : Node
             return;
         }
 
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), ViewOverlayFlag) >= 0 && _stage is not (4 or 5 or 10))
+        { StepViewOverlay(); return; }
+
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), ViewDepthFlag) >= 0 && _stage is not (4 or 5 or 10))
+        { StepViewDepth(); return; }
+
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--guo-editor-manual-two-block") >= 0)
         { StepManualTwoBlock(); return; }
 
@@ -233,6 +239,16 @@ public partial class EditorSmoke : Node
             if (_frames % 45 == 0)
             {
                 CheckRunBarFits(widths[step].ToString(), checkWorld: false);
+                // The World bar's icon groups by width (ADR-0027): both from 1500, layers from 1150, none below.
+                _world.UpdateQuickTiersForSmoke();
+                float barWidth = _world.CommandBarWidth / EditorInterface.Singleton.GetEditorScale();
+                bool tierOk = _world.LayerIconsShown == (barWidth >= WorldView.LayerGroupFrom)
+                    && _world.GuideIconsShown == (barWidth >= WorldView.BothGroupsFrom);
+                var visibleWindow = new Rect2(Vector2.Zero, (Vector2)GetWindow().Size / GetWindow().ContentScaleFactor);
+                var outside = _world.CommandRowOutside(visibleWindow);
+                GD.Print($"[GUO quickbar] {widths[step]}: bar {barWidth:0} px, layer icons {_world.LayerIconsShown}, guide icons {_world.GuideIconsShown}, outside [{string.Join(",", outside)}]");
+                Expect(tierOk, $"quickbar_tier_{widths[step]}");
+                Expect(outside.Count == 0, $"world_bar_inside_window_{widths[step]}");
                 using Image shot = EditorInterface.Singleton.GetBaseControl().GetViewport().GetTexture()?.GetImage();
                 Directory.CreateDirectory(_out);
                 shot?.SavePng(Path.Combine(_out, $"editor_header_{widths[step]}.png"));

@@ -209,17 +209,17 @@ public partial class EditorTour
         await OpenWe(1496, 1628);
         _overlay.ClearMarks();
         await ShowControl(_world.LayersMenu);
-        Say("The Layers menu on the Tools tab switches parts of the world on and off: ground, items, buildings, roofs and world objects.");
+        Say("The Layers menu on the top bar switches parts of the world on and off: ground, items, buildings, roofs and world objects. The icons beside the menus do the same in one click.");
         await OpenMenu(_world.LayersMenu, "Layers");
         PointAt(_world.LayersMenu);
         await Shot();
         CloseMenu(_world.LayersMenu);
-        await Toggle("Statics", false);
+        await ClickIcon("Statics", false);
         await Frames(10);
         Check(!_world.Host.ShowStatics && !_world.MenuItemChecked("Statics"), "Statics off hides the items");
         Say("Statics (the items) unticked: only the bare ground and the buildings' outlines are left.");
         await Shot();
-        await Toggle("Statics", true);
+        await ClickIcon("Statics", true);
         Check(_world.Host.ShowStatics, "Statics back on");
         _overlay.ClearMarks();
 
@@ -228,13 +228,13 @@ public partial class EditorTour
         PointAt(_world.GuidesMenu);
         await Shot(2.5);
         CloseMenu(_world.GuidesMenu);
-        await Toggle("Grid", true);
-        await Toggle("Altitude", true);
+        await ClickIcon("Grid", true);
+        await ClickIcon("Altitude", true);
         await Frames(15);
         Check(_world.Guides.CellsDrawn > 0, $"the guides drew {_world.Guides.CellsDrawn} tiles");
         await Shot();
-        await Toggle("Grid", false);
-        await Toggle("Altitude", false);
+        await ClickIcon("Grid", false);
+        await ClickIcon("Altitude", false);
         _overlay.ClearMarks();
 
         // Seasons change plants, so the step goes where the trees are.
@@ -258,6 +258,25 @@ public partial class EditorTour
 
         _overlay.ClearMarks();
         await CloseFolds();
+    }
+
+    /// <summary>Clicks a layer or guide icon on the top bar when the bar is wide enough to show it; else the menu item.</summary>
+    private async Task ClickIcon(string label, bool on)
+    {
+        Button icon = _world.IconToggle(label);
+        if (icon == null || !icon.IsVisibleInTree())
+        {
+            await Toggle(label, on);
+            return;
+        }
+
+        _overlay.ClearMarks();
+        MarkControl(icon, label);
+        PointAt(icon);
+        await Shot(1.5);
+        icon.ButtonPressed = on;
+        await Frames(6);
+        Check(_world.MenuItemChecked(label) == on && icon.ButtonPressed == on, $"the {label} icon and its menu item agree ({on})");
     }
 
     // --- Views: the View menu's colour modes ------------------------------------------------------------------------

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -60,6 +61,36 @@ public static class MapGenCli
         }
 
         return dir;
+    }
+
+    /// <summary>
+    /// The world project an export of <paramref name="runDir"/> wrote: a generated-* folder beside the
+    /// editor's own whose generated.json names this run and hash. Null when there is none.
+    /// </summary>
+    public static string FindWorldProject(string runDir, string hash)
+    {
+        string parent = Path.GetDirectoryName(Path.GetFullPath(EditorData.ProjectRoot())) ?? Path.Combine(EditorData.RepoRoot, "build", "world");
+        string name = "generated-" + Path.GetFileName(runDir.TrimEnd('\\', '/'));
+        if (!Directory.Exists(parent)) return null;
+        string run = Path.GetFullPath(runDir).TrimEnd('\\', '/');
+        foreach (string dir in Directory.GetDirectories(parent, name + "*").OrderByDescending(Directory.GetLastWriteTimeUtc))
+        {
+            string marker = Path.Combine(dir, "generated.json");
+            if (!File.Exists(marker)) continue;
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(marker));
+                var root = doc.RootElement;
+                if (root.GetProperty("hash").GetString() != hash) continue;
+                if (root.TryGetProperty("run", out var r) && r.GetString() is string named
+                    && !string.Equals(Path.GetFullPath(named).TrimEnd('\\', '/'), run, StringComparison.OrdinalIgnoreCase)) continue;
+                return dir;
+            }
+            catch (IOException) { }
+            catch (System.Text.Json.JsonException) { }
+        }
+
+        return null;
     }
 
     public static string Slug(string s)

@@ -4,6 +4,14 @@
 pair through MapGen Setup, tunes coast and scatter, rejects a mismatched height,
 restores the completed run, exports it and inspects its warning and two World cells.
 
+`python tools/editor_smoke/run.py --windowed --view-depth` checks the World view's
+stable depth (ADR-0015): at Castle British the draw ceiling stays at the top of the
+world while the centre pans, the game's cutaway works only when switched on, the
+pointer changes only the hover outline, nothing is picked off the view, and brush
+presets neither save nor load the visible Z range, ghost roofs or the terrain lock.
+With `--reload` it also proves the range survives an assembly reload. It uses a
+scratch world project under the output folder.
+
 For central evidence, pass `--out FOLDER`, or set `GUO_EDITOR_SMOKE_OUT` to a
 parent folder (the mode is appended). The latter also redirects the editor stage
 when running `launchers/dev/smoke.bat`. MCP checks include every access-group

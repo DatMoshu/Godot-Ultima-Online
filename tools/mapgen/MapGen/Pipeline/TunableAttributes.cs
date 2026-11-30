@@ -19,6 +19,19 @@ public sealed class TunableDisplayAttribute : Attribute
     public TunableDisplayAttribute(string label) { Label = label; }
 }
 
+/// <summary>
+/// The value names one thing: a land tile or static id ("land", "static"), or a
+/// file or folder ("file", "dir"). The schema carries it as <c>ref</c>
+/// (docs/data_formats.md section 26) so the editor can offer an asset field or
+/// a path box; the value itself is unchanged.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+public sealed class TunableRefAttribute : Attribute
+{
+    public string Kind { get; }
+    public TunableRefAttribute(string kind) { Kind = kind; }
+}
+
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
 public sealed class TunableTileSetAttribute : Attribute
 {

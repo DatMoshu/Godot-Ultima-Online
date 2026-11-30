@@ -6,7 +6,7 @@ namespace CentrED.MapGen.Passes.Network;
 public sealed class TownRoadParams
 {
     // 0x518 (the old default) has no land texture; it now maps to cobblestones.
-    [TunableDisplay("Cobble tile id",
+    [TunableRef("land")] [TunableDisplay("Cobble tile id",
         Tooltip = "Any of 0x3E9-0x3EC = the cobblestone family (varied per tile). Same default as RoadCenterlinePass.")]
     public int CobbleTileId { get; set; } = 0x3E9;
 

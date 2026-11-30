@@ -90,15 +90,13 @@ public partial class EditorTour
             "the Regions dock saves the named region");
 
         await Rail(WorldTool.AudioZones);
-        var mode = All<OptionButton>(_world).First(b => b.Name == "BoundaryMode");
-        mode.Select(1);
-        mode.EmitSignal(OptionButton.SignalName.ItemSelected, 1);
+        var mode = All<SegmentedChoice>(_world).First(b => b.Name == "BoundaryMode");
+        mode.PressItem(1);
         await AimCell(EditX, EditY);
         await Click();
         NameBoundary("Tour music");
         Check(_world.Guides.BoundaryDraft is { Tiles: 1 }, "one click draws a one-tile music zone");
-        mode.Select(2);
-        mode.EmitSignal(OptionButton.SignalName.ItemSelected, 2);
+        mode.PressItem(2);
         await Frames(3);
         Say("Audio Zones uses the same handles. Pick Music or SFX and save the audio zone independently.");
         await Shot();

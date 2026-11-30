@@ -123,6 +123,13 @@ public partial class WorldView
             Add("Copy map coordinates", () => DisplayServer.ClipboardSet($"map{facet} {x},{y},{z}"));
         }
 
+        if (_host.Picked is GameObject top)
+        {
+            int ceiling = top is Static st ? Math.Max(top.Z, top.Z + st.ItemData.Height - 1) : top.Z;
+            Add($"Hide everything above this (Z {ceiling})", () => _viewState.SetRange(_viewState.ZMin > ceiling ? WorldViewState.Bottom : _viewState.ZMin, ceiling));
+        }
+        if (!_viewState.IsFullRange)
+            Add("Show all heights", () => { _viewState.ShowAll(); _viewState.Cutaway = false; });
         if (tool is WorldTool.Select or WorldTool.Area && area is { } selected)
         {
             MapBoundary bounds = new(selected.X0, selected.Y0, selected.X1, selected.Y1);
@@ -167,6 +174,8 @@ public partial class WorldView
         menu.Popup(new Rect2I(point, new Vector2I(10, 10)));
     }
 
+    internal void ShowMapMenuForSmoke() => ShowMapMenu();
+
     private void ShowToolControl(Control control)
     {
         if (control == null) return;
@@ -205,6 +214,7 @@ public partial class WorldView
         _checks["Avoid water"].ButtonPressed = true;
         _allowed.Text = _edges.Text = "";
         _recipe.AllowedLand = _recipe.Edges = "";
+        RebuildAllowed();
         BrushHue = 0;
         _status.Text = "Brush settings reset.";
     }
