@@ -1189,8 +1189,8 @@ public partial class EditorTour
         await OpenWe(cx, cy);
         UseArt(_stampArt);
         _overlay.ClearMarks();
-        Say("Normally an item sits on the ground. Tick Fixed Z and set Z / offset to 30, and everything you place goes at height 30, whatever the ground does.");
-        await SetCheck("Fixed placement plane", true);
+        Say("Normally an item sits on the ground. Choose Fixed Z and set Plane Z to 30, and everything you place goes at height 30, whatever the ground does.");
+        await ChoosePlacement(1);
         await SetNumber("Z / ground offset", 30);
         await Shot();
         _overlay.ClearMarks();
@@ -1205,7 +1205,7 @@ public partial class EditorTour
         Check(_world.Editor.StaticsInRect(0, cx - 3, cy - 3, cx + 3, cy + 3).Any(s => s.S.Id == _stampArt && s.S.Z == 30), "with Fixed Z the crate went to height 30");
         await Shot();
         _overlay.ClearMarks();
-        await SetCheck("Fixed placement plane", false);
+        await ChoosePlacement(0);
         await SetNumber("Z / ground offset", 0);
         _overlay.ClearMarks();
         _world.ForcedMouse = null;
@@ -1254,6 +1254,20 @@ public partial class EditorTour
         await PressControl(_world.ViewOverlay?.GhostRoofsButton, "Ghost roofs", false);
         _overlay.ClearMarks();
         _world.ForcedMouse = null;
+    }
+
+    /// <summary>Follow ground (0) or Fixed Z (1), clicked on the Tools tab.</summary>
+    private async Task ChoosePlacement(int item)
+    {
+        SegmentedChoice c = _world.TourPlacement;
+        Check(c != null, "the Follow ground | Fixed Z choice exists");
+        if (c == null) return;
+        await ShowControl(c);
+        MarkControl(c.ButtonAt(item), c.GetItemText(item));
+        PointAt(c.ButtonAt(item));
+        c.PressItem(item);
+        await Frames(3);
+        Check(_world.PlacementCaption == (item == 1 ? "Plane Z" : "Offset"), $"the height box reads {_world.PlacementCaption}");
     }
 
     /// <summary>Clicks a button on the view's own panel; a toggle is set to <paramref name="on"/> when given.</summary>

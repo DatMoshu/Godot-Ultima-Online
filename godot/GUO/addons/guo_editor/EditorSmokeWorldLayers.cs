@@ -199,6 +199,25 @@ public partial class EditorSmoke
             _layersReport["undo_tooltip"] = _world.UndoButton.TooltipText;
             LayersExpect(undoState, "undo_button_state");
 
+            // Placement: the height box's caption follows Follow ground / Fixed Z, and a preset keeps Fixed Z.
+            SegmentedChoice placement = _world.TourPlacement;
+            placement.PressItem(1);
+            bool plane = _world.PlacementCaption == "Plane Z" && _world.TourCheck("Fixed placement plane").ButtonPressed;
+            placement.PressItem(0);
+            bool offset = _world.PlacementCaption == "Offset" && !_world.TourCheck("Fixed placement plane").ButtonPressed;
+            LayersExpect(plane && offset, "placement_caption_follows_mode");
+            placement.PressItem(1);
+            _world.TourNumber("Z / ground offset").Value = 30;
+            _world.SavePresetForSmoke("smoke_fixed_z");
+            placement.PressItem(0);
+            _world.TourNumber("Z / ground offset").Value = 0;
+            _world.LoadPresetForSmoke("smoke_fixed_z");
+            bool round = placement.Selected == 1 && _world.PlacementCaption == "Plane Z" && (int)_world.TourNumber("Z / ground offset").Value == 30;
+            LayersExpect(round, "preset_roundtrip_fixed_z");
+            placement.PressItem(0);
+            _world.TourNumber("Z / ground offset").Value = 0;
+            _world.Tool = WorldTool.Select;
+
             _world.GoTo(0, LayersX, LayersY);
             if (_world.Objects.Objects == null)
             {

@@ -520,6 +520,7 @@ public partial class WorldView : VBoxContainer
             WorldTool.PlaceItem => _itemPlacementZ,
             _ => null,
         };
+        if (Tool == WorldTool.PlaceItem && _itemPlacementZ is sbyte items) hint += $" · items at Z {items} (Esc: automatic)";
         if (place is int z && (z < _viewState.ZMin || z > _viewState.ZMax)) hint += $" · placing at Z {z}, outside the visible range";
         return hint;
     }

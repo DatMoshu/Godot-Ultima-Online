@@ -106,8 +106,11 @@ public partial class EditorSmoke
             }
 
             _modesReport["view_cells"] = ctx.Geo.Cells().Count();
+            // Logical pixels: a 1920 px screen at the editor's own scale.
+            float toolbarLogical = _world.ToolbarMinWidth() / EditorInterface.Singleton.GetEditorScale();
             _modesReport["toolbar_min_width"] = _world.ToolbarMinWidth();
-            ModeExpect(_world.ToolbarMinWidth() <= 1920, "toolbar_fits_1920");
+            _modesReport["toolbar_min_width_logical"] = Math.Round(toolbarLogical);
+            ModeExpect(toolbarLogical <= 1920, "toolbar_fits_1920");
 
             // Height
             Expect2(_world.SetViewMode("Height"), "view_height");

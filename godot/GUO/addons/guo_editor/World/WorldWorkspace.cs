@@ -255,12 +255,25 @@ public partial class WorldView
         _edges = new LineEdit { PlaceholderText = "Terrain edge rules: mask=ID", TooltipText = "Optional transitions: N=1 E=2 S=4 W=8. Example 3=0x123. Connects to existing terrain using the chosen tile, variants and edge IDs as one family." };
         variation.AddChild(_edges); _edges.TextChanged += t => _recipe.Edges = t;
 
+        // Where placed things stand: on the ground plus an offset, or on one fixed plane.
+        _placement = new SegmentedChoice { Name = "Placement", GroupName = "Placement height" };
+        _placement.AddItem("Follow ground");
+        _placement.AddItem("Fixed Z");
+        _placement.SetItemTooltip(0, "Follow ground: each item stands on the ground under it, raised by the offset");
+        _placement.SetItemTooltip(1, "Fixed Z: every item goes at one height, whatever the ground does");
+        values.AddChild(_placement);
+        values.AddChild(new Control());
         Number(values, "Z / ground offset", 0, -128, 127, v => _recipe.Height = v);
+        _zCaption = _numbers["Z / ground offset"].GetParent().GetChild<Label>(0);
         Number(values, "Visible Z min", -128, -128, 127, v => _viewState.SetMin(v));
         Number(values, "Visible Z max", 127, -128, 127, v => _viewState.SetMax(v));
         var toggles = new GridContainer { Columns = 2 }; options.AddChild(toggles);
         Check(toggles, "Square footprint", false, v => _recipe.Square = v).Text = "Square";
-        Check(toggles, "Fixed placement plane", false, v => _recipe.FixedHeight = v).Text = "Fixed Z";
+        CheckBox fixedPlane = Check(toggles, "Fixed placement plane", false, v => { _recipe.FixedHeight = v; _placement.Select(v ? 1 : 0); UpdatePlacementCaption(); });
+        fixedPlane.Text = "Fixed Z";
+        // The segmented choice is the visible control; the check box stays the state (presets, tour, smoke).
+        fixedPlane.Visible = false;
+        _placement.ItemSelected += i => fixedPlane.ButtonPressed = i == 1;
         Check(toggles, "Ghost roofs", false, v => _viewState.GhostRoofs = v);
         _lockTerrain = Check(toggles, "Lock terrain", false, _ => { });
         var visibility = new HBoxContainer(); options.AddChild(visibility);
@@ -420,6 +433,20 @@ public partial class WorldView
     }
 
     private HFlowContainer _allowedChips;
+    private SegmentedChoice _placement;
+    private Label _zCaption;
+
+    internal SegmentedChoice TourPlacement => _placement;
+    internal string PlacementCaption => _zCaption?.Text ?? "";
+
+    /// <summary>The height box says what its number is: an offset, the plane, or the target of Set Z.</summary>
+    private void UpdatePlacementCaption()
+    {
+        if (_zCaption == null) return;
+        _zCaption.Text = _stackIndex >= 0 ? "Target Z" : _recipe.FixedHeight ? "Plane Z" : "Offset";
+        _zCaption.TooltipText = _stackIndex >= 0 ? "The height Set Z / hue gives the chosen Nearby row"
+            : _recipe.FixedHeight ? "Every placed item goes at this height" : "Placed items stand this far above the ground";
+    }
     private AssetPickKind TargetKind => _recipe.Land ? AssetPickKind.Land : AssetPickKind.Static;
 
     private void WriteVariants(List<(ushort Id, int Weight)> list)
@@ -648,6 +675,7 @@ public partial class WorldView
         _workspaceClock = 0;
         UpdateNearbyTiles();
         _historyLabel.Text = $"Undo {_editor.UndoCount} · Redo {_editor.RedoCount}\n{_editor.LastWhat}";
+        UpdatePlacementCaption();
         RefreshHistoryButtons();
         if (_pinNearby?.ButtonPressed != true && _host.Picked is GameObject o && !_painting && _stackIndex < 0 && _stackCell != ((int)o.X, (int)o.Y)) RefreshStack(o.X, o.Y);
         _guides.BrushCells.Clear();
@@ -727,6 +755,7 @@ public partial class WorldView
                 case Key.Q: ShowQuickFavorites(); return true;
                 case Key.Escape:
                     if (_pointerButton != MouseButton.None) CancelPointer();
+                    else if (_itemPlacementZ != null) { _itemPlacementZ = null; _status.Text = "Items go on the ground again (automatic elevation)."; }
                     else if (BoundaryTool) ClearBoundary();
                     else
                     {
