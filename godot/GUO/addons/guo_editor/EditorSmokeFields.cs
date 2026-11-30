@@ -114,6 +114,7 @@ public partial class EditorSmoke
         }
 
         report["ok"] = failed.Count == 0;
+        CheckSegmentedChoice(Check);
         _report["asset_fields"] = report;
         foreach (string f in failed)
         {
@@ -153,6 +154,41 @@ public partial class EditorSmoke
             quick.Edit.Text = "";
             quick.Edit.ReleaseFocus();
         }
+    }
+
+    /// <summary>SegmentedChoice: selection, user vs quiet selects, keyboard, a disabled item, the narrow fallback, names.</summary>
+    private void CheckSegmentedChoice(Action<string, bool, string> check)
+    {
+        var host = new VBoxContainer();
+        AddChild(host);
+        var c = new SegmentedChoice { GroupName = "Art source" };
+        host.AddChild(c);
+        c.AddItem("All"); c.AddItem("Project"); c.AddItem("Source");
+        var raised = new List<long>();
+        c.ItemSelected += i => raised.Add(i);
+        check("segmented_starts_on_first", c.Selected == 0 && c.ItemCount == 3, $"{c.Selected}/{c.ItemCount}");
+        c.Select(2);
+        check("segmented_select_is_quiet", c.Selected == 2 && raised.Count == 0 && c.ButtonAt(2).ButtonPressed, string.Join(",", raised));
+        c.ButtonAt(1).EmitSignal(BaseButton.SignalName.Pressed);
+        check("segmented_click_raises", c.Selected == 1 && raised.SequenceEqual(new long[] { 1 }), string.Join(",", raised));
+        c.SetItemDisabled(2, true);
+        c.PressItem(2);
+        check("segmented_disabled_item_refused", c.Selected == 1 && raised.Count == 1, $"{c.Selected}");
+        // Right from Project skips the disabled Source and wraps to All.
+        c.ButtonAt(1).EmitSignal(Control.SignalName.GuiInput, new InputEventKey { Keycode = Key.Right, Pressed = true });
+        check("segmented_keyboard_moves", c.Selected == 0 && raised.Last() == 0, $"{c.Selected}");
+        int tabStops = Enumerable.Range(0, c.ItemCount).Count(i => c.ButtonAt(i).FocusMode == Control.FocusModeEnum.All);
+        check("segmented_one_tab_stop", tabStops == 1, $"{tabStops}");
+        check("segmented_accessible_names", c.AccessibilityName == "Art source" && c.ButtonAt(1).AccessibilityName == "Art source: Project",
+            c.ButtonAt(1).AccessibilityName);
+        var narrow = new SegmentedChoice { AllowCollapse = true, Size = new Vector2(10, 30) };
+        AddChild(narrow);
+        narrow.AddItem("Radar (biome colours)"); narrow.AddItem("Biomes"); narrow.AddItem("Height");
+        narrow.Size = new Vector2(10, 30);
+        narrow.Notification((int)Container.NotificationSortChildren);
+        check("segmented_narrow_falls_back", narrow.Collapsed, $"{narrow.Size.X}");
+        narrow.QueueFree();
+        host.QueueFree();
     }
 }
 #endif

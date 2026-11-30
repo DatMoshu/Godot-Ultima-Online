@@ -189,3 +189,20 @@ readout work in both. **No mode other than 2D ships in this repository.**
 compiled only into the smoke), `narrow_overlay_collapses`,
 `overlay_inside_stage` at 1920, 1366 and 1024 px, and
 `project_untouched_by_view_controls`.
+
+**Top bar (same date).** Layers, Guides, View and Map layers sit together on
+the World tab's top bar; the duplicate first-row Layers menu is gone. Beside
+them, flat icon toggles for the six layers (Land, Statics, Multis, Roofs,
+Objects, Realtime water) and the four guides (Grid, Altitude, Blocks, Minimap)
+read and write the menus through `SetToggle`; the menus stay the state owners
+and the overflow. The groups follow the editor window's width (from 1500
+scaled px both, from 1150 the layers only, below that none), and below 1500
+the row shortens (icon-only Reload, Undo and Redo, "Map (3)"). View reads
+"View: Height" with a toggle beside it for the last used mode; Map layers
+counts what is on. Live, Live players and Live mobiles are Map layers items
+only; the old Layers names still answer through `GetToggle`, `SetToggle`,
+`SetMenuItem` and the session ticks. Undo and Redo are disabled when there is
+nothing to do, and Undo's tooltip names the step. Checks: `run.py --windowed`
+(`icon_toggle_matches_menu`, `live_only_in_map_layers`, `undo_button_state`)
+and `run.py --windowed --header-only` (`quickbar_tier_*`,
+`world_bar_inside_window_*` at 1920, 1366 and 1024).

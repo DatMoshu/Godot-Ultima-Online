@@ -38,7 +38,7 @@ public partial class WorldView : VBoxContainer
     private WorldGuides _guides;
     private WorldModes _modeNode;
     private LegendChip _chip;
-    private MenuButton _viewMenu, _layerMenu, _layersAgain;
+    private MenuButton _viewMenu, _layerMenu;
     private Label _cursor;
     private readonly MapLayers _mapLayers;
     private OptionButton _tool;
@@ -95,7 +95,7 @@ public partial class WorldView : VBoxContainer
             }
         }
 
-        return false;
+        return _virtualToggles.ContainsKey(label) && SetToggle(label, on);
     }
 
     /// <summary>Whether a Layers or Guides item is checked.</summary>
@@ -113,7 +113,7 @@ public partial class WorldView : VBoxContainer
             }
         }
 
-        return false;
+        return _virtualToggles.TryGetValue(label, out var v) && v.Get();
     }
     private SubViewport _viewport;
     private Node2D _canvas;
@@ -225,6 +225,7 @@ public partial class WorldView : VBoxContainer
             ProjectRoot = () => _host.Project?.Root,
             Objects = () => _objects.Objects,
         };
+        RegisterLiveToggles();
         _editor = new WorldEditor(_host);
         _editor.Changed += what =>
         {
@@ -273,19 +274,6 @@ public partial class WorldView : VBoxContainer
         };
         overlay.Pressed += () => ReloadOverlay();
         bar.AddChild(overlay);
-
-        // A second, always-visible Layers menu: the original lives in the
-        // toolbar below (and moves with workspace layouts), which left
-        // people with no clickable Layers in some arrangements. A real
-        // MenuButton, so the engine positions its popup on the right
-        // monitor; its items drive the original menu through SetToggle.
-        _layersAgain = new MenuButton
-        {
-            Text = "Layers",
-            TooltipText = "What the world draws: land, statics, multis, roofs, world objects, live",
-        };
-        _layersAgain.GetPopup().HideOnCheckableItemSelection = false;
-        bar.AddChild(_layersAgain);
 
         _status = new Label
         {
@@ -353,10 +341,7 @@ public partial class WorldView : VBoxContainer
         // ADR-0037: the realtime water style, as the client's Options offer it.
         MenuToggle(_layers, "Realtime water", false, v => _host.WaterStyle = v ? "uo" : GUO.Renderer.Water.WaterRender.Classic);
         MenuToggle(_layers, "Objects", true, v => _objects.Visible = v);
-        MenuToggle(_layers, "Live", false, v => SetLayer("Live", v));
-        MenuToggle(_layers, "Live players", true, v => SetLiveKinds(v, _mapLayers.Live.Mobiles));
-        MenuToggle(_layers, "Live mobiles", true, v => SetLiveKinds(_mapLayers.Live.Players, v));
-        MirrorLayersMenu();
+        // Live, Live players and Live mobiles are in Map layers (RegisterLiveToggles).
         tools.AddChild(new Label { Text = "spawns" });
         _spawnEntry = new LineEdit
         {
@@ -1123,7 +1108,13 @@ public partial class WorldView : VBoxContainer
             ticks[pm.GetItemText(i)] = pm.IsItemChecked(i);
         }
 
+        foreach (var (label, v) in _virtualToggles)
+        {
+            ticks[label] = v.Get();
+        }
+
         EditorInterface.Singleton.SetMeta(LayerTicksMeta, ticks);
+        SyncIconToggles();
     }
 
     /// <summary>The session's Layers ticks by label; empty until one is changed.</summary>
@@ -1141,80 +1132,30 @@ public partial class WorldView : VBoxContainer
             {
                 SetToggle(label, on);
             }
-        }
-    }
-
-    /// <summary>
-    /// Copies the Layers menu's items into the first-row duplicate, keeping
-    /// checks in sync both ways: presses in the copy drive the original
-    /// through SetToggle, and either popup refreshes the copy on open.
-    /// </summary>
-    private void MirrorLayersMenu()
-    {
-        if (_layersAgain == null || _layers == null)
-        {
-            return;
-        }
-
-        PopupMenu src = _layers.GetPopup();
-        PopupMenu dst = _layersAgain.GetPopup();
-        dst.Clear();
-        for (int s = 0; s < src.ItemCount; s++)
-        {
-            string text = src.GetItemText(s);
-            int id = dst.ItemCount;
-            dst.AddCheckItem(text, id);
-            dst.SetItemChecked(id, src.IsItemChecked(s));
-        }
-
-        dst.AboutToPopup += SyncLayersMirror;
-        dst.IdPressed += pressed =>
-        {
-            string text = dst.GetItemText((int)pressed);
-            bool? now = GetToggle(text);
-            if (now == null)
+            else if (_virtualToggles.TryGetValue(label, out var v) && v.Get() != on)
             {
-                return;
-            }
-
-            if (SetToggle(text, !now.Value))
-            {
-                dst.SetItemChecked((int)pressed, !now.Value);
-            }
-        };
-        src.IdPressed += _ => SyncLayersMirror();
-    }
-
-    /// <summary>Copies the Layers menu's check states into the first-row duplicate.</summary>
-    private void SyncLayersMirror()
-    {
-        if (_layersAgain == null || _layers == null)
-        {
-            return;
-        }
-
-        PopupMenu src = _layers.GetPopup();
-        PopupMenu dst = _layersAgain.GetPopup();
-        for (int d = 0; d < dst.ItemCount; d++)
-        {
-            string text = dst.GetItemText(d);
-            bool? now = GetToggle(text);
-            if (now != null)
-            {
-                dst.SetItemChecked(d, now.Value);
+                SetToggle(label, on);
             }
         }
     }
 
     /// <summary>The Layers and Guides menu items by name (Land, Statics, Multis, Roofs, Objects, Grid, Altitude, Blocks, ...), for F3.</summary>
-    internal System.Collections.Generic.IReadOnlyList<string> ToggleNames => new System.Collections.Generic.List<string>(_toggles.Keys);
+    internal System.Collections.Generic.IReadOnlyList<string> ToggleNames => _toggles.Keys.Concat(_virtualToggles.Keys).ToList();
 
     /// <summary>A layer or guide's state; null when there is no such toggle (or the tab has not been built).</summary>
-    internal bool? GetToggle(string name) => _toggles.TryGetValue(name, out var t) ? t.Menu.IsItemChecked(t.Id) : null;
+    internal bool? GetToggle(string name) => _toggles.TryGetValue(name, out var t) ? t.Menu.IsItemChecked(t.Id)
+        : _virtualToggles.TryGetValue(name, out var v) ? v.Get() : null;
 
     /// <summary>Sets a layer or guide through its menu item, so the menu and the world agree.</summary>
     internal bool SetToggle(string name, bool on)
     {
+        if (_virtualToggles.TryGetValue(name, out var v))
+        {
+            v.Set(on);
+            RememberLayerTicks();
+            return true;
+        }
+
         if (!_toggles.TryGetValue(name, out var t))
         {
             return false;

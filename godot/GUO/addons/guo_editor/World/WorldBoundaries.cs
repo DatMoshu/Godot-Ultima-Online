@@ -34,7 +34,8 @@ public partial class WorldView
     private bool BoundaryTool => Tool is WorldTool.PickRegion or WorldTool.AudioZones;
     private TabContainer _boundaryTabs;
     private VBoxContainer _boundaryControls;
-    private OptionButton _boundaryMode, _audioKind, _boundaryMatches;
+    private SegmentedChoice _boundaryMode, _audioKind;
+    private OptionButton _boundaryMatches;
     private LineEdit _boundaryName;
     private Label _boundaryHint;
     private Button _boundaryApply;
@@ -51,13 +52,15 @@ public partial class WorldView
         _boundaryTabs = tabs;
         _boundaryControls = new VBoxContainer { Name = "Boundary" };
         tabs.AddChild(_boundaryControls);
-        _audioKind = new OptionButton { Name = "AudioZoneType" };
-        _audioKind.AddItem("Music Zones");
-        _audioKind.AddItem("SFX Zones");
+        _audioKind = new SegmentedChoice { Name = "AudioZoneType", GroupName = "Audio zone type" };
+        _audioKind.AddItem("Music");
+        _audioKind.AddItem("SFX");
+        _audioKind.SetItemTooltip(0, "Music zones: where a music track plays");
+        _audioKind.SetItemTooltip(1, "SFX zones: where an ambient sound plays");
         _audioKind.ItemSelected += _ => { ClearBoundary(); RefreshBoundaries(); };
         _boundaryControls.AddChild(_audioKind);
 
-        _boundaryMode = new OptionButton { Name = "BoundaryMode" };
+        _boundaryMode = new SegmentedChoice { Name = "BoundaryMode", GroupName = "Boundary mode" };
         foreach (string name in Enum.GetNames<BoundaryMode>()) _boundaryMode.AddItem(name);
         _boundaryMode.ItemSelected += _ =>
         {

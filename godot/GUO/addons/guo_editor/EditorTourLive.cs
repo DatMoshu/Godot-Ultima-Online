@@ -178,9 +178,9 @@ public partial class EditorTour
             _world.ForcedMouse = null;
             _overlay.SetDetail(null);
             _overlay.ClearMarks();
-            Say("The Layers menu filters players and mobiles separately. Live players is off here, so only the grey mobile remains. "
+            Say("The Map layers menu filters players and mobiles separately. Live players is off here, so only the grey mobile remains. "
                 + "The source snapshot is unchanged; this switch only changes what the World draws.", top: true);
-            MarkControl(_world.LayersMenu, "Live players: off");
+            MarkControl(_world.MapLayersMenu, "Live players: off");
             await Shot(5);
 
             _world.SetLiveKinds(true, true);

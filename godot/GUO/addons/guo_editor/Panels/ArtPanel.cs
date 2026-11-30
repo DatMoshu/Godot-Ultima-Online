@@ -22,8 +22,10 @@ public partial class ArtPanel : GridPanel
     protected override void SearchUiReady()
     {
         var filters = new HBoxContainer(); AddChild(filters);
-        _source = new OptionButton { AccessibilityName = "Art source", TooltipText = "Filter project image replacements or installed art" };
-        foreach (string label in new[] { "All sources", "Project images", "Source only" }) _source.AddItem(label);
+        _source = new SegmentedChoice { Name = "ArtSource", GroupName = "Art source", TooltipText = "Filter project image replacements or installed art" };
+        _source.AddItem("All"); _source.SetItemTooltip(0, "All sources: installed art and project images");
+        _source.AddItem("Project"); _source.SetItemTooltip(1, "Project images: only art this project replaces");
+        _source.AddItem("Source"); _source.SetItemTooltip(2, "Source only: only installed art this project does not replace");
         _source.ItemSelected += _ => Refresh(); filters.AddChild(_source);
         _wall = new CheckBox { Text = "Wall", TooltipText = "Show statics whose source metadata has the Wall flag" };
         _wall.Toggled += _ => Refresh(); filters.AddChild(_wall);
@@ -38,8 +40,8 @@ public partial class ArtPanel : GridPanel
             complete.Attach(SearchBox, Data, (land, id) => { SelectKind(land); Search($"0x{id:X4}"); });
         }
     }
-    private OptionButton _kind;
-    private OptionButton _source;
+    private SegmentedChoice _kind;
+    private SegmentedChoice _source;
     private CheckBox _wall;
     private HashSet<int> _projectIds;
     private readonly List<int>[] _ids = new List<int>[2];
@@ -50,9 +52,11 @@ public partial class ArtPanel : GridPanel
 
     protected override void BuildToolbar(HBoxContainer bar)
     {
-        _kind = new OptionButton();
+        _kind = new SegmentedChoice { Name = "ArtKind", GroupName = "Art kind" };
         _kind.AddItem("Statics");
-        _kind.AddItem("Land");
+        _kind.AddItem("Terrain");
+        _kind.SetItemTooltip(0, "Statics: items, walls, trees, furniture");
+        _kind.SetItemTooltip(1, "Terrain: the land tiles");
         _kind.ItemSelected += _ => { _projectIds = null; _wall.Disabled = Land; Refresh(); };
         bar.AddChild(_kind);
     }

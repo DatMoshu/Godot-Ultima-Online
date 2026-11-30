@@ -35,7 +35,7 @@ public partial class WorldView
     internal ItemList TourPresets => _presets;
     internal ItemList TourStack => _stack;
     internal OptionButton TourOperation => _operation;
-    internal OptionButton TourTarget => _targetPick;
+    internal SegmentedChoice TourTarget => _targetPick;
     internal Control TourLibrary => _library;
     internal Control TourSettings => _settings;
     internal Control TourLeft => _leftWorkspace;
@@ -64,7 +64,7 @@ public partial class WorldView
     {
         foreach (Node c in root.GetChildren())
         {
-            if (c is Button b and not OptionButton and not MenuButton && b.Text == text && b.IsVisibleInTree()) return b;
+            if (c is Button b and not OptionButton and not MenuButton && b.Text == text && b.IsVisibleInTree() && b.GetParent()?.GetParent() is not SegmentedChoice) return b;
             Button inner = FindButton(c, text);
             if (inner != null) return inner;
         }

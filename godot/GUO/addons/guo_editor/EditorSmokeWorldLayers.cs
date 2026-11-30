@@ -164,6 +164,41 @@ public partial class EditorSmoke
             LayersExpect(button.ThemeTypeVariation == "Button" && normal is not StyleBoxEmpty && normal == button.GetThemeStylebox("normal", "Button")
                 && button.Icon != null && button.IsVisibleInTree(), "button_looks_like_a_button");
 
+            // The one-click icons and their menu items agree both ways, for all ten.
+            string[] ten = { "Land", "Statics", "Multis", "Roofs", "Objects", "Realtime water", "Grid", "Altitude", "Blocks", "Minimap" };
+            var start = ten.ToDictionary(n => n, n => _world.GetToggle(n) ?? false);
+            bool agree = true;
+            var disagree = new List<string>();
+            foreach (string n in ten)
+            {
+                Button icon = _world.IconToggle(n);
+                if (icon == null) { agree = false; disagree.Add(n + ":no icon"); continue; }
+                icon.ButtonPressed = !start[n];
+                bool fromIcon = _world.MenuItemChecked(n) == !start[n];
+                _world.SetMenuItem(n, start[n]);
+                bool fromMenu = icon.ButtonPressed == start[n];
+                if (!fromIcon || !fromMenu) { agree = false; disagree.Add($"{n}:icon->menu {fromIcon} menu->icon {fromMenu}"); }
+            }
+
+            _layersReport["icon_disagreements"] = disagree;
+            _layersReport["icons"] = _world.IconChoices;
+            LayersExpect(agree, "icon_toggle_matches_menu");
+
+            // Live is a Map layers item only; old callers still reach it.
+            PopupMenu lm = _world.LayersMenu.GetPopup();
+            bool notInLayers = Enumerable.Range(0, lm.ItemCount).All(i => !lm.GetItemText(i).StartsWith("Live"));
+            PopupMenu mm = _world.MapLayersMenu.GetPopup();
+            bool inMap = Enumerable.Range(0, mm.ItemCount).Count(i => mm.GetItemText(i) is "Live" or "Live players" or "Live mobiles") == 3;
+            LayersExpect(notInLayers && inMap && _world.GetToggle("Live") != null, "live_only_in_map_layers");
+
+            // Undo and Redo say whether there is anything to do.
+            _world.RefreshHistoryButtonsForSmoke();
+            bool undoState = _world.UndoButton.Disabled == (_world.Editor.UndoCount == 0)
+                && _world.RedoButton.Disabled == (_world.Editor.RedoCount == 0)
+                && _world.UndoButton.TooltipText.EndsWith("(Ctrl+Z)");
+            _layersReport["undo_tooltip"] = _world.UndoButton.TooltipText;
+            LayersExpect(undoState, "undo_button_state");
+
             _world.GoTo(0, LayersX, LayersY);
             if (_world.Objects.Objects == null)
             {

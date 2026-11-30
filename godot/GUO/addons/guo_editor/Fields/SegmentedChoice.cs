@@ -74,7 +74,8 @@ internal sealed partial class SegmentedChoice : Container
 
     public int ItemCount => _buttons.Count;
 
-    public int Selected => _selected;
+    /// <summary>The selected index; setting it selects quietly, as <see cref="Select"/> does.</summary>
+    public int Selected { get => _selected; set => Choose(value, false); }
 
     public bool Disabled
     {
@@ -144,6 +145,9 @@ internal sealed partial class SegmentedChoice : Container
 
     /// <summary>Selects without raising <see cref="ItemSelected"/>, as OptionButton.Select does.</summary>
     public void Select(int index) => Choose(index, false);
+
+    /// <summary>Chooses an item as a click on it would, raising <see cref="ItemSelected"/> (tests and the tour).</summary>
+    public void PressItem(int index) => Choose(index, true);
 
     /// <summary>The button for an item, for tests and the tour.</summary>
     internal Button ButtonAt(int index) => _buttons[index];

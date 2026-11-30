@@ -47,7 +47,8 @@ public partial class WorldView
     private (int X, int Y)? _lastStroke;
     private readonly Dictionary<string, SpinBox> _numbers = new();
     private readonly Dictionary<string, CheckBox> _checks = new();
-    private OptionButton _operation, _targetPick;
+    private OptionButton _operation;
+    private SegmentedChoice _targetPick;
     private LineEdit _weights, _allowed, _edges, _presetName;
     private ItemList _presets, _stack;
     private CheckBox _lockTerrain;
@@ -111,7 +112,7 @@ public partial class WorldView
             (WorldTool.Select, "ToolSelect", "V"), (WorldTool.Brush, "Edit", "B"), (WorldTool.Stamp, "Duplicate", "S"),
             (WorldTool.Erase, "Remove", "E"), (WorldTool.Raise, "MoveUp", "R"), (WorldTool.Lower, "MoveDown", "F"),
             (WorldTool.Hue, "ColorPick", "H"),
-            (WorldTool.Area, "ToolSelect", "G"), (WorldTool.PickRegion, "RegionEdit", "N"),
+            (WorldTool.Area, "RectangleShape2D", "G"), (WorldTool.PickRegion, "RegionEdit", "N"),
             (WorldTool.AudioZones, "AudioStreamPlayer", ""),
             (WorldTool.PlaceItem, "Node3D", ""), (WorldTool.PlaceSpawner, "MemberSignal", ""),
             (WorldTool.MoveObject, "ToolMove", ""), (WorldTool.DeleteObject, "Trash", ""),
@@ -208,7 +209,8 @@ public partial class WorldView
         _operation = new OptionButton();
         foreach (string op in new[] { "Paint", "Erase statics", "Hue statics", "Raise", "Lower", "Flatten", "Smooth", WorldCoastPair.Operation }) _operation.AddItem(op);
         _operation.ItemSelected += i => _recipe.Operation = _operation.GetItemText((int)i); operationRow.AddChild(_operation); _operation.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _targetPick = new OptionButton(); _targetPick.AddItem("Statics"); _targetPick.AddItem("Terrain");
+        _targetPick = new SegmentedChoice { Name = "BrushTarget", GroupName = "Brush target" }; _targetPick.AddItem("Statics"); _targetPick.AddItem("Terrain");
+        _targetPick.SetItemTooltip(0, "The brush places and changes statics"); _targetPick.SetItemTooltip(1, "The brush paints and shapes the terrain");
         _targetPick.ItemSelected += i => { SetBrushTarget(i == 1); _brushArt.SelectKind(i == 1); _brushArt.Search(""); };
         operationRow.AddChild(_targetPick); _targetPick.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         var values = new GridContainer { Columns = 2 }; brushSettings.AddChild(values);
@@ -255,7 +257,6 @@ public partial class WorldView
         Check(toggles, "Ghost roofs", false, v => _viewState.GhostRoofs = v);
         _lockTerrain = Check(toggles, "Lock terrain", false, _ => { });
         var visibility = new HBoxContainer(); options.AddChild(visibility);
-        _layers.Reparent(visibility); _guideMenu.Reparent(visibility);
         ActionButton(visibility, "Pick", PickBrushFromWorld, "Alt-click the map to sample art and hue");
         ActionButton(visibility, "Set Z / hue", TransformStackSelection, "Apply to the selected Nearby stack row");
         var advanced = Section(advancedOptions, "World & overlays");
@@ -272,10 +273,17 @@ public partial class WorldView
         // The View and Map layers menus stay on the top bar, beside Reload
         // project: overlays are one click away instead of buried in Advanced.
         // (Scene pack and the cursor readout stay in World & overlays.)
-        _viewMenu.Reparent(bar);
-        _layerMenu.Reparent(bar);
-        bar.MoveChild(_viewMenu, _layersAgain.GetIndex() + 1);
-        bar.MoveChild(_layerMenu, _layersAgain.GetIndex() + 2);
+        // Layers and Guides join them (ADR-0027): one row, the menus first,
+        // then one-click icons for the six layers and four guides.
+        int at = bar.GetChildren().OfType<Button>().First(b => b.Text == "Reload project").GetIndex() + 1;
+        foreach (MenuButton m in new[] { _layers, _guideMenu, _viewMenu, _layerMenu })
+        {
+            m.Reparent(bar);
+            bar.MoveChild(m, at++);
+        }
+
+        BuildViewQuick(bar);
+        BuildQuickBar(bar, _layerMenu.GetIndex() + 1);
         _historyLabel = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         var history = Section(advancedOptions, "History"); history.AddChild(_historyLabel);
 
@@ -284,8 +292,9 @@ public partial class WorldView
         _status.CustomMinimumSize = Vector2.Zero;
         _commandBar = bar;
         var spacer = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill }; bar.AddChild(spacer);
-        ActionButton(bar, "Undo", () => _editor.Undo(), "Ctrl+Z");
-        ActionButton(bar, "Redo", () => _editor.Redo(), "Ctrl+Y");
+        _undoButton = ActionButton(bar, "Undo", () => _editor.Undo(), "Ctrl+Z");
+        _redoButton = ActionButton(bar, "Redo", () => _editor.Redo(), "Ctrl+Y");
+        RefreshHistoryButtons();
         ActionButton(bar, "Brushes", () =>
         {
             _autoLibrary = false;
@@ -298,7 +307,7 @@ public partial class WorldView
             _leftWorkspace.Show();
             _library.Hide();
             _settings.Show();
-        });
+        }, "Precision: the tool settings in full, without the brush library");
         ActionButton(bar, "Focus", ToggleWorkspaceFocus, "Tab: hide panels and Godot docks");
         _previewLabel = new Label { ClipText = true, MouseFilter = MouseFilterEnum.Ignore };
         _stage.AddChild(_previewLabel);
@@ -546,6 +555,7 @@ public partial class WorldView
         _workspaceClock = 0;
         UpdateNearbyTiles();
         _historyLabel.Text = $"Undo {_editor.UndoCount} · Redo {_editor.RedoCount}\n{_editor.LastWhat}";
+        RefreshHistoryButtons();
         if (_pinNearby?.ButtonPressed != true && _host.Picked is GameObject o && !_painting && _stackIndex < 0 && _stackCell != ((int)o.X, (int)o.Y)) RefreshStack(o.X, o.Y);
         _guides.BrushCells.Clear();
         _guides.BrushRepairs.Clear();

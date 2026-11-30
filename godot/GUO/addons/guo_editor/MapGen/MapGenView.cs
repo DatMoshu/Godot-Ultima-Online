@@ -72,7 +72,8 @@ public partial class MapGenView : VBoxContainer
     private readonly List<(int Index, string Name, string File)> _steps = new();
     private readonly Random _random = new();
 
-    private OptionButton _preset, _size, _layer, _table;
+    private OptionButton _preset, _size, _table;
+    private SegmentedChoice _layer;
     private readonly List<string> _presetValues = new();
     private readonly List<string> _tableValues = new();
     private string _tableFile;
@@ -307,7 +308,7 @@ public partial class MapGenView : VBoxContainer
         _resultLabel = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, Text = "No completed run", ThemeTypeVariation = "HeaderSmall" };
         col.AddChild(_resultLabel);
         var bar = new HBoxContainer();
-        _layer = new OptionButton { FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+        _layer = new SegmentedChoice { Name = "ColourLayer", GroupName = "Colour layer", AllowCollapse = true,
             SizeFlagsHorizontal = SizeFlags.ExpandFill, TooltipText = "Colour layer for the final map." };
         _layer.AddItem("Radar");
         _layer.AddItem("Biomes");

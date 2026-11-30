@@ -772,16 +772,14 @@ public partial class EditorTour : Node
         var art = _assets.Panel<ArtPanel>();
         await ShowTab(art);
         Say("Art and tiledata: search by id (0x0E75, 3701) or by name. Land and statics, each with its size and tiledata flags.");
-        OptionButton kind = All<OptionButton>(art).First();
-        kind.Select(1);
-        kind.EmitSignal(OptionButton.SignalName.ItemSelected, 1);
+        SegmentedChoice kind = All<SegmentedChoice>(art).First(c => c.Name == "ArtKind");
+        kind.PressItem(1);
         await Frames(4);
         int? land = await Query(art, "0x0003");
         Check(land != null && InspectorHas("Art", true), "a land tile by id shows pixels and text in the inspector");
 
         Say("The same box searches names: 'anvil' finds the statics called anvil.");
-        kind.Select(0);
-        kind.EmitSignal(OptionButton.SignalName.ItemSelected, 0);
+        kind.PressItem(0);
         await Frames(4);
         int? anvil = await Query(art, "anvil");
         Check(anvil != null && InspectorHas("Art", true), "a static by name ('anvil')");

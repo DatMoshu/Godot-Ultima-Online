@@ -99,6 +99,7 @@ public partial class WorldView
             return false;
         }
 
+        RefreshViewLabels();
         for (int i = 0; _viewPopup != null && i < _viewPopup.ItemCount; i++)
         {
             string text = _viewPopup.GetItemText(i);
@@ -153,6 +154,8 @@ public partial class WorldView
             lp.SetItemChecked(i, on);
         }
 
+        RefreshViewLabels();
+
         return true;
     }
 
@@ -173,19 +176,8 @@ public partial class WorldView
         }
     }
 
-    private void SetLiveMenuCheck(string label, bool on)
-    {
-        PopupMenu menu = _layers?.GetPopup();
-        for (int i = 0; menu != null && i < menu.ItemCount; i++)
-        {
-            if (menu.GetItemText(i) == label)
-            {
-                menu.SetItemChecked(i, on);
-                RememberLayerTicks();
-                return;
-            }
-        }
-    }
+    // Live and its filters are Map layers items now; the session ticks still record them.
+    private void SetLiveMenuCheck(string label, bool on) => RememberLayerTicks();
 
     public System.Collections.Generic.IReadOnlyList<string> LayerNames => _mapLayers.All.Select(l => l.Name).ToList();
 
