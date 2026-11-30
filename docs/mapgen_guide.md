@@ -18,6 +18,35 @@
    coordinate. The tab exports on facet 0 at origin (0, 0). Continue manual terrain and static
    edits in World. Deploying to a shard is a separate workflow.
 
+## Generate seeded geography
+
+Install the optional terrain requirements into the Python environment the editor uses:
+
+```text
+python -m pip install -r tools/mapgen/shape/requirements.txt
+```
+
+In **MapGen → Setup**, pick a size and seed and enable **Generate seeded
+geography**. Select **Generate**, then **Export map files** and **Open in UO
+World**. This path builds island elevations, drainage, rivers and biomes
+before compiling them to map files. The default generator remains available
+with the checkbox cleared. For the CLI, add `--seeded-world` to the normal
+`run` command.
+
+## Import a generic world
+
+In **MapGen → Setup**, select **Import world…** and choose the folder's
+`world.json`. The world supplies its dimensions, terrain, biomes and routes.
+Select **Generate**, then **Export map files** and **Open in UO World**. A
+roadless source stays roadless. Supplied short crossings can become plank
+decks without replacing the water below. **Clear** returns to the selected
+preset and map size. An import run keeps a verified copy of its input.
+
+From the command line, use `launchers/world/mapgen.bat run --out RUN --from-world WORLD`
+and `launchers/world/mapgen.bat export --run RUN`. Use the corresponding
+`.sh` launcher on Linux. A seeded MapGen run can write an interchange folder
+with `launchers/world/mapgen.bat world --run RUN --out WORLD`.
+
 ## Start from painted terrain and heights
 
 In **MapGen → Setup**, select **Use painted draft…** and choose

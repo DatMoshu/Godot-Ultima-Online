@@ -31,7 +31,7 @@ public sealed class TreeInWaterRule : IMapRule
         bool InScope(StaticOp op) => op.X >= scope.X1 && op.X <= scope.X2 && op.Y >= scope.Y1 && op.Y <= scope.Y2;
         bool OnWater(StaticOp op)
         {
-            if (op.Kind != StaticOpKind.Add || !InScope(op) || TileFlags.IsWaterStaticId(op.Id)) return false;
+            if (op.Kind != StaticOpKind.Add || !InScope(op) || TileFlags.IsWaterStaticId(op.Id) || ir.WaterPlacements.Contains(op)) return false;
             int idx = ir.Index(op.X, op.Y);
             if (TileFlags.IsWaterLandId(ir.LandId[idx])) return true;
             return ir.Biome is not null && (BiomeId)ir.Biome[idx] is BiomeId.DeepWater or BiomeId.ShallowWater or BiomeId.River;

@@ -9,8 +9,8 @@ namespace CentrED.MapGen.Passes.Network;
 // water/biome tests and the brush-driven edge tiles.
 internal static class RoadPaint
 {
-    // Felucca dirt interior (0x71-0x78) and cobblestones (0x3E9-0x3EC). 0x518 — the
-    // old cobble default — has no land texture.
+    // Felucca dirt interior (0x71-0x78) and cobblestones (0x3E9-0x3EC). 0x518 â€” the
+    // old cobble default â€” has no land texture.
     public static readonly ushort[] DirtTiles = { 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78 };
     public static readonly ushort[] CobbleTiles = { 0x3E9, 0x3EA, 0x3EB, 0x3EC };
 
@@ -120,16 +120,16 @@ internal static class RoadPaint
     }
 
     /// <summary>
-    /// Smooths a height profile along a polyline: moving average over ±<paramref name="window"/>
+    /// Smooths a height profile along a polyline: moving average over Â±<paramref name="window"/>
     /// cells, then a forward/backward clamp so consecutive cells differ by at most
     /// <paramref name="maxStep"/>. Breaks (consecutive cells not 4/8-adjacent) start a new run.
     /// </summary>
-    public static int[] SmoothProfile(GenIR ir, IReadOnlyList<(ushort X, ushort Y)> path, int window, int maxStep)
+    public static int[] SmoothProfile(GenIR ir, IReadOnlyList<(ushort X, ushort Y)> path, int window, int maxStep, IReadOnlyList<int>? suppliedHeights = null)
     {
         var z = ir.Height_Z!;
         int n = path.Count;
         var raw = new int[n];
-        for (int i = 0; i < n; i++) raw[i] = z[ir.Index(path[i].X, path[i].Y)];
+        for (int i = 0; i < n; i++) raw[i] = suppliedHeights is null ? z[ir.Index(path[i].X, path[i].Y)] : suppliedHeights[i];
         var outZ = new int[n];
         int start = 0;
         for (int i = 1; i <= n; i++)

@@ -27,6 +27,16 @@ public sealed class GenIR
 
     // Sparse layers
     public List<StaticOp> StaticOps { get; } = new();
+    // Bridge decks and seabed objects are deliberately placed on water cells.
+    internal HashSet<StaticOp> WaterPlacements { get; } = new();
+
+    public bool HasImportedTerrain { get; set; }
+
+    public void AddWaterPlacement(StaticOp op)
+    {
+        StaticOps.Add(op);
+        WaterPlacements.Add(op);
+    }
     public List<RiverSegment> Rivers { get; } = new();
     public List<RoadSegment> Roads { get; } = new();
     public List<PoiStamp> Pois { get; } = new();

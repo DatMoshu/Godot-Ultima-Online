@@ -31,6 +31,15 @@ public sealed class RoadCenterlineParams
     [TunableDisplay("Max Z step along road")] [TunableRange(1, 8)]
     public int MaxStep { get; set; } = 2;
 
+    [TunableDisplay("Maximum bridge span (tiles)")] [TunableRange(0, 32)]
+    public int MaxBridgeSpan { get; set; } = 8;
+
+    // Measured in the owned Britannia crossing at (1473, 2155): surface plank, height 1.
+    [TunableDisplay("Bridge deck static id")]
+    public int BridgeTileId { get; set; } = 0x7D0;
+    [TunableDisplay("Bridge deck tile height")] [TunableRange(0, 20)]
+    public int BridgeTileHeight { get; set; } = 1;
+
     // Ignored: water is decided by biome. Kept for preset compat.
     [TunableDisplay("Sea level Z (legacy, ignored)")] [TunableRange(-128, 127)]
     public int SeaLevelZ { get; set; } = 0;
@@ -39,7 +48,7 @@ public sealed class RoadCenterlineParams
     public bool PaintTransitions { get; set; } = true;
 }
 
-// F-5 (Ryandor §6): paints every RoadSegment as a Width-wide road with varied dirt or
+// F-5 (Ryandor Â§6): paints every RoadSegment as a Width-wide road with varied dirt or
 // cobble tiles, gives it a smoothed Z profile along its length (no stair-steps over
 // hills), blends the shoulders toward it, and paints brush edge tiles on the land
 // beside it ("Grassland -> Dirt", "Grassland -> Cobble", ...). Road cells get
@@ -52,7 +61,7 @@ public sealed class RoadCenterlinePass : IGenerationPass
     public string Category => "Network";
 
     public IrFields Reads => IrFields.Roads | IrFields.Height | IrFields.LandId | IrFields.Biome;
-    public IrFields Writes => IrFields.LandId | IrFields.Height | IrFields.Biome;
+    public IrFields Writes => IrFields.LandId | IrFields.Height | IrFields.Biome | IrFields.StaticOps;
 
     public object CreateDefaultParams() => new RoadCenterlineParams();
 
@@ -62,7 +71,7 @@ public sealed class RoadCenterlinePass : IGenerationPass
         var ir = ctx.IR;
         if (ir.Roads.Count == 0)
         {
-            ctx.Report.Notes.Add("no roads — Road Graph / Town Roads produced none");
+            ctx.Report.Notes.Add("no roads â€” Road Graph / Town Roads produced none");
             return;
         }
         if (ir.Height_Z is null) return;
@@ -74,16 +83,17 @@ public sealed class RoadCenterlinePass : IGenerationPass
         var stone = RoadPaint.PoolFor(p.StoneTileId, new[] { (ushort)p.StoneTileId });
 
         int painted = 0, flattened = 0, transitions = 0;
+        var decks = new HashSet<(int Cell, int Z)>();
         var dirtCells = new HashSet<int>();
         var cobbleCells = new HashSet<int>();
         var roadZ = new Dictionary<int, int>();
 
-        int lo = -(Math.Max(1, p.Width) - 1) / 2;
-        int hi = lo + Math.Max(1, p.Width) - 1;
 
         foreach (var seg in ir.Roads)
         {
             if (seg.Path.Count == 0) continue;
+            int width = Math.Clamp(seg.Width ?? p.Width, 1, 5);
+            int lo = -(width - 1) / 2, hi = lo + width - 1;
             var pool = seg.Kind switch
             {
                 RoadKind.Cobble => cobble,
@@ -91,10 +101,13 @@ public sealed class RoadCenterlinePass : IGenerationPass
                 _ => dirt,
             };
             var set = seg.Kind == RoadKind.Cobble ? cobbleCells : dirtCells;
-            var prof = RoadPaint.SmoothProfile(ir, seg.Path, p.ProfileWindow, Math.Max(1, p.MaxStep));
-            for (int k = 0; k < seg.Path.Count; k++)
+            IReadOnlyList<(ushort X, ushort Y)> path = ir.HasImportedTerrain ? RoadGeometry.Densify(seg.Path) : seg.Path;
+            var heights = ir.HasImportedTerrain ? path.Select(v => (int)z[ir.Index(v.X, v.Y)]).ToArray() : null;
+            var bridge = heights is null ? null : RoadBridges.Prepare(ir, path, heights, p.MaxBridgeSpan);
+            var prof = RoadPaint.SmoothProfile(ir, path, p.ProfileWindow, Math.Max(1, p.MaxStep), heights);
+            for (int k = 0; k < path.Count; k++)
             {
-                var (cx, cy) = seg.Path[k];
+                var (cx, cy) = path[k];
                 for (int dy = lo; dy <= hi; dy++)
                 for (int dx = lo; dx <= hi; dx++)
                 {
@@ -102,7 +115,14 @@ public sealed class RoadCenterlinePass : IGenerationPass
                     if ((uint)nx >= ir.Width || (uint)ny >= ir.Height) continue;
                     if (nx < ir.Scope.X1 || ny < ir.Scope.Y1 || nx > ir.Scope.X2 || ny > ir.Scope.Y2) continue;
                     int idx = ir.Index(nx, ny);
-                    if (RoadPaint.IsWater(ir, idx)) continue; // never pave water
+                    if (RoadPaint.IsWater(ir, idx))
+                    {
+                        if (bridge is not null && bridge[k] && decks.Add((idx, prof[k])))
+                            ir.AddWaterPlacement(new StaticOp(StaticOpKind.Add, (ushort)nx, (ushort)ny,
+                                (sbyte)Math.Clamp(prof[k] - p.BridgeTileHeight, sbyte.MinValue, sbyte.MaxValue),
+                                (ushort)p.BridgeTileId, 0));
+                        continue; // bridge deck above water; never replace its land or biome
+                    }
                     if (cobbleCells.Contains(idx) && set == dirtCells) continue; // town streets win
                     l[idx] = LatticePick.Pick(pool, nx, ny, ir.Seed);
                     if (ir.Biome is not null) ir.Biome[idx] = (byte)BiomeId.Road;
@@ -156,6 +176,7 @@ public sealed class RoadCenterlinePass : IGenerationPass
             transitions += RoadPaint.PaintEdges(ir, cobbleCells, "Cobble", skipMountain: false);
         }
 
+        ctx.Report.StaticsAdded = decks.Count;
         ctx.Report.TilesTouched = painted + flattened + transitions;
         ctx.Report.Notes.Add($"road cells dirt={dirtCells.Count} cobble={cobbleCells.Count}, width={p.Width}, z-adjusted={flattened}, edge tiles={transitions}");
     }

@@ -1,0 +1,27 @@
+{
+  "schema": "uomap.shape.materials/1",
+  "comment": "Engine biome name to base material of vocab.material (docs/data_formats.md). Unlisted biomes become void.",
+  "biome_to_material": {
+    "unassigned": "void",
+    "deep_water": "water_bed",
+    "shallow_water": "water_bed",
+    "river": "water_bed",
+    "beach": "sand",
+    "grassland": "grass",
+    "forest": "forest_floor",
+    "dense_forest": "forest_floor",
+    "jungle": "jungle_floor",
+    "savanna": "grass",
+    "desert": "sand",
+    "tundra": "dirt",
+    "snow": "snow",
+    "mountain": "rock",
+    "high_mountain": "rock",
+    "swamp": "swamp",
+    "wetland": "swamp",
+    "lava": "lava",
+    "cave": "cave_floor",
+    "road": "dirt",
+    "cave_wall": "rock"
+  }
+}

@@ -1,0 +1,594 @@
+{
+ "_comment": "Every tunable of the shape stage. Each key is {value, comment}. A --settings file may give bare values for any of these keys.",
+ "mesh_spacing": {
+  "value": 9,
+  "comment": "Poisson-disc minimum distance between region centres, tiles. 9 gives about 7,500 regions at 1024x1024 and about 200,000 at 7168x4096 (12 gives 4,200 / 113,000)."
+ },
+ "boundary_spacing": {
+  "value": 9,
+  "comment": "Spacing of the denser boundary points on the world frame, tiles."
+ },
+ "candidate_factor": {
+  "value": 5,
+  "comment": "Random candidates per Poisson-disc slot; higher packs closer to maximal at more memory."
+ },
+ "sketch_cell": {
+  "value": 4,
+  "comment": "Tiles per cell of the template sketch grid."
+ },
+ "sketch_warp": {
+  "value": 0.05,
+  "comment": "Domain-warp amplitude of template primitives (fraction of the world); bays and headlands. A template may override with its own 'warp'."
+ },
+ "sketch_noise": {
+  "value": 0.12,
+  "comment": "Amplitude of sketch-scale noise added to the sketch before the land share is set; makes shelves and offshore islets. Template may override with 'noise'."
+ },
+ "land_share": {
+  "value": 0.5,
+  "comment": "Target land share of the sketch when a template gives none (templates set their own range)."
+ },
+ "border_sea_min": {
+  "value": 0.5,
+  "comment": "Least share of the world border that must be sea; bays are cut in from the frame until it holds. The only edge rule."
+ },
+ "coast_cell": {
+  "value": 60,
+  "comment": "Top lattice cell (tiles) of mapgen4-style coast noise sampled per region."
+ },
+ "coast_octaves": {
+  "value": 4,
+  "comment": "Octaves of region-level coast noise."
+ },
+ "coast_noise": {
+  "value": 0.25,
+  "comment": "Region-level coast noise strength, scaled by 1 - e^4 so it bites at the coast and fades inland and offshore."
+ },
+ "hill_cell": {
+  "value": 90,
+  "comment": "Lattice cell (tiles) of the low-frequency hill noise."
+ },
+ "hill_height": {
+  "value": 6.0,
+  "comment": "Hill amplitude in steps on inland ground."
+ },
+ "peak_prob": {
+  "value": 0.004,
+  "comment": "Probability scale for a land region to be a mountain peak (multiplied by e^peak_pow)."
+ },
+ "peak_pow": {
+  "value": 2.0,
+  "comment": "Exponent making peaks cluster where the sketch is high."
+ },
+ "mountain_jag": {
+  "value": 0.7,
+  "comment": "Jaggedness of the breadth-first distance to peaks (random edge increments)."
+ },
+ "mountain_radius": {
+  "value": 3.0,
+  "comment": "Mountain falloff radius in region hops (jagged)."
+ },
+ "base_height": {
+  "value": 20.0,
+  "comment": "Land height in steps at sketch value 1 before hills and mountains."
+ },
+ "base_pow": {
+  "value": 1.4,
+  "comment": "Exponent of the sketch-to-base-height ramp; above 1 keeps lowlands gentle."
+ },
+ "mountain_height": {
+  "value": 12.0,
+  "comment": "Peak height in steps."
+ },
+ "mountain_pow": {
+  "value": 1.3,
+  "comment": "Falloff exponent of mountain height with distance to a peak."
+ },
+ "mountain_e_pow": {
+  "value": 1.2,
+  "comment": "mapgen4 weights mountains by e^2; this exponent of the sketch value does it here."
+ },
+ "ocean_depth": {
+  "value": 30.0,
+  "comment": "Region-level ocean depth in steps at sketch value -1."
+ },
+ "ocean_pow": {
+  "value": 1.6,
+  "comment": "Exponent of region-level ocean depth with sketch depth; above 1 keeps the sea floor shallow and gentle near the coast."
+ },
+ "coast_step": {
+  "value": 0.8,
+  "comment": "Steps of extra rise or fall within 0.1 of the coast, so regions just across the coast are not at sea level."
+ },
+ "inland_sea_min_regions": {
+  "value": 30,
+  "comment": "Enclosed water bodies (never touching the border) smaller than this many regions become low land."
+ },
+ "flood_eps": {
+  "value": 0.04,
+  "comment": "Minimum drop (steps) per region along the drainage tree after depression filling."
+ },
+ "lake_min_depth": {
+  "value": 0.4,
+  "comment": "A land region deeper than this below its filled level counts as a depression."
+ },
+ "lake_min_area": {
+  "value": 250,
+  "comment": "Smallest depression area (tiles) that may become a lake; smaller ones are filled. Measured on Felucca: inland water bodies 10000-16000 tiles (90-140 across); small ones 1200-2200."
+ },
+ "lake_min_regions": {
+  "value": 2,
+  "comment": "Smallest depression (regions) that may become a lake."
+ },
+ "lake_max_per_mpx": {
+  "value": 3,
+  "comment": "Most lakes per million tiles."
+ },
+ "lake_area_cap": {
+  "value": 0.012,
+  "comment": "Total lake area cap as a share of land area."
+ },
+ "wind_angle": {
+  "value": null,
+  "comment": "Wind direction in degrees (0 = blowing east, 90 = south). null picks one from the seed."
+ },
+ "wind_flip": {
+  "value": true,
+  "comment": "When wind_angle is null, also allow wind from the east."
+ },
+ "evaporation": {
+  "value": 0.25,
+  "comment": "Humidity gained per region over ocean."
+ },
+ "raininess": {
+  "value": 0.3,
+  "comment": "Fraction of humidity that falls as rain in each land region."
+ },
+ "rain_shadow": {
+  "value": 0.5,
+  "comment": "Orographic rain on humidity above (1 - elevation): mapgen4's rain_shadow."
+ },
+ "land_recharge": {
+  "value": 0.03,
+  "comment": "Humidity regained over land (transpiration) so interiors are not bone dry."
+ },
+ "inflow": {
+  "value": 0.35,
+  "comment": "Humidity entering at the windward edge."
+ },
+ "rain_rank_mix": {
+  "value": 1.0,
+  "comment": "Share of rank-normalised rainfall (vs physical amount) in regions.rainfall; keeps biome thresholds meaningful."
+ },
+ "temp_south": {
+  "value": 0.9,
+  "comment": "Temperature at the south (bottom) edge, sea level."
+ },
+ "temp_lat_range": {
+  "value": 0.25,
+  "comment": "Temperature drop from south to north."
+ },
+ "temp_lapse": {
+  "value": 0.5,
+  "comment": "Temperature drop per 100 steps of elevation."
+ },
+ "temp_noise_cell": {
+  "value": 220,
+  "comment": "Lattice cell (tiles) of the slow temperature noise."
+ },
+ "temp_noise": {
+  "value": 0.12,
+  "comment": "Amplitude of the temperature noise."
+ },
+ "river_quantile": {
+  "value": 0.95,
+  "comment": "Land regions at or above this flow quantile carry a river."
+ },
+ "river_min_tributary": {
+  "value": 3,
+  "comment": "Source stubs shorter than this many regions joining a larger river are dropped."
+ },
+ "river_min_system": {
+  "value": 40,
+  "comment": "Smallest river system (regions) kept."
+ },
+ "river_smooth": {
+  "value": 3,
+  "comment": "Chaikin passes over the region-centre path."
+ },
+ "river_meander": {
+  "value": 1.3,
+  "comment": "Seeded meander amplitude, tiles."
+ },
+ "river_width_max": {
+  "value": 8.0,
+  "comment": "River width in tiles at the biggest flow; width grows from 1. Measured on Felucca: river water components 6-8 tiles wide (median skeleton width 8.2 for the longest, 1100 tiles long)."
+ },
+ "river_width_pow": {
+  "value": 1.0,
+  "comment": "Exponent of width growth with relative flow."
+ },
+ "river_mouth_reach": {
+  "value": 5,
+  "comment": "Tiles the river edge continues into open water past the shore, so compilers join it to the sea."
+ },
+ "river_stream_width": {
+  "value": 2.0,
+  "comment": "Edges narrower than this are class stream, else river."
+ },
+ "raster_chunk": {
+  "value": 128,
+  "comment": "Rows per strip in the tile stage (memory against speed)."
+ },
+ "coast_tile_cell": {
+  "value": 80,
+  "comment": "Top lattice cell (tiles) of tile-level coast noise."
+ },
+ "coast_tile_octaves": {
+  "value": 4,
+  "comment": "Octaves of tile-level coast noise: carries the coast from 48 tiles down to 1-2 tiles."
+ },
+ "coast_tile_gain": {
+  "value": 0.55,
+  "comment": "Amplitude ratio between successive octaves of tile-level coast noise; higher is rougher at small scales."
+ },
+ "coast_tile_amp": {
+  "value": 2.6,
+  "comment": "Tile-level coast noise amplitude in steps (moves the coast by amp / slope tiles)."
+ },
+ "coast_zscale": {
+  "value": 4.0,
+  "comment": "Coast noise acts where |height| is under about this many steps."
+ },
+ "rough_cell": {
+  "value": 16,
+  "comment": "Lattice cell of inland roughness noise."
+ },
+ "rough_amp": {
+  "value": 2.0,
+  "comment": "Inland roughness in steps, growing with height."
+ },
+ "lowland_noise": {
+  "value": 0.5,
+  "comment": "Fine noise (steps) on lowland so contours are not planar."
+ },
+ "lake_noise": {
+  "value": 0.3,
+  "comment": "Noise on the lake indicator so lake shores are not mesh-straight."
+ },
+ "pond_min": {
+  "value": 150,
+  "comment": "Enclosed sea ponds smaller than this many tiles become land."
+ },
+ "islet_min": {
+  "value": 60,
+  "comment": "Land specks smaller than this many tiles become sea."
+ },
+ "region_noise": {
+  "value": 0.12,
+  "comment": "Noise on barycentric weights that roughens rasters.region borders."
+ },
+ "edt_exact_max_px": {
+  "value": 4500000,
+  "comment": "Worlds up to this many tiles use exact distance transforms; larger ones use edt_stride."
+ },
+ "edt_stride": {
+  "value": 4,
+  "comment": "Subsampling of distance transforms on large worlds."
+ },
+ "shelf_base": {
+  "value": 3.0,
+  "comment": "Ocean depth (steps) next to the shore."
+ },
+ "shelf_k": {
+  "value": 2.4,
+  "comment": "Ocean depth growth per sqrt(tile distance from land)."
+ },
+ "shelf_sketch": {
+  "value": 4.0,
+  "comment": "Extra ocean depth where the sketch is deep sea."
+ },
+ "ocean_max_depth": {
+  "value": 30.0,
+  "comment": "Deepest ocean bed (steps)."
+ },
+ "shallow_max_depth": {
+  "value": 8,
+  "comment": "Ocean tiles with depth up to this are shallow_water, deeper are deep_water (the engine importer uses 8)."
+ },
+ "beach_width": {
+  "value": 1.15,
+  "comment": "Beach width scale in tiles. Stock Felucca: sand on 38% of sea-edge cells, median 1 tile deep, 90th percentile 4 (tools/shore_profile)."
+ },
+ "beach_gate": {
+  "value": 0.47,
+  "comment": "Beach appears only where beach noise exceeds this, giving patches rather than a ring."
+ },
+ "beach_max_h": {
+  "value": 3,
+  "comment": "Highest ground (steps) that may be beach."
+ },
+ "beach_max_slope": {
+  "value": 3,
+  "comment": "Steepest slope (steps to a 4-neighbour) that may be beach."
+ },
+ "biome_rain_noise": {
+  "value": 0.2,
+  "comment": "Noise on rainfall at tile level; roughens biome borders."
+ },
+ "biome_temp_noise": {
+  "value": 0.04,
+  "comment": "Noise on temperature at tile level."
+ },
+ "biome_wet_noise": {
+  "value": 0.4,
+  "comment": "Noise on wetness at tile level."
+ },
+ "range_per_mpx": {
+  "value": 2.0,
+  "comment": "Seeded mountain ranges per million tiles at 50% land (more land, more ranges)."
+ },
+ "range_length": {
+  "value": [
+   260,
+   620
+  ],
+  "comment": "Range length in tiles at 1024 scale (scales with sqrt(area))."
+ },
+ "range_width": {
+  "value": [
+   11,
+   18
+  ],
+  "comment": "Half-width in tiles of a range's steep flank (foothills reach three times as far). Measured on Felucca (facet 0, x < 5120, radar-grey rock tiles): band width median 19-68 tiles per range (about 50 overall), 90th percentile 80-110, main network skeleton about 5100 tiles long; half-width here, so the 11-18 range gives a 22-36 tile flank before local swells."
+ },
+ "range_height": {
+  "value": 80.0,
+  "comment": "Crest height in steps of a full-height range."
+ },
+ "range_pass_spacing": {
+  "value": 110,
+  "comment": "Average tiles between passes (saddles) along a range."
+ },
+ "range_pass_depth": {
+  "value": 0.6,
+  "comment": "Fraction of crest height lost at a pass."
+ },
+ "range_pow": {
+  "value": 1.3,
+  "comment": "Falloff exponent of range height with distance from the crest."
+ },
+ "range_foothill": {
+  "value": 0.2,
+  "comment": "Height of the foothill skirt as a share of crest height."
+ },
+ "coast_char_cell": {
+  "value": 220,
+  "comment": "Lattice cell (tiles) of the coast-character field: smooth sweeping stretches against rugged ones."
+ },
+ "coast_char_min": {
+  "value": 0.65,
+  "comment": "Coast noise multiplier on the smoothest stretches."
+ },
+ "coast_char_max": {
+  "value": 1.8,
+  "comment": "Coast noise multiplier on the most rugged stretches."
+ },
+ "biome_noise_cell": {
+  "value": 110,
+  "comment": "Top lattice cell (tiles) of tile-level climate noise; larger gives larger biome patches."
+ },
+ "swamp_share": {
+  "value": 0.02,
+  "comment": "Target share of land that is swamp or wetland, placed on flat low wet ground (river mouths, lake shores)."
+ },
+ "swamp_min_tiles": {
+  "value": 120,
+  "comment": "Smallest swamp patch kept (tiles)."
+ },
+ "forest_min_tiles": {
+  "value": 150,
+  "comment": "Forest patches smaller than this are merged into grassland (and holes in woods filled)."
+ },
+ "river_source_extend": {
+  "value": 3,
+  "comment": "Regions each river source is extended upstream as a width-1 stream, so rivers do not start abruptly."
+ },
+ "desert_max_share": {
+  "value": 0.05,
+  "comment": "Desert share of land is capped here; the wettest desert tiles become savanna."
+ },
+ "range_short_share": {
+  "value": 0.35,
+  "comment": "Share of seeded ranges that are short and stubby."
+ },
+ "range_short_length": {
+  "value": [
+   120,
+   220
+  ],
+  "comment": "Length in tiles (1024 scale) of the short ranges."
+ },
+ "range_spur_spacing": {
+  "value": 90,
+  "comment": "Tiles of ridge per side spur (spurs branch at 35-80 degrees with valleys between)."
+ },
+ "range_spur_length": {
+  "value": [
+   40,
+   120
+  ],
+  "comment": "Spur length in tiles (1024 scale)."
+ },
+ "coast_dry": {
+  "value": 0.0,
+  "comment": "Rainfall removed right at the shore, fading with coast_dry_scale: forest follows rain and terrain, not the coastline."
+ },
+ "coast_dry_scale": {
+  "value": 14,
+  "comment": "Tiles over which the shore dryness fades."
+ },
+ "hill_tile_amp": {
+  "value": 3.0,
+  "comment": "Rolling hill-country amplitude in steps on lowland (tile level)."
+ },
+ "hill_tile_cell": {
+  "value": 55,
+  "comment": "Lattice cell (tiles) of the rolling hills."
+ },
+ "basin_per_mpx": {
+  "value": 3.0,
+  "comment": "Basins dug per million tiles (half in range valleys, half in lowlands) so lakes sit in valleys and hollows."
+ },
+ "river_stream_rain": {
+  "value": 9.0,
+  "comment": "Systems under river_min_system are kept as short coastal streams only where rainfall rank exceeds this."
+ },
+ "river_max_per_mpx": {
+  "value": 4,
+  "comment": "Most river systems (mouths) per million tiles; the strongest by flow are kept."
+ },
+ "river_width_sat": {
+  "value": 0.6,
+  "comment": "Share of the log-flow range at which a river reaches full width (lower means more full-width trunks)."
+ },
+ "river_estuary_len": {
+  "value": 34,
+  "comment": "Tiles over which a river mouth widens into an estuary."
+ },
+ "river_estuary_widen": {
+  "value": 1.2,
+  "comment": "Extra width fraction at the mouth."
+ },
+ "mountain_elev": {
+  "value": 34,
+  "comment": "Elevation (steps) counted as mountain ground when steering the range contribution."
+ },
+ "mountain_target": {
+  "value": 0.08,
+  "comment": "Target share of land regions above mountain_elev; ranges are rescaled toward it so seeds stay inside 5-12%."
+ },
+ "savanna_max_share": {
+  "value": 0.1,
+  "comment": "Savanna share of land is capped here; the wettest savanna becomes grassland."
+ },
+ "feature_scale": {
+  "value": 2.0,
+  "comment": "Geography grain. 1.0 is the old dense look (every feature at its original frequency); 2.0 (default) makes a 1024 map read as a region of a larger world: one or two ranges, 2-4 major rivers, big open terrain. Feature sizes are tile counts, independent of map size."
+ },
+ "river_mouth_spacing": {
+  "value": 125,
+  "comment": "Minimum distance in tiles between river mouths, times feature_scale (about 250 tiles by default). Britannia: mouths hundreds of tiles apart."
+ },
+ "river_meander_widths": {
+  "value": 12.0,
+  "comment": "Meander wavelength in channel widths (Britannia rivers swing every 10-14 widths)."
+ },
+ "river_meander_amp_widths": {
+  "value": 2.2,
+  "comment": "Meander amplitude in channel widths."
+ },
+ "forest_cell": {
+  "value": 38,
+  "comment": "Lattice cell (tiles) of the forest patch noise; patches come out 10-50 tiles across. Coordinator figures for Britannia: patches 10-50 tiles, larger woods 150-300 (not re-measured)."
+ },
+ "forest_share": {
+  "value": 0.26,
+  "comment": "Share of non-mountain land wooded (forest plus dense); the highest forest score gets the trees."
+ },
+ "forest_foot_band": {
+  "value": 24,
+  "comment": "Width in tiles of the forest band at the foot of mountains."
+ },
+ "forest_river_band": {
+  "value": 7,
+  "comment": "Width in tiles of the forest band along rivers (patchy)."
+ },
+ "forest_w_noise": {
+  "value": 0.6,
+  "comment": "Forest score weight of the patch noise."
+ },
+ "forest_w_rain": {
+  "value": 0.2,
+  "comment": "Forest score weight of rainfall with the coast-distance trend removed."
+ },
+ "forest_w_foot": {
+  "value": 0.35,
+  "comment": "Forest score weight of the mountain-foot band."
+ },
+ "forest_w_river": {
+  "value": 0.3,
+  "comment": "Forest score weight of the river band."
+ },
+ "snow": {
+  "value": false,
+  "comment": "Write snow biomes at all. Off by default; templates for a cold region set it true."
+ },
+ "beach_river_clear": {
+  "value": 14,
+  "comment": "No beach within this many tiles of a river mouth."
+ },
+ "coast_open_radius": {
+  "value": 1,
+  "comment": "Morphological open/close radius smoothing the 1-5 tile coastal raggedness."
+ },
+ "world_fraction": {
+  "value": 3.0,
+  "comment": "Default world size is map size times this, capped by world_max, so a 1024 map shows a region of a 3072 world; maps at or above world_max show the whole template."
+ },
+ "world_max": {
+  "value": 3072,
+  "comment": "Upper bound of the default world size per axis (Britannia's main continent is about 3000 tiles across). Measured: Felucca surface (x < 5120) is about 3000 tiles across the main continent; mountain rock covers 3.2% of the surface area, about 10% of land."
+ },
+ "exit_penalty": {
+  "value": 6.0,
+  "comment": "Land on the map frame drains off the map, but sea outlets win unless the frame is this much lower."
+ },
+ "band_edge_cell": {
+  "value": 9,
+  "comment": "Lattice cell (tiles) of the ridged noise that roughens the rock band edge (3-10 tile scale)."
+ },
+ "band_edge_amp": {
+  "value": 0.14,
+  "comment": "Edge roughening, as a fraction of the band half-width."
+ },
+ "band_tongue_cell": {
+  "value": 22,
+  "comment": "Lattice cell (tiles) of the tongue noise: rock projecting downhill from the band."
+ },
+ "band_tongue_amp": {
+  "value": 0.5,
+  "comment": "Tongue length as a fraction of the band half-width (5-15 tiles for a 25 tile half-width)."
+ },
+ "band_pass_width": {
+  "value": [
+   6,
+   11
+  ],
+  "comment": "Width range (tiles) of the dirt-floored passes cut across a band."
+ },
+ "band_core": {
+  "value": 0.55,
+  "comment": "Band score above which rock is high_mountain (the core); lower scores are mountain."
+ },
+ "range_snake_amp": {
+  "value": 38,
+  "comment": "Lateral wander (tiles) of a ridge about its seeded path, wavelength 200-450 tiles."
+ },
+ "island_river_min_area": {
+  "value": 25000,
+  "comment": "Land mass area (tiles) from which a short river (4+ regions) is kept on a mass that has no trunk."
+ },
+ "island_river_max": {
+  "value": 3,
+  "comment": "Most such island rivers per map."
+ },
+ "river_meander_min_wl": {
+  "value": 70,
+  "comment": "Shortest meander wavelength (tiles); narrow tributaries swing as gently as trunks."
+ },
+ "sketch_max_grid": {
+  "value": 512,
+  "comment": "Most cells along the long side of the sketch grid; a big world gets a coarser sketch cell (the tile stage adds detail)."
+ }
+}

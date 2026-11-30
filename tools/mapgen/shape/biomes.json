@@ -1,0 +1,19 @@
+{
+  "schema": "uomap.shape.biomes/1",
+  "comment": "First matching rule wins. Inputs: patch (0..1 mid-scale noise, for meadow/heath patches), elev (steps), rain and temp (0..1; rain is rank-blended over land), wet (0..1: flow and flatness), slope (steps to the steepest 4-neighbour). Names are engine BiomeId names in snake_case. Beach, ocean, lake, river, swamp and wetland are decided by the rasteriser (swamp and wetland from region wetness on flat low ground near river mouths and lake shores, with a grass buffer), not this table.",
+  "default": "grassland",
+  "rules": [
+    {"biome": "snow", "elev_min": 84},
+    {"biome": "snow", "temp_max": 0.12, "elev_min": 10},
+    {"biome": "high_mountain", "elev_min": 50},
+    {"biome": "mountain", "elev_min": 34},
+    {"biome": "mountain", "slope_min": 7},
+    {"biome": "tundra", "temp_max": 0.24},
+    {"biome": "desert", "rain_max": 0.03, "temp_min": 0.45},
+    {"biome": "savanna", "rain_max": 0.14, "temp_min": 0.55},
+    {"biome": "savanna", "rain_max": 0.3, "temp_min": 0.6, "patch_min": 0.9},
+    {"biome": "jungle", "rain_min": 0.78, "temp_min": 0.84},
+    {"biome": "dense_forest", "rain_min": 0.85},
+    {"biome": "forest", "rain_min": 0.62}
+  ]
+}
