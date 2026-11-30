@@ -3080,6 +3080,8 @@ Profile fields `WaterTuneDepth`, `WaterTuneShore` and `WaterTuneCaustics` (perce
 
 `water_cell` maps a pixel to a cell by guessing z -5 and correcting from the cell it lands on. When the guess lands on land it now tries up to four cells along (+1, +1) for water whose own height puts the pixel there, so a lake at z 25 beside a cliff reads its own cells. The look map is sampled at `(xy + 0.5) / N`: a cell's centre is at its whole coordinates.
 
+**Stage map sizes (2026-11-30).** `stage.json` may carry `"map": {"4": [1024, 1024]}`: the facet's width and height in tiles, whole blocks of 8. It wins over the slot's default size and the size inference, for land and statics alike (`StageMapSize`, applied in `MapLoader.Load`). A files override that names `mapN.mul` and not `mapNLegacyMUL.uop` now loads that `.mul`; before, a UOP install's own `.uop` won and the stage's statics stood on the stock facet's land.
+
 A meshed Wet static keeps the water bit through the per-frame hue update (`ApplyMeshHue`); before, only land did, and coastal water statics drew as Classic art beside a styled sea.
 
 ## 45. Realtime lights (`Profile.RealtimeLights`, ADR-0039; drawing path retired)

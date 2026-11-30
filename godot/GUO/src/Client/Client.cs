@@ -199,6 +199,8 @@ namespace GUO
             var filesOverride = new UOFilesOverrideMap(Settings.GlobalSettings.OverrideFile);
             filesOverride.Load();
             FileManager = new UOFileManager(clientVersion, clientPath, filesOverride);
+            // PORT DEVIATION (GUO): the stage beside the files override may declare its facets' sizes.
+            FileManager.Maps.StageSizes = GUO.Assets.StageMapSize.Read(Settings.GlobalSettings.OverrideFile);
             FileManager.Load(Settings.GlobalSettings.UseVerdata, Settings.GlobalSettings.Language, Settings.GlobalSettings.MapsLayouts);
 
             StaticFilters.Load(FileManager.TileData);

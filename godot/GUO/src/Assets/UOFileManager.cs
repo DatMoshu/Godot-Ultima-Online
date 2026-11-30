@@ -104,6 +104,9 @@ namespace GUO.Assets
             StringDictionary.Dispose();
         }
 
+        /// <summary>PORT DEVIATION (GUO): whether the files override names this file itself.</summary>
+        public bool IsOverridden(string file) => _overrideMap.ContainsKey(file.ToLowerInvariant());
+
         public string GetUOFilePath(string file)
         {
             if (!_overrideMap.TryGetValue(file.ToLowerInvariant(), out string uoFilePath))

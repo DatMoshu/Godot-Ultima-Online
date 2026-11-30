@@ -28,6 +28,9 @@ namespace GUO.Assets
 
         public string MapsLayouts { get; set; }
 
+        /// <summary>PORT DEVIATION (GUO): sizes a staged data set declares for its facets (StageMapSize); they win over the defaults and the inference.</summary>
+        public System.Collections.Generic.Dictionary<int, (int Width, int Height)> StageSizes { get; set; }
+
         public IndexMap[][] BlockData { get; private set; }
 
         public int[,] MapBlocksSize { get; private set; }
@@ -144,7 +147,11 @@ namespace GUO.Assets
             {
                 var path = FileManager.GetUOFilePath($"map{i}LegacyMUL.uop");
 
-                if (FileManager.IsUOPInstallation && File.Exists(path))
+                // PORT DEVIATION (GUO): a stage that supplies map{i}.mul and not the .uop means its .mul. Without
+                // this the install's own .uop won, and the stage's statics stood on the stock facet's land.
+                bool stageMul = FileManager.IsOverridden($"map{i}.mul") && !FileManager.IsOverridden($"map{i}LegacyMUL.uop");
+
+                if (FileManager.IsUOPInstallation && File.Exists(path) && !stageMul)
                 {
                     var uopFile = new UOFileUop(path, $"build/map{i}legacymul/{{0:D8}}.dat");
                     uopFile.FillEntries();
@@ -239,6 +246,18 @@ namespace GUO.Assets
                 for (int i = 0; i < MAPS_COUNT; i++)
                 {
                     MapSizeInference.Apply(i, _filesMap[i], MapsDefaultSize, mapblocksize);
+                }
+            }
+
+            // PORT DEVIATION (GUO): a staged data set says how large its own facets are (data_formats section 58).
+            if (StageSizes != null)
+            {
+                foreach (var stage in StageSizes)
+                {
+                    if (stage.Key >= MAPS_COUNT) continue;
+                    MapsDefaultSize[stage.Key, 0] = stage.Value.Width;
+                    MapsDefaultSize[stage.Key, 1] = stage.Value.Height;
+                    Log.Trace($"stage map size: {stage.Value.Width},{stage.Value.Height}  [index: {stage.Key}]");
                 }
             }
 
