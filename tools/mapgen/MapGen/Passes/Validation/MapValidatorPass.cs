@@ -103,6 +103,23 @@ public sealed class MapValidatorPass : IGenerationPass
                     ctx.Report.Warnings.Add($"{rule.Name}: {f.Message}");
         }
 
+        // Dry land never sits at or below the water plane: beside dug bed it would show through the water statics.
+        if (p.AutoFix && ctx.IR.Biome is not null && ctx.IR.Height_Z is not null)
+        {
+            int lifted = 0;
+            var ir2 = ctx.IR;
+            for (int y = ir2.Scope.Y1; y <= ir2.Scope.Y2; y++)
+            for (int x = ir2.Scope.X1; x <= ir2.Scope.X2; x++)
+            {
+                int g = ir2.Index(x, y);
+                if ((CentrED.MapGen.IR.BiomeId)ir2.Biome[g] is CentrED.MapGen.IR.BiomeId.DeepWater or CentrED.MapGen.IR.BiomeId.ShallowWater or CentrED.MapGen.IR.BiomeId.River or CentrED.MapGen.IR.BiomeId.Unassigned) continue;
+                if (ir2.Height_Z[g] > ir2.OceanZ) continue;
+                ir2.Height_Z[g] = (sbyte)(ir2.OceanZ + 1);
+                lifted++;
+            }
+            if (lifted > 0) ctx.Report.Notes.Add($"WaterPlane: lifted {lifted} dry cells above the water plane");
+        }
+
         if (p.WriteReport)
         {
             try

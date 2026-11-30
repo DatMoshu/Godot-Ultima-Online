@@ -68,6 +68,21 @@ public sealed class LandTransitionParams
     [TunableDisplay("Dirt river banks", Tooltip = "Grass and forest cells bridged to sand beside a river (not the sea) become dirt, edged into the grass like a road. Off keeps sand banks.")]
     public bool RiverBankDirt { get; set; } = false;
 
+    [TunableDisplay("Direct shores", Tooltip = "Shores as in Britannia: grass, forest and jungle run straight to the water. Fresh water (rivers, lakes) gets a one-tile dirt bank and no sand; sand comes only as beach features on the sea coast (a sheltered, low, concave stretch picked by a noise field, tapering to nothing at headlands, never under rock). Off bridges every grass/forest/jungle cell at water to sand, a continuous sand strip on every shore (Greywake pinned recipe sets this off).")]
+    public bool DirectShores { get; set; }
+
+    [TunableDisplay("Beach share of sea coast", Tooltip = "Share of sea-facing land cells that start a beach feature (0..1). Stock Felucca has sand on about a third of the land cells that touch the sea.")]
+    [TunableRange(0, 1)]
+    public double BeachShare { get; set; } = 0.3;
+
+    [TunableDisplay("Beach max width (tiles)", Tooltip = "A beach feature is at most this many tiles wide inland where its noise peaks, and tapers to one tile and then to none at its ends.")]
+    [TunableRange(1, 12)]
+    public int BeachMaxWidth { get; set; } = 1;
+
+    [TunableDisplay("Beach feature frequency", Tooltip = "Noise frequency that places beach features along the coast (lower = longer beaches, farther apart).")]
+    [TunableRange(0.002, 0.2)]
+    public double BeachFrequency { get; set; } = 0.02;
+
     [TunableDisplay("Sliver passes", Tooltip = "Boundary cells no transition tile can render (1-wide strips, checkerboards) adopt the neighbouring biome; repeated up to N times.")]
     [TunableRange(0, 6)]
     public int SliverPasses { get; set; } = 3;
@@ -230,6 +245,7 @@ public sealed class LandTransitionPass : IGenerationPass
             if (lut[(int)o, (int)t] is null && brushes.Via.TryGetValue(key, out var vName))
                 via[(int)o, (int)t] = (Cls)Math.Max(0, Array.FindIndex(BrushName, nm => string.Equals(nm, vName, StringComparison.OrdinalIgnoreCase)));
             plain[(int)o, (int)t] = brushes.Plain.Contains(key);
+            if (p.DirectShores && t == Cls.Water && o is Cls.Grass or Cls.Forest or Cls.Jungle) plain[(int)o, (int)t] = true;
         }
 
         int G(int li) => ir.Index(scope.X1 + li % sw, scope.Y1 + li / sw);
@@ -280,6 +296,21 @@ public sealed class LandTransitionPass : IGenerationPass
         var cls = new Cls[n];
         for (int i = 0; i < n; i++) cls[i] = fixedCell[i] ? Cls.None : ClassOf((BiomeId)b[G(i)]);
 
+        // Map Validator forces the outer ring (EdgeBandWidth, 8) to plain water after this pass, so land
+        // beside it never meets the dug bed; its shore keeps the sand cell.
+        bool NearMapEdge(int li)
+        {
+            int gx = scope.X1 + li % sw, gy = scope.Y1 + li / sw;
+            return Math.Min(Math.Min(gx, gy), Math.Min(ir.Width - 1 - gx, ir.Height - 1 - gy)) <= 9;
+        }
+
+        // --- direct shores: beach features on the sea coast, dirt banks on fresh water ---
+        int beachCells = 0;
+        var freshWater = new bool[n];   // water cell of a river or a lake
+        bool direct = p.DirectShores && dirty is null && brushes.Via.Count > 0;
+        var thinBeaches = new Dictionary<int, byte>();
+        if (direct) beachCells = PlaceBeaches(ir, p, cls, freshWater, thinBeaches, sw, sh, G);
+
         // --- bridging -----------------------------------------------------------------
         // Fixed bridges: swamp only has brushes against grass and forest, so a swamp cell
         // touching sand, water, rock, snow or jungle becomes grass, whose ring blends into both
@@ -290,27 +321,92 @@ public sealed class LandTransitionPass : IGenerationPass
         // Each can create work for the other (grass turned sand beside a swamp), so with a
         // table that has bridges both repeat until nothing changes, up to BridgePasses rounds.
         // A table without bridges (Dragon) runs the fixed bridges once.
-        int bridged = 0, viaBridged = 0;
+        int bridged = 0, viaBridged = 0, dirtBanks = 0;
         var cls0 = p.RiverBankDirt ? (Cls[])cls.Clone() : null;
         int rounds = brushes.Via.Count > 0 ? Math.Max(1, p.BridgePasses) : 1;
         for (int round = 0; round < rounds; round++)
         {
-            int fixedChanged = Bridge((self, c) =>
+            int fixedChanged = Bridge((self, c, nb) =>
                 self is Cls.Swamp && !(owner[(int)self, (int)c] || owner[(int)c, (int)self]) ? Cls.Grass
-                : self is Cls.Mountain && c == Cls.Water ? Cls.Sand
+                : self is Cls.Mountain && c == Cls.Water && !(direct && freshWater[nb]) ? Cls.Sand
                 : Cls.None);
             int viaChanged = brushes.Via.Count > 0
-                ? Bridge((self, c) => self is Cls.Water || !owner[(int)self, (int)c] ? Cls.None : via[(int)self, (int)c])
+                ? Bridge((self, c, nb) => self is Cls.Water || !owner[(int)self, (int)c]
+                    // Direct shores: only sea water drawn as a plain water tile (not the dug bed a
+                    // Felucca shore has, and not a river or lake) still gets the sand cell between.
+                    || (direct && c == Cls.Water && !NearMapEdge(nb) && (freshWater[nb] || !TileFlags.IsWaterLandId(l[G(nb)])))
+                    ? Cls.None : via[(int)self, (int)c])
                 : 0;
             bridged += fixedChanged;
             viaBridged += viaChanged;
             if (fixedChanged + viaChanged == 0) break;
         }
 
+        // Scope edge: water just outside the scope is not in the class grid, so the bridges never saw it.
+        // A land cell on the scope edge that touches such a water tile keeps the sand cell between.
+        if (direct)
+            for (int i = 0; i < n; i++)
+            {
+                if (cls[i] is not (Cls.Grass or Cls.Forest or Cls.Jungle)) continue;
+                int lx = i % sw, ly = i / sw;
+                if (lx != 0 && ly != 0 && lx != sw - 1 && ly != sh - 1) continue;
+                bool wet = false;
+                for (int dy = -1; dy <= 1 && !wet; dy++)
+                for (int dx = -1; dx <= 1 && !wet; dx++)
+                {
+                    int ox = scope.X1 + lx + dx, oy = scope.Y1 + ly + dy;
+                    if ((uint)(lx + dx) < (uint)sw && (uint)(ly + dy) < (uint)sh) continue;
+                    if ((uint)ox >= ir.Width || (uint)oy >= ir.Height) continue;
+                    wet = TileFlags.IsWaterLandId(l[ir.Index(ox, oy)]);
+                }
+                if (!wet) continue;
+                int g = G(i);
+                cls[i] = Cls.Sand;
+                b[g] = (byte)BiomeId.Beach;
+                if (ir.Tables.Land.TryGetValue(BiomeId.Beach, out var beachSet) && beachSet.Length > 0)
+                    l[g] = LatticePick.Pick(beachSet, scope.X1 + lx, scope.Y1 + ly, ir.Seed);
+            }
+
+        // Fresh-water banks: grass, forest and jungle cells beside a river or lake that is not also
+        // beside the sea become one tile of dirt, edged into the grass as roads are.
+        if (direct && p.RiverBankDirt)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                if (cls[i] is not (Cls.Grass or Cls.Forest or Cls.Jungle) || !InRegion(i)) continue;
+                int lx = i % sw, ly = i / sw;
+                bool fresh = false, sea = false, swamp = false;
+                foreach (var (dx, dy, _) in DirOffsets)
+                {
+                    int nx = lx + dx, ny = ly + dy;
+                    if ((uint)nx >= (uint)sw || (uint)ny >= (uint)sh) continue;
+                    int j = ny * sw + nx;
+                    swamp |= cls[j] == Cls.Swamp;
+                    if (cls[j] != Cls.Water) continue;
+                    if (freshWater[j]) fresh = true; else sea = true;
+                }
+                if (!fresh || sea) continue;
+                int g = G(i);
+                // Swamp has no edge against dirt: a bank cell beside swamp joins the swamp instead.
+                if (swamp)
+                {
+                    cls[i] = Cls.Swamp;
+                    b[g] = (byte)BiomeId.Swamp;
+                    if (ir.Tables.Land.TryGetValue(BiomeId.Swamp, out var swampSet) && swampSet.Length > 0)
+                        l[g] = LatticePick.Pick(swampSet, scope.X1 + lx, scope.Y1 + ly, ir.Seed);
+                    continue;
+                }
+                cls[i] = Cls.None;
+                b[g] = (byte)BiomeId.Road;
+                l[g] = LatticePick.Pick(Network.RoadPaint.DirtTiles, scope.X1 + lx, scope.Y1 + ly, ir.Seed);
+                dirtRoad.Add(g);
+                dirtBanks++;
+            }
+        }
+
         // River banks: a grass, forest or jungle cell the bridges turned to sand, beside a river
         // and not beside the sea, becomes dirt. It leaves the class grid (like a road), so the
         // owner sides do not edge toward it; the road painter edges the grass into it below.
-        int dirtBanks = 0;
         if (cls0 is not null)
             for (int i = 0; i < n; i++)
             {
@@ -336,7 +432,7 @@ public sealed class LandTransitionPass : IGenerationPass
 
         // One bridging sweep over a class snapshot: the first neighbour for which rule(self,
         // neighbour) names a class turns the cell into it. Returns how many cells changed.
-        int Bridge(Func<Cls, Cls, Cls> rule)
+        int Bridge(Func<Cls, Cls, int, Cls> rule)
         {
             var next = (Cls[])cls.Clone();
             int changed = 0;
@@ -351,7 +447,7 @@ public sealed class LandTransitionPass : IGenerationPass
                     if ((uint)nx >= (uint)sw || (uint)ny >= (uint)sh) continue;
                     var c = cls[ny * sw + nx];
                     if (c == Cls.None || c == self) continue;
-                    var to = rule(self, c);
+                    var to = rule(self, c, ny * sw + nx);
                     if (to == Cls.None) continue;
                     next[i] = to;
                     break;
@@ -374,7 +470,7 @@ public sealed class LandTransitionPass : IGenerationPass
         var mask = new byte[n];
         for (int pass = 0; pass <= p.SliverPasses; pass++)
         {
-            ComputeMasks(cls, sw, sh, owner, other, mask);
+            ComputeMasks(cls, sw, sh, owner, other, mask, p.DirectShores);
             if (pass == p.SliverPasses) break;
             var next = (Cls[])cls.Clone();
             int changed = 0;
@@ -526,6 +622,18 @@ public sealed class LandTransitionPass : IGenerationPass
         }
         if (newZ is not null) Array.Copy(newZ, z!, newZ.Length);
 
+        foreach (var (i, towardSea) in thinBeaches)
+        {
+            if (cls[i] is not (Cls.Grass or Cls.Forest or Cls.Jungle or Cls.Swamp)) continue;
+            var edge = lut[(int)cls[i], (int)Cls.Sand]?[towardSea];
+            if (edge is not { Length: > 0 }) edge = lut[(int)Cls.Grass, (int)Cls.Sand]?[towardSea];
+            if (edge is not { Length: > 0 }) continue;
+            int g = G(i);
+            l[g] = LatticePick.Pick(edge, scope.X1 + i % sw, scope.Y1 + i / sw, ir.Seed);
+            // Mixed tiles retain the bank biome, including its swamp buffer.
+            beachCells++;
+        }
+
         int roadEdges = 0;
         if (dirtRoad.Count > 0) roadEdges += Network.RoadPaint.PaintEdges(ir, dirtRoad, "Dirt", skipMountain: false);
         if (cobbleRoad.Count > 0) roadEdges += Network.RoadPaint.PaintEdges(ir, cobbleRoad, "Cobble", skipMountain: false);
@@ -542,7 +650,7 @@ public sealed class LandTransitionPass : IGenerationPass
         }
 
         report.TilesTouched = painted + roadEdges + reset;
-        report.Notes.Add($"transitions painted={painted} (bluff banks={bluffs}), table={brushes.Source}, via-bridged={viaBridged}, slivers absorbed={absorbed}, bridged (swamp->grass, rock->sand at water)={bridged}, dirt river banks={dirtBanks}, z-flattened={flattened}, z-offset={lipped}, pairs: "
+        report.Notes.Add($"transitions painted={painted} (bluff banks={bluffs}), table={brushes.Source}, via-bridged={viaBridged}, slivers absorbed={absorbed}, bridged (swamp->grass, rock->sand at water)={bridged}, dirt river banks={dirtBanks}, beach cells={beachCells}, z-flattened={flattened}, z-offset={lipped}, pairs: "
             + string.Join(", ", pairCounts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key.Item1}>{kv.Key.Item2}={kv.Value}")));
         if (p.StrictNoGrassSurvivors && (hardEdges > 0 || unpaired > 0))
             report.Warnings.Add($"Land Transitions: {hardEdges} boundary cells kept an interior tile (no brush tile for their mask); {unpaired} edges between biome classes with no transition pair.");
@@ -555,9 +663,155 @@ public sealed class LandTransitionPass : IGenerationPass
         }
     }
 
+    // Beach features on the SEA coast (water bodies that touch the scope border or hold more than
+    // 0.5% of it; River-biome water and smaller bodies are fresh). A land cell that touches the sea
+    // is a coast cell; a noise field plus shelter (little water in the 11x11 window around it) is
+    // thresholded at the BeachShare quantile of coast cells, and each coast cell above it opens a
+    // beach as wide as the field's excess over the threshold (up to BeachMaxWidth), over low ground
+    // that is not rock or snow. The width tapers to one tile where the field falls to the threshold.
+    // Cells become Beach biome / Sand class here, before the bridges, so the grass fringe and
+    // the rest of the pass see them as ordinary sand. Fills `fresh` and returns the cells made sand.
+    private static int PlaceBeaches(GenIR ir, LandTransitionParams p, Cls[] cls, bool[] fresh, Dictionary<int, byte> thinBeaches, int sw, int sh, Func<int, int> G)
+    {
+        int n = sw * sh;
+        var b = ir.Biome!; var l = ir.LandId!; var z = ir.Height_Z;
+        // Water bodies (4-connected): sea or fresh.
+        var lab = new int[n];
+        var sizes = new List<int> { 0 };
+        var onEdge = new List<bool> { false };
+        var st = new Stack<int>();
+        for (int i = 0; i < n; i++)
+        {
+            if (cls[i] != Cls.Water || lab[i] != 0) continue;
+            int id = sizes.Count, cnt = 0; bool edge = false;
+            lab[i] = id; st.Push(i);
+            while (st.Count > 0)
+            {
+                int c = st.Pop(); cnt++;
+                int cx = c % sw, cy = c / sw;
+                if (cx == 0 || cy == 0 || cx == sw - 1 || cy == sh - 1) edge = true;
+                if (cx > 0 && cls[c - 1] == Cls.Water && lab[c - 1] == 0) { lab[c - 1] = id; st.Push(c - 1); }
+                if (cx < sw - 1 && cls[c + 1] == Cls.Water && lab[c + 1] == 0) { lab[c + 1] = id; st.Push(c + 1); }
+                if (cy > 0 && cls[c - sw] == Cls.Water && lab[c - sw] == 0) { lab[c - sw] = id; st.Push(c - sw); }
+                if (cy < sh - 1 && cls[c + sw] == Cls.Water && lab[c + sw] == 0) { lab[c + sw] = id; st.Push(c + sw); }
+            }
+            sizes.Add(cnt); onEdge.Add(edge);
+        }
+        var sea = new bool[n];
+        double seaCells = 0.005 * n;
+        for (int i = 0; i < n; i++)
+        {
+            if (cls[i] != Cls.Water) continue;
+            bool isSea = (onEdge[lab[i]] || sizes[lab[i]] > seaCells) && (BiomeId)b[G(i)] != BiomeId.River;
+            sea[i] = isSea;
+            fresh[i] = !isSea;
+        }
+
+        // Summed-area table of sea cells for the shelter term.
+        var sat = new int[(sw + 1) * (sh + 1)];
+        for (int y = 0; y < sh; y++)
+        {
+            int row = 0;
+            for (int x = 0; x < sw; x++)
+            {
+                row += sea[y * sw + x] ? 1 : 0;
+                sat[(y + 1) * (sw + 1) + x + 1] = sat[y * (sw + 1) + x + 1] + row;
+            }
+        }
+        double WaterFraction(int cx, int cy)
+        {
+            int x0 = Math.Max(0, cx - 5), x1 = Math.Min(sw, cx + 6), y0 = Math.Max(0, cy - 5), y1 = Math.Min(sh, cy + 6);
+            int cnt = sat[y1 * (sw + 1) + x1] - sat[y0 * (sw + 1) + x1] - sat[y1 * (sw + 1) + x0] + sat[y0 * (sw + 1) + x0];
+            return (double)cnt / ((x1 - x0) * (y1 - y0));
+        }
+
+        bool Land(int i) => cls[i] is Cls.Grass or Cls.Forest or Cls.Jungle or Cls.Swamp;
+        var oct = FieldOps.Octaves(ir.Seed, 0xBEAC4_0001UL, 2);
+        var coast = new List<int>();
+        var field = new Dictionary<int, double>();
+        for (int i = 0; i < n; i++)
+        {
+            if (!Land(i)) continue;
+            int cx = i % sw, cy = i / sw;
+            bool touches = false;
+            for (int dy = -1; dy <= 1 && !touches; dy++)
+            for (int dx = -1; dx <= 1 && !touches; dx++)
+            {
+                int x = cx + dx, y = cy + dy;
+                if ((uint)x < (uint)sw && (uint)y < (uint)sh && sea[y * sw + x]) touches = true;
+            }
+            if (!touches) continue;
+            var bio = (BiomeId)b[G(i)];
+            if (bio is BiomeId.Mountain or BiomeId.HighMountain or BiomeId.Snow) continue;
+            if (z is not null && z[G(i)] - ir.OceanZ > 8) continue;   // a bluff, not a beach
+            double f = FieldOps.Fbm(oct, ir.Scope.X1 + cx, ir.Scope.Y1 + cy, p.BeachFrequency) + 1.2 * (0.5 - WaterFraction(cx, cy));
+            coast.Add(i); field[i] = f;
+        }
+        if (coast.Count == 0 || p.BeachShare <= 0) return 0;
+        var sorted = coast.Select(i => field[i]).OrderBy(v => v).ToArray();
+        double thr = sorted[Math.Clamp((int)((1.0 - p.BeachShare) * sorted.Length), 0, sorted.Length - 1)];
+        double top = sorted[^1];
+        int maxW = Math.Max(1, p.BeachMaxWidth);
+
+        var width = new int[n];
+        var dist = new int[n];
+        var q = new Queue<int>();
+        foreach (int i in coast)
+        {
+            double f = field[i];
+            if (f < thr) continue;
+            width[i] = 1 + (int)Math.Round((f - thr) / Math.Max(1e-6, top - thr) * (maxW - 1));
+            // A width-one beach is the mixed edge tile itself. Making it a full sand
+            // biome would cause the grass-to-sand brush to paint a second tile inland.
+            if (width[i] == 1)
+            {
+                byte towardSea = 0;
+                foreach (var (dx, dy, bit) in DirOffsets)
+                {
+                    int nx = i % sw + dx, ny = i / sw + dy;
+                    if ((uint)nx < (uint)sw && (uint)ny < (uint)sh && sea[ny * sw + nx]) towardSea |= bit;
+                }
+                thinBeaches[i] = towardSea;
+                continue;
+            }
+            dist[i] = 1; q.Enqueue(i);
+        }
+        int made = 0;
+        var done = new bool[n];
+        while (q.Count > 0)
+        {
+            int c = q.Dequeue();
+            if (!done[c])
+            {
+                done[c] = true;
+                int g = G(c);
+                b[g] = (byte)BiomeId.Beach;
+                if (ir.Tables.Land.TryGetValue(BiomeId.Beach, out var set) && set.Length > 0)
+                    l[g] = LatticePick.Pick(set, ir.Scope.X1 + c % sw, ir.Scope.Y1 + c / sw, ir.Seed);
+                cls[c] = Cls.Sand;
+                made++;
+            }
+            if (dist[c] >= width[c]) continue;
+            int cx = c % sw, cy = c / sw;
+            for (int k = 0; k < 4; k++)
+            {
+                int nx = cx + (k == 0 ? 1 : k == 1 ? -1 : 0), ny = cy + (k == 2 ? 1 : k == 3 ? -1 : 0);
+                if ((uint)nx >= (uint)sw || (uint)ny >= (uint)sh) continue;
+                int j = ny * sw + nx;
+                if (dist[j] != 0 || !Land(j)) continue;
+                var bio = (BiomeId)b[G(j)];
+                if (bio is BiomeId.Mountain or BiomeId.HighMountain or BiomeId.Snow) continue;
+                if (z is not null && z[G(j)] - z[G(c)] > 2) continue;   // keep beaches on low ground
+                dist[j] = dist[c] + 1; width[j] = width[c];
+                q.Enqueue(j);
+            }
+        }
+        return made;
+    }
+
     // For each cell: the other class it should blend into (None when it is not an owner of
     // any neighbouring class) and the 8-bit mask of neighbours in that class.
-    private static void ComputeMasks(Cls[] cls, int sw, int sh, bool[,] owner, Cls[] other, byte[] mask)
+    private static void ComputeMasks(Cls[] cls, int sw, int sh, bool[,] owner, Cls[] other, byte[] mask, bool plainWater = false)
     {
         Span<int> count = stackalloc int[9];
         Span<byte> m = stackalloc byte[9];
@@ -585,6 +839,9 @@ public sealed class LandTransitionPass : IGenerationPass
             foreach (var c in Priority)
                 if (count[(int)c] > bestN) { bestN = count[(int)c]; best = c; }
             if (best == Cls.None) continue;
+            // Direct shores: water has no edge tile against grass, forest or jungle, so where such a cell
+            // touches both sand and water it is edged toward the sand (and the mask takes the water in).
+            if (plainWater && best == Cls.Water && count[(int)Cls.Sand] > 0 && owner[(int)self, (int)Cls.Sand]) best = Cls.Sand;
             other[i] = best;
             byte mk = m[(int)best];
             // Sand and water read as one shore for grass/forest owners: the tile faces both.

@@ -5,14 +5,16 @@ using System.Text.Json;
 using CentrED.MapGen;
 using CentrED.MapGen.Data;
 using CentrED.MapGen.IR;
+using CentrED.MapGen.Passes.Terrain;
 using CentrED.MapGen.Passes.Validation;
+using CentrED.MapGen.World;
 using CentrED.MapGen.Pipeline;
 
 namespace GuoMapGen;
 
 /// <summary>The settings a run was made with; written to run.json and read back by export.</summary>
 public sealed record RunSettings(string PresetId, long Seed, int Width, int Height, bool Fast,
-    IReadOnlyList<string> Sets, IReadOnlyList<string> Disable, IReadOnlyList<string> Enable, string? Brushes = null, PaintedDraft? Draft = null);
+    IReadOnlyList<string> Sets, IReadOnlyList<string> Disable, IReadOnlyList<string> Enable, string? Brushes = null, PaintedDraft? Draft = null, WorldInput? World = null);
 
 /// <summary>
 /// <c>run</c>: generate one map into a fresh folder. Emits one JSON line per pass
@@ -37,8 +39,18 @@ public static class RunCommand
         var (preset, presetPath) = Presets.Load(a.Get("preset"));
         string? file = a.Get("painted-draft");
         int previewMax = a.Int("preview-max", 1024);
-        using var stagedInputs = file == null ? null : new StagedFolder(outDir);
+        string? fromWorld = a.Get("from-world");
+        if (file != null && fromWorld != null) throw new CliError("--painted-draft and --from-world cannot be combined.");
+        using var stagedInputs = file == null && fromWorld == null ? null : new StagedFolder(outDir);
         PaintedDraft? draft = null;
+        WorldInput? world = null;
+        if (fromWorld != null)
+        {
+            if (a.Get("size") != null || a.Get("width") != null || a.Get("height") != null)
+                throw new CliError("--from-world uses the world's size. Remove --size, --width and --height.");
+            world = WorldInput.Capture(fromWorld, stagedInputs!);
+            (width, height) = (world.Width, world.Height);
+        }
         if (file != null)
         {
             if (a.Get("size") != null || a.Get("width") != null || a.Get("height") != null)
@@ -47,13 +59,22 @@ public static class RunCommand
             (width, height) = (draft.Width, draft.Height);
         }
         CheckSize(width, height);
+        string writeDir = world is null ? outDir : stagedInputs!.WorkingPath;
         string presetId = Presets.IdOf(presetPath);
-        long seed = a.Long("seed") ?? preset.Seed ?? 1234567;
+        long seed = a.Long("seed") ?? (world is null ? null : WorldImporter.ParseSeed(world.Seed)) ?? preset.Seed ?? 1234567;
+        var sets = new List<string>();
+        if (world != null)
+        {
+            sets.Add("Dig Shore.AllWater=true");
+            sets.Add("Land Transitions.DirectShores=true");
+        }
+        sets.AddRange(a.All("set"));
         var settings = new RunSettings(presetId, seed, width, height, a.Flag("fast"),
-            a.All("set").ToList(), a.All("disable").ToList(), a.All("enable").ToList(), a.Get("brushes"), draft);
+            sets, a.All("disable").ToList(), a.All("enable").ToList(), a.Get("brushes"), draft, world);
 
         var warnings = new List<string>();
-        var steps = Pipeline.Build(preset, settings, warnings, out var effectivePreset);
+        var worldSkipped = new List<(string Pass, string Why)>();
+        var steps = Pipeline.Build(preset, settings, warnings, out var effectivePreset, worldSkipped);
         if (stagedInputs == null) OutputFolder.PrepareFresh(outDir);
 
         json.Event("start", new()
@@ -75,29 +96,29 @@ public static class RunCommand
             {
                 var previewClock = Stopwatch.StartNew();
                 preview = $"steps/{i:D2}-{Slug(step.Pass.Name)}.png";
-                Render.Best(irNow, radar).Save(Path.Combine(outDir, preview), previewMax);
+                Render.Best(irNow, radar).Save(Path.Combine(writeDir, preview), previewMax);
                 stepPreviewMs += previewClock.ElapsedMilliseconds;
             }
             var report = irNow.Reports.GetValueOrDefault(step.Pass.Name);
             json.Event("pass", new()
             {
                 ["index"] = i, ["count"] = steps.Count, ["name"] = step.Pass.Name, ["enabled"] = step.Enabled,
-                ["ms"] = ms, ["preview"] = preview,
+                ["ms"] = ms, ["preview"] = world is null ? preview : null,
                 ["notes"] = step.Enabled ? report?.Notes.Take(5).ToList() : null,
                 ["warnings"] = step.Enabled ? report?.Warnings.Take(5).ToList() : null,
             });
         }, (i, step) => json.Event("pass_started", new()
         {
             ["index"] = i, ["count"] = steps.Count, ["name"] = step.Pass.Name,
-        }), onReady: stagedInputs == null ? null : stagedInputs.Publish);
+        }), onReady: draft == null ? null : stagedInputs!.Publish);
 
         json.Event("phase", new() { ["name"] = "Writing final previews and run manifest" });
         var files = new Dictionary<string, string>();
-        Render.Best(ir, radar).Save(Path.Combine(outDir, "radar.png"), previewMax); files["radar"] = "radar.png";
-        Render.Biome(ir).Save(Path.Combine(outDir, "biome.png"), previewMax); files["biome"] = "biome.png";
-        Render.Height(ir).Save(Path.Combine(outDir, "height.png"), previewMax); files["height"] = "height.png";
-        MapDump.Write(ir, Path.Combine(outDir, "map.bin")); files["dump"] = "map.bin";
-        File.WriteAllText(Path.Combine(outDir, "preset.json"), effectivePreset);
+        Render.Best(ir, radar).Save(Path.Combine(writeDir, "radar.png"), previewMax); files["radar"] = "radar.png";
+        Render.Biome(ir).Save(Path.Combine(writeDir, "biome.png"), previewMax); files["biome"] = "biome.png";
+        Render.Height(ir).Save(Path.Combine(writeDir, "height.png"), previewMax); files["height"] = "height.png";
+        MapDump.Write(ir, Path.Combine(writeDir, "map.bin")); files["dump"] = "map.bin";
+        File.WriteAllText(Path.Combine(writeDir, "preset.json"), effectivePreset);
         files["preset"] = "preset.json";
         // Points of interest, towns with their footprint and gates: what tools placing content on the
         // map (tools/mapgen_districts) read. Map cells, inclusive rectangles.
@@ -107,7 +128,7 @@ public static class RunCommand
             ["footprint"] = p.Footprint is { } f ? new[] { (int)f.X1, f.Y1, f.X2, f.Y2 } : null,
             ["gates"] = p.Gates?.Select(g => new[] { (int)g.X, g.Y }).ToList(),
         }).ToList();
-        File.WriteAllText(Path.Combine(outDir, "pois.json"), JsonSerializer.Serialize(new Dictionary<string, object?>
+        File.WriteAllText(Path.Combine(writeDir, "pois.json"), JsonSerializer.Serialize(new Dictionary<string, object?>
         {
             ["schema"] = "guo.mapgen.pois/1", ["width"] = width, ["height"] = height, ["pois"] = pois,
         }, new JsonSerializerOptions { WriteIndented = true }));
@@ -148,7 +169,17 @@ public static class RunCommand
                 bounds = new[] { misses.MinX, misses.MinY, misses.MaxX, misses.MaxY }
             } };
         }
-        File.WriteAllText(Path.Combine(outDir, "run.json"), JsonSerializer.Serialize(runJson, new JsonSerializerOptions { WriteIndented = true }));
+        if (world != null)
+        {
+            var rep = ir.Reports[WorldImportPass.PassName];
+            runJson["world_import"] = new Dictionary<string, object?>
+            {
+                ["input"] = world,
+                ["notes"] = rep.Notes, ["warnings"] = rep.Warnings,
+                ["skipped_passes"] = worldSkipped.Select(t => new Dictionary<string, string> { ["pass"] = t.Pass, ["why"] = t.Why }).ToList(),
+            };
+        }
+        File.WriteAllText(Path.Combine(writeDir, "run.json"), JsonSerializer.Serialize(runJson, new JsonSerializerOptions { WriteIndented = true }));
 
         var result = new Dictionary<string, object?>
         {
@@ -157,6 +188,8 @@ public static class RunCommand
             ["radar_colours"] = radar is not null,
         };
         if (draft != null) result["draft_warnings"] = runJson["draft_warnings"];
+        if (world != null) result["world_import"] = runJson["world_import"];
+        if (world != null) stagedInputs!.Publish();
         json.Event("done", result);
         return 0;
     }
@@ -168,7 +201,8 @@ public static class RunCommand
 /// <summary>Builds and runs the step list the same way for run and export, so a re-run reproduces the hash.</summary>
 public static class Pipeline
 {
-    public static List<PipelineStep> Build(CentrED.MapGen.Presets.MapGenPreset preset, RunSettings s, List<string> warnings, out string effectivePreset)
+    public static List<PipelineStep> Build(CentrED.MapGen.Presets.MapGenPreset preset, RunSettings s, List<string> warnings, out string effectivePreset,
+        List<(string Pass, string Why)>? worldSkipped = null)
     {
         var steps = PipelineFactory.BuildSteps(new PipelineOptions
         {
@@ -186,6 +220,14 @@ public static class Pipeline
         PipelineFactory.ApplySideEffectGate(steps, allow: false, spawnOutputDir: null, warnings);
         effectivePreset = PipelineFactory.ExportPreset(steps, preset.Name, preset.Description, s.Seed);
         if (s.Draft is { } draft) PipelineFactory.ApplyImageImport(steps, draft.InputPrefix, draft.MinZ, draft.MaxZ);
+        if (s.World is { } world)
+        {
+            var skipped = WorldImportPass.Apply(steps, world.InputPath, world.AliasesPath, world.HasSlope, world.HasRoads, world.HasPlaces);
+            worldSkipped?.AddRange(skipped);
+            foreach (var name in s.Enable)
+                if (skipped.Any(t => PipelineFactory.NormalizePassName(t.Pass) == PipelineFactory.NormalizePassName(name)))
+                    warnings.Add($"--enable \"{name}\" ignored: --from-world skips that pass");
+        }
         try
         {
             PipelineRunner.Validate(steps);

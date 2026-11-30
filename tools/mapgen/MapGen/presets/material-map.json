@@ -1,0 +1,33 @@
+{
+  "schema": "guo.mapgen.material-map/1",
+  "note": "Engine biome name -> uomap.world/1 base material. Names are the BiomeId enum names. Road tiles take road_kind instead of the biome entry when a road segment covers them.",
+  "default_material": "grass",
+  "biome": {
+    "Unassigned": "void",
+    "DeepWater": "water_bed",
+    "ShallowWater": "water_bed",
+    "Beach": "sand",
+    "Grassland": "grass",
+    "Forest": "forest_floor",
+    "DenseForest": "forest_floor",
+    "Jungle": "jungle_floor",
+    "Savanna": "grass",
+    "Desert": "sand",
+    "Tundra": "snow",
+    "Snow": "snow",
+    "Mountain": "rock",
+    "HighMountain": "rock",
+    "Swamp": "swamp",
+    "Wetland": "swamp",
+    "Lava": "lava",
+    "Cave": "cave_floor",
+    "Road": "paved",
+    "River": "water_bed",
+    "CaveWall": "rock"
+  },
+  "road_kind": {
+    "Dirt": "dirt",
+    "Cobble": "paved",
+    "Stone": "paved"
+  }
+}

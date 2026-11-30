@@ -76,8 +76,8 @@ public partial class MapGenView : VBoxContainer
     private readonly List<string> _presetValues = new();
     private readonly List<string> _tableValues = new();
     private string _tableFile;
-    private string _draftFile;
-    private Button _pickDraft, _clearDraft;
+    private string _draftFile, _worldFile;
+    private Button _pickDraft, _pickWorld, _clearDraft;
     private string _selectedTable = "guo";
     private LineEdit _seed;
     private CheckBox _fast, _stepPreviews;
@@ -196,6 +196,10 @@ public partial class MapGenView : VBoxContainer
         _clearDraft = new Button { Text = "Clear", Visible = false, TooltipText = "Return to generated terrain and the selected map size" };
         _clearDraft.Pressed += () => SelectDraft(null);
         draftRow.AddChild(_clearDraft);
+        _pickWorld = new Button { Text = "Import world…", TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            TooltipText = "Choose world.json from a uomap.world/1 folder. Its rasters supply the map dimensions." };
+        _pickWorld.Pressed += PickWorld;
+        col.AddChild(_pickWorld);
 
         col.AddChild(Heading("Transition table"));
         _table = new OptionButton { FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
@@ -574,8 +578,29 @@ public partial class MapGenView : VBoxContainer
         dialog.PopupCenteredRatio(0.8f);
     }
 
+    private void PickWorld()
+    {
+        var dialog = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenFile,
+            Access = FileDialog.AccessEnum.Filesystem, Title = "Choose a world manifest" };
+        dialog.AddFilter("world.json", "Generic world manifest");
+        dialog.FileSelected += path =>
+        {
+            SelectDraft(null);
+            _worldFile = path;
+            _pickWorld.Text = $"World: {Path.GetFileName(Path.GetDirectoryName(path))}";
+            _size.Visible = false;
+            _clearDraft.Visible = true;
+            dialog.QueueFree();
+        };
+        dialog.Canceled += dialog.QueueFree;
+        AddChild(dialog);
+        dialog.PopupCenteredRatio(0.8f);
+    }
+
     private void SelectDraft(string path)
     {
+        _worldFile = null;
+        _pickWorld.Text = "Import world…";
         _draftFile = path;
         _pickDraft.Text = path == null ? "Use painted draft…" : Path.GetFileName(path);
         _clearDraft.Visible = path != null;
@@ -850,7 +875,12 @@ public partial class MapGenView : VBoxContainer
     {
         var args = new List<string> { "run", "--out", outDir, "--preset", CurrentPreset(), "--seed", _seed.Text.Trim() };
         string[] size = (_size.ItemCount > 0 ? _size.GetItemText(_size.Selected) : "1024 x 1024").Split(" x ");
-        args.AddRange(_draftFile == null ? new[] { "--width", size[0], "--height", size[1] } : new[] { "--painted-draft", _draftFile });
+        if (_worldFile != null)
+            args.AddRange(new[] { "--from-world", Path.GetDirectoryName(_worldFile) });
+        else if (_draftFile != null)
+            args.AddRange(new[] { "--painted-draft", _draftFile });
+        else
+            args.AddRange(new[] { "--width", size[0], "--height", size[1] });
         if (CurrentTable != "guo" && CurrentTable != FileChoice)
         {
             args.AddRange(new[] { "--brushes", CurrentTable });
@@ -917,7 +947,7 @@ public partial class MapGenView : VBoxContainer
         string outDir = MapGenCli.NewRunDir(preset, seed);
         List<string> args = BuildRunArgs(outDir);
         bool fast = args.Contains("--fast");
-        string setup = $"{_preset.GetItemText(_preset.Selected)} · seed {seed} · {(_draftFile == null ? _size.GetItemText(_size.Selected) : Path.GetFileName(_draftFile))}";
+        string setup = $"{_preset.GetItemText(_preset.Selected)} · seed {seed} · {(_worldFile != null ? _pickWorld.Text : _draftFile != null ? Path.GetFileName(_draftFile) : _size.GetItemText(_size.Selected))}";
         if (_lastRun != null)
             _previous = new CompletedRun(_lastRun, _lastWorld, _resultText, _resultHash, _mapW, _mapH, _facet,
                 _originX, _originY, _resultStats, _radarColours, _warningCount, _log.GetParsedText(), _steps.ToArray(), _draftWarningCell);
@@ -1386,7 +1416,7 @@ public partial class MapGenView : VBoxContainer
         _progress.Visible = busy;
         _progress.Indeterminate = busy;
         _preset.Disabled = busy;
-        _pickDraft.Disabled = _clearDraft.Disabled = busy;
+        _pickDraft.Disabled = _pickWorld.Disabled = _clearDraft.Disabled = busy;
         _export.Disabled = busy || _lastRun == null || _lastWorld != null;
         _savePreset.Disabled = busy || _lastRun == null;
         _openWorld.Disabled = busy || _lastWorld == null || OpenInWorld == null;
