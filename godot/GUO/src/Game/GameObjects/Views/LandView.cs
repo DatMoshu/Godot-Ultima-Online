@@ -124,7 +124,7 @@ namespace GUO.Game.GameObjects
             }
             hueVec.Z = 1f;
             // PORT DEVIATION (GUO): Wet land under a water style (ADR-0037).
-            hueVec.Y += GUO.Renderer.Water.WaterRender.Flag(TileData.IsWet);
+            hueVec.Y += GUO.Renderer.Water.WaterRender.FlagLand(TileData.IsWet, Graphic);
 
             return hueVec;
         }
