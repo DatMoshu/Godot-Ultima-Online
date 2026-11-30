@@ -103,7 +103,20 @@ public partial class ArtPanel : GridPanel
     }
 
     protected override Godot.Collections.Dictionary DragPayload(int id) =>
-        Land ? null : new Godot.Collections.Dictionary { ["guo_static"] = id };
+        Land ? new Godot.Collections.Dictionary { ["guo_land"] = id } : new Godot.Collections.Dictionary { ["guo_static"] = id };
+
+    public override void LockKinds(AssetPickKind[] kinds)
+    {
+        EnsureUi();
+        bool both = Array.IndexOf(kinds, AssetPickKind.Static) >= 0 && Array.IndexOf(kinds, AssetPickKind.Land) >= 0;
+        if (_kind != null) _kind.Visible = both;
+        if (_source != null) _source.Visible = false;
+    }
+
+    public override AssetPickKind? ShownKind => Land ? AssetPickKind.Land : AssetPickKind.Static;
+
+    internal bool KindSwitchShown => _kind?.Visible == true;
+    internal bool SourceSwitchShown => _source?.Visible == true;
 
     protected override string Caption(int id) => ShowNames ? $"{Data.NameOf(Index(id))}\n{id:X4}" : $"{id:X4}";
 

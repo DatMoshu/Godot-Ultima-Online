@@ -68,6 +68,17 @@ public partial class SoundPanel : GridPanel
 
     private bool Music => _kind != null && _kind.Selected == 1;
 
+    protected override Godot.Collections.Dictionary DragPayload(int id) =>
+        new() { [Music ? "guo_music" : "guo_sound"] = id };
+
+    public override void LockKinds(AssetPickKind[] kinds)
+    {
+        EnsureUi();
+        if (_kind != null) _kind.Visible = Array.IndexOf(kinds, AssetPickKind.Sound) >= 0 && Array.IndexOf(kinds, AssetPickKind.Music) >= 0;
+    }
+
+    public override AssetPickKind? ShownKind => Music ? AssetPickKind.Music : AssetPickKind.Sound;
+
     protected override string Placeholder => "id (0x0055) or name";
 
     protected override void BuildToolbar(HBoxContainer bar)

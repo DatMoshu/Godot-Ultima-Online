@@ -301,7 +301,8 @@ public partial class WorldView : VBoxContainer
             SizeFlagsHorizontal = SizeFlags.Fill,
             CustomMinimumSize = new Vector2(190 * EditorInterface.Singleton.GetEditorScale(), 0),
             Placeholder = "name or id",
-            TooltipText = "What Stamp places: type a name (torch) or an id (0x0A0F), pick in UO Assets, or drag a static here",
+            TooltipText = "What Stamp and the brush place: type a name (torch) or an id (0x0A0F), pick in UO Assets, or drag a static or a land tile here",
+            AcceptKinds = new[] { AssetPickKind.Static, AssetPickKind.Land },
         };
         _brush.Committed += id =>
         {

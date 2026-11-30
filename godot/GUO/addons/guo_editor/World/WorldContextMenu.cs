@@ -214,6 +214,7 @@ public partial class WorldView
         _checks["Avoid water"].ButtonPressed = true;
         _allowed.Text = _edges.Text = "";
         _recipe.AllowedLand = _recipe.Edges = "";
+        RebuildAllowed();
         BrushHue = 0;
         _status.Text = "Brush settings reset.";
     }
