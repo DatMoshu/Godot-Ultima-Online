@@ -510,6 +510,7 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 	// night brightness still comes from the ordinary world light target.
 	float native_luma = luma * (1.0 - depth * 0.05);
 	vec3 look = vec3(40.0, 30.0, 0.0);
+	float open_water = 1.0;
 	if (water_has_look) {
 		// Real depth: light is absorbed with the water above the bed, so a shelf is a bright
 		// green-blue and the deep is dark and blue. The tile's own texel still carries the pattern.
@@ -517,42 +518,46 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		// A water pixel over a dry cell that is no beach is water at another height drawn across a
 		// cliff's cells (a lake at z 25): the map there says land. It is not a bright shelf.
 		if (water_stray(cell)) { look.x = max(look.x, 16.0); }
-		depth = 1.0 - exp(-look.x / 13.0);
+		// Sheltered rivers and canals (both banks within a few cells) stay calmer than open bays.
+		open_water = smoothstep(1.2, 5.5, look.y);
+		depth = 1.0 - exp(-look.x / (water_bed_clear < 0.999 ? 13.0 : 19.0));
 		// Where the bed shows through, the water in front of it is a bright, clear turquoise shelf
 		// that deepens smoothly with distance from land so blending over sand stays aqua, not grey.
 		if (water_bed_clear < 0.999) {
 			float shelf_wobble = (water_gnoise(world * 0.016 + vec2(3.1, 7.4)) - 0.5) * 1.8;
 			depth = min(depth, 0.04 + 0.96 * smoothstep(2.0, 10.5, look.y + shelf_wobble));
 		}
-		vec3 shelf = vec3(0.17, 0.52, 0.50) * (0.55 + 1.3 * luma);
-		float look_mix = 0.62;
-		float shallow_lift = 1.22;
+		vec3 shelf = vec3(0.14, 0.56, 0.58) * (0.58 + 1.28 * luma);
+		float look_mix = 0.68;
+		float shallow_lift = 1.36;
 		if (water_bed_clear < 0.999) {
 			shelf = vec3(0.10, 0.72, 0.78) * (0.65 + 1.25 * luma);
 			look_mix = 0.84;
 			shallow_lift = 1.52;
 		}
 		vec3 abyss = water_tint.rgb * vec3(0.55, 0.72, 1.0) * (0.45 + 1.0 * luma);
-		c = mix(base, mix(shelf, abyss, depth), clamp(look_mix * water_look_tune.x, 0.0, 0.95));
-		native_luma = luma * mix(1.0, mix(shallow_lift, 0.80, depth), min(water_look_tune.x, 1.6));
+		float depth_tune = clamp(water_look_tune.x, 0.0, 1.6);
+		c = mix(base, mix(shelf, abyss, depth), clamp(look_mix * depth_tune, 0.0, 0.92));
+		native_luma = luma * mix(1.0, mix(shallow_lift, 0.80, depth), min(depth_tune, 1.4));
 	}
 	c *= native_luma / max(dot(c, vec3(0.299, 0.587, 0.114)), 0.001);
 	// Slow macro-scale open-water variation (calm glassy lanes vs breezier rippled patches)
 	// breaks up zoomed-out wallpaper uniformity across large stretches of sea.
 	float macro = water_gnoise(world * 0.0045 + vec2(t * 0.016, -t * 0.011));
 	c *= mix(0.96, 1.04, macro);
-	// Broad swell normals should not paint dark bands over native water.
-	// Keep their modulation subtle; crests, ripples and local glints remain.
-	float wave_env = 0.72 + 0.56 * macro;
-	c *= clamp(1.0 + (light - 0.75) * water_params.z * 0.65 * wave_env, 0.93, 1.045);
+	// Broad swell normals should not paint dark bands over native water, and narrow canals
+	// stay calmer than open bays. Value-clamped so max sliders never create harsh static.
+	float wave_env = (0.72 + 0.56 * macro) * mix(0.40, 1.0, open_water);
+	float safe_wave = min(water_params.z, 0.55);
+	c *= clamp(1.0 + (light - 0.75) * safe_wave * 0.65 * wave_env, 0.93, 1.05);
 	// A local disturbance (a swimmer's ring, a wake) reads at the default ripple strength: small
 	// heights pass through unchanged, so still water is untouched; larger ones are lifted, capped.
 	float disturb = ripple * rs;
 	disturb = clamp(disturb * (1.0 + 1.5 * smoothstep(0.015, 0.1, abs(disturb))), -0.16, 0.16);
 	c += disturb * vec3(0.50, 0.58, 0.64);
 	// Clustered, in-place sun glints: domain-warped interference of two rotated non-harmonic
-	// fields gated by a broad slow patch mask so glints sparkle in natural sun-kissed patches
-	// instead of spotlighting a uniform scrolling grid when zoomed out.
+	// fields gated by a broad slow patch mask, dampened in sheltered canals and value-clamped
+	// so glints stay subordinate to foreground characters and docks even at max slider.
 	vec2 g_base = world * 0.052;
 	vec2 g_warp = vec2(
 			water_gnoise(world * 0.014 + vec2(t * 0.05, -t * 0.03)),
@@ -564,11 +569,12 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 	float g_interf = gn1 * gn2;
 	float g_patch = water_gnoise(world * 0.0055 + vec2(t * 0.02, -t * 0.012)) * 0.65
 			+ water_gnoise(water_rot(world, 0.80, 0.60) * 0.012 + vec2(-t * 0.015, t * 0.02)) * 0.35;
-	g_patch = smoothstep(0.36, 0.78, g_patch);
+	g_patch = smoothstep(0.38, 0.80, g_patch);
 	float g_crest = pow(clamp(light, 0.0, 1.0), 16.0);
-	float g_spark = smoothstep(0.42, 0.58, g_interf) * g_patch * (0.35 + 0.65 * g_crest);
-	float spec_gain = water_params2.x * (water_harbor ? 0.55 : 0.85);
-	float spec = g_spark * spec_gain * (0.45 + 0.55 * min(abs(water_wind), 1.0));
+	float g_spark = smoothstep(0.44, 0.60, g_interf) * g_patch * (0.35 + 0.65 * g_crest);
+	float safe_glint = min(water_params2.x, 1.2);
+	float spec_gain = safe_glint * (water_harbor ? 0.45 : 0.65) * mix(0.30, 1.0, open_water);
+	float spec = min(g_spark * spec_gain * (0.45 + 0.55 * min(abs(water_wind), 1.0)), 0.42);
 	if (water_environment) {
 		// Sky colour follows shard daylight, not wall-clock time. Final world
 		// lighting supplies brightness, so only a restrained colour shift here.
@@ -654,7 +660,16 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 	}
 	vec3 foam_color = vec3(0.90, 0.94, 0.98);
 	if (water_environment) { foam_color *= mix(vec3(0.45, 0.57, 0.8), vec3(1.0), water_daylight); }
-	c = mix(c, foam_color, foam);
+	c = mix(c, foam_color, min(foam, 0.86));
+	// Contact AO and subtle lapping ring around submerged dock pilings (0x0738) so piers sit in the water.
+	if (water_mask_post(water_mask_at(cell))) {
+		float d = length(f);
+		float shadow = 1.0 - smoothstep(0.16, 0.46, d);
+		float pulse = sin(t * 1.6 + dot(cell, vec2(0.39, 0.17)));
+		float ring = 1.0 - smoothstep(0.012, 0.048, abs(d - (0.36 + 0.032 * pulse)));
+		c *= 1.0 - 0.30 * shadow;
+		c += vec3(0.10, 0.14, 0.15) * ring * smoothstep(0.38, 0.76, water_gnoise(world * 0.14 + t * 0.10)) * (0.35 + 0.65 * water_daylight);
+	}
 	return clamp(c, 0.0, 1.0);
 }
 
