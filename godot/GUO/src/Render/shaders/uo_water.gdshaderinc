@@ -179,6 +179,19 @@ vec2 water_cell(vec2 world, out vec2 frac_xy) {
 		vec4 m = water_mask_at(cell);
 		if (!water_mask_unknown(m) && m.r > 0.5) {
 			z = floor(m.g * 255.0 + 0.5) - 128.0;
+		} else if (i == 0 && !water_mask_unknown(m)) {
+			// The guess landed on land. Water above the guessed height is drawn up the screen, so the
+			// cell it belongs to lies down the screen, along (+1, +1): two z a twenty-second of a cell.
+			// Take the first wet cell on that line whose own height puts this pixel on it.
+			for (int k = 1; k <= 4; k++) {
+				vec4 up = water_mask_at(cell + float(k));
+				if (water_mask_unknown(up) || up.r < 0.5) { continue; }
+				float uz = floor(up.g * 255.0 + 0.5) - 128.0;
+				if (abs((uz + 5.0) / 11.0 - float(k)) <= 0.75) {
+					z = uz;
+					break;
+				}
+			}
 		}
 	}
 	frac_xy = xy - cell;
@@ -414,10 +427,11 @@ uniform float water_storm = 0.0;
 // The Water panel's tuning of this look: x depth colour, y shore wave sets, z caustics (1 as authored, 0 off).
 uniform vec3 water_look_tune = vec3(1.0);
 
-// x: depth in z units, y: shore distance in cells.
-vec2 water_look_at(vec2 xy) {
-	vec2 v = texture(water_look, xy / float(textureSize(water_look, 0).x)).rg;
-	return vec2(v.r * 63.75, v.g * 31.875);
+// x: depth in z units, y: shore distance in cells, z: how near a waterfall is (0 none .. 1 under it).
+vec3 water_look_at(vec2 xy) {
+	// A cell's centre is at its whole coordinates (water_cell), and its texel's centre half a texel in.
+	vec3 v = texture(water_look, (xy + 0.5) / float(textureSize(water_look, 0).x)).rgb;
+	return vec3(v.r * 63.75, v.g * 31.875, v.b);
 }
 
 float water_look_caustic(vec2 p, vec2 dir, float t) {
@@ -440,11 +454,14 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 	// Keep native daytime blue and brightness. Depth may gently darken it;
 	// night brightness still comes from the ordinary world light target.
 	float native_luma = luma * (1.0 - depth * 0.05);
-	vec2 look = vec2(40.0, 30.0);
+	vec3 look = vec3(40.0, 30.0, 0.0);
 	if (water_has_look) {
 		// Real depth: light is absorbed with the water above the bed, so a shelf is a bright
 		// green-blue and the deep is dark and blue. The tile's own texel still carries the pattern.
 		look = water_look_at(cell + f);
+		// A water pixel over a dry cell that is no beach is water at another height drawn across a
+		// cliff's cells (a lake at z 25): the map there says land. It is not a bright shelf.
+		if (water_mask_at(cell).r < 0.5 && edge <= 0.001) { look.x = max(look.x, 16.0); }
 		depth = 1.0 - exp(-look.x / 13.0);
 		vec3 shelf = vec3(0.17, 0.52, 0.50) * (0.55 + 1.3 * luma);
 		vec3 abyss = water_tint.rgb * vec3(0.55, 0.72, 1.0) * (0.45 + 1.0 * luma);
@@ -510,14 +527,28 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		float sets = line * reach * broken * (0.45 + 0.45 * water_storm) * step(0.6, shore_d) * water_look_tune.y;
 		// The wash: a foam edge that runs up the shore and falls back, leaving lace that lingers.
 		float breath = 0.5 + 0.5 * sin(t * 0.9 + wander * 5.0);
-		float wash_edge = 0.75 + 0.75 * breath;
-		float wash = 1.0 - smoothstep(wash_edge - 0.25, wash_edge, shore_d);
+		float wash_edge = 0.8 + 0.9 * breath;
+		float wash = 1.0 - smoothstep(wash_edge - 0.45, wash_edge, shore_d);
+		// The leading edge of the wash is a bright, broken line.
+		wash = max(wash, (1.0 - smoothstep(0.0, 0.14, abs(shore_d - wash_edge))) * (0.5 + 0.5 * broken));
 		float lace2 = smoothstep(0.30, 0.62, water_noise(world * 0.2 + vec2(t * 0.25, t * 0.1)));
 		float linger = (1.0 - smoothstep(0.9, 1.6, shore_d)) * 0.4 * lace2;
+		// A water pixel that lands on a dry cell is shore art lapping a beach, or water at another height
+		// drawn over a cliff's cells. Only the beach (where the old shore edge exists) takes wash.
+		float beach = water_mask_at(cell).r < 0.5 ? step(0.001, edge) : 1.0;
+		wash *= beach;
+		linger *= beach;
 		// Whitecaps on open water, in a storm only.
-		float cap = smoothstep(0.86 - 0.2 * water_storm, 0.97,
-				water_noise(world * vec2(0.035, 0.09) + vec2(t * 0.3, -t * 0.12))) * water_storm * smoothstep(3.0, 8.0, shore_d);
+		// The field is warped by a slower one and crossed with a second, so the caps do not line up in rows.
+		vec2 warp = vec2(water_noise(world * 0.013 + vec2(t * 0.02, 0.0)), water_noise(world * 0.017 + vec2(5.0, t * 0.02))) * 6.0;
+		float cap_a = water_noise(world * vec2(0.031, 0.083) + warp + vec2(t * 0.3, -t * 0.12));
+		float cap_b = water_noise(world * vec2(0.071, 0.052) - warp * 0.7 + vec2(-t * 0.11, t * 0.17));
+		float cap = smoothstep(0.76 - 0.12 * water_storm, 0.92, cap_a * (0.55 + 0.75 * cap_b))
+				* water_storm * smoothstep(3.0, 8.0, shore_d);
+		// Under a waterfall the water is white and boiling, thinning to lace as it spreads.
+		float churn = look.z * smoothstep(0.25, 0.75, water_noise(world * 0.16 + vec2(t * 0.9, -t * 1.3)) + look.z * 0.6);
 		foam = min(max(max(wash * (0.55 + 0.45 * lace2), linger), max(sets, cap * 0.7)) * water_params.w, 0.92);
+		foam = max(foam, min(churn, 0.95));
 	}
 	vec3 foam_color = vec3(0.88, 0.93, 0.96);
 	if (water_environment) { foam_color *= mix(vec3(0.45, 0.57, 0.8), vec3(1.0), water_daylight); }
@@ -635,8 +666,8 @@ vec3 water_shade_core(vec3 base, vec2 target_px) {
 	}
 	// 3 shows the look map: red depth, green shore distance, blue whether it is bound.
 	if (water_debug == 3) {
-		vec2 lk = water_look_at(cell + f);
-		return vec3(lk.x / 63.75, lk.y / 31.875, water_has_look ? 1.0 : 0.0);
+		vec3 lk = water_look_at(cell + f);
+		return vec3(lk.x / 63.75, lk.y / 31.875, lk.z);
 	}
 
 	if (water_model == WATER_CLASSICPLUS) {

@@ -665,23 +665,76 @@ internal static class WaterRender
     /// (a data contract, docs/data_formats.md section 44; tools/seabed names its floor tiles so).
     /// </summary>
     public static float Flag(bool wet, ushort graphic) =>
-        !wet || !_styled ? 0f : IsSeabedFloor(graphic) ? ModeBit + FloorBit : ModeBit;
+        !wet || !_styled || !IsWaterStatic(graphic) ? 0f : IsSeabedFloor(graphic) ? ModeBit + FloorBit : ModeBit;
+
+    /// <summary>Flag for a land tile: Wet, and water by its class (acid and lava land are Wet and are not water).</summary>
+    public static float FlagLand(bool wet, ushort graphic) => wet && _styled && IsWaterLand(graphic) ? ModeBit : 0f;
 
     private static object _floorSource;
     private static bool[] _floor = Array.Empty<bool>();
+    // WATER CLASSES, from the tile's own name (data_formats section 44). Wet marks every liquid and a few
+    // things that only hold water; a style shades water alone. Blood, acid, stains and swamp keep their art,
+    // and so do troughs, sinks, tubs, sunken logs and stumps. A waterfall is not Wet; it churns the water under it.
+    private static bool[] _waterStatic = Array.Empty<bool>();
+    private static bool[] _fallsStatic = Array.Empty<bool>();
+    private static bool[] _waterLand = Array.Empty<bool>();
+    private static readonly string[] NotWater =
+        { "blood", "acid", "stain", "swamp", "lava", "trough", "sink", "tub", "log", "stump", "barrel", "bucket", "basin" };
+
+    private static bool NamedWater(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return true;
+        foreach (string word in NotWater)
+            if (name.Contains(word, StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
+
+    private static void LoadClasses()
+    {
+        var tiles = Client.Game?.UO?.FileManager?.TileData;
+        if (ReferenceEquals(tiles, _floorSource)) return;
+        _floorSource = tiles;
+        var data = tiles?.StaticData;
+        int n = data?.Length ?? 0;
+        _floor = new bool[n];
+        _waterStatic = new bool[n];
+        _fallsStatic = new bool[n];
+        for (int i = 0; i < n; i++)
+        {
+            string name = data[i].Name;
+            _floor[i] = data[i].IsWet && name is { Length: >= 6 } && name.StartsWith("seabed", StringComparison.OrdinalIgnoreCase);
+            _waterStatic[i] = data[i].IsWet && NamedWater(name);
+            _fallsStatic[i] = name != null && name.Contains("waterfall", StringComparison.OrdinalIgnoreCase);
+        }
+        var land = tiles?.LandData;
+        _waterLand = new bool[land?.Length ?? 0];
+        for (int i = 0; i < _waterLand.Length; i++)
+            _waterLand[i] = land[i].IsWet && NamedWater(land[i].Name);
+    }
 
     internal static bool IsSeabedFloor(ushort graphic)
     {
-        var tiles = Client.Game?.UO?.FileManager?.TileData;
-        if (!ReferenceEquals(tiles, _floorSource))
-        {
-            _floorSource = tiles;
-            var data = tiles?.StaticData;
-            _floor = new bool[data?.Length ?? 0];
-            for (int i = 0; i < _floor.Length; i++)
-                _floor[i] = data[i].IsWet && data[i].Name is { Length: >= 6 } name && name.StartsWith("seabed", StringComparison.OrdinalIgnoreCase);
-        }
+        LoadClasses();
         return graphic < _floor.Length && _floor[graphic];
+    }
+
+    /// <summary>A Wet static that is water: sea, river, pond, wave. Until tiledata is loaded, any graphic is.</summary>
+    internal static bool IsWaterStatic(ushort graphic)
+    {
+        LoadClasses();
+        return _waterStatic.Length == 0 || graphic < _waterStatic.Length && _waterStatic[graphic];
+    }
+
+    internal static bool IsWaterLand(ushort graphic)
+    {
+        LoadClasses();
+        return _waterLand.Length == 0 || graphic < _waterLand.Length && _waterLand[graphic];
+    }
+
+    internal static bool IsWaterfall(ushort graphic)
+    {
+        LoadClasses();
+        return graphic < _fallsStatic.Length && _fallsStatic[graphic];
     }
 
     internal static Vector2 SurfacePoint(int x, int y, float bx, float by)
@@ -901,7 +954,8 @@ internal sealed class WaterMask
     private readonly byte[] _pixels = new byte[Size * Size * 4];
     // THE LOOK MAP (uo_water.gdshaderinc, water_look): per cell, R the water's depth over its bed
     // and G the rounded shore distance. Data, not art, so the shader may filter it.
-    private readonly byte[] _look = new byte[Size * Size * 2];
+    private readonly byte[] _look = new byte[Size * Size * 3];
+    private readonly byte[] _falls = new byte[Size * Size];       // ring order: 1 where a waterfall static stands
     private readonly short[] _bed = new short[Size * Size];       // ring order: the bed's z under a wet cell, NoBed when it has none
     private readonly ushort[] _chamfer = new ushort[Size * Size]; // window order: shore distance in thirds of a cell
     private readonly float[] _depth = new float[Size * Size];     // window order
@@ -1127,13 +1181,21 @@ internal sealed class WaterMask
                     int postBase = int.MinValue;
                     bool drawnDry = false;
                     int landZ = int.MinValue;
+                    bool falls = false;
                     for (GameObject o = chunk.GetHeadObject(cx, cy); o != null; o = o.TNext)
                     {
                         // A bed is dry land under the surface. Water stacked on water (Trinsic bay) has none.
                         if (o is Land ground && !ground.TileData.IsWet) landZ = ground.Z;
+                        if (o is Static st)
+                        {
+                            // A waterfall churns the water under it and is not itself a shore.
+                            if (WaterRender.IsWaterfall(st.Graphic)) { falls = true; continue; }
+                            // Blood, a stain, a trough: Wet, not water, and not a shore either.
+                            if (st.ItemData.IsWet && !WaterRender.IsWaterStatic(st.Graphic)) continue;
+                        }
                         bool w = o switch
                         {
-                            Land land => land.TileData.IsWet,
+                            Land land => land.TileData.IsWet && WaterRender.IsWaterLand(land.Graphic),
                             Static s => s.ItemData.IsWet,
                             _ => false
                         };
@@ -1158,6 +1220,7 @@ internal sealed class WaterMask
                         }
                     }
 
+                    _falls[at >> 2] = falls ? (byte)1 : (byte)0;
                     if (!wet && !drawnDry)
                     {
                         WriteSea(at);
@@ -1327,6 +1390,7 @@ internal sealed class WaterMask
         for (int i = 0; i < _pixels.Length; i += 4)
             WriteUnknown(i);
         Array.Fill(_bed, NoBed);
+        Array.Clear(_falls);
         if (mapW <= 0 || mapH <= 0) return;
         for (int row = 0; row < Size; row++)
         {
@@ -1435,7 +1499,7 @@ internal sealed class WaterMask
                     depth = Math.Clamp(3f + cells * 4f, 3f, 62f);
                 }
                 _depth[i] = depth;
-                _look[ring * 2 + 1] = (byte)Math.Min(255, v * 8 / 3);
+                _look[ring * 3 + 1] = (byte)Math.Min(255, v * 8 / 3);
             }
         }
         // Box blur, radius 3, rows then columns; the window edge repeats its last cell.
@@ -1459,18 +1523,46 @@ internal sealed class WaterMask
             for (int y = 0; y < Size; y++)
             {
                 int ring = ((OriginY + y) & M) * Size + ((OriginX + x) & M);
-                _look[ring * 2] = d[y * Size + x] == 0 ? (byte)0 : (byte)Math.Clamp(sum * Norm * 4f, 1f, 255f);
+                _look[ring * 3] = d[y * Size + x] == 0 ? (byte)0 : (byte)Math.Clamp(sum * Norm * 4f, 1f, 255f);
+                sum += _blur[Math.Min(y + R + 1, M) * Size + x] - _blur[Math.Max(y - R, 0) * Size + x];
+            }
+        }
+        // B: how near a waterfall is, the same blur over the cells that hold one, lifted so one fall reaches full.
+        for (int y = 0; y < Size; y++)
+        {
+            int ry = ((OriginY + y) & M) * Size;
+            for (int x = 0; x < Size; x++) _depth[y * Size + x] = _falls[ry + ((OriginX + x) & M)];
+        }
+        for (int y = 0; y < Size; y++)
+        {
+            int row = y * Size;
+            float sum = 0f;
+            for (int k = -R; k <= R; k++) sum += _depth[row + Math.Clamp(k, 0, M)];
+            for (int x = 0; x < Size; x++)
+            {
+                _blur[row + x] = sum;
+                sum += _depth[row + Math.Min(x + R + 1, M)] - _depth[row + Math.Max(x - R, 0)];
+            }
+        }
+        for (int x = 0; x < Size; x++)
+        {
+            float sum = 0f;
+            for (int k = -R; k <= R; k++) sum += _blur[Math.Clamp(k, 0, M) * Size + x];
+            for (int y = 0; y < Size; y++)
+            {
+                int ring = ((OriginY + y) & M) * Size + ((OriginX + x) & M);
+                _look[ring * 3 + 2] = (byte)Math.Clamp(sum * Norm * 255f * 8f, 0f, 255f);
                 sum += _blur[Math.Min(y + R + 1, M) * Size + x] - _blur[Math.Max(y - R, 0) * Size + x];
             }
         }
         if (_lookImage == null)
         {
-            _lookImage = Image.CreateFromData(Size, Size, false, Image.Format.Rg8, _look);
+            _lookImage = Image.CreateFromData(Size, Size, false, Image.Format.Rgb8, _look);
             _lookTexture = ImageTexture.CreateFromImage(_lookImage);
         }
         else
         {
-            _lookImage.SetData(Size, Size, false, Image.Format.Rg8, _look);
+            _lookImage.SetData(Size, Size, false, Image.Format.Rgb8, _look);
             _lookTexture.Update(_lookImage);
         }
     }

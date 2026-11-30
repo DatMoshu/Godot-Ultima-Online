@@ -507,9 +507,9 @@ namespace GUO.Game.Map
                     : ShaderHueTranslator.SHADER_NONE;
             }
             hueVec.Z = 1f;
-            if (_waterStyled && land.TileData.IsWet)
+            if (_waterStyled)
             {
-                hueVec.Y += GUO.Renderer.Water.WaterRender.ModeBit;
+                hueVec.Y += GUO.Renderer.Water.WaterRender.FlagLand(land.TileData.IsWet, land.Graphic);
             }
 
             float depth = land.CalculateDepthZ() + 0.5f;
@@ -775,7 +775,7 @@ namespace GUO.Game.Map
                 // plus the key parts (WorldDepthKey) and the tile slot.
                 if (_waterStyled && itemData.IsWet)
                 {
-                    hueVec.Y += GUO.Renderer.Water.WaterRender.ModeBit;
+                    hueVec.Y += GUO.Renderer.Water.WaterRender.Flag(true, graphic);
                 }
                 Instances.Write(idx, posX, posY, artInfo.UV.Width, artInfo.UV.Height, artInfo.UV, hueVec,
                     obj.X, obj.Y, obj.Z, 2 * rank + 1, WorldDepthKey.DepthAbs(obj.CalculateDepthZ()));
@@ -787,9 +787,7 @@ namespace GUO.Game.Map
                 // on the canvas (WaterRender.Flag: water, and seabed floor).
                 if (_waterStyled && itemData.IsWet)
                 {
-                    hueVec.Y += GUO.Renderer.Water.WaterRender.IsSeabedFloor(graphic)
-                        ? GUO.Renderer.Water.WaterRender.ModeBit + GUO.Renderer.Water.WaterRender.FloorBit
-                        : GUO.Renderer.Water.WaterRender.ModeBit;
+                    hueVec.Y += GUO.Renderer.Water.WaterRender.Flag(true, graphic);
                 }
                 Statics.WriteQuadAt(idx, artInfo.Texture, artInfo.UV, posX, posY, hueVec, depth);
                 Statics.ObjectZ[idx] = obj.Z; // PORT DEVIATION (GUO): ADR-0044

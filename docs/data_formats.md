@@ -3076,6 +3076,10 @@ It is data, not art, so the shader samples it linearly. `water_has_look` is fals
 
 Profile fields `WaterTuneDepth`, `WaterTuneShore` and `WaterTuneCaustics` (percent, default 100, 0 off) scale the look through `water_look_tune`; the Water panel (`-water`) edits them live and has a storm preview that is never saved.
 
+**Water classes (2026-11-30).** Wet marks every liquid. A style shades only water: a Wet tile whose tiledata name holds none of blood, acid, stain, swamp, lava, trough, sink, tub, log, stump, barrel, bucket, basin. The others keep their art, take no water bit, and are neither water nor shore in the shore map. A static named waterfall is not Wet; it marks its cell, and the look map's third channel (now RGB8) holds how near a waterfall is, blurred over three cells, which the Lighting sea draws as churning foam.
+
+`water_cell` maps a pixel to a cell by guessing z -5 and correcting from the cell it lands on. When the guess lands on land it now tries up to four cells along (+1, +1) for water whose own height puts the pixel there, so a lake at z 25 beside a cliff reads its own cells. The look map is sampled at `(xy + 0.5) / N`: a cell's centre is at its whole coordinates.
+
 A meshed Wet static keeps the water bit through the per-frame hue update (`ApplyMeshHue`); before, only land did, and coastal water statics drew as Classic art beside a styled sea.
 
 ## 45. Realtime lights (`Profile.RealtimeLights`, ADR-0039; drawing path retired)

@@ -757,7 +757,7 @@ namespace GUO.Game.Scenes
             // style (ADR-0037). Coastal water is statics over dry land: without this they drew as Classic art
             // beside a styled open sea.
             if (obj is Land wetLand)
-                hueY += GUO.Renderer.Water.WaterRender.Flag(wetLand.TileData.IsWet);
+                hueY += GUO.Renderer.Water.WaterRender.FlagLand(wetLand.TileData.IsWet, wetLand.Graphic);
             else if (obj is Static or Multi)
                 hueY += GUO.Renderer.Water.WaterRender.Flag(GUO.Game.Map.ChunkMesh.ItemDataOf(obj).IsWet, obj.Graphic);
 
