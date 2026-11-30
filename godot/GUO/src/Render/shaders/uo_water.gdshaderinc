@@ -426,6 +426,8 @@ uniform sampler2D water_look : filter_linear, repeat_enable;
 uniform float water_storm = 0.0;
 // The Water panel's tuning of this look: x depth colour, y shore wave sets, z caustics (1 as authored, 0 off).
 uniform vec3 water_look_tune = vec3(1.0);
+// The alpha of water over a real bed on a stage that asks to see it (stage.json "bed": "visible"); 1 off.
+uniform float water_bed_clear = 1.0;
 
 // x: depth in z units, y: shore distance in cells, z: how near a waterfall is (0 none .. 1 under it).
 vec3 water_look_at(vec2 xy) {
@@ -463,7 +465,13 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		// cliff's cells (a lake at z 25): the map there says land. It is not a bright shelf.
 		if (water_mask_at(cell).r < 0.5 && edge <= 0.001) { look.x = max(look.x, 16.0); }
 		depth = 1.0 - exp(-look.x / 13.0);
+		// Where the bed shows through, the water in front of it is the bright shelf colour, deepening
+		// with the distance from land: blended over sand it must stay green-blue, not go grey.
+		if (water_bed_clear < 0.999) {
+			depth = min(depth, 0.05 + 0.95 * smoothstep(2.5, 10.0, look.y));
+		}
 		vec3 shelf = vec3(0.17, 0.52, 0.50) * (0.55 + 1.3 * luma);
+		if (water_bed_clear < 0.999) { shelf *= vec3(0.70, 1.28, 1.34); }
 		vec3 abyss = water_tint.rgb * vec3(0.55, 0.72, 1.0) * (0.45 + 1.0 * luma);
 		c = mix(base, mix(shelf, abyss, depth), clamp(0.62 * water_look_tune.x, 0.0, 0.95));
 		native_luma = luma * mix(1.0, mix(1.22, 0.80, depth), min(water_look_tune.x, 1.6));
@@ -880,15 +888,15 @@ vec3 water_floor_shade(vec3 base, vec2 target_px) {
 // SEEING THE BED. On a map that declares a sea floor (stage water "shader"), water over a real bed is
 // see-through, and the fade below closes it with the distance from land. A stage that staged its own
 // translucent water art arrives here already below 1 and is left as it is. x: the alpha over a bed, 1 off.
-uniform float water_bed_clear = 1.0;
-
 float water_bed_alpha(float alpha, vec2 target_px) {
 	if (water_bed_clear >= 0.999 || !water_has_look || alpha < 0.999) { return alpha; }
 	vec2 world = target_px * water_target_to_world.xy + water_target_to_world.zw;
 	vec2 f;
 	vec2 cell = water_cell(world, f);
 	if (water_mask_unknown(water_mask_at(cell))) { return alpha; }
-	float over_bed = 1.0 - smoothstep(12.0, 22.0, water_look_at(cell + f).x);
+	vec3 lk = water_look_at(cell + f);
+	// Clear at the shore, closing over ten cells, and shut before the bed itself ends.
+	float over_bed = (1.0 - smoothstep(11.0, 16.0, lk.x)) * (1.0 - smoothstep(2.5, 10.0, lk.y));
 	return mix(alpha, water_bed_clear, over_bed);
 }
 
