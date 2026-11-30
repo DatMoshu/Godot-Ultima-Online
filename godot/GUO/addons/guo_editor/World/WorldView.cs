@@ -20,6 +20,10 @@ public partial class WorldView : VBoxContainer
 {
     private readonly EditorData _data;
     private readonly WorldHost _host = new();
+    private readonly WorldViewState _viewState = new();
+
+    /// <summary>The view's height state (range, cutaway, ghost roofs); session only.</summary>
+    internal WorldViewState ViewState => _viewState;
     private readonly WorldEditor _editor;
     private WorldGuides _guides;
     private WorldModes _modeNode;
@@ -422,8 +426,26 @@ public partial class WorldView : VBoxContainer
 
         BuildWorkspace(bar, tools);
         RestoreLayerTicks();
+        _viewState.Changed += ApplyViewState;
+        _viewState.Load();
+        ApplyViewState();
 
         VisibilityChanged += OnVisibilityChanged;
+    }
+
+    /// <summary>
+    /// Puts the view state into the host and the panel's controls. The
+    /// controls write through the state, so setting them here is quiet.
+    /// </summary>
+    private void ApplyViewState()
+    {
+        _host.MinVisibleZ = _viewState.ZMin;
+        _host.MaxVisibleZ = _viewState.ZMax;
+        _host.GhostRoofs = _viewState.GhostRoofs;
+        _host.CutawayAtCentre = _viewState.Cutaway;
+        if (_numbers.TryGetValue("Visible Z min", out SpinBox min)) min.SetValueNoSignal(_viewState.ZMin);
+        if (_numbers.TryGetValue("Visible Z max", out SpinBox max)) max.SetValueNoSignal(_viewState.ZMax);
+        if (_checks.TryGetValue("Ghost roofs", out CheckBox ghost)) ghost.SetPressedNoSignal(_viewState.GhostRoofs);
     }
 
     private void OnVisibilityChanged()
@@ -481,6 +503,11 @@ public partial class WorldView : VBoxContainer
         // roofs on: put the tick back.
         _host.ShowRoofs = GetToggle("Roofs") ?? true;
         _host.WaterStyle = GetToggle("Realtime water") == true ? "uo" : GUO.Renderer.Water.WaterRender.Classic;
+        ApplyViewState();
+        if (!_host.DepthPinAvailable)
+        {
+            _status.Text = "Stable view depth is unavailable in this build; the view cuts away at its centre";
+        }
 
         // The world project (ADR-0011): whole replaced blocks over the
         // install, from UO_WORLD_PROJECT.

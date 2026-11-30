@@ -188,6 +188,9 @@ public partial class EditorSmoke : Node
             return;
         }
 
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), ViewDepthFlag) >= 0 && _stage is not (4 or 5 or 10))
+        { StepViewDepth(); return; }
+
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--guo-editor-manual-two-block") >= 0)
         { StepManualTwoBlock(); return; }
 

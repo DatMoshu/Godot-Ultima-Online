@@ -238,3 +238,44 @@ None: GUO is a port. The requirements are docs/editor_plan.md §4.4 and
 ## Related
 
 - docs/editor_plan.md, ADR-0006, ADR-0010, ADR-0011
+
+## Amendment, 30 November 2026: Stable view depth
+
+**Problem.** The client hides everything above the player's head when the
+player walks indoors (`GameScene.UpdateMaxDrawZ`, recomputed whenever the
+player moves). In the editor the stand-in player is the view centre, so every
+pan, arrow key or minimap jump moved the ceiling: at Castle British, centre
+1318,1624 drew the roof and upper floor, centre 1320,1624 cut both away
+(`_maxZ` 127 to 94).
+
+**Decision.** The editor pins the scene's ceiling. Each frame, before the
+embedded draw, `WorldHost` writes the stand-in player's position into
+GameScene's `_oldPlayerX/Y/Z`, sets `_maxZ` and `_maxGroundZ` to 127 and
+`_noDrawRoofs` to the Roofs layer's opposite, so `UpdateMaxDrawZ` returns early
+and the values hold. The six fields are bound once by reflection when the
+scene is built; a missing field or a changed type leaves the pin unbound.
+
+The game's cutaway stays available as an explicit, default-off switch ("Cut
+away above the view centre", `WorldViewState.Cutaway`). The visible Z range,
+the cutaway and ghost roofs are editor session state (`WorldViewState`,
+mirrored into the editor meta `guo_world_view_state`): an assembly reload
+restores them, a new session starts at full range, and brush presets neither
+save nor load them (old presets that carry them are read without them).
+Picking returns nothing when the pointer is off the view.
+
+| Alternative | Strongest point | Why not now |
+|---|---|---|
+| A `PORT DEVIATION` hook in `GameScene` that the embedded host sets | No reflection; a rename fails to compile | Edits a ported file; needs its own maintainer-decided ADR first. The clean follow-up |
+| Stand the stand-in player at Z 127 and offset the camera | No reflection, no ported edit | Every overlay that reads the centre Z (guides, modes, brush plane) would need correcting |
+| **Reflection pin (chosen)** | Editor-only, small, the addon already reaches a private renderer field the same way (`WorldHost.Forget`) | Breaks if upstream renames a field; so it binds once, says so, and a smoke check guards it |
+
+**Degrade path.** If the pin does not bind, the editor logs one error, the
+status line says "Stable view depth is unavailable in this build; the view
+cuts away at its centre", and the view behaves as before (cutaway reported
+on).
+
+**Validation.** `python tools/editor_smoke/run.py --windowed --view-depth`:
+`world_depth_pin_bound`, `pan_keeps_ceiling` (centres 1318 to 1336 keep 127
+and roofs), `cutaway_follows_centre` (on: 1318 gives 127, 1320 less; off
+restores 127), `hover_changes_only_outline`, `pointer_off_view_picks_nothing`,
+`preset_ignores_view_state`; with `--reload`, `reload_restores_view_state`.

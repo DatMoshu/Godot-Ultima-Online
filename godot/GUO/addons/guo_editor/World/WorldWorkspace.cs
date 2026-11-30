@@ -247,12 +247,12 @@ public partial class WorldView
         variation.AddChild(_edges); _edges.TextChanged += t => _recipe.Edges = t;
 
         Number(values, "Z / ground offset", 0, -128, 127, v => _recipe.Height = v);
-        Number(values, "Visible Z min", -128, -128, 127, v => _host.MinVisibleZ = v);
-        Number(values, "Visible Z max", 127, -128, 127, v => _host.MaxVisibleZ = v);
+        Number(values, "Visible Z min", -128, -128, 127, v => _viewState.SetMin(v));
+        Number(values, "Visible Z max", 127, -128, 127, v => _viewState.SetMax(v));
         var toggles = new GridContainer { Columns = 2 }; options.AddChild(toggles);
         Check(toggles, "Square footprint", false, v => _recipe.Square = v).Text = "Square";
         Check(toggles, "Fixed placement plane", false, v => _recipe.FixedHeight = v).Text = "Fixed Z";
-        Check(toggles, "Ghost roofs", false, v => _host.GhostRoofs = v);
+        Check(toggles, "Ghost roofs", false, v => _viewState.GhostRoofs = v);
         _lockTerrain = Check(toggles, "Lock terrain", false, _ => { });
         var visibility = new HBoxContainer(); options.AddChild(visibility);
         _layers.Reparent(visibility); _guideMenu.Reparent(visibility);
@@ -902,6 +902,11 @@ public partial class WorldView
         foreach (string id in file.GetValue("favorites", "art", "").AsString().Split(',')) if (uint.TryParse(id, out uint n)) _favorites.Add(n);
         RebuildFavorites();
     }
+    // View state (ADR-0015, Stable view depth) and the terrain lock are
+    // session switches, not part of a brush: never saved, and ignored in
+    // presets written before they were split out.
+    private static readonly HashSet<string> NotInPresets = new() { "Visible Z min", "Visible Z max", "Ghost roofs", "Lock terrain" };
+
     private void SaveBrushPreset()
     {
         string name = _presetName.Text.Trim();
@@ -909,8 +914,8 @@ public partial class WorldView
         try
         {
             using var file = ReadPresetFile(); string section = "brush:" + name;
-            foreach (var n in _numbers) file.SetValue(section, n.Key, n.Value.Value);
-            foreach (var c in _checks) file.SetValue(section, c.Key, c.Value.ButtonPressed);
+            foreach (var n in _numbers) if (!NotInPresets.Contains(n.Key)) file.SetValue(section, n.Key, n.Value.Value);
+            foreach (var c in _checks) if (!NotInPresets.Contains(c.Key)) file.SetValue(section, c.Key, c.Value.ButtonPressed);
             file.SetValue(section, "operation", _operation.Selected); file.SetValue(section, "target", _targetPick.Selected);
             file.SetValue(section, "variants", _weights.Text); file.SetValue(section, "allowed", _allowed.Text); file.SetValue(section, "edges", _edges.Text);
             file.SetValue(section, "coast_pair", _recipe.Operation == WorldCoastPair.Operation ? _recipe.Coast?.PresetJson ?? "" : "");
@@ -921,6 +926,8 @@ public partial class WorldView
     }
     private string PresetName(int row) => _presets.GetItemMetadata(row).AsString();
     internal void SavePresetForSmoke(string name) { _presetName.Text = name; SaveBrushPreset(); }
+    internal void LoadPresetForSmoke(string name) => ReadPreset(name);
+    internal string PresetPathForSmoke => PresetPath;
     internal void SetVariantsForSmoke(string text) { _weights.Text = text; _recipe.Variants = text; RebuildVariants(); }
     internal void SetZHueForSmoke() { _stackIndex = -1; TransformStackSelection(); }
     internal IEnumerable<string> StackRowsForSmoke() => Enumerable.Range(0, _stack.ItemCount).Select(i => _stack.GetItemText(i));
@@ -944,8 +951,8 @@ public partial class WorldView
             { _status.Text = $"Cannot load saved coast pair: {ex.Message}"; return; }
         }
         _recipe.Coast = coast;
-        foreach (var n in _numbers) n.Value.Value = file.GetValue(section, n.Key, n.Value.Value).AsDouble();
-        foreach (var c in _checks) c.Value.ButtonPressed = file.GetValue(section, c.Key, c.Value.ButtonPressed).AsBool();
+        foreach (var n in _numbers) if (!NotInPresets.Contains(n.Key)) n.Value.Value = file.GetValue(section, n.Key, n.Value.Value).AsDouble();
+        foreach (var c in _checks) if (!NotInPresets.Contains(c.Key)) c.Value.ButtonPressed = file.GetValue(section, c.Key, c.Value.ButtonPressed).AsBool();
         _operation.Select(operationIndex);
         _recipe.Operation = _operation.GetItemText(_operation.Selected);
         _targetPick.Select(Math.Clamp(file.GetValue(section, "target", 0).AsInt32(), 0, 1)); _recipe.Land = _targetPick.Selected == 1;
