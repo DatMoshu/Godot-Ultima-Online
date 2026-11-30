@@ -73,9 +73,13 @@ public partial class EditorSmoke
         SoundDocumentCheck("active_project_save", _inspector.Sound.Save()); panel.OnAssetsChanged();
         SoundDocumentCheck("working_name_search", panel.Search("saved smoke sound") == id);
         _inspector.Sound.NameInput.Text = "smoke name draft"; _inspector.Sound.NameInput.EmitSignal(LineEdit.SignalName.TextChanged, "smoke name draft"); _inspector.Sound.CommitPending();
-        panel.ReopenButton.EmitSignal(Button.SignalName.Pressed); var dialog = panel.GetChildren().OfType<ConfirmationDialog>().Last(); dialog.EmitSignal(ConfirmationDialog.SignalName.Canceled);
+        panel.ReopenButton.EmitSignal(Button.SignalName.Pressed);
+        var dialog = panel.GetChildren().OfType<ConfirmationDialog>().Last();
+        DismissSoundDialog(dialog, ConfirmationDialog.SignalName.Canceled);
         SoundDocumentCheck("reopen_cancel_retains_draft", panel.WorkingDocument(id) == active && active.CurrentName == "smoke name draft");
-        panel.ReopenButton.EmitSignal(Button.SignalName.Pressed); dialog = panel.GetChildren().OfType<ConfirmationDialog>().Last(); dialog.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
+        panel.ReopenButton.EmitSignal(Button.SignalName.Pressed);
+        dialog = panel.GetChildren().OfType<ConfirmationDialog>().Last();
+        DismissSoundDialog(dialog, ConfirmationDialog.SignalName.Confirmed);
         SoundDocumentCheck("reopen_confirm_discards_unsaved_name", panel.WorkingDocument(id) != active && !panel.WorkingDocument(id).IsDirty
             && panel.WorkingDocument(id).CurrentName == "saved smoke sound");
         active = panel.WorkingDocument(id); active.Revert(); active.Save(); panel.Search(id.ToString());
