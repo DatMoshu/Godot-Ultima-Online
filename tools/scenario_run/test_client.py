@@ -9,6 +9,8 @@ import base64
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import json  # noqa: E402
@@ -244,14 +246,18 @@ def test_stall_watch_follows_file_growth(tmp_path):
     assert w.stalled()
 
 
-def test_recording_client_is_asked_to_quit_before_it_is_killed(tmp_path):
+@pytest.mark.parametrize("record,keep_home", [(True, False), (False, True), (False, False)])
+def test_client_quits_cleanly_when_it_has_output_to_finalize(tmp_path, record, keep_home):
     s = FakeSession()
-    s.record = True
+    s.record = record
+    s.home = tmp_path / "kept" if keep_home else None
     s.waited = []
     s.wait_exit = lambda t: s.waited.append(t) or True
     r, client, _, _, _ = make_client(tmp_path, [step("go", "launch")], session=s)
     r.run()
-    assert ("guo_quit", {}) in client.calls and s.waited == [30] and s.stopped
+    assert (("guo_quit", {}) in client.calls) == (record or keep_home)
+    assert s.waited == ([30] if record or keep_home else [])
+    assert s.stopped
 
 
 def test_editor_invoke_fails_fast_when_not_preapproved(tmp_path):

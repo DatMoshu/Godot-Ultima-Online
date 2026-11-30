@@ -103,8 +103,10 @@ class Runner:
 
     def _stop_program(self) -> None:
         if self.client is not None:
-            if self.scenario.surface == "client" and getattr(self.session, "record", False) and self._program_up():
-                try:                      # a MovieWriter file is only complete when the engine exits by itself
+            if (self.scenario.surface == "client" and self._program_up()
+                    and (getattr(self.session, "record", False) or getattr(self.session, "home", None) is not None)):
+                # Let Godot finalize recordings and release files in a kept profile before the next run reads it.
+                try:
                     self.client.call(GAME_TOOLS["quit"], {}, timeout=5)
                 except Exception:
                     pass
@@ -597,6 +599,7 @@ class Runner:
         self._need_game("renderdump")
         name = self._dump_name(do)
         target = self.run_dir / "render_dump" / name / "guo.json"
+        target.unlink(missing_ok=True)
         self._do_chat(sid, {"text": f"renderdump {name}"}, deadline)
         while True:
             dump = self._read_dump(target)
@@ -636,12 +639,32 @@ class Runner:
             if not path.is_file():
                 raise StepFailed(f"{label} is missing: looked for {self._shown(path)}", {"missing": self._shown(path)})
         tool = _render_diff_tool()
-        report = tool.compare(tool.load(ref_path), tool.load(guo_path))
-        (self.run_dir / "diff.md").write_text("\n".join(report) + "\n", encoding="utf-8")
+        cuo_dump, guo_dump = tool.load(ref_path), tool.load(guo_path)
+        report = tool.compare(cuo_dump, guo_dump)
+        problems = tool.strict_problems(cuo_dump, guo_dump)
+        covered = tool.coverage(cuo_dump, guo_dump)
+        # The diagnostic report is unchanged. Strict reasons are added after it
+        # so a different place cannot pass on map/field/drawn counts of zero.
+        lines = list(report)
+        if problems:
+            lines.extend(["## Strict: rejected", ""])
+            lines.extend(f"- {reason}" for reason in problems)
+            lines.append("")
+        lines.append(
+            f"## Coverage: {covered['compared']} objects compared "
+            f"({covered['shared']} shared, {covered['only_cuo']} only in ClassicUO, "
+            f"{covered['only_guo']} only in GUO)"
+        )
+        lines.append("")
+        (self.run_dir / "diff.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
         self.artifacts.append("diff.md")
         counts, first = _diff_findings(report)
-        self._diff = counts
-        detail = {"diff": "diff.md", **counts}
+        self._diff = {**counts, "coverage": covered["compared"]}
+        detail = {"diff": "diff.md", **counts, "coverage": covered["compared"]}
+        if problems:
+            detail["strict"] = problems
+            detail["first_mismatches"] = problems[:5]
+            raise StepFailed("strict comparison rejected: " + "; ".join(problems), detail)
         if sum(counts.values()):
             detail["first_mismatches"] = first
             raise StepFailed(f"{counts['map']} map, {counts['fields']} field, {counts['drawn']} drawn mismatches against {self._shown(ref_path)}", detail)

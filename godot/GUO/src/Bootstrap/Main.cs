@@ -596,6 +596,13 @@ public partial class Main : Node
                 "-autologin", "true",
                 "-skiploginscreen",
             });
+            // LoginScene reads this override before falling back to the first
+            // occupied slot when a fresh profile has no last character.
+            if (!string.IsNullOrWhiteSpace(_options.Character))
+            {
+                args.AddRange(new[] { "-lastcharactername", _options.Character });
+            }
+
             GD.Print($"[GUO] autologin      : {_options.Account}");
         }
         else if (_options.AutoLogin)

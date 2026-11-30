@@ -92,6 +92,16 @@
       }
     },
     {
+      "id": "hide_gumps",
+      "do": {
+        "kind": "ui.key",
+        "key": "H",
+        "ctrl": true,
+        "shift": true
+      },
+      "say": "Hide gumps for the review captures. The world stays."
+    },
+    {
       "id": "go_docks",
       "do": {
         "kind": "chat",

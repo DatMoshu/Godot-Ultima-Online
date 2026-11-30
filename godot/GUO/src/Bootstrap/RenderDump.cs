@@ -167,15 +167,26 @@ internal static class RenderDump
         json.WriteString("client", ClientName);
         json.WriteString("label", label);
         json.WriteString("time", DateTime.Now.ToString("o"));
+        json.WriteNumber("capture_schema", 1);
 
         var player = world.Player;
         json.WriteStartObject("player");
+        json.WriteNumber("serial", player.Serial);
+        json.WriteString("name", player.Name);
         json.WriteNumber("x", player.X);
         json.WriteNumber("y", player.Y);
         json.WriteNumber("z", player.Z);
         json.WriteEndObject();
 
         json.WriteNumber("map", world.MapIndex);
+        var bounds = scene.Camera.Bounds;
+        json.WriteStartObject("viewport");
+        json.WriteNumber("x", bounds.X);
+        json.WriteNumber("y", bounds.Y);
+        json.WriteNumber("w", bounds.Width);
+        json.WriteNumber("h", bounds.Height);
+        json.WriteEndObject();
+        json.WriteNumber("zoom", scene.Camera.Zoom);
         json.WriteNumber("max_ground_z", Convert.ToInt32(Field(scene, "_maxGroundZ")));
 
         json.WriteStartObject("lists");
