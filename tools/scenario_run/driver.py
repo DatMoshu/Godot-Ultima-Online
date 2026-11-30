@@ -103,8 +103,10 @@ class Runner:
 
     def _stop_program(self) -> None:
         if self.client is not None:
-            if self.scenario.surface == "client" and getattr(self.session, "record", False) and self._program_up():
-                try:                      # a MovieWriter file is only complete when the engine exits by itself
+            if (self.scenario.surface == "client" and self._program_up()
+                    and (getattr(self.session, "record", False) or getattr(self.session, "home", None) is not None)):
+                # Let Godot finalize recordings and release files in a kept profile before the next run reads it.
+                try:
                     self.client.call(GAME_TOOLS["quit"], {}, timeout=5)
                 except Exception:
                     pass
