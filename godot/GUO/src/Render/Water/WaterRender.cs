@@ -971,7 +971,7 @@ internal sealed class WaterMask
     // THE LOOK MAP (uo_water.gdshaderinc, water_look): per cell, R the water's depth over its bed
     // and G the rounded shore distance. Data, not art, so the shader may filter it.
     private readonly byte[] _look = new byte[Size * Size * 3];
-    private readonly byte[] _falls = new byte[Size * Size];       // ring order: 1 where a waterfall static stands
+    private readonly short[] _fallsTopZ = new short[Size * Size]; // ring order: top z of waterfall static, NoBed when none
     private readonly short[] _bed = new short[Size * Size];       // ring order: the bed's z under a wet cell, NoBed when it has none
     private readonly ushort[] _chamfer = new ushort[Size * Size]; // window order: shore distance in thirds of a cell
     private readonly float[] _depth = new float[Size * Size];     // window order
@@ -1197,15 +1197,20 @@ internal sealed class WaterMask
                     int postBase = int.MinValue;
                     bool drawnDry = false;
                     int landZ = int.MinValue;
-                    bool falls = false;
+                    short fallsTopZ = NoBed;
                     for (GameObject o = chunk.GetHeadObject(cx, cy); o != null; o = o.TNext)
                     {
                         // A bed is dry land under the surface. Water stacked on water (Trinsic bay) has none.
                         if (o is Land ground && !ground.TileData.IsWet) landZ = ground.Z;
                         if (o is Static st)
                         {
-                            // A waterfall churns the water under it and is not itself a shore.
-                            if (WaterRender.IsWaterfall(st.Graphic)) { falls = true; continue; }
+                            // A waterfall churns the lower water under it and is not itself a shore.
+                            if (WaterRender.IsWaterfall(st.Graphic))
+                            {
+                                short top = (short)Math.Clamp(st.Z + Math.Max((int)st.ItemData.Height, 1), short.MinValue + 1, short.MaxValue);
+                                if (top > fallsTopZ) fallsTopZ = top;
+                                continue;
+                            }
                             // Blood, a stain, a trough: Wet, not water, and not a shore either.
                             if (st.ItemData.IsWet && !WaterRender.IsWaterStatic(st.Graphic)) continue;
                         }
@@ -1236,7 +1241,7 @@ internal sealed class WaterMask
                         }
                     }
 
-                    _falls[at >> 2] = falls ? (byte)1 : (byte)0;
+                    _fallsTopZ[at >> 2] = fallsTopZ;
                     if (!wet && !drawnDry)
                     {
                         WriteSea(at);
@@ -1406,7 +1411,7 @@ internal sealed class WaterMask
         for (int i = 0; i < _pixels.Length; i += 4)
             WriteUnknown(i);
         Array.Fill(_bed, NoBed);
-        Array.Clear(_falls);
+        Array.Fill(_fallsTopZ, NoBed);
         if (mapW <= 0 || mapH <= 0) return;
         for (int row = 0; row < Size; row++)
         {
@@ -1543,32 +1548,45 @@ internal sealed class WaterMask
                 sum += _blur[Math.Min(y + R + 1, M) * Size + x] - _blur[Math.Max(y - R, 0) * Size + x];
             }
         }
-        // B: how near a waterfall is, the same blur over the cells that hold one, lifted so one fall reaches full.
+        // B: waterfall plunge-pool churn. Only water strictly below a waterfall static's top z
+        // receives churn, so the calm upper lake above the lip stays clear while the pool below boils.
+        Array.Clear(_depth);
         for (int y = 0; y < Size; y++)
         {
             int ry = ((OriginY + y) & M) * Size;
-            for (int x = 0; x < Size; x++) _depth[y * Size + x] = _falls[ry + ((OriginX + x) & M)];
+            for (int x = 0; x < Size; x++)
+            {
+                short topZ = _fallsTopZ[ry + ((OriginX + x) & M)];
+                if (topZ == NoBed) continue;
+                int y0 = Math.Max(0, y - R), y1 = Math.Min(M, y + R);
+                int x0 = Math.Max(0, x - R), x1 = Math.Min(M, x + R);
+                for (int ny = y0; ny <= y1; ny++)
+                {
+                    int nry = ((OriginY + ny) & M) * Size;
+                    int dy = ny - y;
+                    for (int nx = x0; nx <= x1; nx++)
+                    {
+                        int dx = nx - x;
+                        int d2 = dx * dx + dy * dy;
+                        if (d2 > 10) continue;
+                        int nRing = nry + ((OriginX + nx) & M);
+                        if (_pixels[nRing * 4] == 0) continue;
+                        int surfZ = _pixels[nRing * 4 + 1] - 128;
+                        if (surfZ >= topZ) continue;
+                        float w = MathF.Max(0f, 1f - MathF.Sqrt(d2) / 3.4f);
+                        _depth[ny * Size + nx] += w;
+                    }
+                }
+            }
         }
         for (int y = 0; y < Size; y++)
         {
+            int ry = ((OriginY + y) & M) * Size;
             int row = y * Size;
-            float sum = 0f;
-            for (int k = -R; k <= R; k++) sum += _depth[row + Math.Clamp(k, 0, M)];
             for (int x = 0; x < Size; x++)
             {
-                _blur[row + x] = sum;
-                sum += _depth[row + Math.Min(x + R + 1, M)] - _depth[row + Math.Max(x - R, 0)];
-            }
-        }
-        for (int x = 0; x < Size; x++)
-        {
-            float sum = 0f;
-            for (int k = -R; k <= R; k++) sum += _blur[Math.Clamp(k, 0, M) * Size + x];
-            for (int y = 0; y < Size; y++)
-            {
-                int ring = ((OriginY + y) & M) * Size + ((OriginX + x) & M);
-                _look[ring * 3 + 2] = (byte)Math.Clamp(sum * Norm * 255f * 8f, 0f, 255f);
-                sum += _blur[Math.Min(y + R + 1, M) * Size + x] - _blur[Math.Max(y - R, 0) * Size + x];
+                int ring = ry + ((OriginX + x) & M);
+                _look[ring * 3 + 2] = (byte)Math.Clamp(_depth[row + x] * 110f, 0f, 255f);
             }
         }
         if (_lookImage == null)
