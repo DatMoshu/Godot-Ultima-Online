@@ -7,7 +7,7 @@ the same spot and the shard is pinned to daylight. `--character NAME` is who
 the placing run and ClassicUO both log in as. `--map N` requires that facet.
 With `--cuo-only --dump LABEL`, the placing run captures GUO in Classic
 water mode and disconnects. ClassicUO then logs in on the same character
-and a separate witness requests its dump. The two clients report their
+and uses its injected capture hook to hide gumps and request its dump. The two clients report their
 local player, facet, exact x/y/z, viewport and zoom in their dumps.
 `--accept LABEL` verifies both dumps against placement and records the
 capture token, source revision, binary and dump hashes, observations,

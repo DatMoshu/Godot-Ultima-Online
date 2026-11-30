@@ -183,7 +183,8 @@ def cuo_has_dump(cfg, strict: bool = False) -> bool:
 
 
 def start_cuo(cfg, character: str, x: int, y: int, w: int, h: int,
-              label: str | None = None, zoom: float | None = None) -> subprocess.Popen:
+              label: str | None = None, zoom: float | None = None,
+              shot_spec: str | None = None) -> subprocess.Popen:
     config_dir = cfg.build / "side_by_side" / label if label and zoom is not None else None
     conf = ab.write_cuo_config(cfg, character, (w, h), config_dir=config_dir)
     if config_dir:
@@ -199,8 +200,19 @@ def start_cuo(cfg, character: str, x: int, y: int, w: int, h: int,
 
     log = cfg.build / "side_by_side" / (f"{label}.cuo.log" if label else "cuo.log")
     log.parent.mkdir(parents=True, exist_ok=True)
-    return subprocess.Popen(
-        [
+    # ClassicUO echoes its login arguments. Strict evidence comes from the
+    # dump and the shot trace, so keep its raw console out of the evidence.
+    with (open(os.devnull, "w") if shot_spec else log.open("w", encoding="utf-8", errors="replace")) as output:
+        env = {
+            **os.environ,
+            "FNA_GRAPHICS_ENABLE_HIGHDPI": "1",
+            "__COMPAT_LAYER": "HighDpiAware",
+            "GUO_RENDER_DUMP_DIR": str(dump_dir(cfg)),
+        }
+        if shot_spec:
+            env["GUO_SHOT_DUMP"] = shot_spec
+            env["GUO_SHOT_VARIANT"] = "cuo"
+        return subprocess.Popen([
             str(cfg.upstream_exe),
             "-settings", str(settings_path),
             "-username", cfg.shard_owner,
@@ -211,17 +223,7 @@ def start_cuo(cfg, character: str, x: int, y: int, w: int, h: int,
             "-skiploginscreen",
             "-lastcharactername", character,
             "-music", "false",
-        ],
-        cwd=str(cfg.upstream_build),
-        stdout=log.open("w", encoding="utf-8", errors="replace"),
-        stderr=subprocess.STDOUT,
-        env={
-            **os.environ,
-            "FNA_GRAPHICS_ENABLE_HIGHDPI": "1",
-            "__COMPAT_LAYER": "HighDpiAware",
-            "GUO_RENDER_DUMP_DIR": str(dump_dir(cfg)),
-        },
-    )
+        ], cwd=str(cfg.upstream_build), stdout=output, stderr=subprocess.STDOUT, env=env)
 
 
 def guo_home(cfg, account: str, character: str) -> Path:
@@ -568,6 +570,25 @@ def wait_for_json(path: Path, timeout: float) -> bool:
     return False
 
 
+def capture_classic(cfg, placed: dict, token: str, cuo: subprocess.Popen) -> tuple[Path, Path]:
+    """Read the dump and clean still from ClassicUO's injected shot runner."""
+    path = dump_dir(cfg) / token / "cuo.json"
+    shot_dir = cfg.build / "side_by_side" / "shots" / token
+    trace = shot_dir / "cuo.done"
+    still = shot_dir / "cuo_classic.png"
+    deadline = time.monotonic() + 120
+    while not trace.is_file():
+        if cuo.poll() is not None or time.monotonic() >= deadline:
+            sys.exit(f"[sbs] ClassicUO did not finish the shot; expected {trace}")
+        time.sleep(0.5)
+    if not path.is_file() or not still.is_file():
+        sys.exit(f"[sbs] ClassicUO did not produce its dump and still; see {trace}")
+    problems = observation_problems(_render_diff().load(path), placed)
+    if problems:
+        sys.exit("[sbs] ClassicUO capture rejected: " + "; ".join(problems))
+    return path, still
+
+
 def run_scenario(cfg, scenario: dict, filename: str, env: dict,
                  size: tuple[int, int] | None = None, home: Path | None = None) -> subprocess.CompletedProcess:
     out = cfg.build / "side_by_side" / filename
@@ -868,6 +889,7 @@ def cuo_only(cfg, place, character: str, origin: tuple[int, int], size: tuple[in
         sys.exit("[sbs] could not identify the capture checkout")
     placed, guo_run = place_owner(cfg, place, character, facet, token if dump else None, size)
     zoom = None
+    shot_spec = None
     if dump:
         guo_path = guo_run / "render_dump" / token / "guo.json"
         guo_dump = _render_diff().load(guo_path)
@@ -876,12 +898,13 @@ def cuo_only(cfg, place, character: str, origin: tuple[int, int], size: tuple[in
             sys.exit("[sbs] GUO capture rejected: " + "; ".join(problems))
         viewport, zoom = capture_view(guo_dump, "GUO")
         w, h = viewport["w"], viewport["h"]
-    cuo = start_cuo(cfg, character, origin[0], origin[1], w, h, token, zoom)
+        shots = cfg.build / "side_by_side" / "shots"
+        shot_spec = f"{shots};{token};{placed['x']};{placed['y']};{placed['z']};{zoom};hide|wait:1000|say:renderdump {token}|shot:classic"
+    cuo = start_cuo(cfg, character, origin[0], origin[1], w, h, token, zoom, shot_spec)
     try:
         hwnd = wait_window(cuo.pid, "ClassicUO")
-        settle_cuo(hwnd, login_wait)
-        cuo_path, witness_run = confirm_cuo(cfg, place, placed, cuo, token)
         if dump:
+            cuo_path, cuo_still = capture_classic(cfg, placed, token, cuo)
             folder = reference_folder(cfg, dump)
             if json.loads((folder / "attempt.json").read_text(encoding="utf-8"))["token"] != token:
                 sys.exit("[sbs] capture was superseded by a newer attempt")
@@ -896,8 +919,11 @@ def cuo_only(cfg, place, character: str, origin: tuple[int, int], size: tuple[in
             write_json(folder / "capture.json", {
                 "token": token, "source": source, "placement": placed,
                 "builds": {client: {"path": str(path), "sha256": builds[client]} for client, path in build_paths.items()},
-                "dumps": records, "guo_run": str(guo_run), "witness_run": str(witness_run),
+                "dumps": records, "guo_run": str(guo_run), "cuo_still": str(cuo_still),
             })
+        else:
+            settle_cuo(hwnd, login_wait)
+            confirm_cuo(cfg, place, placed, cuo, token)
     except BaseException:
         stop_process(cuo)
         raise
