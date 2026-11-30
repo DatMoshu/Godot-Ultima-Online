@@ -877,6 +877,21 @@ vec3 water_floor_shade(vec3 base, vec2 target_px) {
 	return mix(base, water_floor_deep, p);
 }
 
+// SEEING THE BED. On a map that declares a sea floor (stage water "shader"), water over a real bed is
+// see-through, and the fade below closes it with the distance from land. A stage that staged its own
+// translucent water art arrives here already below 1 and is left as it is. x: the alpha over a bed, 1 off.
+uniform float water_bed_clear = 1.0;
+
+float water_bed_alpha(float alpha, vec2 target_px) {
+	if (water_bed_clear >= 0.999 || !water_has_look || alpha < 0.999) { return alpha; }
+	vec2 world = target_px * water_target_to_world.xy + water_target_to_world.zw;
+	vec2 f;
+	vec2 cell = water_cell(world, f);
+	if (water_mask_unknown(water_mask_at(cell))) { return alpha; }
+	float over_bed = 1.0 - smoothstep(12.0, 22.0, water_look_at(cell + f).x);
+	return mix(alpha, water_bed_clear, over_bed);
+}
+
 float water_alpha(float alpha, vec2 target_px) {
 	if (alpha >= 0.999 || water_depth_fade.y <= water_depth_fade.x) { return alpha; }
 	vec2 world = target_px * water_target_to_world.xy + water_target_to_world.zw;
