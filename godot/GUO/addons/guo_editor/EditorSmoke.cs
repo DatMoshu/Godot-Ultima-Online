@@ -156,8 +156,10 @@ public partial class EditorSmoke : Node
         switch (_serviceStage)
         {
             case 0:
+                StartStoreFixture();
                 if (!StepAi()) return false;
                 SmokeStage("Store");
+                StartMapGenCli();
                 _serviceStage++;
                 goto case 1;
             case 1:
