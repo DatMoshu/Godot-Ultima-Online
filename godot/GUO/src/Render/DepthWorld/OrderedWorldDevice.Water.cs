@@ -12,9 +12,9 @@ namespace GUO.Renderer.DepthWorld;
 internal sealed class OrderedWorldWaterFrame
 {
     internal readonly float[] Block = new float[OrderedWorldWater.Slots * 4];
-    internal Rid MaskRs, RipplesRs, HueRs;
+    internal Rid MaskRs, RipplesRs, LookRs, HueRs;
     // Strong references for the ticket's lifetime (the RS RIDs above borrow them).
-    internal Texture2D Mask, Ripples;
+    internal Texture2D Mask, Ripples, Look;
 }
 
 internal sealed partial class OrderedWorldDevice
@@ -22,8 +22,8 @@ internal sealed partial class OrderedWorldDevice
     // A second program pair: the unchanged vertex shaders with the water
     // fragment. Classic frames bind only the original pipelines.
     private Rid _waterShader, _waterPipeline, _waterResidentShader, _waterResidentPipeline;
-    private Rid _waterBuffer, _waterLinear, _waterRepeat;
-    private readonly Dictionary<(Rid Shader, Rid Mask, Rid Ripples, Rid Light, Rid Dummy), Rid> _waterSets = new();
+    private Rid _waterBuffer, _waterLinear, _waterRepeat, _waterLookSampler;
+    private readonly Dictionary<(Rid Shader, Rid Mask, Rid Ripples, Rid Light, Rid Dummy, Rid Look), Rid> _waterSets = new();
     private readonly float[] _waterUpload = new float[OrderedWorldWater.Slots * 4];
     internal static long WaterFrames, WaterLitFrames;
     internal bool WaterReady => _waterPipeline.IsValid;
@@ -32,10 +32,11 @@ internal sealed partial class OrderedWorldDevice
     {
         if (_waterPipeline.IsValid) return;
         if (_rd == null || !_framebuffer.IsValid) throw new InvalidOperationException("Water before the Depth World target.");
-        if (_rd.LimitGet(RD.Limit.MaxTexturesPerShaderStage) < (ulong)(ArtSlots + 2 + OrderedWorldWater.Samplers.Length)
-            || _rd.LimitGet(RD.Limit.MaxSamplersPerShaderStage) < (ulong)(ArtSlots + 2 + OrderedWorldWater.Samplers.Length)
+        int sampledTextures = ArtSlots + 2 + OrderedWorldWater.Samplers.Length;
+        if (_rd.LimitGet(RD.Limit.MaxTexturesPerShaderStage) < (ulong)sampledTextures
+            || _rd.LimitGet(RD.Limit.MaxSamplersPerShaderStage) < (ulong)sampledTextures
             || _rd.LimitGet(RD.Limit.MaxBoundUniformSets) < 3)
-            throw new NotSupportedException("Water needs eleven sampled textures and three sets; use canvas.");
+            throw new NotSupportedException($"Water needs {sampledTextures} sampled textures and three sets; use canvas.");
         try
         {
             _waterShader = CompileRT(vertexGlsl, waterFragmentGlsl, "guo_ordered_world_water", true);
@@ -63,8 +64,13 @@ internal sealed partial class OrderedWorldDevice
                 RepeatU = RD.SamplerRepeatMode.Repeat, RepeatV = RD.SamplerRepeatMode.Repeat,
                 RepeatW = RD.SamplerRepeatMode.Repeat, MinLod = 0, MaxLod = 0,
             })
+            {
                 _waterRepeat = _rd.SamplerCreate(repeat);
+                repeat.MagFilter = repeat.MinFilter = RD.SamplerFilter.Linear;
+                _waterLookSampler = _rd.SamplerCreate(repeat);
+            }
             Require(_waterRepeat, "water mask sampler");
+            Require(_waterLookSampler, "water look sampler");
         }
         catch { DisposeWaterRT(); throw; }
     }
@@ -121,7 +127,9 @@ internal sealed partial class OrderedWorldDevice
     {
         Rid mask = water.MaskRs.IsValid ? ResolveTextureRT(water.MaskRs) : dummy;
         Rid ripples = water.RipplesRs.IsValid ? ResolveTextureRT(water.RipplesRs) : dummy;
-        var key = (shader, mask, ripples, light.IsValid ? light : dummy, dummy);
+        Rid look = water.LookRs.IsValid ? ResolveTextureRT(water.LookRs) : dummy;
+        Rid lightTexture = light.IsValid ? light : dummy;
+        var key = (shader, mask, ripples, lightTexture, dummy, look);
         if (_waterSets.TryGetValue(key, out Rid set) && _rd.UniformSetIsValid(set)) return set;
         // Dependencies changed (a resized light target, a new mask): drop the old sets.
         if (_waterSets.Count > 8)
@@ -133,10 +141,11 @@ internal sealed partial class OrderedWorldDevice
         block.AddId(_waterBuffer);
         using var m = Sampled(1, _waterRepeat, mask);
         using var r = Sampled(2, _waterLinear, ripples);
-        using var l = Sampled(3, _waterLinear, key.Item4);
+        using var l = Sampled(3, _waterLinear, lightTexture);
         using var s = Sampled(4, _sampler, dummy);
         using var c = Sampled(5, _sampler, dummy);
-        set = _rd.UniformSetCreate(new Godot.Collections.Array<RDUniform> { block, m, r, l, s, c }, shader, 2);
+        using var w = Sampled(6, _waterLookSampler, look);
+        set = _rd.UniformSetCreate(new Godot.Collections.Array<RDUniform> { block, m, r, l, s, c, w }, shader, 2);
         Require(set, "water set");
         _waterSets[key] = set;
         return set;
@@ -185,5 +194,6 @@ internal sealed partial class OrderedWorldDevice
         Free(ref _waterBuffer);
         Free(ref _waterLinear);
         Free(ref _waterRepeat);
+        Free(ref _waterLookSampler);
     }
 }

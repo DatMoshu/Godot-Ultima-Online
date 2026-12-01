@@ -15,7 +15,7 @@ namespace GUO.Renderer.DepthWorld;
 /// drift: every function body is the canvas text, compiled as GLSL. Only the
 /// declarations change. Each non-sampler <c>uniform</c> becomes a global the
 /// water branch loads from one vec4 slot of a uniform buffer (set 2, binding
-/// 0); the five samplers become set 2 bindings 1 to 5. Classic frames never
+/// 0); the samplers become set 2 bindings 1 to 6. Classic frames never
 /// use this program: they keep the unmodified shader and pipeline.
 /// </summary>
 internal static class OrderedWorldWater
@@ -27,15 +27,15 @@ internal static class OrderedWorldWater
 
     internal readonly record struct Uniform(string Name, Kind Type, int Slot, float[] Default);
 
-    // Samplers, in binding order 1..5. Index 0 of the set is the uniform block.
+    // Samplers, in binding order. Index 0 of the set is the uniform block.
     internal static readonly string[] Samplers =
     {
-        "water_mask", "water_ripples", "water_light_target", "water_surface_buffer", "water_scene_color",
+        "water_mask", "water_ripples", "water_light_target", "water_surface_buffer", "water_scene_color", "water_look",
     };
 
-    // Replaces textureSize(water_mask, 0): ImageQuery is outside the RD program
-    // contract (Shader capability only). The C# side fills it from the texture.
+    // ImageQuery is outside the RD program contract. Pack fills these from the textures.
     internal const string MaskSize = "water_mask_n";
+    private const string LookSize = "water_look_n";
 
     private static string _fragment;
     private static Uniform[] _uniforms;
@@ -103,11 +103,11 @@ internal static class OrderedWorldWater
             body.Append(line).Append('\n');
         }
         uniforms.Add(new Uniform(MaskSize, Kind.Float, uniforms.Count, new[] { (float)GUO.Renderer.Water.WaterMask.Size, 0, 0, 0 }));
+        uniforms.Add(new Uniform(LookSize, Kind.Float, uniforms.Count, new[] { 1f, 0, 0, 0 }));
         if (uniforms.Count > Slots) throw new InvalidOperationException("Depth World water: uniform block too small.");
         string text = body.ToString();
-        const string sizeQuery = "float(textureSize(water_mask, 0).x)";
-        if (CountOf(text, sizeQuery) != 1) throw new InvalidOperationException("Depth World water: mask size query changed.");
-        text = text.Replace(sizeQuery, MaskSize);
+        text = Replace1(text, "float(textureSize(water_mask, 0).x)", MaskSize);
+        text = Replace1(text, "float(textureSize(water_look, 0).x)", LookSize);
         if (text.Contains("textureSize", StringComparison.Ordinal))
             throw new InvalidOperationException("Depth World water: textureSize is outside the RD program contract.");
         // Godot's shading language allows identifiers GLSL 4.50 reserves (a local named `patch`).
@@ -157,12 +157,10 @@ internal static class OrderedWorldWater
         decl.Append("// ---- generated from uo_water.gdshaderinc (ADR-0037), Depth World water variant ----\n");
         decl.Append("#define CURRENT_RENDERER 1\n#define RENDERER_COMPATIBILITY 2\n");
         decl.Append("layout(set = 2, binding = 0, std140) uniform WaterBlock { vec4 water_u[").Append(Slots).Append("]; } water_block;\n");
-        decl.Append("layout(set = 2, binding = 1) uniform sampler2D water_mask;\n");
-        decl.Append("layout(set = 2, binding = 2) uniform sampler2D water_ripples;\n");
-        decl.Append("layout(set = 2, binding = 3) uniform sampler2D water_light_target;\n");
-        decl.Append("layout(set = 2, binding = 4) uniform sampler2D water_surface_buffer;\n");
-        decl.Append("layout(set = 2, binding = 5) uniform sampler2D water_scene_color;\n");
+        for (int i = 0; i < Samplers.Length; i++)
+            decl.Append("layout(set = 2, binding = ").Append(i + 1).Append(") uniform sampler2D ").Append(Samplers[i]).Append(";\n");
         decl.Append("float ").Append(MaskSize).Append(";\n");
+        decl.Append("float ").Append(LookSize).Append(";\n");
         decl.Append(_body);
         decl.Append("void water_load() {\n");
         foreach (var u in _uniforms)
@@ -210,7 +208,7 @@ internal static class OrderedWorldWater
     /// record) into the std140 block. Values never set keep the include's own
     /// defaults, exactly as a canvas material would.
     /// </summary>
-    internal static void Pack(Dictionary<string, Variant> values, float[] block, Texture2D mask)
+    internal static void Pack(Dictionary<string, Variant> values, float[] block, Texture2D mask, Texture2D look)
     {
         Build();
         Array.Clear(block);
@@ -234,6 +232,8 @@ internal static class OrderedWorldWater
             }
         }
         if (mask != null) block[_byName[MaskSize].Slot * 4] = mask.GetWidth();
+        if (look != null) block[_byName[LookSize].Slot * 4] = look.GetWidth();
+        else Set(block, "water_has_look", 0f);
     }
 
     internal static void Set(float[] block, string name, float x, float y = 0, float z = 0, float w = 0)

@@ -88,10 +88,13 @@ internal sealed partial class OrderedWorldCapture : IDisposable
             _waterFragmentSource ??= OrderedWorldWater.Fragment(_fragmentSource);
             Texture2D mask = uniforms.TryGetValue("water_mask", out var m) ? m.AsGodotObject() as Texture2D : null;
             Texture2D ripples = uniforms.TryGetValue("water_ripples", out var r) ? r.AsGodotObject() as Texture2D : null;
-            OrderedWorldWater.Pack(uniforms, _waterFrame.Block, mask);
+            Texture2D look = uniforms.TryGetValue("water_look", out var l) ? l.AsGodotObject() as Texture2D : null;
+            OrderedWorldWater.Pack(uniforms, _waterFrame.Block, mask, look);
             _waterFrame.Mask = mask; _waterFrame.Ripples = ripples;
+            _waterFrame.Look = look;
             _waterFrame.MaskRs = mask?.GetRid() ?? default;
             _waterFrame.RipplesRs = ripples?.GetRid() ?? default;
+            _waterFrame.LookRs = look?.GetRid() ?? default;
             _waterFrame.HueRs = _hueRid;
             _water = _waterFrame;
             WaterFrame = true;

@@ -211,8 +211,9 @@ Styled frames now draw through a water variant of the ordered pipeline
 (`OrderedWorldWater`). Its fragment is generated at load from the canvas
 include `uo_water.gdshaderinc`, so both paths run the same function bodies:
 each non-sampler uniform becomes a slot of one std140 block (set 2, binding 0)
-and the mask, ripple, light, surface and scene-colour samplers are set 2,
-bindings 1-5. `ChunkMesh` adds the water and seabed-floor bits to wet statics
+and the mask, ripple, light, surface, scene-colour and look samplers are set 2,
+bindings 1-6. The look map uses the same linear repeat sampling as on the canvas.
+`ChunkMesh` adds the water and seabed-floor bits to wet statics
 exactly as `StaticView` does on the canvas. Upload and draw are split
 (`PrepareRT`/`DrawRT`) so the speed surface and light passes read this frame's
 buffers before the world draw samples the light target.
