@@ -207,8 +207,10 @@ public partial class AiChatTab : VBoxContainer
             CustomMinimumSize = new Vector2(0, 72),
             WrapMode = TextEdit.LineWrappingMode.Boundary,
         };
-        _input.GuiInput += input => HandleComposerInput(input, _input.HasImeText()
-            || (DisplayServer.HasFeature(DisplayServer.Feature.Ime) && DisplayServer.ImeGetText().Length > 0));
+        // HasImeText is the composer's own composition buffer. DisplayServer.ImeGetText
+        // looks up the focused or popup window with no membership check and fatals
+        // (rb_map "!e") when a tool opens the windowed editor before it has focus.
+        _input.GuiInput += input => HandleComposerInput(input, _input.HasImeText());
         row.AddChild(_input);
         _attach = new Button
         {
@@ -437,7 +439,7 @@ public partial class AiChatTab : VBoxContainer
     private void Send() => SendText(_input.Text);
 
     // Returning without accepting a composing Enter lets TextEdit commit its IME candidate.
-    // The smoke exercises this handler with a simulated composition flag; OS IME needs a windowed check.
+    // The smoke calls this with a simulated composition flag. The GuiInput path uses HasImeText only.
     internal void HandleComposerInput(InputEvent input, bool composing)
     {
         if (input is not InputEventKey key || !key.Pressed
