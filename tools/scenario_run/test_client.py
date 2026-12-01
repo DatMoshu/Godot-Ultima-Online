@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import json  # noqa: E402
 import capture  # noqa: E402
 import events as ev  # noqa: E402
+import scenario as sc  # noqa: E402
 import uiquery  # noqa: E402
 from driver import Runner  # noqa: E402
 from redact import redact  # noqa: E402
@@ -195,6 +196,8 @@ def test_world_position_with_tolerance_and_wait(tmp_path):
     assert out["ok"]
     assert not run_expect(tmp_path, {"world.position": {"x": 1434, "y": 1697, "tolerance": 0}}, {"guo_state": here})[0]["ok"]
     assert not run_expect(tmp_path, {"world.position": {"x": 1433, "y": 1698, "map": 1}}, {"guo_state": here})[0]["ok"]
+    substituted = sc.substitute({"world.position": {"x": "$x", "y": "$y", "tolerance": 2}}, {"x": "1434", "y": "1697"})
+    assert run_expect(tmp_path, substituted, {"guo_state": here})[0]["ok"]
 
 
 def test_scene_and_log_expectations(tmp_path):

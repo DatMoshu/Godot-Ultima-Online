@@ -2360,7 +2360,7 @@ Expectations. A condition the runner does not know fails the step ("unknown expe
 | `ui.absent` | control selector | `guo_ui` lists no matching control | 3 |
 | `ui.text` | `{control, equals \| contains}` | the selected control's text equals `equals`, or contains `contains` | 3 |
 | `ui.count` | `{control, equals \| at_least}` | the number of matching controls equals `equals`, or is at least `at_least` | 3 |
-| `world.position` | `{x, y, z?, map?, tolerance?}` | the player is within `tolerance` tiles (default 0) of each given axis, and on `map` when given | 3 |
+| `world.position` | `{x, y, z?, map?, tolerance?}` | the player is within `tolerance` tiles (default 0) of each given axis, and on `map` when given. `x`, `y`, `z` and `map` are an integer or a `$name` variable; the runner substitutes the variable and reads the result as an integer. A numeric string is not a coordinate | 3 |
 | `world.moved` | `{at_least?}` | the player is at least `at_least` tiles (default 1; the larger of the x and y distance) from where it stood when the step began | 3 |
 | `world.equipped`, `world.backpack` | `{delta?, has?, lacks?}` | against `guo_state.player.equipped` (worn item serials) or `.backpack` (serials directly in the backpack): the count changed by `delta` since the step began, and the serial `has` is (or `lacks` is not) in it; a serial is a number, decimal text or `0x` hex | 5 |
 | `world.mobile` | `{name \| contains, within?, hurt?}` | a mobile so named is within `within` tiles (default 18) and, with `hurt`, has fewer hits than its maximum | 5 |

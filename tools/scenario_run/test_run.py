@@ -370,6 +370,35 @@ def test_redact_unc_and_own_names(tmp_path):
 SCHEMA_DIR = Path(__file__).resolve().parents[1] / "scenarios" / "schema"
 
 
+@pytest.mark.parametrize("value,valid", [
+    (1499, True),
+    ("$x", True),
+    ("${coast_x}", True),
+    ("1499", False),
+    ("$1bad", False),
+    ("coast", False),
+])
+def test_world_position_coordinate_is_an_integer_or_a_variable(value, valid):
+    """The water-stage coast names its tile with $x and $y. A bare number-as-text is still invalid."""
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.loads((SCHEMA_DIR / "scenario.schema.json").read_text(encoding="utf-8"))
+    jsonschema.Draft202012Validator.check_schema(schema)
+    data = {"id": "client.test.position", "surface": "client", "steps": [
+        step("e", "note", text="x", expect={"world.position": {"x": value, "y": 1, "tolerance": 3}}),
+    ]}
+    assert sc.validate(data) == []
+    assert jsonschema.Draft202012Validator(schema).is_valid(data) is valid
+
+
+def test_water_stage_coast_variables_match_the_schema():
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.loads((SCHEMA_DIR / "scenario.schema.json").read_text(encoding="utf-8"))
+    data = json.loads((SCHEMA_DIR.parent / "client" / "render_water_stage.scenario.json").read_text(encoding="utf-8"))
+    coast = next(s for s in data["steps"] if s["id"] == "go_coast")
+    assert coast["expect"]["world.position"] == {"x": "$x", "y": "$y", "tolerance": 3}
+    assert [e.message for e in jsonschema.Draft202012Validator(schema).iter_errors(data)] == []
+
+
 def test_committed_scenarios_match_the_schema_and_the_runner():
     jsonschema = pytest.importorskip("jsonschema")
     schema = json.loads((SCHEMA_DIR / "scenario.schema.json").read_text(encoding="utf-8"))

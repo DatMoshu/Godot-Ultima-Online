@@ -69,6 +69,21 @@
     }
   },
   "$defs": {
+    "variable": {
+      "type": "string",
+      "pattern": "^\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?$"
+    },
+    "coord": {
+      "description": "An integer tile coordinate, or a $name variable substituted before the step runs.",
+      "oneOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "$ref": "#/$defs/variable"
+        }
+      ]
+    },
     "step": {
       "type": "object",
       "additionalProperties": false,
@@ -823,21 +838,28 @@
           ],
           "properties": {
             "x": {
-              "type": "integer"
+              "$ref": "#/$defs/coord"
             },
             "y": {
-              "type": "integer"
+              "$ref": "#/$defs/coord"
             },
             "z": {
-              "type": "integer"
+              "$ref": "#/$defs/coord"
             },
             "tolerance": {
               "type": "integer",
               "minimum": 0
             },
             "map": {
-              "type": "integer",
-              "minimum": 0
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "$ref": "#/$defs/variable"
+                }
+              ]
             }
           }
         },
