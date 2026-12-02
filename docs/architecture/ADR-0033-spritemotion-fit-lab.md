@@ -18,6 +18,11 @@ Closing or reloading the editor destroys its browser view and detaches from the 
 Blender jobs. The addon remains behind TOOLS. Browser binaries must be excluded from client exports; game clients
 consume only finished assets. No commercial packs or UO data are part of automatic code installation.
 
+Godot skips the installed browser directory during the project scan. The Fit Lab
+dock loads its native extension when opened. The standard launchers also clear a
+stale browser entry from Godot's generated extension list, so a prior install
+does not load Chromium during a source game launch or headless C# build.
+
 Fresh machines still need a permitted canonical fitting model and prepared asset catalog. The public repository
 does not contain those private assets. Do not describe an empty fresh install as a ready-to-render UO content pack.
 Drag/drop of raw assets, automatic pack preparation, staging import, and an in-game equip acceptance test are

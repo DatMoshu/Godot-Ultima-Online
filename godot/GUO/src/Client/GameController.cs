@@ -594,18 +594,8 @@ namespace GUO
             GetTree().Quit();
         }
 
-        // PORT DEVIATION (GUO): share the project name and version with the Godot pregame window.
-        internal static string DefaultWindowTitle
-        {
-            get
-            {
-                string product = ProjectSettings.GetSetting("application/config/name").AsString();
-#if DEV_BUILD
-                product += " [dev]";
-#endif
-                return $"{product} - {CUOEnviroment.Version}";
-            }
-        }
+        // PORT DEVIATION (GUO): keep the desktop caption consistent across login and gameplay.
+        internal const string DefaultWindowTitle = "Godot Ultima Online";
 
         public void SetWindowTitle(string title)
         {
@@ -1496,7 +1486,7 @@ namespace GUO
 
             public string Title
             {
-                set => ((SceneTree)Engine.GetMainLoop()).Root.Title = value;
+                set => DisplayServer.WindowSetTitle(value);
             }
         }
     }

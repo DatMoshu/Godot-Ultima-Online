@@ -16,6 +16,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 from guo.config import parse_config_bat
+from guo.cef import isolate_browser
 
 REVISION = 'eea81693f7f2ef5dcaf80a79183aa23a8bc20a69'
 CEF_VERSION = '1.16.2'
@@ -73,7 +74,8 @@ def unpack(archive, destination, cef=False):
 def install_cef(archive=None):
     if sys.platform != 'win32' or os.environ.get('PROCESSOR_ARCHITECTURE','').lower() not in ('amd64','x86_64'):
         raise ValueError('Embedded Fit Lab currently supports Windows x64; other GUO clients are unchanged.')
-    addon = ROOT / 'godot/GUO/addons/godot_cef'
+    project = ROOT / 'godot/GUO'
+    addon = project / 'addons/godot_cef'
     marker = addon / '.guo-version'
     library = addon/'bin/x86_64-pc-windows-msvc/gdcef.dll'
     patch = Path(__file__).parent/'runtime/gdcef.dll'
@@ -81,10 +83,13 @@ def install_cef(archive=None):
         raise ValueError('The packaged editor browser library is missing or damaged. Build it as tools/spritemotion/browser-patch.md describes and put it in tools/spritemotion/runtime (it is not in the repository).')
     if marker.is_file() and marker.read_text() == CEF_VERSION and library.is_file():
         if digest(library) != EDITOR_HASH: shutil.copy2(patch, library)
+        isolate_browser(project)
         return
     archive = Path(archive) if archive else CACHE / f'godot-cef-{CEF_VERSION}.zip'
     download(f'https://github.com/dsh0416/godot-cef/releases/download/v{CEF_VERSION}/godot_cef-v{CEF_VERSION}.zip', archive, CEF_HASH)
     say('Installing embedded browser')
+    addon.mkdir(parents=True, exist_ok=True)
+    isolate_browser(project)
     unpack(archive, addon, cef=True)
     shutil.copy2(patch, library)
     marker.write_text(CEF_VERSION)

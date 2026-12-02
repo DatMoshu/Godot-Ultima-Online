@@ -65,4 +65,8 @@ if [ "${GUO_NEEDS_GODOT:-1}" = "1" ] && [ ! -x "$GODOT_EXE" ]; then
     return 1 2>/dev/null || exit 1
 fi
 
+if [ -f "$UO_GODOT_PROJECT/addons/godot_cef/godot_cef.gdextension" ]; then
+    "$UO_PYTHON" "$UO_TOOLS/guo/cef.py" "$UO_GODOT_PROJECT" || return 1
+fi
+
 mkdir -p "$UO_CACHE_DIR" 2>/dev/null || true

@@ -12,6 +12,25 @@ bootstrap = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bootstrap)
 
 class SetupTests(unittest.TestCase):
+    def test_installed_browser_is_explicit_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            addon = project / 'addons' / 'godot_cef'
+            addon.mkdir(parents=True)
+            descriptor = addon / 'godot_cef.gdextension'
+            descriptor.write_bytes(b'[configuration]\r\n')
+            extensions = project / '.godot' / 'extension_list.cfg'
+            extensions.parent.mkdir()
+            other = b'res://addons/other/other.gdextension\r\n'
+            extensions.write_bytes(other + b'res://addons/godot_cef/godot_cef.gdextension\r\n')
+
+            bootstrap.isolate_browser(project)
+            bootstrap.isolate_browser(project)
+
+            self.assertTrue((addon / '.gdignore').is_file())
+            self.assertEqual(extensions.read_bytes(), other)
+            self.assertEqual(descriptor.read_bytes(), b'[configuration]\r\n')
+
     def test_archive_cannot_escape_destination(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

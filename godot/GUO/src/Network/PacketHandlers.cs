@@ -531,7 +531,6 @@ namespace GUO.Network
                 return;
             }
 
-            string oldName = entity.Name;
             entity.Name = p.ReadASCII(30);
             entity.Hits = p.ReadUInt16BE();
             entity.HitsMax = p.ReadUInt16BE();
@@ -559,13 +558,7 @@ namespace GUO.Network
 
                     if (mobile == world.Player)
                     {
-                        if (
-                            !string.IsNullOrEmpty(world.Player.Name) && oldName != world.Player.Name
-                        )
-                        {
-                            Client.Game.SetWindowTitle(world.Player.Name);
-                        }
-
+                        // PORT DEVIATION (GUO): player status does not rename the application window.
                         ushort str = p.ReadUInt16BE();
                         ushort dex = p.ReadUInt16BE();
                         ushort intell = p.ReadUInt16BE();
@@ -3355,15 +3348,6 @@ namespace GUO.Network
             if (entity != null)
             {
                 entity.Name = name;
-
-                if (
-                    serial == world.Player.Serial
-                    && !string.IsNullOrEmpty(name)
-                    && name != world.Player.Name
-                )
-                {
-                    Client.Game.SetWindowTitle(name);
-                }
 
                 UIManager.GetGump<NameOverheadGump>(serial)?.SetName();
             }

@@ -99,6 +99,10 @@ if not exist "%GODOT_EXE%" (
 )
 if not exist "%GODOT_CONSOLE%" set "GODOT_CONSOLE=%GODOT_EXE%"
 
+if exist "%UO_GODOT_PROJECT%\addons\godot_cef\godot_cef.gdextension" (
+    "%UO_PYTHON%" "%UO_TOOLS%\guo\cef.py" "%UO_GODOT_PROJECT%" || exit /b 1
+)
+
 REM --- Cache dir ------------------------------------------------------------
 if not exist "%UO_CACHE_DIR%" mkdir "%UO_CACHE_DIR%" >nul 2>&1
 

@@ -11,7 +11,9 @@ REM Anything after the launcher's name goes to Godot, e.g.
 REM   open_project.bat -- --guo-editor-smoke build\editor_smoke\launcher
 call "%~dp0..\_shared\common.bat" || exit /b 1
 echo [editor] Building C# for %UO_GODOT_PROJECT%
-"%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" --build-solutions --quit
+REM A Godot prebuild opens the editor and loads native extensions. Build the
+REM managed project directly so only the editor that stays open loads add-ons.
+"%UO_PYTHON%" "%UO_TOOLS%\guo\build_guard.py" --timeout "%UO_BUILD_TIMEOUT%" -- dotnet build "%UO_GODOT_PROJECT%\GUO.csproj" --disable-build-servers --nologo
 if errorlevel 1 (
     echo [editor] C# build failed; the UO docks will not load. See the output above.
 )
