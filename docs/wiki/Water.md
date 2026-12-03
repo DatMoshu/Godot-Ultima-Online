@@ -20,9 +20,9 @@ Type `-water` in game, or open **Options > GUO > World map and water > Water set
 
 **Presets** offers **Calm Harbor**, **Clear Coast**, **Choppy Sea** and **Classic**.
 
-- **Surface** controls wave speed (0?160), wave height and sun glints (0?150), wind (0?100), ripples and wakes with density, and the **Boats ride the swell, harbour floor** option.
-- **Shore** controls surf and foam and shore waves (0?150).
-- **Depth and sea floor** shows what the map supplies. It includes depth colour (0?160), caustics (0?150) and shallow shores with strength, depending on the style.
+- **Surface** controls wave speed (0 to 160), wave height and sun glints (0 to 150), wind (0 to 100), ripples and wakes with density, and the **Boats ride the swell, harbour floor** option.
+- **Shore** controls surf and foam and shore waves (0 to 150).
+- **Depth and sea floor** shows what the map supplies. It includes depth colour (0 to 160), caustics (0 to 150) and shallow shores with strength, depending on the style.
 - **Storm (preview)** previews Lighting's storm look. **Reset** restores the style's tuning defaults and clears the preview. **Revert** restores the values from when the panel opened, clamped to the current slider ranges. **Close** saves and closes.
 
 ## What it does

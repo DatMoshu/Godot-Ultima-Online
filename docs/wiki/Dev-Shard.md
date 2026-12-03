@@ -87,7 +87,7 @@ The checkout is gitignored. What is committed reproduces it:
 
 | | |
 |---|---|
-| ModernUO patches | 26 patch files, including optional GPL-3 dev-content patches 0007?0024. See [ModernUO setup](../../tools/modernuo/README.md) and [DFI provenance](../../tools/modernuo/patches/DFI-PROVENANCE.md). |
+| ModernUO patches | 26 patch files, including optional GPL-3 dev-content patches 0007 to 0024. See [ModernUO setup](../../tools/modernuo/README.md) and [DFI provenance](../../tools/modernuo/patches/DFI-PROVENANCE.md). |
 | `config\modernuo.template.json` | The full server configuration with `@UO_CLIENT_DATA@`, `@UO_SHARD_NAME@`, `@UO_SHARD_LISTENER@` as placeholders; `expansion.json` pins Endless Journey, which a 7.0.x client expects. |
 | `configure.py` | Fills the templates into `src\Distribution\Configuration\` on first run, through `tools\guo\config.py`. Writes only files that do not exist, except the listener, which it sets to `UO_SHARD_BIND` at every run. Generates the passwords. |
 
