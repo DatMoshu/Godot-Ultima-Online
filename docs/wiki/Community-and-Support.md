@@ -41,6 +41,6 @@ Everyone in the issues, discussions and pull requests follows
 
 ## Not affiliated
 
-Ultima Online is a registered trademark of Electronic Arts Inc. GodotUO is an
+Ultima Online is a registered trademark of Electronic Arts Inc. Godot Ultima Online is an
 unofficial fan project, not affiliated with or endorsed by Electronic Arts or
 Broadsword Online Games. Bring your own client data.

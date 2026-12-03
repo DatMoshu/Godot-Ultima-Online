@@ -10,7 +10,7 @@ dependency: nothing in `godot\GUO\` knows it exists. Source of truth:
 
 | | |
 |---|---|
-| **Pinned at** | `d4531cd94` (2026-09-30), `UO_SHARD_REF` in `config.bat` |
+| **Pinned at** | `4d9e2b6af` (2026-11-22), `UO_SHARD_REF` in `config.bat` |
 | **Runtime** | .NET 11 SDK (ModernUO's requirement, not the client's) |
 | **Checkout** | `tools\modernuo\src\`, gitignored, about 1 GB built |
 | **Licence** | GPL-3.0. Not vendored: fetched at the pin. |
@@ -87,7 +87,7 @@ The checkout is gitignored. What is committed reproduces it:
 
 | | |
 |---|---|
-| `patches\` | Six small dev-only patches: the owner and GM accounts made on a headless boot, a settable update range, spring on Felucca, test dummies for the controller probes (two patches), and a system-message hook that lets the editor's [Admin tab](Admin-Tab.md) show a command's output. See `tools/modernuo/README.md` and `UPSTREAM.md`. |
+| ModernUO patches | 26 patch files, including optional GPL-3 dev-content patches 0007?0024. See [ModernUO setup](../../tools/modernuo/README.md) and [DFI provenance](../../tools/modernuo/patches/DFI-PROVENANCE.md). |
 | `config\modernuo.template.json` | The full server configuration with `@UO_CLIENT_DATA@`, `@UO_SHARD_NAME@`, `@UO_SHARD_LISTENER@` as placeholders; `expansion.json` pins Endless Journey, which a 7.0.x client expects. |
 | `configure.py` | Fills the templates into `src\Distribution\Configuration\` on first run, through `tools\guo\config.py`. Writes only files that do not exist, except the listener, which it sets to `UO_SHARD_BIND` at every run. Generates the passwords. |
 
@@ -119,3 +119,5 @@ Do not put an address in a committed file.
 The editor's live tier and the world export use a second, private ModernUO
 instance on port 2594 (`tools\editor_shard`), so editing the map never
 disturbs whoever is playing on the dev shard. See [Editor](Editor.md).
+
+The default dev login port is 2593. The editor private shard uses 2594, editor live play uses 2595, and the ServUO lab uses 2596. Consult [Configuration](Configuration.md) before running multiple services.

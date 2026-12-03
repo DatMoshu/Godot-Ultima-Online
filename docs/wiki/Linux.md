@@ -89,6 +89,8 @@ Not yet checked: audio on a real output device, the GUO Asset Store, plugins
 (the assistant plugins upstream loads are Windows DLLs), the web and Android
 exports from a Linux host.
 
+The Mint 22/X11 results above are historical. Merged ground and cover became the default on Linux on 2026-11-14. See the [dated performance note](../perf/2026-11-14_linux_merged_cover.md).
+
 ## Scripted runs without a window
 
 Godot opens its window on your desktop. For probes and screenshots that

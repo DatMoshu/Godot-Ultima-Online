@@ -1,6 +1,6 @@
 # Renderer and performance
 
-This page describes selection at `fc9e3588` (2026-10-28). It makes no new
+This page describes selection at `6e58e2d1` (2026-12-03). It makes no new
 benchmark claim. Renderer implementations, defaults and historical timing
 results must be kept separate.
 
@@ -61,6 +61,8 @@ the appearance and cost of a frame. Record them when reporting a problem.
 Do not promote internal `GUO_PERF_*`, retention, residency or cache experiments
 into recommended player settings. Some switches are diagnostic or Labs-only.
 Their source inventory is in [Feature Coverage](Feature-Coverage.md).
+
+**Enhanced lighting** is experimental, off by default and requires Depth World. Spell lighting depends on it. The CPU realtime lighting path was retired.
 
 ## Reading performance evidence
 

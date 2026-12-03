@@ -126,6 +126,16 @@ default 44) and the fitted placement checkbox. Changing the slot size rebuilds
 open grids. The grid takes as many columns (three to six) as fit half the
 client width so two containers still sit side by side.
 
+Touch inventory can be set to **Automatic**, **On** or **Off**. Automatic
+follows the platform default.
+
+## One-screen drawer
+
+Press **Back/View** on a controller to open the one-screen drawer. The
+profile stores its panel, drawer side and square layout settings. Developers
+can exercise the layout with `--one-screen` and `--one-screen-probe`.
+A recorded hardware run at this pin is pending.
+
 ## Container placement on a phone
 
 Upstream cascades containers from the top left, which puts the backpack on

@@ -81,6 +81,8 @@ Anything you pass `guo.sh` goes to the client (`./guo.sh --sound`). Never
 leave the host at `127.0.0.1`: on the Deck that is the Deck itself, not your
 shard; `doctor` and `push` warn about it.
 
+3D pre-game is the default in this Deck build. The recorded smoke checks arrival at the login screen. In-world evidence at this pin is pending.
+
 ## The smoke
 
 ```bat

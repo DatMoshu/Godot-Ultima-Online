@@ -28,3 +28,6 @@
 | **Tiledata** | The client file describing every tile's flags (wall, surface, impassable) and height. |
 | **Upstream** | ClassicUO, at the commit pinned in `docs/upstream/`. |
 | **Z** | Height. The client's range is −128 to +127. |
+| **Depth World** | Default world renderer on supported methods, with ordered canvas fallback. |
+| **Lighting (water)** | Styled water with depth colour and caustics. |
+| **Deployment** | A selected set of installed pack components applied on restart. |
