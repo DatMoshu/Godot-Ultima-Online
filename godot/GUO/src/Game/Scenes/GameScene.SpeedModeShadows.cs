@@ -83,6 +83,11 @@ internal partial class GameScene
 #endif
         SpeedSunSource=sky.Source;
         frame.SunShadowStrength=sun ? sky.Strength : 0;
+        {
+            N2 h=sky.Direction.LengthSquared()>1e-6f ? N2.Normalize(sky.Direction) : new N2(0,1);
+            N3 s=N3.Normalize(new N3(-h.X,-h.Y,1f/MathF.Max(0.25f,sky.Length)));
+            frame.SunDirection=new Vector3(s.X,s.Y,s.Z);
+        }
 #if GUO_LABS
         frame.LightingStudy=new Vector4(-sky.Direction.X,-sky.Direction.Y,
             RealtimeAmbientLevel(),GUO.Labs.LightingStudy.LightingStudy.Enabled ? 1 : 0);

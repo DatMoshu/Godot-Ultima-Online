@@ -24,16 +24,26 @@ layout(location=0) out vec4 light;
 // STRUCTURAL_LAMP_SAMPLING
 // A qualified opaque hit proves blockage even when the distant live domain is
 // incomplete. A miss there is an unknown fallback, never proof of empty sky.
-float structural_sun(vec3 position,int packed) {
-    if((packed&256)==0 || physical_sun.domain.z<0.5 || physical_sun.sun.w<=0.0) return 1.0;
+float structural_sun(vec3 position,int packed,bool soft) {
+    if((!soft && (packed&256)==0) || (packed&15)==0 || physical_sun.domain.z<0.5 || physical_sun.sun.w<=0.0) return 1.0;
     if(position.z<physical_sun.domain.x || position.z>physical_sun.domain.y
         || any(lessThan(position.xy,physical_sun.bounds.xy))
         || any(greaterThanEqual(position.xy,physical_sun.bounds.zw))) return 1.0;
     vec4 p=vec4(position,1.0);
     vec3 q=vec3(dot(physical_sun.row_u,p),dot(physical_sun.row_v,p),dot(physical_sun.row_depth,p));
     if(any(lessThan(q,vec3(0))) || any(greaterThanEqual(q,vec3(1)))) return 1.0;
-    float depth=textureLod(structural_depth,q.xy,0.0).r;
-    return depth<q.z-physical_sun.info.w ? 1.0-physical_sun.sun.w : 1.0;
+    if(!soft) {
+        float depth=textureLod(structural_depth,q.xy,0.0).r;
+        return depth<q.z-physical_sun.info.w ? 1.0-physical_sun.sun.w : 1.0;
+    }
+    float texel=physical_sun.info.z*1.5;
+    float occ=0.0;
+    for(int oy=-1;oy<=1;oy++) for(int ox=-1;ox<=1;ox++) {
+        vec2 uv=clamp(q.xy+vec2(ox,oy)*texel,vec2(0.0),vec2(0.9999));
+        float depth=textureLod(structural_depth,uv,0.0).r;
+        if(depth<q.z-physical_sun.info.w) occ+=1.0;
+    }
+    return 1.0-(occ/9.0)*physical_sun.sun.w;
 }
 // Matches the shadow slice's ShadowSampling contract: nearest row, angular
 // interpolation only; atlas RG = horizontal distance / wall-top UO Z.
@@ -58,14 +68,20 @@ void main() {
     vec4 surface=texelFetch(surface_buffer,ivec2(gl_FragCoord.xy),0);
     int packed=int(surface.w+0.5), kind=packed&15;
     if(pc.screen_mode.z<0.0) {
+        bool soft=pc.colour_energy.w>0.5;
         float roof=(packed&16)!=0 ? pc.ambient_roof.w : 1.0;
-        float sun=pc.unused.w>0.5 && kind==1 ? 1.0-clamp(texelFetch(sun_mask,ivec2(gl_FragCoord.xy),0).r,0.0,1.0) : 1.0;
+        float sun=pc.unused.w>0.5 && (soft ? kind!=0 : kind==1) ? 1.0-clamp(texelFetch(sun_mask,ivec2(gl_FragCoord.xy),0).r,0.0,1.0) : 1.0;
         // Union overlapping occlusion; repeated shadow sources must not multiply
         // the same blocked sun into an artificially black patch.
-        sun=min(sun,structural_sun(surface.xyz,packed));
-        if(pc.colour_energy.w>0.5 && pc.screen_mode.w==0.0) {
+        sun=min(sun,structural_sun(surface.xyz,packed,soft));
+        if(soft && pc.screen_mode.w==0.0) {
             float direct_vis=pc.origin_curve.w>0.0001 ? clamp((sun-(1.0-pc.origin_curve.w))/pc.origin_curve.w,0.0,1.0) : sun;
-            light=vec4((pc.reach_bounds.rgb+pc.colour_energy.rgb*direct_vis)*roof,1.0); return;
+            vec3 sdir=length(pc.origin_curve.xyz)>0.001 ? normalize(pc.origin_curve.xyz) : vec3(0.0,0.0,1.0);
+            float ndotl=1.0;
+            if(kind==2) ndotl=clamp(sdir.y*0.70+0.40,0.15,1.0);
+            else if(kind==3) ndotl=clamp(sdir.x*0.70+0.40,0.15,1.0);
+            else if(kind==4) ndotl=clamp(dot(normalize(vec3(0.5,0.5,0.707)),sdir)*0.45+0.55,0.35,1.0);
+            light=vec4((pc.reach_bounds.rgb+pc.colour_energy.rgb*(direct_vis*ndotl))*roof,1.0); return;
         }
         // AMBIENT_LIGHT_OUTPUT
     }

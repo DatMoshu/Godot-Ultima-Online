@@ -217,7 +217,11 @@ internal sealed partial class OrderedWorldDevice
                         ColourEnergy=new Vector4(frame.DirectSunColor.X,frame.DirectSunColor.Y,frame.DirectSunColor.Z,frame.UseSkySunSplit ? 1f : 0f),
                         ReachBounds=new Vector4(frame.SkyAmbientColor.X,frame.SkyAmbientColor.Y,frame.SkyAmbientColor.Z,0f),
                         ScreenMode=new Vector4(Size.X,Size.Y,-1,0),
-                        OriginCurve=new Vector4(0,0,0,SkyLightTerms.QuantizedSunBudget(frame.SunShadowStrength)),
+                        OriginCurve=new Vector4(
+                            frame.UseSkySunSplit ? frame.SunDirection.X : 0f,
+                            frame.UseSkySunSplit ? frame.SunDirection.Y : 0f,
+                            frame.UseSkySunSplit ? frame.SunDirection.Z : 0f,
+                            SkyLightTerms.QuantizedSunBudget(frame.SunShadowStrength)),
                         AmbientRoof=new Vector4(frame.Ambient.X,frame.Ambient.Y,frame.Ambient.Z,frame.RoofShare),
                         Unused=new Vector4(-1,frame.ShadowSoftnessTenths,0,frame.SunMask.IsValid ? 1 : 0) };
 #if DEBUG
