@@ -25,6 +25,7 @@ namespace GUO.Game.Managers
             public uint LastPacket;
             public uint Started;
             public int Duration;
+            // X/Y are projected ground pixels; Z is elevation in tile units.
             public Vector3 Displacement;
             public Direction Facing;
             public bool Committed;
@@ -125,7 +126,8 @@ namespace GUO.Game.Managers
                 int dy = prior.OriginY - hull.Y;
                 track.Displacement = new Vector3(
                     (dx - dy) * 22 + track.Displacement.X * remaining,
-                    (dx + dy) * 22 - (prior.OriginZ - hull.Z) * 4 + track.Displacement.Y * remaining, 0);
+                    (dx + dy) * 22 + track.Displacement.Y * remaining,
+                    prior.OriginZ - hull.Z + track.Displacement.Z * remaining);
             }
             else
                 track.Displacement = Vector3.Zero;
@@ -220,7 +222,7 @@ namespace GUO.Game.Managers
                     continue;
                 }
 
-                float x = 0, y = 0;
+                float x = 0, y = 0, elevation = 0;
                 Direction facing = track.Facing;
                 IReadOnlyList<BoatMember> members = track.Members;
                 if (track.Committed)
@@ -228,6 +230,7 @@ namespace GUO.Game.Managers
                     float remaining = 1 - Progress(track, now);
                     x = track.Displacement.X * remaining;
                     y = track.Displacement.Y * remaining;
+                    elevation = track.Displacement.Z * remaining;
                 }
                 else if (track.Steps.Count != 0)
                 {
@@ -240,23 +243,30 @@ namespace GUO.Game.Managers
                         x = y = elapsed / Constants.CHARACTER_ANIMATION_DELAY;
                         MovementSpeed.GetPixelOffset((byte)step.MovingDir, ref x, ref y,
                             step.Duration / (float)Constants.CHARACTER_ANIMATION_DELAY);
-                        y -= (step.Z - hull.Z) * 4 * elapsed / step.Duration;
+                        elevation = (step.Z - hull.Z) * elapsed / step.Duration;
                     }
                 }
 
-                var pixels = new Point((int)x, (int)y);
+                var pixels = new Point((int)x, (int)(y - elevation * 4));
                 track.Pose = new BoatPresentationPose(serial, facing, hull.X, hull.Y, hull.Z, pixels.X, pixels.Y, now);
                 if (pixels == Point.Zero)
                     continue;
 
-                Move(hull, pixels);
+                // Moving art spans the water diamonds in front of the old
+                // tile as soon as it crosses either tile axis. Use the front
+                // tile on each axis, as the original moving sprite depth does.
+                int groundY = (int)y;
+                float depthOffset = MathF.Ceiling((groundY + pixels.X) / 44f)
+                                  + MathF.Ceiling((groundY - pixels.X) / 44f)
+                                  + elevation * 0.01f;
+                Move(hull, pixels, depthOffset);
                 if (_world.HouseManager.TryGetHouse(hull, out House house))
                     foreach (Multi part in house.Components)
-                        Move(part, pixels);
+                        Move(part, pixels, depthOffset);
 
                 foreach (BoatMember member in members)
                     if (_world.Get(member.Serial) is Entity { IsDestroyed: false } entity)
-                        Move(entity, pixels);
+                        Move(entity, pixels, depthOffset);
             }
 
             foreach (uint serial in _retired)
@@ -264,16 +274,16 @@ namespace GUO.Game.Managers
             _retired.Clear();
         }
 
-        private void Move(GameObject obj, Point pixels)
+        private void Move(GameObject obj, Point pixels, float depthOffset)
         {
-            obj.SetBoatPresentationPixels(pixels);
+            obj.SetBoatPresentation(pixels, depthOffset);
             _displaced.Add(obj);
         }
 
         private void ClearPresentationPixels()
         {
             foreach (GameObject obj in _displaced)
-                obj.SetBoatPresentationPixels(Point.Zero);
+                obj.SetBoatPresentation(Point.Zero);
             _displaced.Clear();
         }
 

@@ -19,11 +19,13 @@ namespace GUO.Game.GameObjects
 
         // PORT DEVIATION (GUO): hull motion shifts both draw and pick origins.
         internal Point BoatPresentationPixels { get; private set; }
+        internal float BoatPresentationDepthOffset { get; private set; }
 
-        internal void SetBoatPresentationPixels(Point pixels)
+        internal void SetBoatPresentation(Point pixels, float depthOffset = 0)
         {
             RealScreenPosition += pixels - BoatPresentationPixels;
             BoatPresentationPixels = pixels;
+            BoatPresentationDepthOffset = depthOffset;
         }
 
 #if GUO_LABS
@@ -442,7 +444,7 @@ namespace GUO.Game.GameObjects
             IsPositionChanged = false;
             Hue = 0;
             Offset = Vector3.Zero;
-            SetBoatPresentationPixels(Point.Zero);
+            SetBoatPresentation(Point.Zero);
             RealScreenPosition = Point.Zero;
             IsFlipped = false;
             Graphic = 0;

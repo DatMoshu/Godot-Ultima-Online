@@ -79,7 +79,9 @@ namespace GUO.Game.GameObjects
                 // Northwest
             }
 
-            return (x + y) + (127 + z) * 0.01f;
+            // PORT DEVIATION (GUO): picking and the depth pass share the
+            // moving hull's presented depth, including independent rider steps.
+            return (x + y) + (127 + z) * 0.01f + BoatPresentationDepthOffset;
         }
 
         public Rectangle GetOnScreenRectangle()
