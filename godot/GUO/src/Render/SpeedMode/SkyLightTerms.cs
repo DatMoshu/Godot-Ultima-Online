@@ -60,20 +60,20 @@ internal static class SkyLightTerms
         float floor = float.IsFinite(nightFloor) ? Math.Clamp(nightFloor, 0f, 1f) : 0.03f;
 
         // Deep blue-slate night floor calibrated so stone roofs (~0.39) and cobbles (~0.18)
-        // retain readable silhouettes (~0.075-0.095 on roofs, ~0.035-0.045 on cobbles).
-        N3 nightSky = new N3(0.15f, 0.185f, 0.245f) * MathF.Max(1f, floor / 0.18f);
-        N3 duskSky = new(0.21f, 0.25f, 0.36f);
+        // retain readable silhouettes (~0.08-0.11 on roofs, ~0.035-0.05 on cobbles).
+        N3 nightSky = new N3(0.19f, 0.23f, 0.29f) * MathF.Max(1f, floor / 0.22f);
+        N3 duskSky = new(0.28f, 0.31f, 0.38f);
         N3 noonSky = new(0.42f, 0.46f, 0.54f);
 
         float skyMid = SmoothStep(0.12f, 0.55f, t);
         float skyHigh = SmoothStep(0.50f, 0.95f, t);
         sky = Lerp(Lerp(nightSky, duskSky, skyMid), noonSky, skyHigh);
 
-        // Direct sun fades out cleanly below twilight, warms to golden-amber at dusk,
+        // Direct sun fades out cleanly below twilight, warms subtly at dusk,
         // and sums with noonSky to (1, 1, 1) at full noon.
         float sunPresence = SmoothStep(0.18f, 0.52f, t);
         float sunWarmth = SmoothStep(0.45f, 0.92f, t);
-        N3 duskSun = new(0.62f, 0.43f, 0.21f);
+        N3 duskSun = new(0.50f, 0.46f, 0.38f);
         N3 noonSun = new(0.58f, 0.54f, 0.46f);
         directSun = Lerp(duskSun, noonSun, sunWarmth) * sunPresence;
     }
