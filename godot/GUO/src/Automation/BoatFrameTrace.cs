@@ -24,6 +24,7 @@ internal sealed class BoatFrameTrace
     private ulong _drawFrame;
     private int _overflow;
     private string _phase, _deviceInput;
+    private string _armedControl, _drawControl;
     private Transform2D _matrix;
     private Vector2I _size;
     private World _world;
@@ -48,6 +49,12 @@ internal sealed class BoatFrameTrace
                 break;
             case "mark":
                 SetPhase(args);
+                break;
+            case "inject":
+                string control = args.GetProperty("control").GetString();
+                if (_recording != this || control is not ("slip" or "walk") || _armedControl != null)
+                    throw new ArgumentException();
+                _armedControl = control;
                 break;
             case "stop":
                 Stop();
@@ -80,6 +87,7 @@ internal sealed class BoatFrameTrace
             _recording = null;
         _world = null;
         _submitted = null;
+        _armedControl = _drawControl = null;
     }
 
     internal void FramePostDraw()
@@ -104,10 +112,13 @@ internal sealed class BoatFrameTrace
                 animation_group = _submitted == null ? null : _group,
                 animation_frame = _submitted == null ? null : _bodyFrame,
                 locomotion = _submitted == null ? null : _locomotion,
+                injected = _submitted != null && _foot.HasValue ? _drawControl : null,
                 support_native_px = _submitted == null ? null : _support,
                 submission = _submitted
             }));
 
+        if (_submitted != null && _foot.HasValue && _drawControl != null)
+            _armedControl = null;
         _submitted = null;
         _world = null;
     }
@@ -130,6 +141,33 @@ internal sealed class BoatFrameTrace
         trace._group = trace._bodyFrame = null;
         trace._locomotion = null;
         trace._support = null;
+        trace._drawControl = null;
+    }
+
+    // Negative controls perturb the submitted body and leave the independent
+    // support projection intact. The frame records when the control lands.
+    internal static void ApplyControl(Mobile rider, ushort body, ref int anchorX, int anchorY, ref byte group)
+    {
+        if (_recording is not { _armedControl: not null } trace || trace._world != rider.World
+            || rider.Serial != trace._rider || trace._phase is not ("straight" or "turn" or "stop")
+            || !rider.World.BoatMovingManager.TryGetPresentationMember(trace._hull, trace._rider, out _))
+            return;
+
+        Vector2 foot = trace._matrix * new Vector2(anchorX, anchorY);
+        if (trace._matrix.X.X <= 0 || foot.X < 0 || foot.Y < 0
+            || foot.X >= trace._size.X - 4 || foot.Y >= trace._size.Y)
+            return;
+
+        if (trace._armedControl == "slip")
+            anchorX += (int)MathF.Ceiling(2 / trace._matrix.X.X);
+        else
+        {
+            var kind = Client.Game.UO.FileManager.Animations.GetGroupIndex(body, Client.Game.UO.Animations.GetAnimType(body));
+            if (kind != AnimationGroups.People || group != (byte)PeopleAnimationGroup.Stand)
+                return;
+            group = (byte)PeopleAnimationGroup.WalkUnarmed;
+        }
+        trace._drawControl = trace._armedControl;
     }
 
     internal static void SubmitBody(Mobile rider, int anchorX, int anchorY, ushort body, byte group, byte frame)

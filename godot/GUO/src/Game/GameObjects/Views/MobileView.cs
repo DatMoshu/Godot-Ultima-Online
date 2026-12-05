@@ -690,6 +690,10 @@ namespace GUO.Game.GameObjects
                 return;
             }
 
+#if DEBUG
+            if (!hasShadow && entity == null && !isMount && !isEquip)
+                GUO.Automation.BoatFrameTrace.ApplyControl(owner, id, ref x, y, ref animGroup);
+#endif
             var frames = Client.Game.UO.Animations.GetAnimationFrames(
                 id,
                 animGroup,
