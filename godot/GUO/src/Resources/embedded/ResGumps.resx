@@ -1667,6 +1667,12 @@ start your first counter</value>
   <data name="JournalFileWithSerial" xml:space="preserve">
     <value>Add speaker serial to journal entries</value>
   </data>
+  <data name="ReloadOurAssets" xml:space="preserve">
+    <value>Reload our art, gumps, sounds and strings</value>
+  </data>
+  <data name="OurAssetsReloaded" xml:space="preserve">
+    <value>Our assets reloaded.</value>
+  </data>
   <data name="JournalTranslationHelp" xml:space="preserve">
     <value>Local journal translation: -translate SOURCE TARGET (example: it en) | -translate languages | -translate off | -translate status. Enabling sends public speech and emotes to your local Ollama. Originals remain visible.</value>
   </data>

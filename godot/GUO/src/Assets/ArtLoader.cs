@@ -103,7 +103,7 @@ namespace GUO.Assets
         internal ulong DataRevision { get; private set; }
         internal void NotifyDataChanged() => DataRevision++;
 
-        private void LoadOurs()
+        public void LoadOurs()
         {
             _ourStatics.Clear();
             _ourLand.Clear();

@@ -68,6 +68,14 @@ namespace GUO.Renderer.Arts
             _realArtBounds = new Rectangle[_spriteInfos.Length];
         }
 
+        public void Reload()
+        {
+            _artLoader.LoadOurs();
+            Array.Clear(_spriteInfos);
+            Array.Clear(_realArtBounds);
+            _picker.Clear();
+        }
+
         // PORT DEVIATION (GUO): Epic B, the land-array bump counter. Sprites
         // packed onto a page LandPages already holds as a layer, split by
         // what they are: each makes that layer stale, so the next frame

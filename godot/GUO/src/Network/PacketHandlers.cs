@@ -6121,7 +6121,8 @@ namespace GUO.Network
                 Log.Warn("AddItemToContainer function adds mobile as Item");
             }
 
-            if (item != null && (container.Graphic != 0x2006 || item.Layer == Layer.Invalid))
+            // Added item.Container != containerSerial to prevent closing containers when changing facets
+            if (item != null && item.Container != containerSerial && (container.Graphic != 0x2006 || item.Layer == Layer.Invalid))
             {
                 world.RemoveItem(item, true);
             }
@@ -6135,8 +6136,13 @@ namespace GUO.Network
             item.Y = y;
             item.Z = 0;
 
-            world.RemoveItemFromContainer(item);
-            item.Container = containerSerial;
+            // Added item.Container != containerSerial to prevent closing containers when changing facets
+            // Should not need to remove it just to add it back in
+            if (item.Container != containerSerial)
+            {
+                world.RemoveItemFromContainer(item);
+                item.Container = containerSerial;
+            }
             container.PushToBack(item);
 
             if (SerialHelper.IsMobile(containerSerial))
