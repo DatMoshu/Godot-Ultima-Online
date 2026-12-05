@@ -648,6 +648,42 @@ internal static class PadLayeredProbe
         GamepadInput.ReleaseAll();
         await InputProbe.Wait(host, 4);
 
+        // 2. A target cursor waiting: LB sends it (friendly; self when alone), RB too.
+        world.TargetManager.SetTargeting(CursorTarget.Object, 0x7E570001, TargetType.Beneficial);
+        Check("woven: test cursor is up", world.TargetManager.IsTargeting);
+        PadTargetPicker.ResetProbeState();
+        Tap(JoyButton.LeftShoulder);
+        await InputProbe.Wait(host, 4);
+        Check("woven: LB tap aims a waiting cursor", !world.TargetManager.IsTargeting && PadTargetPicker.LastResult.Contains("sent"),
+            PadTargetPicker.LastResult);
+        // The shard's brigand is not flagged hostile: stand in a local criminal, as the capture pass does.
+        Mobile standIn = null;
+        if (PadTargetPicker.GatherCandidates(world, hostile: true).Count == 0)
+        {
+            standIn = Mobile.Create(world, 0x0000F54A);
+            standIn.Name = "Training Cutpurse";
+            standIn.X = (ushort) (world.Player.X + 2);
+            standIn.Y = (ushort) (world.Player.Y + 1);
+            standIn.NotorietyFlag = NotorietyFlag.Criminal;
+            world.Mobiles.Add(standIn);
+        }
+
+        world.TargetManager.SetTargeting(CursorTarget.Object, 0x7E570002, TargetType.Harmful);
+        Tap(JoyButton.RightShoulder);
+        await InputProbe.Wait(host, 4);
+        Check("woven: RB tap aims a waiting cursor at a hostile", !world.TargetManager.IsTargeting
+            && PadTargetPicker.LastResult.StartsWith("tap:hostile:0x") && PadTargetPicker.LastResult.EndsWith(":sent"),
+            PadTargetPicker.LastResult);
+        if (world.TargetManager.IsTargeting) world.TargetManager.CancelTarget();
+        Check("woven: aiming fires no attack", PadTargetPicker.AttacksTriggeredByTargeting == 0);
+        if (standIn != null)
+        {
+            world.Mobiles.Remove(standIn.Serial);
+            standIn.Destroy();
+            world.TargetManager.SelectedTarget = 0;
+            PadTargetPicker.Update();
+        }
+
         // 1. Radar: hold the slot to open, let go to end it (as RT in Classic).
         Check("woven: PvM Base D-pad down is the radar", PadBindings.GetActiveSlot(PadLayer.Base, PadSlot.DpadDown) == PadLayeredActions.InteractRadarId);
         Button(JoyButton.DpadDown, true);
@@ -671,22 +707,6 @@ internal static class PadLayeredProbe
             if (PadScreen.IsOpen) PadScreen.Close(); else Tap(JoyButton.B);
             await InputProbe.Wait(host, 4);
         }
-
-        // 2. A target cursor waiting: LB sends it (friendly; self when alone), RB too.
-        world.TargetManager.SetTargeting(CursorTarget.Object, 0x7E570001, TargetType.Beneficial);
-        Check("woven: test cursor is up", world.TargetManager.IsTargeting);
-        PadTargetPicker.ResetProbeState();
-        Tap(JoyButton.LeftShoulder);
-        await InputProbe.Wait(host, 4);
-        Check("woven: LB tap aims a waiting cursor", !world.TargetManager.IsTargeting && PadTargetPicker.LastResult.Contains("sent"),
-            PadTargetPicker.LastResult);
-        world.TargetManager.SetTargeting(CursorTarget.Object, 0x7E570002, TargetType.Harmful);
-        Tap(JoyButton.RightShoulder);
-        await InputProbe.Wait(host, 4);
-        Check("woven: RB tap aims a waiting cursor (hostile, else last target)", !world.TargetManager.IsTargeting,
-            PadTargetPicker.LastResult);
-        if (world.TargetManager.IsTargeting) world.TargetManager.CancelTarget();
-        Check("woven: aiming fires no attack", PadTargetPicker.AttacksTriggeredByTargeting == 0);
 
         // 3. X with nothing picked attacks the last target instead of failing.
         Mobile other = null;

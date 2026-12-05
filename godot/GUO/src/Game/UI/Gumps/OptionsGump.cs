@@ -69,7 +69,7 @@ namespace GUO.Game.UI.Gumps
         // PORT DEVIATION (GUO): the gamepad's face-button layout and preset (Input.Gamepad).
         private Combobox _gamepadLayout;
         private Combobox _gamepadPreset;
-        private Checkbox _gamepad;
+        private Checkbox _gamepad; // PORT DEVIATION (GUO)
         private Checkbox _padDpadWalks; // PORT DEVIATION (GUO): Layered "D-pad walks on the Base bar"
         private static readonly string[] GamepadLayouts = { "auto", "labels", "swapped" };
         private Combobox _cotType;
