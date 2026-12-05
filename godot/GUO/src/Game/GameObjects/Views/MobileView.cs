@@ -738,6 +738,11 @@ namespace GUO.Game.GameObjects
                 goto SKIP;
             }
 
+#if DEBUG
+            // Capture the body anchor and group from the actual sprite submission.
+            if (!hasShadow && entity == null && !isMount && !isEquip)
+                GUO.Automation.BoatFrameTrace.SubmitBody(owner, x, y, id, animGroup, frameIndex);
+#endif
             if (mirror)
             {
                 x -= spriteInfo.UV.Width - spriteInfo.Center.X;

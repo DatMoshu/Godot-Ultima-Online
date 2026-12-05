@@ -16,6 +16,16 @@ namespace GUO.Game.GameObjects
         protected BaseGameObject(World world) => World = world;
 
         public Point RealScreenPosition;
+
+        // PORT DEVIATION (GUO): hull motion shifts both draw and pick origins.
+        internal Point BoatPresentationPixels { get; private set; }
+
+        internal void SetBoatPresentationPixels(Point pixels)
+        {
+            RealScreenPosition += pixels - BoatPresentationPixels;
+            BoatPresentationPixels = pixels;
+        }
+
 #if GUO_LABS
         // PORT DEVIATION (GUO): cosmetic heave follows the shared draw/pick origin.
         internal int HarborPixels { get; private set; }
@@ -225,6 +235,7 @@ namespace GUO.Game.GameObjects
             // PORT DEVIATION (GUO): keep the Labs harbor heave across a position refresh.
             RealScreenPosition.Y += HarborPixels;
 #endif
+            RealScreenPosition += BoatPresentationPixels;
             IsPositionChanged = false;
 
             UpdateTextCoordsV();
@@ -431,6 +442,7 @@ namespace GUO.Game.GameObjects
             IsPositionChanged = false;
             Hue = 0;
             Offset = Vector3.Zero;
+            SetBoatPresentationPixels(Point.Zero);
             RealScreenPosition = Point.Zero;
             IsFlipped = false;
             Graphic = 0;

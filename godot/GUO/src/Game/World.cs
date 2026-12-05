@@ -593,6 +593,7 @@ namespace GUO.Game
                 first = next;
             }
 
+            BoatMovingManager.ClearSteps(serial);
             OPL.Remove(serial);
             item.Destroy();
 
@@ -835,6 +836,7 @@ namespace GUO.Game
 
         public void Clear()
         {
+            BoatMovingManager.Clear();
             ShardClock = default; // PORT DEVIATION (GUO): ADR-0048; clock never crosses logout.
             Scripts.Stop("Logged out");
             _packScripts?.Dispose();
@@ -892,6 +894,7 @@ namespace GUO.Game
 
         private void InternalMapChangeClear(bool noplayer)
         {
+            BoatMovingManager.Clear();
             // PORT DEVIATION (GUO): temporary UO+ bursts belong to the old map.
             GUO.Renderer.Lights.RealtimeLightEffects.ClearSpells();
             if (!noplayer)

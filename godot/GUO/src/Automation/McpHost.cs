@@ -35,6 +35,16 @@ public partial class McpHost : Node
     private int _releaseInput;
     private bool _quitAfterReply;
     private int _controllers;
+#if DEBUG
+    private readonly BoatFrameTrace _boatTrace = new();
+#endif
+
+    public override void _Ready()
+    {
+#if DEBUG
+        RenderingServer.FramePostDraw += _boatTrace.FramePostDraw;
+#endif
+    }
     private HumanOverlay _overlay;
     private sealed record Work(JsonElement Request, TaskCompletionSource<object> Reply, CancellationToken Cancel);
 
@@ -184,6 +194,9 @@ public partial class McpHost : Node
         Tool("guo_input", "Send one event through GUO's real input queue. Use motion, wait, button down, wait, button up for drags; click (x, y, button, clicks 1..2) presses and releases in one frame, a double-click included. button: Left/Right/Middle/WheelUp/WheelDown. key: Godot key name, e.g. Enter or Escape. text inserts Unicode into the focused field. Event completes after two frames. No OS pointer movement.", "{\"type\":\"object\",\"properties\":{\"kind\":{\"enum\":[\"motion\",\"button\",\"click\",\"key\",\"text\"]},\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"},\"button\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"},\"pressed\":{\"type\":\"boolean\"},\"text\":{\"type\":\"string\",\"maxLength\":1024},\"shift\":{\"type\":\"boolean\"},\"ctrl\":{\"type\":\"boolean\"},\"alt\":{\"type\":\"boolean\"},\"clicks\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":2}},\"required\":[\"kind\"],\"additionalProperties\":false}"),
         Tool("guo_wait", "Wait 1..600 process frames before observing asynchronous UI/server changes.", "{\"type\":\"object\",\"properties\":{\"frames\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":600}},\"required\":[\"frames\"],\"additionalProperties\":false}"),
         Tool("guo_state", "Cheap state for scripted runs: process frame index, scene, viewport size and, once in the world, the player's map index, tile position, war mode, hits, worn and backpack item serials; the last attack, the entity and the classic control under the pointer, the nearest mobiles (with where their feet are drawn) and the last journal lines.", "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}"),
+#if DEBUG
+        Tool("guo_boat_trace", "Capture completed boat draw frames for one hull/rider pair. Start with phase and serials, mark phase and rider input edges, stop, then read NDJSON pages by offset.", "{\"type\":\"object\",\"properties\":{\"action\":{\"enum\":[\"start\",\"mark\",\"stop\",\"read\"]},\"phase\":{\"enum\":[\"approach\",\"straight\",\"turn\",\"stop\",\"input\"]},\"hull\":{\"type\":\"integer\"},\"rider\":{\"type\":\"integer\"},\"offset\":{\"type\":\"integer\",\"minimum\":0},\"device_input\":{\"type\":\"string\",\"maxLength\":100}},\"required\":[\"action\"],\"additionalProperties\":false}"),
+#endif
         Tool("guo_net_drop", "Test a dropped connection: shut the sending side of the game connection; the shard closes its side and the client meets the end of the stream on its own read path, as when a shard drops it.", "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}"),
         Tool("guo_quit", "Quit the client cleanly after two frames, so a MovieWriter recording is finalised. The connection closes.", "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}"),
         Tool("guo_screenshot", "Return the current viewport as a PNG. Requires a headed renderer; --headless cannot capture pixels.", "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}"),
@@ -216,6 +229,9 @@ public partial class McpHost : Node
                 "guo_screenshot" => Screenshot(),
                 "guo_overlay" => Overlay(a),
                 "guo_net_drop" => NetDrop(),
+#if DEBUG
+                "guo_boat_trace" => Text(_boatTrace.Control(a)),
+#endif
                 _ => Text("Unknown tool", true)
             };
             if (frames > 0) { _active = work; _frames = frames; _result = result; }
@@ -521,6 +537,10 @@ public partial class McpHost : Node
 
     public override void _ExitTree()
     {
+#if DEBUG
+        RenderingServer.FramePostDraw -= _boatTrace.FramePostDraw;
+        _boatTrace.Stop();
+#endif
         ReleaseInput();
         _stop.Cancel();
         _listener?.Stop();

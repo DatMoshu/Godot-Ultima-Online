@@ -5863,6 +5863,7 @@ namespace GUO.Network
                 //                 2,
                 //                 1);
 
+                world.BoatMovingManager.ClearSteps(serial);
                 multi.SetInWorldTile(x, y, (sbyte)z);
 
                 if (world.HouseManager.TryGetHouse(serial, out House house))
@@ -6333,6 +6334,10 @@ namespace GUO.Network
                 if (type == 2)
                 {
                     item.IsMulti = true;
+                    // PORT DEVIATION (GUO): an authoritative multi replacement
+                    // invalidates an older 0xF6 presentation queue.
+                    if ((graphic & 0x3FFF) != item.Graphic || item.X != x || item.Y != y || item.Z != z)
+                        world.BoatMovingManager.ClearSteps(serial);
                     item.WantUpdateMulti =
                         (graphic & 0x3FFF) != item.Graphic
                         || item.X != x

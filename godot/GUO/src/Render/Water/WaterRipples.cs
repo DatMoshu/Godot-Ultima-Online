@@ -738,10 +738,11 @@ internal sealed class WaterRipples
 
             _seen.Add(item.Serial);
             (float x, float y) = CellOf(item);
-#if GUO_LABS
-            if (GUO.Labs.HarborWater.HullPose.Enabled && WaterRender.EnvironmentEnabled(GUO.Configuration.ProfileManager.CurrentProfile))
-                GUO.Labs.HarborWater.HullPose.Add(world, item, this, x, y);
-#endif
+            if (world.BoatMovingManager.TryGetPresentationPose(item.Serial, out var pose))
+            {
+                x += (pose.OffsetX + pose.OffsetY) / 44f;
+                y += (pose.OffsetY - pose.OffsetX) / 44f;
+            }
             if (!_boats.TryGetValue(item.Serial, out var boat))
             {
                 _boats[item.Serial] = new BoatState { X = x, Y = y, HY = -1f };
@@ -765,9 +766,6 @@ internal sealed class WaterRipples
         {
             _boats.Remove(serial);
         }
-#if GUO_LABS
-        GUO.Labs.HarborWater.HullPose.Finish();
-#endif
     }
 
     /// <summary>

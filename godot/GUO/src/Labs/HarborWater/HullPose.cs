@@ -23,10 +23,16 @@ internal static class HullPose
         current.Clear();
     }
 
-    internal static void Add(World world, Item hull, WaterRipples ripples, float x, float y)
+    internal static void Add(World world, Item hull, WaterRipples ripples)
     {
         // Classic small, medium and large hulls (four facings per type).
         if (hull.Graphic > 0x17 || !world.HouseManager.TryGetHouse(hull.Serial, out var house)) return;
+        float x = hull.X, y = hull.Y;
+        if (world.BoatMovingManager.TryGetPresentationPose(hull.Serial, out var pose))
+        {
+            x += (pose.OffsetX + pose.OffsetY) / 44f;
+            y += (pose.OffsetY - pose.OffsetX) / 44f;
+        }
         float time = GUO.Renderer.Water.WaterRender.FrozenSeconds ?? GUO.Renderer.Water.WaterRender.ClockSeconds;
         float sum = 0f;
         var r = hull.MultiInfo.Value;

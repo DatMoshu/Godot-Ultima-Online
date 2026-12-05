@@ -1162,6 +1162,10 @@ namespace GUO.Game.Scenes
             // from the same numbers -- and RenderTargets.Draw places it on
             // screen afterwards. Camera.GetViewportRect() is what the saved
             // value would have been set to, and nothing else reads it.
+            _world.BoatMovingManager.EvaluatePresentationFrame();
+#if GUO_LABS
+            GUO.Renderer.Water.WaterRender.PrepareHullPresentation(_world);
+#endif
             Transform2D matrix = Camera.ViewTransform;
             // PORT DEVIATION (GUO): match IsometricWorld.fx's clip-space
             // (-0.5 / width, +0.5 / height) offset: -0.25 target pixels on
@@ -1327,6 +1331,9 @@ namespace GUO.Game.Scenes
             // PORT DEVIATION (GUO): ADR-0048 origin belongs to the captured frame.
             if (Renderer.SpeedMode.SpeedModeDebug.Active)
                 batcher.OrderedSurfaceOrigin=SpeedModeCameraOrigin();
+#if DEBUG
+            GUO.Automation.BoatFrameTrace.BeginWorld(_world, matrix, Camera.GetViewportRect().Size);
+#endif
             batcher.BeginOrderedWorld((!DepthWorldProbe.Enabled || DepthWorldProbe.FrameAdmitted)
                 && _splatObjects.Count == 0 && (_terrainLayers == null || _terrainLayers.Count == 0));
             _renderLists.FinishDepthWorldAdmission(batcher, _meshChunks, _maxGroundZ);
@@ -1373,6 +1380,9 @@ namespace GUO.Game.Scenes
             // the branch above clears it when the circle is off.
             batcher.End();
 
+#if DEBUG
+            GUO.Automation.BoatFrameTrace.EndWorld(_world, _offset.X, _offset.Y);
+#endif
             int flushes = batcher.FlushesDone;
             int switches = batcher.TextureSwitches;
             batcher.SetRenderTarget(null);

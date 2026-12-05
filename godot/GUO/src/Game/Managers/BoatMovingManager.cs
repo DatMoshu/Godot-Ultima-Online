@@ -2,7 +2,7 @@
 
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
+using GUO.Compat;
 using GUO.Game.Data;
 using GUO.Game.GameObjects;
 using GUO.Network;
@@ -10,432 +10,295 @@ using GUO.Utility.Collections;
 
 namespace GUO.Game.Managers
 {
+    // PORT DEVIATION (GUO): pair each boat packet with its own members and keep
+    // the hull's render displacement separate from a mobile's walk Offset.
     internal sealed class BoatMovingManager
     {
-        private const int SLOW_INTERVAL = 1000;
-        private const int NORMAL_INTERVAL = 500;
-        private const int FAST_INTERVAL = 250;
-
-
-        private readonly Dictionary<uint, Deque<BoatStep>> _steps = new Dictionary<uint, Deque<BoatStep>>();
-        private readonly List<uint> _toRemove = new List<uint>();
-        private readonly Dictionary<uint, List<ItemInside>> _items = new Dictionary<uint, List<ItemInside>>();
-
-        private uint _timePacket;
         private readonly World _world;
+        private readonly Dictionary<uint, Track> _tracks = new();
+        private readonly List<uint> _retired = new();
+        private readonly List<GameObject> _displaced = new();
 
-        public BoatMovingManager(World world)
+        private sealed class Track
         {
-            _world = world;
+            public readonly Deque<BoatStep> Steps = new();
+            public uint LastPacket;
+            public uint Started;
+            public int Duration;
+            public Vector3 Displacement;
+            public Direction Facing;
+            public bool Committed;
+            public BoatMember[] Members = Array.Empty<BoatMember>();
+            public BoatPresentationPose Pose;
         }
 
+        // Member coordinates are relative to the hull's authoritative origin
+        // (the pivot for both facings, including at a discrete art change).
+        internal readonly record struct BoatMember(uint Serial, int X, int Y, int Z);
+        internal readonly record struct BoatPresentationPose(
+            uint HullSerial, Direction Facing, ushort OriginX, ushort OriginY, sbyte OriginZ,
+            int OffsetX, int OffsetY, uint UpdatedTicks);
 
-        private int GetVelocity(byte speed)
+        private sealed record BoatStep(
+            ushort X, ushort Y, sbyte Z, Direction MovingDir, Direction FacingDir, int Duration)
         {
-            switch (speed)
-            {
-                case 0x02: return SLOW_INTERVAL;
-
-                default:
-                case 0x03: return NORMAL_INTERVAL;
-
-                case 0x04: return FAST_INTERVAL;
-
-                case > 0x04: return speed * 10;
-            }
+            public readonly List<BoatMember> Members = new();
         }
 
-        public void MoveRequest(Direction direciton, byte speed)
+        public BoatMovingManager(World world) => _world = world;
+
+        private static int GetVelocity(byte speed) => speed switch
         {
-            NetClient.Socket.Send_MultiBoatMoveRequest(_world.Player, direciton, speed);
-            _timePacket = Time.Ticks;
+            2 => 1000,
+            4 => 250,
+            > 4 => speed * 10,
+            _ => 500
+        };
+
+        public void MoveRequest(Direction direction, byte speed)
+            => NetClient.Socket.Send_MultiBoatMoveRequest(_world.Player, direction, speed);
+
+        private Track GetTrack(uint serial)
+        {
+            if (!_tracks.TryGetValue(serial, out Track track))
+                _tracks.Add(serial, track = new Track());
+            return track;
         }
 
-
-        public void AddStep
-        (
-            uint serial,
-            byte speed,
-            Direction movingDir,
-            Direction facingDir,
-            ushort x,
-            ushort y,
-            sbyte z
-        )
+        public void AddStep(uint serial, byte speed, Direction movingDir, Direction facingDir, ushort x, ushort y, sbyte z)
         {
-            Item item = _world.Items.Get(serial);
-
-            if (item == null || item.IsDestroyed)
-            {
+            Item hull = _world.Items.Get(serial);
+            if (hull == null || hull.IsDestroyed)
                 return;
-            }
 
-            if (!_steps.TryGetValue(serial, out Deque<BoatStep> deque))
-            {
-                deque = new Deque<BoatStep>();
-                _steps[serial] = deque;
-            }
-
-            bool empty = deque.Count == 0;
-
-            while (deque.Count > 5)
-            {
-                deque.RemoveFromFront();
-            }
-
-            //deque.Clear();
-
-
-            //GetEndPosition(
-            //    item,
-            //    deque,
-            //    out ushort currX,
-            //    out ushort currY,
-            //    out sbyte currZ,
-            //    out Direction endDir);
-
-            //if (currX == x && currY == y && currZ == z && endDir == movingDir)
-            //{
-            //    return;
-            //}
-
+            Track track = GetTrack(serial);
+            uint now = Time.Ticks;
+            bool empty = track.Steps.Count == 0;
+            int interval = empty ? GetVelocity(speed) : Math.Max(1, (int)(now - track.LastPacket));
             if (empty)
-            {
-                item.LastStepTime = Time.Ticks;
-            }
+                track.Started = now;
 
-            //Direction moveDir = DirectionHelper.CalculateDirection(currX, currY, x, y);
+            while (track.Steps.Count > 5)
+                track.Steps.RemoveFromFront();
 
-            BoatStep step = new BoatStep();
-            step.Serial = serial;
-            step.TimeDiff = _timePacket == 0 || empty ? GetVelocity(speed) : (int) (Time.Ticks - _timePacket);
-
-            step.Speed = speed;
-            step.X = x;
-            step.Y = y;
-            step.Z = z;
-            step.MovingDir = movingDir;
-            deque.AddToBack(step);
-
-            ClearEntities(serial);
-            _timePacket = Time.Ticks;
-            Console.WriteLine("CURRENT PACKET TIME: {0}", _timePacket);
+            track.LastPacket = now;
+            track.Committed = false;
+            track.Steps.AddToBack(new BoatStep(x, y, z, movingDir, facingDir, interval));
         }
 
-        public void ClearSteps(uint serial)
+        public void PushItemToList(uint serial, uint memberSerial, int x, int y, int z)
         {
-            if (_steps.TryGetValue(serial, out Deque<BoatStep> deque) && deque.Count != 0)
+            if (!_tracks.TryGetValue(serial, out Track track) || track.Steps.Count == 0)
+                return;
+
+            var members = track.Steps.Back().Members;
+            var member = new BoatMember(memberSerial, -x, -y, -z);
+            for (int i = 0; i < members.Count; ++i)
             {
-                Item multiItem = _world.Items.Get(serial);
-
-                if (multiItem != null)
+                if (members[i].Serial == memberSerial)
                 {
-                    multiItem.Offset.X = 0;
-                    multiItem.Offset.Y = 0;
-                    multiItem.Offset.Z = 0;
-                }
-
-                if (_items.TryGetValue(serial, out var list))
-                {
-                    var span = CollectionsMarshal.AsSpan(list);
-                    for (int i = 0; i < span.Length; i++)
-                    {
-                        ref var it = ref span[i];
-
-                        Entity ent = _world.Get(it.Serial);
-
-                        if (ent == null)
-                        {
-                            continue;
-                        }
-
-                        ent.Offset.X = 0;
-                        ent.Offset.Y = 0;
-                        ent.Offset.Z = 0;
-                    }
-
-                    list.Clear();
-                }
-
-                deque.Clear();
-            }
-        }
-
-        public void ClearEntities(uint serial)
-        {
-            _items.Remove(serial);
-
-            //if (_items.TryGetValue(serial, out var list))
-            //{
-            //    list.Clear();
-            //}
-        }
-
-
-        public void PushItemToList(uint serial, uint objSerial, int x, int y, int z)
-        {
-            if (!_items.TryGetValue(serial, out var list))
-            {
-                list = new List<ItemInside>();
-
-                _items[serial] = list;
-            }
-
-            var span = CollectionsMarshal.AsSpan(list);
-            for (int i = 0; i < span.Length; i++)
-            {
-                ref var item = ref span[i];
-
-                if (!SerialHelper.IsValid(item.Serial))
-                {
-                    break;
-                }
-
-                if (item.Serial == objSerial)
-                {
-                    item.X = x;
-                    item.Y = y;
-                    item.Z = z;
-
+                    members[i] = member;
                     return;
                 }
             }
+            members.Add(member);
+        }
 
-            list.Add
-            (
-                new ItemInside
-                {
-                    Serial = objSerial,
-                    X = x,
-                    Y = y,
-                    Z = z
-                }
-            );
+        // Adapter seam for a hull whose authoritative update already completed.
+        // Publish only after the facing-specific multi and member tiles agree.
+        // A turn switches art and its member snapshot together at the pivot.
+        internal void RecordPresentationPose(
+            Item hull, Direction facing, ReadOnlySpan<BoatMember> members, int initialDuration, bool discontinuity = false)
+        {
+            Track track = GetTrack(hull.Serial);
+            uint now = Time.Ticks;
+            BoatPresentationPose prior = track.Pose;
+            int packetInterval = (int)(now - track.LastPacket);
+            bool continuous = !discontinuity && track.Committed && prior.Facing == facing
+                && Math.Max(Math.Abs(prior.OriginX - hull.X), Math.Abs(prior.OriginY - hull.Y)) <= 8
+                && Math.Abs(prior.OriginZ - hull.Z) <= 8;
+            if (continuous)
+            {
+                float remaining = 1 - Progress(track, now);
+                int dx = prior.OriginX - hull.X;
+                int dy = prior.OriginY - hull.Y;
+                track.Displacement = new Vector3(
+                    (dx - dy) * 22 + track.Displacement.X * remaining,
+                    (dx + dy) * 22 - (prior.OriginZ - hull.Z) * 4 + track.Displacement.Y * remaining, 0);
+            }
+            else
+                track.Displacement = Vector3.Zero;
+
+            track.Steps.Clear();
+            track.Started = track.LastPacket = now;
+            track.Duration = Math.Max(1, packetInterval is > 0 and <= 2000 ? packetInterval : initialDuration);
+            track.Facing = facing;
+            track.Committed = true;
+            track.Members = members.ToArray();
+            track.Pose = new BoatPresentationPose(hull.Serial, facing, hull.X, hull.Y, hull.Z, 0, 0, now);
         }
 
         public void Update()
         {
-            foreach (Deque<BoatStep> deques in _steps.Values)
+            uint now = Time.Ticks;
+            foreach ((uint serial, Track track) in _tracks)
             {
-                while (deques.Count != 0)
+                Item hull = _world.Items.Get(serial);
+                if (hull == null || hull.IsDestroyed)
                 {
-                    ref BoatStep step = ref deques.Front();
-
-                    Item item = _world.Items.Get(step.Serial);
-
-                    if (item == null || item.IsDestroyed)
-                    {
-                        _toRemove.Add(step.Serial);
-
-                        break;
-                    }
-
-                    bool drift = step.MovingDir != step.FacingDir;
-                    int maxDelay = step.TimeDiff /*- (int) Client.Game.FrameDelay[1]*/;
-
-                    int delay = (int) Time.Ticks - (int) item.LastStepTime;
-                    bool removeStep = delay >= maxDelay;
-                    bool directionChange = false;
-
-
-                    if ( /*step.FacingDir == step.MovingDir &&*/
-                        item.X != step.X || item.Y != step.Y)
-                    {
-                        if (maxDelay != 0)
-                        {
-                            float steps = maxDelay / (float) Constants.CHARACTER_ANIMATION_DELAY;
-                            float x = delay / (float) Constants.CHARACTER_ANIMATION_DELAY;
-                            float y = x;
-                            item.Offset.Z = (sbyte) ((step.Z - item.Z) * x * (4.0f / steps));
-                            MovementSpeed.GetPixelOffset((byte) step.MovingDir, ref x, ref y, steps);
-                            item.Offset.X = (sbyte) x;
-                            item.Offset.Y = (sbyte) y;
-                        }
-                    }
-                    else
-                    {
-                        directionChange = true;
-                        removeStep = true;
-                    }
-
-                    //item.BoatDirection = step.MovingDir;
-
-                    _world.HouseManager.TryGetHouse(item, out House house);
-
-                    if (removeStep)
-                    {
-                        item.X = step.X;
-                        item.Y = step.Y;
-                        item.Z = step.Z;
-                        item.UpdateScreenPosition();
-
-                        item.Offset.X = 0;
-                        item.Offset.Y = 0;
-                        item.Offset.Z = 0;
-
-                        deques.RemoveFromFront();
-
-
-                        if (item.TNext != null || item.TPrevious != null)
-                        {
-                            item.AddToTile();
-                        }
-
-                        house?.Generate(true, true, true);
-
-                        UpdateEntitiesInside
-                        (
-                            item,
-                            removeStep,
-                            step.X,
-                            step.Y,
-                            step.Z,
-                            step.MovingDir
-                        );
-
-                        item.LastStepTime = Time.Ticks;
-                    }
-                    else
-                    {
-                        if (house != null)
-                        {
-                            foreach (Multi c in house.Components)
-                            {
-                                c.Offset = item.Offset;
-                            }
-                        }
-
-                        UpdateEntitiesInside
-                        (
-                            item,
-                            removeStep,
-                            item.X,
-                            item.Y,
-                            item.Z,
-                            step.MovingDir
-                        );
-                    }
-
-                    if (!directionChange)
-                    {
-                        break;
-                    }
-                }
-            }
-
-
-            if (_toRemove.Count != 0)
-            {
-                for (int i = 0; i < _toRemove.Count; i++)
-                {
-                    _steps.Remove(_toRemove[i]);
-                    _items.Remove(_toRemove[i]);
+                    _retired.Add(serial);
+                    continue;
                 }
 
-                _toRemove.Clear();
-            }
-        }
-
-        private void UpdateEntitiesInside
-        (
-            uint serial,
-            bool removeStep,
-            int x,
-            int y,
-            int z,
-            Direction direction
-        )
-        {
-            if (_items.TryGetValue(serial, out var list))
-            {
-                Item item = _world.Items.Get(serial);
-
-                var span = CollectionsMarshal.AsSpan(list);
-                for (int i = 0; i < span.Length; i++)
+                while (track.Steps.Count != 0)
                 {
-                    ref var it = ref span[i];
+                    BoatStep step = track.Steps.Front();
+                    bool sameTile = hull.X == step.X && hull.Y == step.Y;
+                    if (!sameTile && now - track.Started < step.Duration)
+                        break;
 
-                    //if (!SerialHelper.IsValid(it.Serial))
-                    //    break;
+                    hull.X = step.X;
+                    hull.Y = step.Y;
+                    hull.Z = step.Z;
+                    hull.UpdateScreenPosition();
 
-                    Entity entity = _world.Get(it.Serial);
+                    if (hull.TNext != null || hull.TPrevious != null)
+                        hull.AddToTile();
+                    if (_world.HouseManager.TryGetHouse(hull, out House house))
+                        house.Generate(true, true, true);
 
-                    if (entity == null || entity.IsDestroyed)
+                    foreach (BoatMember member in step.Members)
                     {
-                        continue;
-                    }
+                        Entity entity = _world.Get(member.Serial);
+                        if (entity == null || entity.IsDestroyed)
+                            continue;
 
-                    //entity.BoatDirection = direction;
-
-                    if (removeStep)
-                    {
-                        entity.X = (ushort) (x - it.X);
-                        entity.Y = (ushort) (y - it.Y);
-                        entity.Z = (sbyte) (z - it.Z);
+                        entity.X = (ushort)(step.X + member.X);
+                        entity.Y = (ushort)(step.Y + member.Y);
+                        entity.Z = (sbyte)(step.Z + member.Z);
                         entity.UpdateScreenPosition();
 
-                        entity.Offset.X = 0;
-                        entity.Offset.Y = 0;
-                        entity.Offset.Z = 0;
-
+                        if (entity is not Mobile { Steps.Count: > 0 })
+                            entity.Offset = Vector3.Zero;
                         if (entity.TPrevious != null || entity.TNext != null)
-                        {
                             entity.AddToTile();
-                        }
                     }
-                    else
-                    {
-                        if (item != null)
-                        {
-                            entity.Offset = item.Offset;
-                        }
-                    }
+
+                    track.Facing = step.FacingDir;
+                    track.Members = step.Members.ToArray();
+                    track.Steps.RemoveFromFront();
+                    track.Started = now;
+                    if (!sameTile)
+                        break;
                 }
             }
+
+            foreach (uint serial in _retired)
+                ClearSteps(serial);
+            _retired.Clear();
         }
 
-        private void GetEndPosition
-        (
-            Item item,
-            Deque<BoatStep> deque,
-            out ushort x,
-            out ushort y,
-            out sbyte z,
-            out Direction dir
-        )
+        private static float Progress(Track track, uint now)
+            => track.Duration == 0 ? 1 : Math.Clamp((now - track.Started) / (float)track.Duration, 0, 1);
+
+        // Run once before gathering/picking. All render paths use the same
+        // projected position, with the independent stride applied by MobileView.
+        internal void EvaluatePresentationFrame()
         {
-            if (deque.Count == 0)
+            ClearPresentationPixels();
+            uint now = Time.Ticks;
+            foreach ((uint serial, Track track) in _tracks)
             {
-                x = item.X;
-                y = item.Y;
-                z = item.Z;
-                dir = item.Direction & Direction.Up;
-                dir &= Direction.Running;
+                Item hull = _world.Items.Get(serial);
+                if (hull == null || hull.IsDestroyed)
+                    continue;
+
+                float x = 0, y = 0;
+                Direction facing = track.Facing;
+                IReadOnlyList<BoatMember> members = track.Members;
+                if (track.Committed)
+                {
+                    float remaining = 1 - Progress(track, now);
+                    x = track.Displacement.X * remaining;
+                    y = track.Displacement.Y * remaining;
+                }
+                else if (track.Steps.Count != 0)
+                {
+                    BoatStep step = track.Steps.Front();
+                    facing = step.FacingDir;
+                    members = step.Members;
+                    if (hull.X != step.X || hull.Y != step.Y)
+                    {
+                        float elapsed = Math.Min(now - track.Started, (uint)step.Duration);
+                        x = y = elapsed / Constants.CHARACTER_ANIMATION_DELAY;
+                        MovementSpeed.GetPixelOffset((byte)step.MovingDir, ref x, ref y,
+                            step.Duration / (float)Constants.CHARACTER_ANIMATION_DELAY);
+                        y -= (step.Z - hull.Z) * 4 * elapsed / step.Duration;
+                    }
+                }
+
+                var pixels = new Point((int)x, (int)y);
+                track.Pose = new BoatPresentationPose(serial, facing, hull.X, hull.Y, hull.Z, pixels.X, pixels.Y, now);
+                if (pixels == Point.Zero)
+                    continue;
+
+                Move(hull, pixels);
+                if (_world.HouseManager.TryGetHouse(hull, out House house))
+                    foreach (Multi part in house.Components)
+                        Move(part, pixels);
+
+                foreach (BoatMember member in members)
+                    if (_world.Get(member.Serial) is Entity { IsDestroyed: false } entity)
+                        Move(entity, pixels);
             }
-            else
+        }
+
+        private void Move(GameObject obj, Point pixels)
+        {
+            obj.SetBoatPresentationPixels(pixels);
+            _displaced.Add(obj);
+        }
+
+        private void ClearPresentationPixels()
+        {
+            foreach (GameObject obj in _displaced)
+                obj.SetBoatPresentationPixels(Point.Zero);
+            _displaced.Clear();
+        }
+
+        internal bool TryGetPresentationPose(uint hullSerial, out BoatPresentationPose pose)
+        {
+            if (_tracks.TryGetValue(hullSerial, out Track track) && track.Pose.HullSerial == hullSerial)
             {
-                ref BoatStep s = ref deque.Back();
-                x = s.X;
-                y = s.Y;
-                z = s.Z;
-                dir = s.MovingDir;
+                pose = track.Pose;
+                return true;
             }
+            pose = default;
+            return false;
         }
 
-        private struct BoatStep
+        internal bool TryGetPresentationMember(uint hullSerial, uint memberSerial, out BoatMember member)
         {
-            public uint Serial;
-            public int TimeDiff;
-            public ushort X, Y;
-            public sbyte Z;
-            public byte Speed;
-            public Direction MovingDir, FacingDir;
+            if (_tracks.TryGetValue(hullSerial, out Track track))
+            {
+                IReadOnlyList<BoatMember> members = track.Steps.Count == 0 ? track.Members : track.Steps.Front().Members;
+                foreach (BoatMember candidate in members)
+                    if (candidate.Serial == memberSerial)
+                    {
+                        member = candidate;
+                        return true;
+                    }
+            }
+            member = default;
+            return false;
         }
 
-        private struct ItemInside
+        public void ClearSteps(uint serial) => _tracks.Remove(serial);
+
+        internal void Clear()
         {
-            public uint Serial;
-            public int X, Y, Z;
+            ClearPresentationPixels();
+            _tracks.Clear();
         }
     }
 }

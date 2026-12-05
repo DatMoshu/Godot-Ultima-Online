@@ -790,7 +790,6 @@ internal static class WaterRender
 #if GUO_LABS
         batcher.SetWaterUniform("water_harbor", GUO.Labs.HarborWater.HullPose.Enabled);
         bool harborPose = GUO.Labs.HarborWater.HullPose.Enabled && style is LightingWaterStyle && RipplesEnabled(ProfileManager.CurrentProfile);
-        if (!harborPose) GUO.Labs.HarborWater.HullPose.Finish();
         batcher.SetWaterUniform("water_harbor_swell", harborPose);
 #endif
         if (!_boundOnce || style != _bound)
@@ -940,6 +939,37 @@ internal static class WaterRender
             batcher.SetWaterUniform("water_ripples_origin", new Vector2(_ripples.OriginX, _ripples.OriginY));
         }
     }
+
+#if GUO_LABS
+    // Sample once before gather/picking and draw from the same whole-pixel heave.
+    internal static void PrepareHullPresentation(World world)
+    {
+        var profile = ProfileManager.CurrentProfile;
+        if (GUO.Labs.HarborWater.HullPose.Enabled && Resolve(profile) is LightingWaterStyle && RipplesEnabled(profile))
+        {
+            foreach (Item hull in world.Items.Values)
+            {
+                if (hull == null || hull.IsDestroyed || !hull.IsMulti || !hull.OnGround || hull.MultiInfo == null
+                    || Math.Abs(hull.X - world.Player.X) > WaterRipples.Cells / 2
+                    || Math.Abs(hull.Y - world.Player.Y) > WaterRipples.Cells / 2)
+                    continue;
+
+                // Use the authoritative surface tile. The ripple value itself
+                // is sampled from the field that completed the previous draw.
+                for (GameObject tile = world.Map.GetTile(hull.X, hull.Y, false); tile != null; tile = tile.TNext)
+                {
+                    if ((tile is Land land && land.TileData.IsWet && IsWaterLand(land.Graphic))
+                        || (tile is Static art && art.ItemData.IsWet && IsWaterStatic(art.Graphic)))
+                    {
+                        GUO.Labs.HarborWater.HullPose.Add(world, hull, _ripples);
+                        break;
+                    }
+                }
+            }
+        }
+        GUO.Labs.HarborWater.HullPose.Finish();
+    }
+#endif
 
     /// <summary>The ripple field, for probes (stamps, steps, cost).</summary>
     internal static WaterRipples Ripples => _ripples;
