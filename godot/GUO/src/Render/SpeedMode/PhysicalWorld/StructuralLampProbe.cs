@@ -129,6 +129,40 @@ public partial class StructuralLampProbe : Node
             Check(BitConverter.ToSingle(rd.BufferGetData(pass.ParametersRid), 40) == 1,
                 "enable restores shader header immediately");
 #endif
+            // Selective cache-invalidation + dusk-on new-lamp check (multi-slot).
+            var twoClosed = Builder();
+            Wall(twoClosed, -2, 0, 20, 1);
+            Wall(twoClosed, 6, 0, 20, 2);
+            var snap1 = twoClosed.Seal();
+            var lampA = new ShadowLamp(new N3(-4, 0, 5), 3, 201);
+            var lampB = new ShadowLamp(new N3(4, 0, 5), 3, 202);
+            var projA = PhysicalLampProjection.Create(snap1, lampA, N2.Zero, 0);
+            var projB = PhysicalLampProjection.Create(snap1, lampB, N2.Zero, 1);
+            pass.Render(rd, snap1, new[] { projA, projB }); rd.Submit(); rd.Sync();
+            byte[] multiBytes = rd.TextureGetData(pass.DepthRid, 0);
+            Sample(multiBytes, snap1, projA, new N3(-1, 0, 5), true, "selective-inval-A-door-closed", pass.SlotOf(0));
+            Sample(multiBytes, snap1, projB, new N3(7, 0, 5), true, "selective-inval-B-wall-closed", pass.SlotOf(1));
+
+            var oneOpen = Builder();
+            Wall(oneOpen, 6, 0, 20, 2);
+            var snap2 = oneOpen.Seal();
+            draws = pass.DepthDraws;
+            pass.Render(rd, snap2, new[] { projA, projB }); rd.Submit(); rd.Sync();
+            Check(pass.DepthDraws == draws + 1, "door opening within lampA radius dirties and redraws");
+            multiBytes = rd.TextureGetData(pass.DepthRid, 0);
+            Sample(multiBytes, snap2, projA, new N3(-1, 0, 5), false, "selective-inval-A-door-opened", pass.SlotOf(0));
+            Sample(multiBytes, snap2, projB, new N3(7, 0, 5), true, "selective-inval-B-preserved-after-partial-clear", pass.SlotOf(1));
+
+            var lampC = new ShadowLamp(new N3(0, 4, 5), 3, 203);
+            var projC = PhysicalLampProjection.Create(snap2, lampC, N2.Zero, 2);
+            draws = pass.DepthDraws;
+            pass.Render(rd, snap2, new[] { projA, projB, projC }); rd.Submit(); rd.Sync();
+            Check(pass.DepthDraws == draws + 1, "dusk-on new lampC builds its slot");
+            multiBytes = rd.TextureGetData(pass.DepthRid, 0);
+            Sample(multiBytes, snap2, projA, new N3(-1, 0, 5), false, "dusk-on-A-preserved", pass.SlotOf(0));
+            Sample(multiBytes, snap2, projB, new N3(7, 0, 5), true, "dusk-on-B-preserved", pass.SlotOf(1));
+            Sample(multiBytes, snap2, projC, new N3(0, 6, 5), false, "dusk-on-C-built", pass.SlotOf(2));
+
             pass.Dispose();
             Check(!pass.Ready && !pass.DepthRid.IsValid && !pass.ParametersRid.IsValid && pass.SnapshotKey == default,
                 "dispose revokes all published GPU identities");
