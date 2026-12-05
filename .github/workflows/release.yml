@@ -2,8 +2,8 @@
 # hosted runner and uploads each platform as an artifact; on a v* tag the same
 # files are attached to a draft GitHub release for the owner to publish.
 #
-#   windows     build/windows    GUO.exe + GUO.pck + the .NET data folder
-#   steamdeck   build/steamdeck  GUO.x86_64 + data (Linux x86_64, SteamOS)
+#   windows     build/windows            GUO.exe + GUO.pck + the .NET data folder (Release)
+#   steamdeck   build/steamdeck-release  GUO.x86_64 + data (Linux x86_64, SteamOS, Release)
 #   android     build/android    GUO-debug.apk (arm64, debug-signed), and on a
 #                                tag or a manual run GUO-release.apk (signed
 #                                with the owner's key, when its secrets exist)
@@ -109,7 +109,7 @@ jobs:
           Move-Item tpz/templates/* $dest -Force
           Remove-Item godot.zip, templates.zip -Force
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
             8.0.x
@@ -133,10 +133,10 @@ jobs:
       - name: Profile migration tests
         run: python tools/profile_migrations/run.py
 
-      - name: Export Windows
-        run: python tools/windows/run.py export
-      - name: Export Steam Deck (Linux x86_64)
-        run: python tools/steamdeck/run.py export
+      - name: Export Windows (Release)
+        run: python tools/windows/run.py export --release
+      - name: Export Steam Deck (Linux x86_64, Release)
+        run: python tools/steamdeck/run.py export --release
 
       - uses: actions/upload-artifact@v7
         with:
@@ -146,7 +146,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: GUO-steamdeck-linux-x86_64
-          path: build/steamdeck/
+          path: build/steamdeck-release/
           if-no-files-found: error
 
 
@@ -226,7 +226,7 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools build-tools;35.0.1 platforms;android-35'
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
             8.0.x
@@ -327,7 +327,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
       - name: Zip each platform

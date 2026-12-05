@@ -22,7 +22,7 @@ name: build
 
 on:
   push:
-    branches: [main, integration, "work/**"]
+    branches: [main, int, integration, "work/**"]
     paths:
       - "godot/GUO/**"
       - "tools/plugin_host/**"
@@ -74,7 +74,7 @@ jobs:
           git fetch -q --depth 1 origin "$UPSTREAM_COMMIT"
           git checkout -q FETCH_HEAD
           git submodule update -q --init --recursive --depth 1
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
             8.0.x
@@ -89,6 +89,8 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-${{ github.workflow }}-${{ github.job }}-${{ strategy.job-index }}-
       - name: Build
         run: dotnet build godot/GUO/GUO.csproj -c Debug -warnaserror:NU1605
+      - name: Build ExportRelease
+        run: dotnet build godot/GUO/GUO.csproj -c ExportRelease -warnaserror:NU1605
 
   android:
     name: android-arm64 publish (no device)
@@ -125,7 +127,7 @@ jobs:
           git fetch -q --depth 1 origin "$UPSTREAM_COMMIT"
           git checkout -q FETCH_HEAD
           git submodule update -q --init --recursive --depth 1
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
             8.0.x

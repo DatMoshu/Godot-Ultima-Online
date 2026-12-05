@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, integration, "work/**", "release/**"]
+    branches: [main, int, integration, "work/**", "release/**"]
   pull_request:
   workflow_dispatch:
 
@@ -163,6 +163,9 @@ jobs:
 
       - name: Build the client
         run: dotnet build godot/GUO/GUO.csproj -c Release --nologo
+
+      - name: Build the client (ExportRelease)
+        run: dotnet build godot/GUO/GUO.csproj -c ExportRelease --nologo
 
       - name: Build opt-in Debug Labs
         run: dotnet build godot/GUO/GUO.csproj -c Debug -p:GuoLabs=true --nologo
