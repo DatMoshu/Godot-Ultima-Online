@@ -42,4 +42,36 @@ internal struct WindowLightPatch
         patch.Rows3 = new N4(rows[12],rows[13],rows[14],rows[15]);
         return true;
     }
+
+    internal static bool TryCreateNightSpill(N2 origin, float outsideZ, N2 tangent, N2 outward,
+        bool insideCovered, bool outsideOpen, float daylight, N4 screenBounds, out WindowLightPatch patch)
+    {
+        patch = default;
+        if (!insideCovered || !outsideOpen || !float.IsFinite(daylight) || daylight > 0.65f) return false;
+        float intensity = Math.Clamp((0.65f - daylight) / 0.25f, 0f, 1f) * 0.55f;
+        if (intensity <= 0.001f) return false;
+        N2 width = tangent * 0.9f;
+        N2 originShifted = origin - width * 0.5f;
+        patch.Origin = new N4(originShifted, outsideZ, intensity);
+        patch.Basis = new N4(width, outward.X * 1.45f, outward.Y * 1.45f);
+        patch.Opening = new N4(10f, 1f, 1f, 4f);
+        patch.Screen = screenBounds;
+        patch.Colour = new N4(1.0f, 0.56f, 0.20f, 1.0f);
+        return true;
+    }
+
+    internal static bool TryCreateNightFacade(N2 tileCentre, float baseZ, bool alongX,
+        bool insideCovered, bool outsideOpen, float daylight, N4 screenBounds, out WindowLightPatch patch)
+    {
+        patch = default;
+        if (!insideCovered || !outsideOpen || !float.IsFinite(daylight) || daylight > 0.65f) return false;
+        float intensity = Math.Clamp((0.65f - daylight) / 0.25f, 0f, 1f) * 1.10f;
+        if (intensity <= 0.001f) return false;
+        patch.Origin = new N4(tileCentre, baseZ, intensity);
+        patch.Basis = new N4(alongX ? 1f : 0f, alongX ? 0f : 1f, 5f, 16f);
+        patch.Opening = new N4(11f, 1f, 1f, 20f);
+        patch.Screen = screenBounds;
+        patch.Colour = new N4(1.0f, 0.84f, 0.34f, 1.0f);
+        return true;
+    }
 }

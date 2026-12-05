@@ -126,16 +126,17 @@ internal partial class GameScene
                     // Mobile silhouettes come from the completed native draw below.
                     if(obj is Mobile) continue;
                     if(obj is not (Static or Multi or Item) || obj.Graphic>=tiles.Length) continue;
-                    if(WindowLightTable.BuiltIn.ContainsKey(obj.Graphic)) cached.Objects.Add(obj);
+                    if(WindowLightTable.BuiltIn.ContainsKey(obj.Graphic)
+                        || (tiles[obj.Graphic].IsWindow && LightOpenings.TransmissionFlags(obj.Graphic,tiles[obj.Graphic].Flags).HasFlag(TileFlag.Window)))
+                        cached.Objects.Add(obj);
                 }
                 cached.Version=chunk.ObjectsVersion;
             }
             foreach(var obj in cached.Objects) {
                 if(!obj.AllowedToDraw || obj.Z>=_maxZ) continue;
-                if(WindowLightTable.BuiltIn.TryGetValue(obj.Graphic,out var opening)) {
-                    if(SpeedWindowVerify) _speedWindowSeen.Add(obj);
-                    CollectSpeedWindow(inputs,opening,obj,ray,view);
-                }
+                WindowLightTable.BuiltIn.TryGetValue(obj.Graphic,out var opening);
+                if(SpeedWindowVerify && opening!=null) _speedWindowSeen.Add(obj);
+                CollectSpeedWindow(inputs,opening,obj,ray,view);
             }
         }
         if(SpeedWindowVerify && windows) VerifySpeedWindowCandidates(ref tiles);
@@ -188,7 +189,7 @@ internal partial class GameScene
 
     private void CollectSpeedWindow(SpeedShadowInputs inputs,WindowOpening opening,GameObject obj,N2 ray,Transform2D view)
     {
-        if(inputs.Windows.Count>=4096 || opening.Shape==OpeningShape.None) return;
+        if(inputs.Windows.Count>=4096 || (opening!=null && opening.Shape==OpeningShape.None)) return;
         var faces=WallFaces.For(obj.Graphic);
         if(faces.Count==0) return;
         for(int i=0;i<faces.Count;i++) {
@@ -203,7 +204,32 @@ internal partial class GameScene
                 bool covered=_rtField.IsRoofed((int)MathF.Floor(inside.X),(int)MathF.Floor(inside.Y));
                 bool open=!_rtField.IsRoofed((int)MathF.Floor(outside.X),(int)MathF.Floor(outside.Y));
                 float z=_rtField.GroundZ((int)MathF.Floor(inside.X),(int)MathF.Floor(inside.Y));
-                if(!opening.TryProject(origin,tangent,inward,ray,out N2 width,out N2 depth)) continue;
+                float level=RealtimeAmbientLevel();
+                if(covered && open && level<=0.65f) {
+                    N2 outward=-inward;
+                    float outZ=_rtField.GroundZ((int)MathF.Floor(outside.X),(int)MathF.Floor(outside.Y));
+                    N2 sOrigin=origin-tangent*0.45f, sDepth=outward*1.45f, sWidth=tangent*0.9f;
+                    Vector2 slo=new(float.MaxValue,float.MaxValue), shi=new(float.MinValue,float.MinValue);
+                    for(int c=0;c<4;c++) {
+                        N2 sp=sOrigin+sWidth*(c&1)+sDepth*((c>>1)&1);
+                        Vector2 px=view*new Vector2((sp.X-sp.Y)*22-_offset.X,(sp.X+sp.Y)*22-outZ*4-_offset.Y);
+                        slo=slo.Min(px); shi=shi.Max(px);
+                    }
+                    if(inputs.Windows.Count<4096 && WindowLightPatch.TryCreateNightSpill(origin,outZ,tangent,outward,
+                        covered,open,level,new N4(slo.X-2,slo.Y-2,shi.X+2,shi.Y+2),out var spill))
+                        inputs.Windows.Add(spill);
+
+                    Vector2 flo=new(float.MaxValue,float.MaxValue), fhi=new(float.MinValue,float.MinValue);
+                    for(int c=0;c<2;c++) for(int u=0;u<2;u++) {
+                        N2 fp=origin+tangent*(c==0 ? -0.4f : 0.4f);
+                        Vector2 px=view*new Vector2((fp.X-fp.Y)*22-_offset.X,(fp.X+fp.Y)*22-(obj.Z+u*20)*4-_offset.Y);
+                        flo=flo.Min(px); fhi=fhi.Max(px);
+                    }
+                    if(inputs.Windows.Count<4096 && WindowLightPatch.TryCreateNightFacade(origin,obj.Z,face.AlongX,
+                        covered,open,level,new N4(flo.X-2,flo.Y-2,fhi.X+2,fhi.Y+2),out var facade))
+                        inputs.Windows.Add(facade);
+                }
+                if(opening==null || !opening.TryProject(origin,tangent,inward,ray,out N2 width,out N2 depth)) continue;
                 origin-=width*.5f;
                 Vector2 lo=new(float.MaxValue,float.MaxValue),hi=new(float.MinValue,float.MinValue);
                 for(int corner=0;corner<4;corner++) for(int upright=0;upright<2;upright++) {

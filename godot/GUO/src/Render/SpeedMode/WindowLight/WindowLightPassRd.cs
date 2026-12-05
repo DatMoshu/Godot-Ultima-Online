@@ -147,6 +147,34 @@ internal sealed class WindowLightPassRd : IDisposable
             int surface_flags = int(round(surface.w));
             int cls = surface_flags%16;
             bool covered = ((surface_flags/16)&1) != 0;
+            int shape = int(p.opening.x);
+            if (shape == 10) {
+                if (covered || cls != 1 || abs(surface.z-p.origin.z) > 5.0) discard;
+                vec2 delta = surface.xy+pc.screen_origin.zw-p.origin.xy;
+                float det = p.basis.x*p.basis.w-p.basis.y*p.basis.z;
+                if (abs(det) < 0.000001) discard;
+                vec2 uv = vec2(delta.x*p.basis.w-delta.y*p.basis.z,
+                    p.basis.x*delta.y-p.basis.y*delta.x)/det;
+                if (any(lessThanEqual(uv,vec2(0))) || any(greaterThanEqual(uv,vec2(1)))) discard;
+                vec2 d = (uv-vec2(0.5,0.35))*vec2(2.0,1.75);
+                float g = smoothstep(1.0,0.0,length(d))*smoothstep(0.0,0.18,uv.y);
+                light = vec4(p.colour.rgb*(p.origin.w*g),0); return;
+            }
+            if (shape == 11) {
+                if (cls != 2 && cls != 3) discard;
+                if (surface.z < p.origin.z+p.basis.z || surface.z > p.origin.z+p.basis.w) discard;
+                vec2 wpos = surface.xy+pc.screen_origin.zw;
+                vec2 diff = wpos-p.origin.xy;
+                float along = abs(dot(diff,p.basis.xy));
+                float perp = abs(dot(diff,vec2(p.basis.y,-p.basis.x)));
+                if (along > 0.32 || perp > 0.65) discard;
+                float zt = (surface.z-(p.origin.z+p.basis.z))/max(1.0,p.basis.w-p.basis.z);
+                float u = along/0.32;
+                float arch = zt > 0.55 ? u*u+pow((zt-0.55)/0.45,2.0) : u*u;
+                if (arch > 1.0) discard;
+                float g = smoothstep(1.0,0.15,arch);
+                light = vec4(p.colour.rgb*(p.origin.w*g),0); return;
+            }
             if (!covered || (cls != 1 && cls != 4) || surface.z < p.origin.z-1.0 ||
                 surface.z > p.origin.z+(cls == 4 ? p.opening.w : 1.0)) discard;
             vec2 delta = surface.xy+pc.screen_origin.zw-p.origin.xy;
@@ -155,7 +183,6 @@ internal sealed class WindowLightPassRd : IDisposable
             vec2 uv = vec2(delta.x*p.basis.w-delta.y*p.basis.z,
                 p.basis.x*delta.y-p.basis.y*delta.x)/det;
             if (any(lessThanEqual(uv,vec2(0))) || any(greaterThanEqual(uv,vec2(1)))) discard;
-            int shape = int(p.opening.x);
             float x = uv.x*2.0-1.0;
             float spring = max(0.0,1.0-p.opening.y*0.5);
             if (shape == 0) discard;
