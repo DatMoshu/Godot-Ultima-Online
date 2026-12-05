@@ -249,6 +249,19 @@ internal static class ShotDump
                 case "cycle":
                     RunMovieCycle(int.Parse(arg, CultureInfo.InvariantCulture));
                     return;
+                case "equiptorch":
+                    EquipTorch();
+                    break;
+                case "openpack":
+                    {
+                        var bp = World.Player?.FindItemByLayer(GUO.Game.Data.Layer.Backpack);
+                        if (bp != null) GameActions.DoubleClick(World, bp.Serial);
+                        Note($"openpack: {(bp != null ? $"0x{bp.Serial:X}" : "none")}");
+                        break;
+                    }
+                case "tour":
+                    RunMovieTour(arg);
+                    return;
 #endif
                 case "goto":
                     {
@@ -516,6 +529,156 @@ internal static class ShotDump
             GUO.Renderer.SpeedMode.Shadows.SunShadowProjection.CaptureMinuteOverride = null;
             GameScene.CaptureAmbientLevelOverride = null;
             Note($"MOVIE_CLIP_RANGE start={startFrame} end={lastCycleFrame} frames={totalFrames}");
+            for (int i = _restore.Count - 1; i >= 0; i--)
+                _restore[i].Item1.SetValue(ProfileManager.CurrentProfile, _restore[i].Item2);
+            Directory.CreateDirectory(_dir);
+            File.WriteAllLines(Path.Combine(_dir, _variant + ".done"), _log);
+            Console.WriteLine($"[shot_dump] {_variant}: done");
+            tree.Quit(0);
+        }
+        tree.ProcessFrame += OnFrame;
+    }
+
+    private static void EquipTorch()
+    {
+        var p = World.Player;
+        if (p == null) { Note("equiptorch: no player"); return; }
+        var hand = p.FindItemByLayer(GUO.Game.Data.Layer.TwoHanded);
+        if (hand != null && hand.Graphic == 0x0A12)
+        {
+            Note($"equiptorch: already lit 0x{hand.Graphic:X4}");
+            return;
+        }
+        if (hand != null && hand.Graphic == 0x0F6B)
+        {
+            GameActions.DoubleClick(World, hand.Serial);
+            Note($"equiptorch: double-clicked hand 0x{hand.Graphic:X4}");
+            return;
+        }
+        var bp = p.FindItemByLayer(GUO.Game.Data.Layer.Backpack);
+        for (var it = bp?.Items; it != null; it = it.Next)
+        {
+            if (it is Item item && (item.Graphic == 0x0A12 || item.Graphic == 0x0F6B))
+            {
+                GameActions.DoubleClick(World, item.Serial);
+                Note($"equiptorch: double-clicked pack 0x{item.Graphic:X4}");
+                return;
+            }
+        }
+        foreach (var item in World.Items.Values)
+        {
+            if (item != null && !item.IsDestroyed && (item.Graphic == 0x0A12 || item.Graphic == 0x0F6B))
+            {
+                GameActions.DoubleClick(World, item.Serial);
+                Note($"equiptorch: double-clicked world 0x{item.Graphic:X4} serial=0x{item.Serial:X}");
+                return;
+            }
+        }
+        Note("equiptorch: no torch found");
+    }
+
+    private static void RunMovieTour(string arg)
+    {
+        var waypoints = new System.Collections.Generic.List<(int X, int Y)>();
+        foreach (string part in arg.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string[] xy = part.Split(',');
+            waypoints.Add((int.Parse(xy[0], CultureInfo.InvariantCulture), int.Parse(xy[1], CultureInfo.InvariantCulture)));
+        }
+        if (waypoints.Count == 0) { Note("tour: empty waypoints"); ClientRoot.Game.EnqueueAction(50, Next); return; }
+
+        var tree = (Godot.SceneTree)Godot.Engine.GetMainLoop();
+        var rd = Godot.RenderingServer.GetRenderingDevice();
+        ulong startFrame = Godot.Engine.GetProcessFrames();
+        ulong lastTourFrame = startFrame;
+        int wpIndex = 0, wpFrames = 0, settle = 30, totalSteps = 0;
+        bool startedWp = false;
+        var passTimes = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<double>>();
+        var begins = new System.Collections.Generic.Dictionary<string, ulong>();
+
+        ulong lastStampFrame = ulong.MaxValue;
+        var passLock = new object();
+
+        void SampleRdTimestamps()
+        {
+            Godot.RenderingServer.CallOnRenderThread(Godot.Callable.From(() =>
+            {
+                var rdev = Godot.RenderingServer.GetRenderingDevice();
+                if (rdev == null) return;
+                uint count = rdev.GetCapturedTimestampsCount();
+                if (count == 0) return;
+                ulong stampFrame = rdev.GetCapturedTimestampsFrame();
+                lock (passLock)
+                {
+                    if (stampFrame == lastStampFrame) return;
+                    lastStampFrame = stampFrame;
+                    begins.Clear();
+                    for (uint i = 0; i < Math.Min(count, 4096u); i++)
+                    {
+                        string name = rdev.GetCapturedTimestampName(i);
+                        ulong t = rdev.GetCapturedTimestampGpuTime(i);
+                        if (name.EndsWith(".begin", StringComparison.Ordinal))
+                            begins[name[..^6]] = t;
+                        else if (name.EndsWith(".end", StringComparison.Ordinal) && begins.TryGetValue(name[..^4], out ulong t0) && t >= t0)
+                        {
+                            string key = name[..^4];
+                            if (!passTimes.TryGetValue(key, out var list)) passTimes[key] = list = new();
+                            list.Add((t - t0) / 1_000_000.0);
+                        }
+                        else if (name.EndsWith("_begin", StringComparison.Ordinal))
+                            begins[name[..^6]] = t;
+                        else if (name.EndsWith("_end", StringComparison.Ordinal) && begins.TryGetValue(name[..^4], out ulong t0u) && t >= t0u)
+                        {
+                            string key = name[..^4];
+                            if (!passTimes.TryGetValue(key, out var list)) passTimes[key] = list = new();
+                            list.Add((t - t0u) / 1_000_000.0);
+                        }
+                    }
+                }
+            }));
+        }
+
+        void OnFrame()
+        {
+            totalSteps++;
+            lastTourFrame = Godot.Engine.GetProcessFrames();
+            SampleRdTimestamps();
+            var p = World.Player;
+            if (wpIndex < waypoints.Count && p != null)
+            {
+                var (wx, wy) = waypoints[wpIndex];
+                if (!startedWp)
+                {
+                    p.Pathfinder.WalkTo(wx, wy, p.Z, 0);
+                    startedWp = true;
+                    wpFrames = 0;
+                }
+                wpFrames++;
+                int dist = Math.Max(Math.Abs(p.X - wx), Math.Abs(p.Y - wy));
+                if (dist <= 1 || wpFrames >= 300 || (!p.Pathfinder.AutoWalking && wpFrames > 15))
+                {
+                    wpIndex++;
+                    startedWp = false;
+                }
+                return;
+            }
+            if (settle-- > 0) return;
+
+            tree.ProcessFrame -= OnFrame;
+            var gpuParts = new System.Collections.Generic.List<string>();
+            lock (passLock)
+            {
+                foreach (var kv in passTimes)
+                {
+                    var l = kv.Value;
+                    l.Sort();
+                    double sum = 0; foreach (double v in l) sum += v;
+                    double p95 = l[(int)Math.Floor(0.95 * (l.Count - 1))];
+                    gpuParts.Add($"{kv.Key}=mean:{sum / l.Count:F3}ms/p95:{p95:F3}ms/max:{l[^1]:F3}ms(n={l.Count})");
+                }
+            }
+            Note($"TOUR_GPU_MS {string.Join(" ", gpuParts)}");
+            Note($"MOVIE_CLIP_RANGE start={startFrame} end={lastTourFrame} frames={totalSteps}");
             for (int i = _restore.Count - 1; i >= 0; i--)
                 _restore[i].Item1.SetValue(ProfileManager.CurrentProfile, _restore[i].Item2);
             Directory.CreateDirectory(_dir);
