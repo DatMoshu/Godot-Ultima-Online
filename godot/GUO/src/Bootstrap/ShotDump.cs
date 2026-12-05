@@ -904,12 +904,19 @@ internal static class ShotDump
                     list.Add(vpGpu);
                 }
 
+                float u = Math.Clamp(step / (float)Math.Max(1, totalFrames - 1), 0f, 1f);
+                // Sweep golden dusk (1040 = 17:20, LightLevel 14) -> night (1200 = 20:00, LightLevel 28)
+                GUO.Renderer.SpeedMode.Shadows.SunShadowProjection.CaptureMinuteOverride = 1040f + 160f * u;
+                ProfileManager.CurrentProfile.LightLevel = (byte)MathF.Round(14f + 14f * u);
+                GUO.Labs.Volumetrics.VolumetricsLab.Daylight = Math.Clamp(1f - u * 1.15f, 0f, 1f);
+
                 GUO.Labs.Volumetrics.VolumetricsLab.Step(1f / 60f);
                 step++;
                 return;
             }
 
             tree.ProcessFrame -= OnFrame;
+            GUO.Renderer.SpeedMode.Shadows.SunShadowProjection.CaptureMinuteOverride = null;
             GUO.Renderer.SpeedMode.SpeedLightFrame.TimestampObserver = null;
             Godot.RenderingServer.ViewportSetMeasureRenderTime(vpRid, false);
             GUO.Labs.Volumetrics.VolumetricsLab.Active = false;

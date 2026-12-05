@@ -44,8 +44,10 @@ public partial class SparksProbe : Node
                     sawLights = true;
             }
 
-            Require(SparksLab.WallBounces > 0, $"Expected wall bounces > 0, got {SparksLab.WallBounces}");
-            Require(SparksLab.FloorBounces > 0, $"Expected floor bounces > 0, got {SparksLab.FloorBounces}");
+            long wb = SparksLab.WallBounces;
+            long fb = SparksLab.FloorBounces;
+            Require(wb > 0, $"Expected wall bounces > 0, got {wb}");
+            Require(fb > 0, $"Expected floor bounces > 0, got {fb}");
             Require(sawLights, "Expected active sparks to emit fading point lights");
 
             SparksLab.Active = false;
@@ -53,7 +55,7 @@ public partial class SparksProbe : Node
             Require(SparksLab.FrameLights.Count == 0 && SparksLab.ActiveCount == 0,
                 "Reset must clear sparks and lights");
 
-            GD.Print($"[sparks-lab] PASS wall_bounces={SparksLab.WallBounces} floor_bounces={SparksLab.FloorBounces}");
+            GD.Print($"[sparks-lab] PASS wall_bounces={wb} floor_bounces={fb}");
             GetTree().Quit(0);
         }
         catch (Exception ex)

@@ -218,7 +218,8 @@ namespace GUO.Renderer
             if (GUO.Labs.Sparks.SparksLab.Active)
                 GUO.Labs.Sparks.SparksLab.DrawPostLight(batcher, _gameWorldSceneOnScreen);
             if (GUO.Labs.Volumetrics.VolumetricsLab.Active)
-                GUO.Labs.Volumetrics.VolumetricsLab.DrawPostLight(batcher, _gameWorldSceneOnScreen);
+                GUO.Labs.Volumetrics.VolumetricsLab.DrawPostLight(batcher, _gameWorldSceneOnScreen,
+                    batcher.SpeedWeatherSurface, LightOverride, batcher.SpeedSurfaceOrigin);
 #endif
 
             DrawCloud(batcher); // PORT DEVIATION (GUO): lit weather world -> foreground -> UI.
