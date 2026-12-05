@@ -238,7 +238,7 @@ internal sealed class BoatFrameTrace
 #else
             labs_build = false,
 #endif
-            harbor_pose_override_present = Environment.GetEnvironmentVariable("GUO_HARBOR_POSE") != null,
+            harbor_pose_override_present = System.Environment.GetEnvironmentVariable("GUO_HARBOR_POSE") != null,
             smooth_boats = profile.UseSmoothBoatMovement,
             water = profile.WaterStyle,
             enhanced_hd = profile.EnhancedHD,
