@@ -122,11 +122,11 @@ public partial class StructuralLampProbe : Node
             draws = pass.DepthDraws;
             StructuralLampDepthRd.ProbeBypass = true;
             Draw(rd, pass, unknownSnapshot, p);
-            Check(BitConverter.ToSingle(rd.BufferGetData(pass.ParametersRid), 60) == 0 && pass.DepthDraws == draws,
+            Check(BitConverter.ToSingle(rd.BufferGetData(pass.ParametersRid), 40) == 0 && pass.DepthDraws == draws,
                 "disable writes inactive shader header without redrawing or stale active state");
             StructuralLampDepthRd.ProbeBypass = false;
             Draw(rd, pass, unknownSnapshot, p);
-            Check(BitConverter.ToSingle(rd.BufferGetData(pass.ParametersRid), 60) == 1,
+            Check(BitConverter.ToSingle(rd.BufferGetData(pass.ParametersRid), 40) == 1,
                 "enable restores shader header immediately");
 #endif
             pass.Dispose();
@@ -150,26 +150,29 @@ public partial class StructuralLampProbe : Node
         pass.Render(rd, snapshot, p); rd.Submit(); rd.Sync();
         Check(pass.Ready && pass.SnapshotKey == snapshot.Key, "GPU pass publishes correct immutable snapshot");
         byte[] bytes = rd.TextureGetData(pass.DepthRid, 0);
-        Check(bytes.Length == p.FaceResolution*p.FaceResolution*6*4, "actual D32 six-face atlas readback size");
+        Check(bytes.Length == p.FaceResolution * p.FaceResolution * 6 * StructuralLampDepthRd.MaxLamps * 4, "actual D32 six-face atlas readback size");
         return bytes;
     }
 
     private void Sample(byte[] bytes, PhysicalWorldSnapshot snapshot, PhysicalLampProjection p,
         N3 receiver, bool expectedBlocked, string name)
     {
-        Check(p.TryProject(receiver, out int face, out N2 uv, out float receiverDepth), "receiver projects: " + name);
-        int width = p.FaceResolution*3, height = p.FaceResolution*2;
-        int px = Math.Clamp((int)MathF.Floor(uv.X*width), 0, width-1);
-        int py = Math.Clamp((int)MathF.Floor(uv.Y*height), 0, height-1);
-        float actualDepth = BitConverter.ToSingle(bytes, (py*width+px)*4);
+        Check(p.TryProjectAtlas(receiver, 0, out int face, out N2 uv, out _), "receiver projects: " + name);
+        int width = p.FaceResolution * 6, height = p.FaceResolution * StructuralLampDepthRd.MaxLamps;
+        int px = Math.Clamp((int)MathF.Floor(uv.X * width), 0, width - 1);
+        int py = Math.Clamp((int)MathF.Floor(uv.Y * height), 0, height - 1);
+        float actualDepth = BitConverter.ToSingle(bytes, (py * width + px) * 4);
         PhysicalLampProjection.Basis(face, out var forward, out var right, out var up);
-        float u = ((px%p.FaceResolution+.5f)/p.FaceResolution*2-1)*p.Tangent;
-        float v = ((py%p.FaceResolution+.5f)/p.FaceResolution*2-1)*p.Tangent;
-        N3 nativeRay = Native(forward + right*u + up*v);
+        float u = ((px % p.FaceResolution + .5f) / p.FaceResolution * 2 - 1) * p.Tangent;
+        float v = ((py % p.FaceResolution + .5f) / p.FaceResolution * 2 - 1) * p.Tangent;
+        N3 nativeRay = Native(forward + right * u + up * v);
         float first = Intersect(snapshot, p.Lamp.Position, nativeRay, p.Near, p.Far);
-        float oracleDepth = float.IsFinite(first) ? first/p.Far : 1;
-        bool actualBlocked = actualDepth < receiverDepth-p.Bias/p.Far;
-        bool oracleBlocked = oracleDepth < receiverDepth-p.Bias/p.Far;
+        float oracleDepth = float.IsFinite(first) ? PhysicalLampProjection.HardwareDepth(first, p.Near, p.Far) : 1f;
+        N3 rel = receiver - p.Lamp.Position; rel.Z *= PhysicalLampProjection.ZScale;
+        float receiverMajor = MathF.Max(MathF.Abs(rel.X), MathF.Max(MathF.Abs(rel.Y), MathF.Abs(rel.Z)));
+        float receiverDepth = PhysicalLampProjection.HardwareDepth(MathF.Max(p.Near, receiverMajor - p.Bias), p.Near, p.Far);
+        bool actualBlocked = actualDepth < receiverDepth;
+        bool oracleBlocked = oracleDepth < receiverDepth;
         _samples.Add(new { name, face, px, py, actualDepth, oracleDepth, receiverDepth,
             actualBlocked, oracleBlocked, expectedBlocked, generation = snapshot.Key.Generation });
         Check(float.IsFinite(actualDepth) && MathF.Abs(actualDepth-oracleDepth) < .0002f, "GPU raster matches independent ray/triangle depth: " + name);

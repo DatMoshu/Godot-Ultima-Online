@@ -325,7 +325,13 @@ internal sealed class StructuralLampDepthRd : IDisposable
             float inset=0.5/physical_lamp.meta.y;
             uv=(vec2(face,slot)+clamp(uv,vec2(inset),vec2(1.0-inset)))/vec2(6.0,physical_lamp.origin.w);
             float blocker=textureLod(structural_lamp_depth,uv,0.0).r;
-            float m=max(near_z,major-physical_lamp.slot_info[slot].w);
+            float bias=physical_lamp.slot_info[slot].w;
+            int kind=packed&15;
+            if(kind==1 || kind==5 || kind==6) {
+                float grazing=(major*major)/(physical_lamp.meta.y*max(abs(p.z),0.25*major));
+                bias+=clamp(grazing*1.5,0.0,0.35);
+            }
+            float m=max(near_z,major-bias);
             float hw_depth=far_z*(m-near_z)/((far_z-near_z)*m);
             if(blocker<hw_depth) return 1;
             ivec2 cell=ivec2(floor(position.xy-physical_lamp.bounds.xy));

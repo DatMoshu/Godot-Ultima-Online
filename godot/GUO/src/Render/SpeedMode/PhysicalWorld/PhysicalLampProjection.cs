@@ -60,12 +60,29 @@ internal readonly record struct PhysicalLampProjection(ShadowLamp Lamp, N2 Origi
         return true;
     }
 
+    internal bool TryProjectAtlas(N3 world, int slot, out int face, out N2 atlasUv, out float hwDepth)
+    {
+        face = 0; atlasUv = default; hwDepth = 0;
+        if (!TryProject(world, out face, out N2 uv32, out float linDepth)) return false;
+        float u = uv32.X * 3f - face % 3;
+        float v = uv32.Y * 2f - face / 3;
+        atlasUv = new N2((face + u) / 6f, (slot + v) / StructuralLampDepthRd.MaxLamps);
+        hwDepth = HardwareDepth(linDepth * Far, Near, Far);
+        return true;
+    }
+
     /// <summary>
     /// Perspective hardware depth in [0, 1] matching VertexGlsl (gl_Position.z / gl_Position.w)
     /// and SamplingGlsl (hw_depth), so stored and sampled depth share one metric.
     /// </summary>
     internal static float HardwareDepth(float major, float near, float far)
         => far * (major - near) / ((far - near) * major);
+
+    internal static float HorizontalGrazingBias(float major, float absPz, int faceResolution, float baseBias)
+    {
+        float grazing = (major * major) / (faceResolution * MathF.Max(absPz, 0.25f * major));
+        return baseBias + Math.Clamp(grazing * 1.5f, 0f, 0.35f);
+    }
 
     /// <summary>Whole-cell finite segment receipts; no ray-marching per rendered pixel.</summary>
     internal int BuildKnownReceiverCells(PhysicalWorldSnapshot snapshot, Span<uint> known)

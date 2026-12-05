@@ -109,6 +109,20 @@ public partial class RealtimeLightsProbe : Node
             Require(stored < recBehind, $"Face {face}: caster at 2.0 occludes receiver at 3.5");
             Require(stored >= recFront, $"Face {face}: caster at 2.0 leaves receiver at 1.5 lit");
         }
+
+        // Flat ground grazing-angle bias: prevents 1-texel terrain self-shadowing at d=3..5 (192px)
+        // while keeping a wall at d=2 blocking d=3..5 behind it.
+        float absPz = 10f * GUO.Renderer.SpeedMode.PhysicalWorld.PhysicalLampProjection.ZScale;
+        for (int d = 3; d <= 5; d++)
+        {
+            float texelFootprint = (d * d) / (192f * absPz);
+            float gBias = GUO.Renderer.SpeedMode.PhysicalWorld.PhysicalLampProjection.HorizontalGrazingBias(d, absPz, 192, bias);
+            float groundStored = GUO.Renderer.SpeedMode.PhysicalWorld.PhysicalLampProjection.HardwareDepth(d - texelFootprint, near, far);
+            float groundSampled = GUO.Renderer.SpeedMode.PhysicalWorld.PhysicalLampProjection.HardwareDepth(d - gBias, near, far);
+            Require(groundStored >= groundSampled, $"Flat ground at d={d} does not self-shadow");
+            float wallStored = GUO.Renderer.SpeedMode.PhysicalWorld.PhysicalLampProjection.HardwareDepth(2.0f, near, far);
+            Require(wallStored < groundSampled, $"Wall at d=2 still blocks ground at d={d}");
+        }
     }
 
     private static WallFaces Wall(Func<int, int> bottom) => WallFaces.Classify(Silhouette(44, 100, bottom), 44, 100);
