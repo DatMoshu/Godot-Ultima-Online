@@ -110,6 +110,9 @@ internal partial class GameScene
             GUO.Labs.Sparks.SparksLab.CaptureSnapshot(inputs.PhysicalWorld);
             GUO.Labs.Sparks.SparksLab.CaptureCamera(matrix,new Vector2(_offset.X,_offset.Y),Camera.Bounds.Width,Camera.Bounds.Height);
         }
+        if(GUO.Labs.Volumetrics.VolumetricsLab.Active) {
+            GUO.Labs.Volumetrics.VolumetricsLab.CaptureCamera(matrix,new Vector2(_offset.X,_offset.Y),Camera.Bounds.Width,Camera.Bounds.Height);
+        }
 #endif
         long t2=System.Diagnostics.Stopwatch.GetTimestamp(); SpeedLightFrame.ShadowPhysicalTicks+=t2-t1;
         N2 ray=sky.Direction;

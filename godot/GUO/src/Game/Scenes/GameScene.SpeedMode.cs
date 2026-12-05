@@ -85,6 +85,18 @@ internal partial class GameScene
                     _rtSources[_rtSourceCount++] = sl;
                 }
             }
+            if (GUO.Labs.Volumetrics.VolumetricsLab.Active)
+            {
+                foreach (var sl in GUO.Labs.Volumetrics.VolumetricsLab.FrameLights)
+                {
+                    if (_rtSourceCount >= RtSourceCapacity) break;
+                    if (_rtSourceWindow != null) _rtSourceWindow[_rtSourceCount] = false;
+                    if (_rtSourceLampGraphic != null) _rtSourceLampGraphic[_rtSourceCount] = 0;
+                    if (_rtSourceLampDefaultStyle != null) _rtSourceLampDefaultStyle[_rtSourceCount] = false;
+                    _rtSources[_rtSourceCount++] = sl;
+                }
+                GUO.Labs.Volumetrics.VolumetricsLab.CaptureSceneLights(_rtSources.AsSpan(0, _rtSourceCount));
+            }
 #endif
             _speedLights ??=new SpeedLightFrame { BindLightTarget=OnSpeedLightTarget,ClearLightTarget=OnSpeedLightClear };
             var frame=_speedLights;

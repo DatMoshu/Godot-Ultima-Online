@@ -296,6 +296,9 @@ internal static class ShotDump
                 case "sparks":
                     RunMovieSparks(int.Parse(arg, CultureInfo.InvariantCulture));
                     return;
+                case "volumetrics":
+                    RunMovieVolumetrics(int.Parse(arg, CultureInfo.InvariantCulture));
+                    return;
 #endif
 #endif
                 case "goto":
@@ -863,6 +866,55 @@ internal static class ShotDump
             GUO.Labs.Sparks.SparksLab.Active = false;
             GUO.Labs.Sparks.SparksLab.Reset();
             Note($"SPARKS_GPU_MS {FormatGpuMs(passTimes, passLock)}");
+            Note($"MOVIE_CLIP_RANGE start={startFrame} end={lastFrame} frames={totalFrames}");
+            for (int i = _restore.Count - 1; i >= 0; i--)
+                _restore[i].Item1.SetValue(ProfileManager.CurrentProfile, _restore[i].Item2);
+            Directory.CreateDirectory(_dir);
+            File.WriteAllLines(Path.Combine(_dir, _variant + ".done"), _log);
+            Console.WriteLine($"[shot_dump] {_variant}: done");
+            tree.Quit(0);
+        }
+        tree.ProcessFrame += OnFrame;
+    }
+
+    private static void RunMovieVolumetrics(int totalFrames)
+    {
+        var tree = (Godot.SceneTree)Godot.Engine.GetMainLoop();
+        var vpRid = tree.Root.GetViewportRid();
+        Godot.RenderingServer.ViewportSetMeasureRenderTime(vpRid, true);
+        GUO.Labs.Volumetrics.VolumetricsLab.InitBritainPlaza();
+        ulong startFrame = Godot.Engine.GetProcessFrames();
+        ulong lastFrame = startFrame;
+        int step = 0;
+        var passTimes = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<double>>();
+        var passLock = new object();
+        ulong lastStampFrame = ulong.MaxValue;
+        GUO.Renderer.SpeedMode.SpeedLightFrame.TimestampObserver = rdev =>
+            RecordRdTimestamps(rdev, passTimes, ref lastStampFrame, passLock);
+
+        void OnFrame()
+        {
+            if (step < totalFrames)
+            {
+                lastFrame = Godot.Engine.GetProcessFrames();
+                double vpGpu = Godot.RenderingServer.ViewportGetMeasuredRenderTimeGpu(vpRid);
+                if (vpGpu > 0) lock (passLock)
+                {
+                    if (!passTimes.TryGetValue("viewport_gpu", out var list)) passTimes["viewport_gpu"] = list = new();
+                    list.Add(vpGpu);
+                }
+
+                GUO.Labs.Volumetrics.VolumetricsLab.Step(1f / 60f);
+                step++;
+                return;
+            }
+
+            tree.ProcessFrame -= OnFrame;
+            GUO.Renderer.SpeedMode.SpeedLightFrame.TimestampObserver = null;
+            Godot.RenderingServer.ViewportSetMeasureRenderTime(vpRid, false);
+            GUO.Labs.Volumetrics.VolumetricsLab.Active = false;
+            GUO.Labs.Volumetrics.VolumetricsLab.Reset();
+            Note($"VOLUMETRICS_GPU_MS {FormatGpuMs(passTimes, passLock)}");
             Note($"MOVIE_CLIP_RANGE start={startFrame} end={lastFrame} frames={totalFrames}");
             for (int i = _restore.Count - 1; i >= 0; i--)
                 _restore[i].Item1.SetValue(ProfileManager.CurrentProfile, _restore[i].Item2);
