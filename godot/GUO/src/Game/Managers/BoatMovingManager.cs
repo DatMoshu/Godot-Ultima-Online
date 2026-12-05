@@ -28,6 +28,7 @@ namespace GUO.Game.Managers
             public Vector3 Displacement;
             public Direction Facing;
             public bool Committed;
+            public ushort CommittedGraphic;
             public BoatMember[] Members = Array.Empty<BoatMember>();
             public BoatPresentationPose Pose;
         }
@@ -134,6 +135,7 @@ namespace GUO.Game.Managers
             track.Duration = Math.Max(1, packetInterval is > 0 and <= 2000 ? packetInterval : initialDuration);
             track.Facing = facing;
             track.Committed = true;
+            track.CommittedGraphic = hull.Graphic;
             track.Members = members.ToArray();
             track.Pose = new BoatPresentationPose(hull.Serial, facing, hull.X, hull.Y, hull.Z, 0, 0, now);
         }
@@ -210,8 +212,13 @@ namespace GUO.Game.Managers
             foreach ((uint serial, Track track) in _tracks)
             {
                 Item hull = _world.Items.Get(serial);
-                if (hull == null || hull.IsDestroyed)
+                if (hull == null || hull.IsDestroyed || (track.Committed &&
+                    (hull.X != track.Pose.OriginX || hull.Y != track.Pose.OriginY || hull.Z != track.Pose.OriginZ
+                     || hull.Graphic != track.CommittedGraphic)))
+                {
+                    _retired.Add(serial);
                     continue;
+                }
 
                 float x = 0, y = 0;
                 Direction facing = track.Facing;
@@ -251,6 +258,10 @@ namespace GUO.Game.Managers
                     if (_world.Get(member.Serial) is Entity { IsDestroyed: false } entity)
                         Move(entity, pixels);
             }
+
+            foreach (uint serial in _retired)
+                ClearSteps(serial);
+            _retired.Clear();
         }
 
         private void Move(GameObject obj, Point pixels)
@@ -291,6 +302,15 @@ namespace GUO.Game.Managers
             }
             member = default;
             return false;
+        }
+
+        // Legacy replacement packets cancel deferred tile commits. A grouped
+        // adapter can then publish the new committed sample against its own
+        // previous sample before draw-time discontinuity detection runs.
+        internal void ClearPacketSteps(uint serial)
+        {
+            if (_tracks.TryGetValue(serial, out Track track) && !track.Committed)
+                ClearSteps(serial);
         }
 
         public void ClearSteps(uint serial) => _tracks.Remove(serial);

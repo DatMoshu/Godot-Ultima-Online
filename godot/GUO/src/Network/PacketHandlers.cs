@@ -6337,7 +6337,7 @@ namespace GUO.Network
                     // PORT DEVIATION (GUO): an authoritative multi replacement
                     // invalidates an older 0xF6 presentation queue.
                     if ((graphic & 0x3FFF) != item.Graphic || item.X != x || item.Y != y || item.Z != z)
-                        world.BoatMovingManager.ClearSteps(serial);
+                        world.BoatMovingManager.ClearPacketSteps(serial);
                     item.WantUpdateMulti =
                         (graphic & 0x3FFF) != item.Graphic
                         || item.X != x
