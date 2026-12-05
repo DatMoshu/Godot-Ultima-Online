@@ -76,7 +76,27 @@ void fragment() {
     vec3 point = vec3(surf.xy + surface_origin, surf.z);
     vec3 surf_light = texture(light_buffer, UV).rgb;
     float surf_luma = dot(surf_light, vec3(0.299, 0.587, 0.114));
-    bool under_roof = (packed & 16) != 0;
+
+    // Soft 9-tap neighborhood blur over surface_buffer to eliminate per-tile hard fog edges
+    vec2 texel = 4.0 / vec2(textureSize(surface_buffer, 0));
+    float blur_z = 0.0;
+    float open_mask = 0.0;
+    for (int oy = -1; oy <= 1; oy++) {
+        for (int ox = -1; ox <= 1; ox++) {
+            vec4 ns = texture(surface_buffer, clamp(UV + vec2(float(ox), float(oy)) * texel, vec2(0.0), vec2(1.0)));
+            int np = int(round(ns.a));
+            bool ok = ((np & 15) != 0) && ((np & 16) == 0);
+            blur_z += ok ? ns.z : 14.0;
+            open_mask += ok ? 1.0 : 0.0;
+        }
+    }
+    blur_z /= 9.0;
+    open_mask /= 9.0;
+    float height_mask = smoothstep(10.5, 4.5, blur_z) * open_mask;
+
+    // Interleaved gradient noise + golden-ratio temporal jitter to hide raymarch steps
+    float ign = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+    float jitter = fract(ign + fract(seconds * 12.732395));
 
     // Orthographic camera ray moving from surface toward camera: p(s) = point + s * (1, 1, 11)
     const vec3 ray_step_dir = vec3(1.0, 1.0, 11.0);
@@ -84,18 +104,19 @@ void fragment() {
     float trans = 1.0;
 
     // 1. Depth-aware ground fog + wall-occluded light shafts + 3D dust motes (z in [0, 10.5])
-    if (!under_roof && point.z < 10.5) {
-        float s_max = (10.5 - point.z) / 11.0;
+    if (height_mask > 0.005) {
+        float s_max = max(0.05, (10.5 - blur_z) / 11.0);
         const int FOG_STEPS = 10;
         float ds = s_max / float(FOG_STEPS);
         vec3 base_fog_col = mix(vec3(0.07, 0.10, 0.17), vec3(0.55, 0.48, 0.44), daylight);
         float sun_shadow_dim = mix(1.0, clamp(surf_luma * 1.25, 0.22, 1.0), daylight);
+        float dusk_density_scale = mix(0.52, 0.24, daylight);
 
         for (int i = 0; i < FOG_STEPS; i++) {
-            float s = (float(i) + 0.5) * ds;
+            float s = (float(i) + jitter) * ds;
             vec3 p = point + s * ray_step_dir;
-            float contact = smoothstep(0.0, 1.2, p.z - point.z);
-            float h_falloff = exp(-max(0.0, p.z - 0.5) * 0.17);
+            float contact = smoothstep(0.0, 2.8, p.z - blur_z);
+            float h_falloff = exp(-max(0.0, p.z - 0.3) * 0.28);
 
             // Scrolling 3D curl-like warped FBM
             vec3 warp = vec3(
@@ -105,7 +126,7 @@ void fragment() {
             ) * 0.55;
             vec3 np = p * vec3(0.30, 0.30, 0.14) + warp - vec3(seconds * 0.28, seconds * 0.10, 0.0);
             float n = fbm3d(np);
-            float fog_d = smoothstep(0.20, 0.72, n) * contact * h_falloff * 0.85;
+            float fog_d = smoothstep(0.22, 0.74, n) * contact * h_falloff * height_mask * dusk_density_scale;
 
             // Per-sample realtime light field + wall-occluded light shafts
             vec3 local_scatter = vec3(0.0);
@@ -121,9 +142,8 @@ void fragment() {
                     float t = dist / r;
                     float w = max(0.0, 1.0 - t * t * t * t);
                     float falloff = (w * w) / (1.0 + 4.0 * t * t);
-                    // Occlude local light behind walls using surface_light when pixel is shadowed
                     float occ = mix(0.18, 1.0, clamp(surf_luma * 2.4, 0.0, 1.0));
-                    local_scatter += lc.rgb * (lc.w * falloff * occ * 0.95);
+                    local_scatter += lc.rgb * (lc.w * falloff * occ * 0.36);
 
                     // Downward volumetric light shaft cone below elevated lamps/fire
                     float below = lp.z - p.z;
@@ -131,11 +151,16 @@ void fragment() {
                         float cone_r = 0.35 + below * 0.16;
                         float radial = smoothstep(cone_r, 0.0, length(dvec.xy));
                         float vert = smoothstep(0.0, 1.8, below) * (1.0 - smoothstep(9.0, 16.0, below));
-                        float shaft = radial * vert * occ * lc.w * 0.65;
+                        float shaft = radial * vert * occ * lc.w * 0.24;
                         beam_strength += shaft;
-                        local_scatter += lc.rgb * shaft * (0.75 + 0.85 * n);
+                        local_scatter += lc.rgb * shaft * (0.45 + 0.55 * n);
                     }
                 }
+            }
+            // Hue-preserving soft-clip so lamp pools glow with their tint instead of clipping to white
+            float sc_max = max(local_scatter.r, max(local_scatter.g, local_scatter.b));
+            if (sc_max > 0.001) {
+                local_scatter *= (1.0 - exp(-sc_max * 1.25)) / sc_max;
             }
 
             // 3D dust motes lit inside beams
@@ -144,14 +169,14 @@ void fragment() {
             vec3 fcell = fract(mote_p) - 0.5;
             float mh = hash31(cell);
             float mote = 0.0;
-            if (mh > 0.86 && beam_strength > 0.04) {
+            if (mh > 0.86 && beam_strength > 0.02) {
                 float md = length(fcell);
-                mote = smoothstep(0.28, 0.04, md) * clamp(beam_strength * 3.0, 0.0, 1.0) * contact;
+                mote = smoothstep(0.28, 0.04, md) * clamp(beam_strength * 4.5, 0.0, 1.0) * contact * height_mask;
             }
 
             vec3 sample_col = base_fog_col * sun_shadow_dim + local_scatter;
-            float step_alpha = clamp(fog_d * ds * 7.2 + beam_strength * ds * 2.2, 0.0, 0.88);
-            accum += trans * (sample_col * step_alpha + vec3(1.0, 0.90, 0.65) * mote * 1.15);
+            float step_alpha = clamp(fog_d * ds * 6.5 + beam_strength * ds * 1.8, 0.0, 0.85);
+            accum += trans * (sample_col * step_alpha + vec3(1.0, 0.90, 0.65) * mote * 0.95);
             trans *= (1.0 - step_alpha);
             if (trans < 0.04) break;
         }
@@ -163,7 +188,7 @@ void fragment() {
         const int SMOKE_STEPS = 14;
         float ds = min(s_smoke_max, 3.8) / float(SMOKE_STEPS);
         for (int i = 0; i < SMOKE_STEPS; i++) {
-            float s = (float(i) + 0.5) * ds;
+            float s = (float(i) + jitter) * ds;
             vec3 p = point + s * ray_step_dir;
             float contact = smoothstep(0.0, 1.0, p.z - point.z);
 
