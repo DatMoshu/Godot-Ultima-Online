@@ -52,6 +52,14 @@ namespace GUO.Renderer.Lights
         /// <summary>True when outdoor streetlamps should be lit for the given ambient level.</summary>
         public static bool OutdoorLampActive(float ambientLevel) => float.IsFinite(ambientLevel) && ambientLevel <= OutdoorLampThreshold;
 
+        /// <summary>Smooth 0..1 fade factor for outdoor streetlamps across dusk/dawn (~30-40 game minutes).</summary>
+        public static float OutdoorLampFactor(float ambientLevel)
+        {
+            if (!float.IsFinite(ambientLevel) || ambientLevel >= OutdoorLampThreshold) return 0f;
+            float u = Math.Clamp((OutdoorLampThreshold - ambientLevel) / 0.15f, 0f, 1f);
+            return u * u * (3f - 2f * u);
+        }
+
         private const int CacheLimit = 512;
 
         public readonly struct Source

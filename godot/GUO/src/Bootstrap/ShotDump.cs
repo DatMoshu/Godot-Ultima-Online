@@ -453,6 +453,7 @@ internal static class ShotDump
             }
         }
 
+        if (UIManager.SystemChat != null) UIManager.SystemChat.IsVisible = false;
         Note($"hid {hidden} gumps");
     }
 
@@ -490,6 +491,7 @@ internal static class ShotDump
     {
         var tree = (Godot.SceneTree)Godot.Engine.GetMainLoop();
         ulong startFrame = Godot.Engine.GetProcessFrames();
+        ulong lastCycleFrame = startFrame;
         int step = 0;
         static float SmoothStep(float e0, float e1, float x)
         {
@@ -500,20 +502,20 @@ internal static class ShotDump
         {
             if (step < totalFrames)
             {
+                lastCycleFrame = Godot.Engine.GetProcessFrames();
                 float u = step / (float)Math.Max(1, totalFrames);
                 float minute = (420f + u * 1440f) % 1440f;
                 float hour = minute / 60f;
-                float dayFactor = SmoothStep(5.0f, 8.5f, hour) * (1f - SmoothStep(15.5f, 19.0f, hour));
+                float dayFactor = SmoothStep(4.5f, 9.0f, hour) * (1f - SmoothStep(15.0f, 20.5f, hour));
                 GUO.Renderer.SpeedMode.Shadows.SunShadowProjection.CaptureMinuteOverride = minute;
                 GameScene.CaptureAmbientLevelOverride = 0.125f + 0.875f * dayFactor;
                 step++;
                 return;
             }
             tree.ProcessFrame -= OnFrame;
-            ulong endFrame = Godot.Engine.GetProcessFrames();
             GUO.Renderer.SpeedMode.Shadows.SunShadowProjection.CaptureMinuteOverride = null;
             GameScene.CaptureAmbientLevelOverride = null;
-            Note($"MOVIE_CLIP_RANGE start={startFrame} end={endFrame} frames={totalFrames}");
+            Note($"MOVIE_CLIP_RANGE start={startFrame} end={lastCycleFrame} frames={totalFrames}");
             for (int i = _restore.Count - 1; i >= 0; i--)
                 _restore[i].Item1.SetValue(ProfileManager.CurrentProfile, _restore[i].Item2);
             Directory.CreateDirectory(_dir);

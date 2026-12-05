@@ -47,8 +47,9 @@ internal struct WindowLightPatch
         bool insideCovered, bool outsideOpen, float daylight, N4 screenBounds, out WindowLightPatch patch)
     {
         patch = default;
-        if (!insideCovered || !outsideOpen || !float.IsFinite(daylight) || daylight > 0.65f) return false;
-        float intensity = Math.Clamp((0.65f - daylight) / 0.25f, 0f, 1f) * 0.55f;
+        if (!insideCovered || !outsideOpen || !float.IsFinite(daylight) || daylight >= 0.65f) return false;
+        float u = Math.Clamp((0.65f - daylight) / 0.20f, 0f, 1f);
+        float intensity = (u * u * (3f - 2f * u)) * 0.55f;
         if (intensity <= 0.001f) return false;
         N2 width = tangent * 0.9f;
         N2 originShifted = origin - width * 0.5f;
@@ -64,8 +65,9 @@ internal struct WindowLightPatch
         bool insideCovered, bool outsideOpen, float daylight, N4 screenBounds, out WindowLightPatch patch)
     {
         patch = default;
-        if (!insideCovered || !outsideOpen || !float.IsFinite(daylight) || daylight > 0.65f) return false;
-        float intensity = Math.Clamp((0.65f - daylight) / 0.25f, 0f, 1f) * 1.10f;
+        if (!insideCovered || !outsideOpen || !float.IsFinite(daylight) || daylight >= 0.65f) return false;
+        float u = Math.Clamp((0.65f - daylight) / 0.20f, 0f, 1f);
+        float intensity = (u * u * (3f - 2f * u)) * 1.10f;
         if (intensity <= 0.001f) return false;
         patch.Origin = new N4(tileCentre, baseZ, intensity);
         patch.Basis = new N4(alongX ? 1f : 0f, alongX ? 0f : 1f, 5f, 16f);

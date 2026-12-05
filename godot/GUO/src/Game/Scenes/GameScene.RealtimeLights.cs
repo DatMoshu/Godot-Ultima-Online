@@ -37,7 +37,7 @@ namespace GUO.Game.Scenes
         /// Lighting speed mode only: drop window light offers with no interior light
         /// behind them and turn the rest into a soft glow. Compacts the offer list.
         /// </summary>
-        private void FilterSpeedWindowLights(bool outdoorLampsOn)
+        private void FilterSpeedWindowLights(float outdoorLampFactor)
         {
             if (_rtSourceWindow == null || _rtField == null) return;
             int kept = 0;
@@ -50,12 +50,17 @@ namespace GUO.Game.Scenes
                     bool roofed = _rtField.IsRoofed(s.X, s.Y);
                     if (RealtimeLightField.IsOutdoorLampPost(lampGraphic, roofed))
                     {
-                        if (!outdoorLampsOn) continue;
+                        if (outdoorLampFactor <= 0.001f) continue;
                         if (_rtSourceLampDefaultStyle != null && _rtSourceLampDefaultStyle[i])
                         {
                             s = new RealtimeLightField.Source(s.X, s.Y, s.Z, Math.Clamp(s.Radius, 5, 6),
                                 new Godot.Color(0.94f, 0.95f, 0.92f), s.OffsetX, s.OffsetY,
-                                LightCurve.C, 3.0f, s.CustomCurve);
+                                LightCurve.C, 3.0f * outdoorLampFactor, s.CustomCurve);
+                        }
+                        else
+                        {
+                            s = new RealtimeLightField.Source(s.X, s.Y, s.Z, s.Radius, s.Color,
+                                s.OffsetX, s.OffsetY, s.Curve, s.Energy * outdoorLampFactor, s.CustomCurve);
                         }
                     }
                 }

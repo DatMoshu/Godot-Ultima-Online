@@ -65,13 +65,13 @@ internal static class SkyLightTerms
         N3 duskSky = new(0.28f, 0.31f, 0.38f);
         N3 noonSky = new(0.56f, 0.59f, 0.64f);
 
-        float skyMid = SmoothStep(0.12f, 0.55f, t);
+        float skyMid = SmoothStep(0.12f, 0.65f, t);
         float skyHigh = SmoothStep(0.50f, 0.95f, t);
         sky = Lerp(Lerp(nightSky, duskSky, skyMid), noonSky, skyHigh);
 
         // Direct sun fades out cleanly below twilight, warms subtly at dusk,
         // and sums with noonSky to (1, 1, 1) at full noon.
-        float sunPresence = SmoothStep(0.18f, 0.52f, t);
+        float sunPresence = SmoothStep(0.18f, 0.68f, t);
         float sunWarmth = SmoothStep(0.45f, 0.92f, t);
         N3 duskSun = new(0.50f, 0.46f, 0.38f);
         N3 noonSun = new(0.44f, 0.41f, 0.36f);

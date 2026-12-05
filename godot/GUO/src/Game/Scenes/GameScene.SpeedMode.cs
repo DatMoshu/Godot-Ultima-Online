@@ -57,7 +57,7 @@ internal partial class GameScene
             _rtField.BeginSpeedReach(gridChanged);
             _rtSources ??=new RealtimeLightField.Source[RtSourceCapacity];
             float level=RealtimeAmbientLevel();
-            FilterSpeedWindowLights(RealtimeLightField.OutdoorLampActive(level));
+            FilterSpeedWindowLights(RealtimeLightField.OutdoorLampFactor(level));
             _rtSourceCount+=RealtimeLightEffects.Collect(Time.Ticks,_rtSources,_rtSourceCount,
                 SpellLighting.Enabled(ProfileManager.CurrentProfile));
             _speedLights ??=new SpeedLightFrame { BindLightTarget=OnSpeedLightTarget,ClearLightTarget=OnSpeedLightClear };
