@@ -64,7 +64,7 @@ internal readonly record struct PhysicalSunProjection(
             new(axis.X / range, axis.Y / range, axis.Z * ZScale / range, -low / range);
         // One map texel of conservative depth bias, bounded in native scale;
         // sampling is nearest. This is independent of the old lamp z/11 metric.
-        float bias = MathF.Max(.000005f, (MathF.Max(span.X, span.Y) / resolution * 1.25f + .03f) / span.Z);
+        float bias = MathF.Max(.000005f, (MathF.Max(span.X, span.Y) / resolution * 0.65f + .012f) / span.Z);
         return new(Row(right, minimum.X, span.X), Row(up, minimum.Y, span.Y),
             Row(away, minimum.Z, span.Z), surfaceOrigin, source, snapshot.Min.Z,
             NativeCasterCeiling, bias, Math.Clamp(strength, 0, 1), resolution);

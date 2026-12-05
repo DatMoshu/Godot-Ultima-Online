@@ -38,7 +38,7 @@ float structural_sun(vec3 position,int packed,bool soft) {
         float depth=textureLod(structural_depth,q.xy,0.0).r;
         return depth<q.z-physical_sun.info.w ? 1.0-physical_sun.sun.w : 1.0;
     }
-    float texel=physical_sun.info.z*2.5;
+    float texel=physical_sun.info.z*1.8;
     float occ=0.0;
     for(int oy=-1;oy<=1;oy++) for(int ox=-1;ox<=1;ox++) {
         vec2 uv=clamp(q.xy+vec2(ox,oy)*texel,vec2(0.0),vec2(0.9999));
@@ -46,6 +46,25 @@ float structural_sun(vec3 position,int packed,bool soft) {
         if(depth<q.z-physical_sun.info.w) occ+=1.0;
     }
     return 1.0-(occ/9.0)*physical_sun.sun.w;
+}
+float contact_ao(ivec2 pixel,vec3 pos,int kind) {
+    if(kind!=1 && kind!=5) return 1.0;
+    ivec2 smax=ivec2(pc.screen_mode.xy)-ivec2(1);
+    const ivec2 dirs[8]=ivec2[8](ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1),
+        ivec2(1,1),ivec2(-1,1),ivec2(1,-1),ivec2(-1,-1));
+    float occ=0.0;
+    for(int r=0;r<2;r++) {
+        int rad=(r==0) ? 4 : 7;
+        float w=(r==0) ? 0.65 : 0.35;
+        for(int i=0;i<8;i++) {
+            ivec2 q=clamp(pixel+dirs[i]*rad,ivec2(0),smax);
+            vec4 ns=texelFetch(surface_buffer,q,0);
+            int nk=int(ns.w+0.5)&15;
+            if(nk==0) continue;
+            if(length(ns.xy-pos.xy)<1.35 && (nk==2 || nk==3 || ns.z>pos.z+1.2)) occ+=w;
+        }
+    }
+    return 1.0-clamp(occ/5.5,0.0,1.0)*0.34;
 }
 // Matches the shadow slice's ShadowSampling contract: nearest row, angular
 // interpolation only; atlas RG = horizontal distance / wall-top UO Z.
@@ -83,7 +102,8 @@ void main() {
             if(kind==2) ndotl=clamp(sdir.y*0.70+0.40,0.15,1.0);
             else if(kind==3) ndotl=clamp(sdir.x*0.70+0.40,0.15,1.0);
             else if(kind==4) ndotl=clamp(dot(normalize(vec3(0.5,0.5,0.707)),sdir)*0.45+0.55,0.35,1.0);
-            light=vec4((pc.reach_bounds.rgb+pc.colour_energy.rgb*(direct_vis*ndotl))*roof,1.0); return;
+            float ao=contact_ao(ivec2(gl_FragCoord.xy),surface.xyz,kind);
+            light=vec4((pc.reach_bounds.rgb*ao+pc.colour_energy.rgb*(direct_vis*ndotl*mix(1.0,ao,0.35)))*roof,1.0); return;
         }
         // AMBIENT_LIGHT_OUTPUT
     }
