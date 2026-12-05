@@ -4645,8 +4645,13 @@ independently of roof cutaway. Missing live coverage, unsupported openings,
 animation, motion and ambiguous geometry remain explicit unknowns.
 
 The cache compares loader revisions, exact bounded live records, facet/world,
-art/theme/season and loaded-cell coverage. Stable snapshots reuse GPU geometry.
-Art recipes retain bounded derived metadata rather than copies of native images.
+art/theme/season and loaded-cell coverage, backed by a bounded 512-block native
+block cache and a flat halo array. Stable snapshots reuse GPU geometry; pure
+loaded-cell coverage changes take a fast `WithCoverage` path without re-reading
+blocks or rebuilding triangles. Chunk-boundary crossings run `IncrementalCapture`
+across frames within a sub-millisecond budget while keeping the previous immutable
+snapshot active until completion (zero shadow pop). Art recipes retain bounded
+derived metadata rather than copies of native images.
 Map, art, door and structural edits invalidate the next admitted snapshot.
 Live/source enumeration has a shared 131,072-record work limit; a truncated
 snapshot admits no inferred geometry and marks its domain unknown. Live coverage
@@ -4668,18 +4673,26 @@ upgrades cached native mesh metadata in place. Subsequent roof-neighbour and
 motion changes refresh that metadata before GPU admission. Native colour meshes
 are not rebuilt by this refresh.
 
-Structural sunlight uses a 2048-square D32 map with nearest depth lookup. Its
-128-byte header stores origin-relative projection rows, domain, bias and source
-direction, followed by per-cell complete-ray flags. The native metric is
-`4/(22*sqrt(2))` tiles per UO Z. Qualified opaque hits prove blockage; incomplete
-misses preserve the existing lighting fallback and never certify clear sky.
+Structural sunlight uses a 2048-square D32 map with nearest/PCF depth lookup
+across terrain, floors, roofs, walls, and upright cards, paired with ground/roof
+contact AO and a daytime-balanced sky/sun split (`noonSky`/`noonSun`) plus lifted
+full-daytime wall `N·L` wrap so sunlit walls match their trims while dusk/midnight
+shadows remain crisp. Its 128-byte header stores origin-relative projection rows,
+domain, bias and source direction, followed by per-cell complete-ray flags. The
+native metric is `4/(22*sqrt(2))` tiles per UO Z. Qualified opaque hits prove
+blockage; incomplete misses preserve the existing lighting fallback and never
+certify clear sky.
 
-The local-light pilot uses the first offer selected by the existing lamp budget,
-with six 256-square D32 faces in one 3-by-2 atlas and an 80-byte header. A qualified
-complete segment replaces the old reach/polar result so a raised beam can permit
-light beneath it. Unknown segments keep the existing result. Other selected
-lamps retain their existing route; expanding the pilot requires measured evidence.
-The old `Z/11` attenuation metric is preserved, so this does not migrate presets.
+Local structural lamp occlusion supports up to 6 active lamp slots in a 3D
+hardware depth atlas (6 faces per slot, 192px/128px scaling with per-slot caching,
+selective invalidation, CPU radius/frustum culling, Early-Z scissor, and horizontal
+grazing bias). Qualified complete segments replace the old reach/polar result so
+a raised beam can permit light beneath it; unknown segments keep the existing
+result. Outdoor lampposts (`0x0B20`–`0x0B28`) follow a dusk/dawn schedule with
+neutral-white pools and emissive heads, and interior/exterior night windows emit
+facade glow and exterior ground spill. The old `Z/11` attenuation metric is
+preserved, and no new profile fields are added (everything remains gated by the
+existing off-by-default `LightingSpeedMode` and its existing child options).
 
 Weather shelter uses a cached 1024-square D32 overhead map of `BlocksWeather`
 triangles. A per-frame compute pass classifies the actual physical receiver into

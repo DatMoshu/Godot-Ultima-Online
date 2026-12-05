@@ -74,6 +74,8 @@ echo "[smoke] Lighting speed weather state and callback contract (headless; ADR-
 "$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" res://src/Render/SpeedMode/Weather/SpeedModeWeatherProbe.tscn || FAIL=1
 echo "[smoke] Window receiver shaft gates and failure contract (headless; ADR-0048)"
 "$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" res://src/Render/SpeedMode/WindowLight/WindowRayProbe.tscn || FAIL=1
+echo "[smoke] Window light projection and metadata contract (headless; ADR-0048)"
+"$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" res://src/Render/SpeedMode/WindowLight/WindowLightProbe.tscn || FAIL=1
 
 echo "[smoke] Physical lighting source and ray contracts (headless; ADR-0049)"
 "$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" res://src/Render/SpeedMode/PhysicalWorld/PhysicalWorldProbe.tscn || FAIL=1
