@@ -227,6 +227,17 @@ public partial class PhysicalWorldProbe : Godot.Node
         finite.MarkUnknown(1, 1, PhysicalUnknownReason.OpticalOpening);
         Check(finiteLamp.BuildKnownReceiverCells(finite.Seal(), known) == 0,
             "unknown lamp source cell cannot certify clear visibility");
+        // WithCoverage fast path: shares triangles/fingerprint, updates MissingLiveChunk only, never mutates source.
+        var covLoaded = new byte[wall.Bounds.Width * wall.Bounds.Height];
+        Array.Fill(covLoaded, (byte)1);
+        covLoaded[0] = 0;
+        var covSnap = wall.WithCoverage(new PhysicalSnapshotKey(99, 7, 0), covLoaded, 0.01);
+        Check(covSnap.Triangles.Length == wall.Triangles.Length && covSnap.SourceFingerprint == wall.SourceFingerprint
+            && covSnap.Min == wall.Min && covSnap.Max == wall.Max, "WithCoverage preserves geometry and bounds");
+        Check(covSnap.UnknownAt(wall.Bounds.X, wall.Bounds.Y).HasFlag(PhysicalUnknownReason.MissingLiveChunk),
+            "WithCoverage marks unloaded cell MissingLiveChunk");
+        Check(!wall.UnknownAt(wall.Bounds.X, wall.Bounds.Y).HasFlag(PhysicalUnknownReason.MissingLiveChunk),
+            "WithCoverage does not mutate source snapshot");
         return checks;
     }
 }

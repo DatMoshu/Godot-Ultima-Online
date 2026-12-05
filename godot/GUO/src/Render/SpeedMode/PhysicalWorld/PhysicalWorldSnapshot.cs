@@ -78,6 +78,43 @@ internal sealed class PhysicalWorldSnapshot
         CompleteCellCount = overflow ? 0 : complete;
     }
 
+    private PhysicalWorldSnapshot(PhysicalSnapshotKey key, PhysicalRect bounds,
+        PhysicalTriangle[] triangles, PhysicalUnknownReason[] unknown, N3 min, N3 max,
+        ulong sourceFingerprint, PhysicalWorldDiagnostics diagnostics, bool overflow)
+    {
+        Key = key;
+        Bounds = bounds;
+        _triangles = triangles;
+        _unknown = unknown;
+        Min = min;
+        Max = max;
+        SourceFingerprint = sourceFingerprint;
+        Diagnostics = diagnostics;
+        Overflow = overflow;
+        int complete = 0;
+        foreach (PhysicalUnknownReason reason in unknown)
+            if (reason == PhysicalUnknownReason.None) complete++;
+        CompleteCellCount = overflow ? 0 : complete;
+    }
+
+    /// <summary>
+    /// Fast path when only live chunk coverage changed within the same bounds and
+    /// overlay: reuses immutable triangles and recomputes MissingLiveChunk only.
+    /// </summary>
+    internal PhysicalWorldSnapshot WithCoverage(PhysicalSnapshotKey key, ReadOnlySpan<byte> loaded, double buildMs)
+    {
+        int count = checked(Bounds.Width * Bounds.Height);
+        if (loaded.Length < count) throw new ArgumentException("Coverage span too small.");
+        var nextUnknown = new PhysicalUnknownReason[_unknown.Length];
+        for (int i = 0; i < count; i++)
+        {
+            PhysicalUnknownReason baseReason = _unknown[i] & ~PhysicalUnknownReason.MissingLiveChunk;
+            nextUnknown[i] = loaded[i] == 0 ? (baseReason | PhysicalUnknownReason.MissingLiveChunk) : baseReason;
+        }
+        var diag = Diagnostics with { BuildMilliseconds = buildMs };
+        return new PhysicalWorldSnapshot(key, Bounds, _triangles, nextUnknown, Min, Max, SourceFingerprint, diag, Overflow);
+    }
+
     public PhysicalSnapshotKey Key { get; }
     public PhysicalRect Bounds { get; }
     public N3 Min { get; }
