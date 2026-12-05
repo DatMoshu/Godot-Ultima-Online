@@ -134,11 +134,14 @@ void main() {
     if(structural>=0) visibility=1.0;
     int curve=int(pc.origin_curve.z+0.5);
     float falloff;
-    if(curve==0) falloff=1.0-t;
-    else if(curve==1) { float k=1.0-t*t; falloff=k*k; }
-    else if(curve==2) { float k=1.0-t*t; falloff=k*k/(1.0+8.0*t*t); }
-    else if(curve==3) falloff=1.0-t*t;
-    else if(curve==4) { float k=clamp((1.0-t)/0.4,0.0,1.0); falloff=k*k*(3.0-2.0*k); }
+    float t2=t*t;
+    float w=max(0.0,1.0-t2*t2);
+    float w2=w*w;
+    if(curve==0) falloff=w2/(1.0+3.0*t2);
+    else if(curve==1) falloff=w2/(1.0+4.0*t2);
+    else if(curve==2) falloff=w2/(1.0+6.0*t2);
+    else if(curve==3) falloff=w2/(1.0+2.0*t2);
+    else if(curve==4) falloff=w2/(1.0+4.0*t2);
     else {
         float f=t*32.0; int index=int(f);
         int first=int(pc.screen_mode.z)*36;

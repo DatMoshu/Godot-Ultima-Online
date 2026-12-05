@@ -251,10 +251,16 @@ public partial class SkyLightTermsGpuProbe : Node
             Receiver p = Receivers[i]; int kind = p.Packed & 15;
             double x = .5 - H(p.X), y = .5 - H(p.Y), z = -H(p.Z) / 11d;
             double length = Math.Sqrt(x*x + y*y + z*z), t = length / 8;
-            double k = 1 - t*t;
+            double t2 = t * t;
+            double w = Math.Max(0d, 1d - t2 * t2);
+            double w2 = w * w;
             double falloff = sample.Curve switch {
-                LightCurve.B => k*k, LightCurve.C => k*k / (1 + 8*t*t), LightCurve.D => k,
-                LightCurve.E => Smooth(Math.Clamp((1-t)/.4, 0, 1)), _ => 1-t };
+                LightCurve.A => w2 / (1d + 3d * t2),
+                LightCurve.B => w2 / (1d + 4d * t2),
+                LightCurve.C => w2 / (1d + 6d * t2),
+                LightCurve.D => w2 / (1d + 2d * t2),
+                LightCurve.E => w2 / (1d + 4d * t2),
+                _ => w2 / (1d + 4d * t2) };
             double nz = z + .00001, norm = Math.Sqrt(x*x + y*y + nz*nz);
             double facing = kind == 2 ? Math.Max(.2, y/norm) : kind == 3 ? Math.Max(.2, x/norm)
                 : kind == 4 ? Math.Max(.2, (x+y)/(norm*Math.Sqrt(2))) : 1;

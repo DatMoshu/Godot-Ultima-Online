@@ -30,6 +30,9 @@ namespace GUO.Renderer.Lights
         /// <summary>Longest a temporary light may last, ms.</summary>
         public const uint MaxDurationMs = 60_000;
 
+        /// <summary>Share of the duration, at its start, over which the light ramps in.</summary>
+        public const float FadeInShare = 0.10f;
+
         /// <summary>Share of the duration, at its end, over which the light fades out.</summary>
         public const float FadeShare = 0.3f;
 
@@ -188,9 +191,17 @@ namespace GUO.Renderer.Lights
         {
             if (!e.Fade) return 1f;
             float total = e.End - e.Start;
-            float left = (int)(e.End - now);
-            float fade = total * FadeShare;
-            return fade <= 0f ? 1f : Math.Clamp(left / fade, 0f, 1f);
+            if (total <= 0f) return 1f;
+            float elapsed = Math.Max(0f, (int)(now - e.Start));
+            float left = Math.Max(0f, (int)(e.End - now));
+            if (left <= 0f) return 0f;
+            float fadeIn = total * FadeInShare;
+            float inS = fadeIn <= 0f ? 1f : Math.Clamp(elapsed / fadeIn, 0f, 1f);
+            float rampIn = 0.20f + 0.80f * (inS * inS * (3f - 2f * inS));
+            float fadeOut = total * FadeShare;
+            float outS = fadeOut <= 0f ? 1f : Math.Clamp(left / fadeOut, 0f, 1f);
+            float rampOut = outS * outS * (3f - 2f * outS);
+            return Math.Min(rampIn, rampOut);
         }
 
         private static void Prune(uint now)

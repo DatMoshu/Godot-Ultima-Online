@@ -254,37 +254,27 @@ namespace GUO.Renderer.Lights
             if (t >= 1f) return 0f;
             if (t <= 0f) return 1f;
 
-            switch (curve)
+            if (curve == LightCurve.Custom && custom != null && custom.Length > 1)
             {
-                case LightCurve.A:
-                    return 1f - t;
-                case LightCurve.C:
-                {
-                    // 1 / (1 + 8t²), windowed by (1 - t²)² so it reaches 0 at the radius.
-                    float w = 1f - t * t;
-                    return w * w / (1f + 8f * t * t);
-                }
-                case LightCurve.D:
-                    return 1f - t * t;
-                case LightCurve.E:
-                {
-                    if (t <= 0.6f) return 1f;
-                    float k = 1f - (t - 0.6f) / 0.4f;
-                    return k * k * (3f - 2f * k);
-                }
-                case LightCurve.Custom when custom != null && custom.Length > 1:
-                {
-                    float f = t * (custom.Length - 1);
-                    int i = (int)f;
-                    if (i >= custom.Length - 1) return custom[^1];
-                    return custom[i] + (custom[i + 1] - custom[i]) * (f - i);
-                }
-                default:
-                {
-                    float k = 1f - t;
-                    return k * k * (3f - 2f * k);
-                }
+                float f = t * (custom.Length - 1);
+                int i = (int)f;
+                if (i >= custom.Length - 1) return custom[^1];
+                return custom[i] + (custom[i + 1] - custom[i]) * (f - i);
             }
+
+            // Unreal/Frostbite windowed inverse-square falloff:
+            // (1 / (1 + k * t^2)) * (saturate(1 - t^4))^2, reaching 0 smoothly at r.
+            float t2 = t * t;
+            float w = Math.Max(0f, 1f - t2 * t2);
+            float w2 = w * w;
+            float k = curve switch
+            {
+                LightCurve.A => 3f,
+                LightCurve.C => 6f,
+                LightCurve.D => 2f,
+                _ => 4f, // B and E
+            };
+            return w2 / (1f + k * t2);
         }
 
         private static LightProfile ParseEntry(JsonElement e, Dictionary<string, int> curveNames, string name)

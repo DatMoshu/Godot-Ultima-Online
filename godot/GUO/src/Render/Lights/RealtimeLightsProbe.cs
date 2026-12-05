@@ -142,23 +142,25 @@ public partial class RealtimeLightsProbe : Node
     /// <summary>The light profile file and the A..E curves.</summary>
     private static void CheckProfiles()
     {
-        // Every curve: 1 at the source, 0 at the radius, never rising.
+        // Every curve: 1 at the source, 0 at the radius, never rising, smooth (<10% at 0.9r, >30% at 0.5r, no steps).
         foreach (LightCurve c in new[] { LightCurve.A, LightCurve.B, LightCurve.C, LightCurve.D, LightCurve.E })
         {
             Require(Math.Abs(RealtimeLightProfiles.Evaluate(c, 0f) - 1f) < 0.001f, $"Curve {c} is 1 at the source");
             Require(RealtimeLightProfiles.Evaluate(c, 1f) < 0.001f, $"Curve {c} is 0 at the radius");
+            Require(RealtimeLightProfiles.Evaluate(c, 0.9f) < 0.10f, $"Curve {c} is under 10% at 0.9r");
+            Require(RealtimeLightProfiles.Evaluate(c, 0.5f) > 0.30f, $"Curve {c} is over 30% at 0.5r");
             float last = 1f;
-            for (int i = 1; i <= 20; i++)
+            for (int i = 1; i <= 40; i++)
             {
-                float v = RealtimeLightProfiles.Evaluate(c, i / 20f);
+                float v = RealtimeLightProfiles.Evaluate(c, i / 40f);
                 Require(v <= last + 0.0001f, $"Curve {c} never rises");
+                Require(last - v < 0.12f, $"Curve {c} has no step between neighbouring samples");
                 last = v;
             }
         }
 
         Require(Math.Abs(RealtimeLightField.Falloff(2f, 5f, LightCurve.B) - RealtimeLightField.Falloff(2f, 5f)) < 0.0001f, "Curve B is the shipped falloff");
         Require(RealtimeLightProfiles.Evaluate(LightCurve.C, 0.5f) < RealtimeLightProfiles.Evaluate(LightCurve.D, 0.5f), "C has a hotter core than D");
-        Require(Math.Abs(RealtimeLightProfiles.Evaluate(LightCurve.E, 0.5f) - 1f) < 0.001f, "E holds its plateau");
 
         // The built-in default overrides nothing.
         var builtIn = RealtimeLightProfiles.BuiltIn();

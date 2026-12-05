@@ -74,7 +74,10 @@ public partial class SpellLightingProbe : Node
             Create(manager, GraphicEffectType.FixedFrom, 0x376A);
             now = Time.Ticks;
             Require(RealtimeLightEffects.Collect(now, sources, 0) == 1 && sources[0].Color.G > sources[0].Color.R, "heal green glow at recipient");
+            float initial = sources[0].Energy;
+            RealtimeLightEffects.Collect(now + 100, sources, 0);
             float full = sources[0].Energy;
+            Require(full > initial, "heal ramps in over early lifetime");
             RealtimeLightEffects.Collect(now + 850, sources, 0);
             Require(sources[0].Energy > 0 && sources[0].Energy < full * 0.5f, "heal fades before expiry");
             Require(RealtimeLightEffects.Collect(now + 900, sources, 0) == 0, "heal expires at duration");

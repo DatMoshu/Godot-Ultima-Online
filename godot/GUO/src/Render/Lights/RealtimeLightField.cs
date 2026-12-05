@@ -281,10 +281,7 @@ namespace GUO.Renderer.Lights
 
         /// <summary>Radial falloff: 1 at the source, 0 at the radius, soft in between (curve B).</summary>
         public static float Falloff(float distance, float radius)
-        {
-            float t = Math.Clamp(1f - distance / radius, 0f, 1f);
-            return t * t * (3f - 2f * t);
-        }
+            => RealtimeLightProfiles.Evaluate(LightCurve.B, radius <= 0f ? 1f : distance / radius);
 
         /// <summary>Radial falloff along a profile curve (<see cref="RealtimeLightProfiles.Evaluate"/>).</summary>
         public static float Falloff(float distance, float radius, LightCurve curve, float[] custom = null)
