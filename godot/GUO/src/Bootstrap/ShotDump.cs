@@ -262,6 +262,12 @@ internal static class ShotDump
                 case "tour":
                     RunMovieTour(arg);
                     return;
+                case "spawnnpc":
+                    SpawnNpc(arg);
+                    break;
+                case "dynlights":
+                    RunMovieDynLights(int.Parse(arg, CultureInfo.InvariantCulture));
+                    return;
 #endif
                 case "goto":
                     {
@@ -539,6 +545,146 @@ internal static class ShotDump
         tree.ProcessFrame += OnFrame;
     }
 
+    internal static readonly System.Collections.Generic.List<GUO.Renderer.Lights.RealtimeLightField.Source> ShowcaseLights = new();
+
+    private static void SpawnNpc(string arg)
+    {
+        string[] parts = arg.Split(',');
+        string typeName = parts[0];
+        ushort x = ushort.Parse(parts[1], CultureInfo.InvariantCulture);
+        ushort y = ushort.Parse(parts[2], CultureInfo.InvariantCulture);
+        short z = short.Parse(parts[3], CultureInfo.InvariantCulture);
+        GameActions.Say($"[add {typeName}");
+        ClientRoot.Game.EnqueueAction(450, () => World.TargetManager.Target(0, x, y, z));
+        Note($"spawnnpc: {typeName} at {x},{y},{z}");
+    }
+
+    private static void RecordRdTimestamps(Godot.RenderingDevice rdev,
+        System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<double>> passTimes,
+        ref ulong lastStampFrame, object passLock)
+    {
+        if (rdev == null) return;
+        uint count = rdev.GetCapturedTimestampsCount();
+        if (count == 0) return;
+        ulong stampFrame = rdev.GetCapturedTimestampsFrame();
+        lock (passLock)
+        {
+            if (stampFrame == lastStampFrame) return;
+            lastStampFrame = stampFrame;
+            var begins = new System.Collections.Generic.Dictionary<string, ulong>();
+            for (uint i = 0; i < Math.Min(count, 4096u); i++)
+            {
+                string name = rdev.GetCapturedTimestampName(i);
+                ulong t = rdev.GetCapturedTimestampGpuTime(i);
+                if (name.EndsWith(".begin", StringComparison.Ordinal))
+                    begins[name[..^6]] = t;
+                else if (name.EndsWith(".end", StringComparison.Ordinal) && begins.TryGetValue(name[..^4], out ulong t0) && t >= t0)
+                {
+                    string key = name[..^4];
+                    if (!passTimes.TryGetValue(key, out var list)) passTimes[key] = list = new();
+                    list.Add((t - t0) / 1_000_000.0);
+                }
+                else if (name.EndsWith("_begin", StringComparison.Ordinal))
+                    begins[name[..^6]] = t;
+                else if (name.EndsWith("_end", StringComparison.Ordinal) && begins.TryGetValue(name[..^4], out ulong t0u) && t >= t0u)
+                {
+                    string key = name[..^4];
+                    if (!passTimes.TryGetValue(key, out var list)) passTimes[key] = list = new();
+                    list.Add((t - t0u) / 1_000_000.0);
+                }
+            }
+        }
+    }
+
+    private static string FormatGpuMs(System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<double>> passTimes, object passLock)
+    {
+        var gpuParts = new System.Collections.Generic.List<string>();
+        lock (passLock)
+        {
+            foreach (var kv in passTimes)
+            {
+                var l = kv.Value;
+                l.Sort();
+                double sum = 0; foreach (double v in l) sum += v;
+                double p95 = l[(int)Math.Floor(0.95 * (l.Count - 1))];
+                gpuParts.Add($"{kv.Key}=mean:{sum / l.Count:F3}ms/p95:{p95:F3}ms/max:{l[^1]:F3}ms(n={l.Count})");
+            }
+        }
+        return string.Join(" ", gpuParts);
+    }
+
+    private static void RunMovieDynLights(int totalFrames)
+    {
+        var tree = (Godot.SceneTree)Godot.Engine.GetMainLoop();
+        var vpRid = tree.Root.GetViewportRid();
+        Godot.RenderingServer.ViewportSetMeasureRenderTime(vpRid, true);
+        ulong startFrame = Godot.Engine.GetProcessFrames();
+        ulong lastFrame = startFrame;
+        int step = 0;
+        var passTimes = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<double>>();
+        var passLock = new object();
+        ulong lastStampFrame = ulong.MaxValue;
+        GUO.Renderer.SpeedMode.SpeedLightFrame.TimestampObserver = rdev =>
+            RecordRdTimestamps(rdev, passTimes, ref lastStampFrame, passLock);
+
+        // 7 coloured point lights (red, green, blue, amber, violet, cyan, white)
+        // orbiting the Britain Bank party (1436.5, 1696.5) at distinct radii/speeds,
+        // bobbing in Z (0..40), with the white light orbiting inside the bank below its roof.
+        var specs = new (Godot.Color Col, float Cx, float Cy, float OrbitR, float Speed, float Phase, int ZMin, int ZMax, float ZFreq, int Radius, float Energy)[]
+        {
+            (new(1.00f, 0.14f, 0.10f), 1436.5f, 1696.5f, 3.2f,  1.00f, 0.0f, 2, 40, 1.3f, 6, 2.8f), // Red
+            (new(0.12f, 1.00f, 0.22f), 1436.5f, 1696.5f, 4.2f, -0.80f, 0.9f, 0, 38, 1.1f, 6, 2.6f), // Green
+            (new(0.15f, 0.42f, 1.00f), 1436.5f, 1696.5f, 2.5f,  1.35f, 1.8f, 4, 40, 1.6f, 6, 2.8f), // Blue
+            (new(1.00f, 0.65f, 0.12f), 1436.5f, 1696.5f, 5.0f,  0.65f, 2.7f, 0, 34, 0.9f, 5, 2.5f), // Amber
+            (new(0.76f, 0.22f, 1.00f), 1436.5f, 1696.5f, 3.7f, -1.15f, 3.6f, 2, 38, 1.4f, 5, 2.6f), // Violet
+            (new(0.10f, 0.92f, 1.00f), 1436.5f, 1696.5f, 4.6f,  0.90f, 4.5f, 0, 36, 1.2f, 6, 2.6f), // Cyan
+            (new(0.96f, 0.96f, 1.00f), 1434.0f, 1690.0f, 1.3f,  0.75f, 5.2f, 4, 20, 1.0f, 5, 2.4f), // White inside bank under roof
+        };
+
+        void OnFrame()
+        {
+            if (step < totalFrames)
+            {
+                lastFrame = Godot.Engine.GetProcessFrames();
+                double vpGpu = Godot.RenderingServer.ViewportGetMeasuredRenderTimeGpu(vpRid);
+                if (vpGpu > 0) lock (passLock)
+                {
+                    if (!passTimes.TryGetValue("viewport_gpu", out var list)) passTimes["viewport_gpu"] = list = new();
+                    list.Add(vpGpu);
+                }
+                float t = step / 60.0f;
+                ShowcaseLights.Clear();
+                foreach (var s in specs)
+                {
+                    float ang = t * s.Speed * 1.4f + s.Phase;
+                    float wx = s.Cx + MathF.Cos(ang) * s.OrbitR;
+                    float wy = s.Cy + MathF.Sin(ang) * s.OrbitR;
+                    int tx = (int)MathF.Floor(wx);
+                    int ty = (int)MathF.Floor(wy);
+                    float zWave = 0.5f + 0.5f * MathF.Sin(t * s.ZFreq * 1.8f + s.Phase);
+                    int tz = (int)MathF.Round(s.ZMin + (s.ZMax - s.ZMin) * zWave);
+                    ShowcaseLights.Add(new GUO.Renderer.Lights.RealtimeLightField.Source(
+                        tx, ty, tz, s.Radius, s.Col, wx - tx - 0.5f, wy - ty - 0.5f,
+                        GUO.Renderer.Lights.LightCurve.C, s.Energy, null));
+                }
+                step++;
+                return;
+            }
+            tree.ProcessFrame -= OnFrame;
+            ShowcaseLights.Clear();
+            GUO.Renderer.SpeedMode.SpeedLightFrame.TimestampObserver = null;
+            Note($"DYNLIGHTS_GPU_MS {FormatGpuMs(passTimes, passLock)}");
+            Note($"MOVIE_CLIP_RANGE start={startFrame} end={lastFrame} frames={totalFrames}");
+            for (int i = _restore.Count - 1; i >= 0; i--)
+                _restore[i].Item1.SetValue(ProfileManager.CurrentProfile, _restore[i].Item2);
+            Directory.CreateDirectory(_dir);
+            File.WriteAllLines(Path.Combine(_dir, _variant + ".done"), _log);
+            Console.WriteLine($"[shot_dump] {_variant}: done");
+            tree.Quit(0);
+        }
+        tree.ProcessFrame += OnFrame;
+    }
+
     private static void EquipTorch()
     {
         var p = World.Player;
@@ -588,96 +734,74 @@ internal static class ShotDump
         if (waypoints.Count == 0) { Note("tour: empty waypoints"); ClientRoot.Game.EnqueueAction(50, Next); return; }
 
         var tree = (Godot.SceneTree)Godot.Engine.GetMainLoop();
-        var rd = Godot.RenderingServer.GetRenderingDevice();
+        var vpRid = tree.Root.GetViewportRid();
+        Godot.RenderingServer.ViewportSetMeasureRenderTime(vpRid, true);
         ulong startFrame = Godot.Engine.GetProcessFrames();
         ulong lastTourFrame = startFrame;
-        int wpIndex = 0, wpFrames = 0, settle = 30, totalSteps = 0;
+        int wpIndex = 0, wpFrames = 0, settle = 30, totalSteps = 0, doorWait = 0;
         bool startedWp = false;
         var passTimes = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<double>>();
-        var begins = new System.Collections.Generic.Dictionary<string, ulong>();
-
         ulong lastStampFrame = ulong.MaxValue;
         var passLock = new object();
+        GUO.Renderer.SpeedMode.SpeedLightFrame.TimestampObserver = rdev =>
+            RecordRdTimestamps(rdev, passTimes, ref lastStampFrame, passLock);
 
-        void SampleRdTimestamps()
+        int OpenNearbyDoors(PlayerMobile p)
         {
-            Godot.RenderingServer.CallOnRenderThread(Godot.Callable.From(() =>
+            int clicked = 0;
+            var statics = Client.Game.UO.FileManager.TileData.StaticData;
+            foreach (var item in World.Items.Values)
             {
-                var rdev = Godot.RenderingServer.GetRenderingDevice();
-                if (rdev == null) return;
-                uint count = rdev.GetCapturedTimestampsCount();
-                if (count == 0) return;
-                ulong stampFrame = rdev.GetCapturedTimestampsFrame();
-                lock (passLock)
+                if (item != null && !item.IsDestroyed && item.OnGround && !item.IsMulti
+                    && item.Graphic < statics.Length && statics[item.Graphic].IsDoor
+                    && Math.Abs(item.X - p.X) <= 4 && Math.Abs(item.Y - p.Y) <= 4)
                 {
-                    if (stampFrame == lastStampFrame) return;
-                    lastStampFrame = stampFrame;
-                    begins.Clear();
-                    for (uint i = 0; i < Math.Min(count, 4096u); i++)
-                    {
-                        string name = rdev.GetCapturedTimestampName(i);
-                        ulong t = rdev.GetCapturedTimestampGpuTime(i);
-                        if (name.EndsWith(".begin", StringComparison.Ordinal))
-                            begins[name[..^6]] = t;
-                        else if (name.EndsWith(".end", StringComparison.Ordinal) && begins.TryGetValue(name[..^4], out ulong t0) && t >= t0)
-                        {
-                            string key = name[..^4];
-                            if (!passTimes.TryGetValue(key, out var list)) passTimes[key] = list = new();
-                            list.Add((t - t0) / 1_000_000.0);
-                        }
-                        else if (name.EndsWith("_begin", StringComparison.Ordinal))
-                            begins[name[..^6]] = t;
-                        else if (name.EndsWith("_end", StringComparison.Ordinal) && begins.TryGetValue(name[..^4], out ulong t0u) && t >= t0u)
-                        {
-                            string key = name[..^4];
-                            if (!passTimes.TryGetValue(key, out var list)) passTimes[key] = list = new();
-                            list.Add((t - t0u) / 1_000_000.0);
-                        }
-                    }
+                    GameActions.DoubleClick(World, item.Serial);
+                    clicked++;
                 }
-            }));
+            }
+            return clicked;
         }
 
         void OnFrame()
         {
             totalSteps++;
             lastTourFrame = Godot.Engine.GetProcessFrames();
-            SampleRdTimestamps();
+            double vpGpu = Godot.RenderingServer.ViewportGetMeasuredRenderTimeGpu(vpRid);
+            if (vpGpu > 0) lock (passLock)
+            {
+                if (!passTimes.TryGetValue("viewport_gpu", out var list)) passTimes["viewport_gpu"] = list = new();
+                list.Add(vpGpu);
+            }
             var p = World.Player;
             if (wpIndex < waypoints.Count && p != null)
             {
                 var (wx, wy) = waypoints[wpIndex];
+                if (doorWait > 0) { doorWait--; return; }
                 if (!startedWp)
                 {
+                    if (wpFrames == 0 && OpenNearbyDoors(p) > 0) { doorWait = 20; wpFrames++; return; }
                     p.Pathfinder.WalkTo(wx, wy, p.Z, 0);
                     startedWp = true;
                     wpFrames = 0;
                 }
+                if (wpFrames % 30 == 25) OpenNearbyDoors(p);
                 wpFrames++;
                 int dist = Math.Max(Math.Abs(p.X - wx), Math.Abs(p.Y - wy));
-                if (dist <= 1 || wpFrames >= 300 || (!p.Pathfinder.AutoWalking && wpFrames > 15))
+                if (dist <= 1 || wpFrames >= 300 || (!p.Pathfinder.AutoWalking && wpFrames > 25))
                 {
+                    Note($"tour: wp[{wpIndex}] target=({wx},{wy}) at=({p.X},{p.Y},{p.Z}) frames={wpFrames}");
                     wpIndex++;
                     startedWp = false;
+                    wpFrames = 0;
                 }
                 return;
             }
             if (settle-- > 0) return;
 
             tree.ProcessFrame -= OnFrame;
-            var gpuParts = new System.Collections.Generic.List<string>();
-            lock (passLock)
-            {
-                foreach (var kv in passTimes)
-                {
-                    var l = kv.Value;
-                    l.Sort();
-                    double sum = 0; foreach (double v in l) sum += v;
-                    double p95 = l[(int)Math.Floor(0.95 * (l.Count - 1))];
-                    gpuParts.Add($"{kv.Key}=mean:{sum / l.Count:F3}ms/p95:{p95:F3}ms/max:{l[^1]:F3}ms(n={l.Count})");
-                }
-            }
-            Note($"TOUR_GPU_MS {string.Join(" ", gpuParts)}");
+            GUO.Renderer.SpeedMode.SpeedLightFrame.TimestampObserver = null;
+            Note($"TOUR_GPU_MS {FormatGpuMs(passTimes, passLock)}");
             Note($"MOVIE_CLIP_RANGE start={startFrame} end={lastTourFrame} frames={totalSteps}");
             for (int i = _restore.Count - 1; i >= 0; i--)
                 _restore[i].Item1.SetValue(ProfileManager.CurrentProfile, _restore[i].Item2);

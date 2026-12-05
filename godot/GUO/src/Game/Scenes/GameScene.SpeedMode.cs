@@ -60,6 +60,19 @@ internal partial class GameScene
             FilterSpeedWindowLights(RealtimeLightField.OutdoorLampFactor(level));
             _rtSourceCount+=RealtimeLightEffects.Collect(Time.Ticks,_rtSources,_rtSourceCount,
                 SpellLighting.Enabled(ProfileManager.CurrentProfile));
+#if !PERF_DUMP_CUO
+            if (GUO.Host.ShotDump.ShowcaseLights.Count > 0)
+            {
+                foreach (var sl in GUO.Host.ShotDump.ShowcaseLights)
+                {
+                    if (_rtSourceCount >= RtSourceCapacity) break;
+                    if (_rtSourceWindow != null) _rtSourceWindow[_rtSourceCount] = false;
+                    if (_rtSourceLampGraphic != null) _rtSourceLampGraphic[_rtSourceCount] = 0;
+                    if (_rtSourceLampDefaultStyle != null) _rtSourceLampDefaultStyle[_rtSourceCount] = false;
+                    _rtSources[_rtSourceCount++] = sl;
+                }
+            }
+#endif
             _speedLights ??=new SpeedLightFrame { BindLightTarget=OnSpeedLightTarget,ClearLightTarget=OnSpeedLightClear };
             var frame=_speedLights;
             frame.Batcher=batcher;

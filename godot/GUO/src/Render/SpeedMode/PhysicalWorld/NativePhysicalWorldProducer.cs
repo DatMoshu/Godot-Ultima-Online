@@ -484,9 +484,15 @@ internal static class NativePhysicalWorldProducer
                 PhysicalArtRecipe art = Recipe(source.Graphic);
                 float z = source.Z + tile.Height;
                 if (!art.FullFloor(tile.Height)) { Unknown(source, PhysicalUnknownReason.UnsupportedStructure); return; }
+                // Ground-level paving/floors must not block local carried lights across adjacent terrain;
+                // upper-storey floors keep BlocksLocalLight to isolate rooms/storeys.
+                bool groundLevel = TryGetGround(source.X, source.Y, out Ground g) && Math.Abs(z - g.Z) <= 4f;
+                var floorMat = groundLevel
+                    ? (PhysicalMaterial.BlocksSun | PhysicalMaterial.BlocksWeather | PhysicalMaterial.Receiver)
+                    : PhysicalMaterial.OpaqueStructure;
                 Quad(new(source.X, source.Y, z), new(source.X + 1, source.Y, z),
                     new(source.X + 1, source.Y + 1, z), new(source.X, source.Y + 1, z),
-                    source.Owner, PhysicalMaterial.OpaqueStructure, PhysicalProvenance.NativeFloor, source.Graphic);
+                    source.Owner, floorMat, PhysicalProvenance.NativeFloor, source.Graphic);
                 return;
             }
             Unknown(source, PhysicalUnknownReason.UnsupportedStructure);

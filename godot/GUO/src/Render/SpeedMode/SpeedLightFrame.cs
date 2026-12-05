@@ -43,6 +43,7 @@ internal sealed class SpeedLightFrame
     internal float ShadowSoftnessTenths=3;
     internal System.Action<RenderingDevice,SpeedLightFrame> RenderInputs;
     internal System.Action ReleaseInputs;
+    internal static System.Action<RenderingDevice> TimestampObserver;
     // Additive window patches run after the lamp list and before soften.
     internal System.Action<RenderingDevice,Rid,Rid,Vector2I,Vector2I> RenderPatches;
     internal UltimaBatcher2D Batcher;

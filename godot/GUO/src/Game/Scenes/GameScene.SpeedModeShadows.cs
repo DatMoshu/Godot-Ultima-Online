@@ -151,7 +151,9 @@ internal partial class GameScene
         // PORT DEVIATION (GUO): task 1136. Enhanced shadows exist this frame only with a sun shadow
         // (strength > 0) or a selected lamp shadow; at night with no lamp in reach there are none.
         GuoEffectPolicy.EnhancedShadowsProduced=(sun && sky.Strength>0) || selectedCount>0;
-        frame.RenderInputs=inputs.RenderCallback; frame.RenderPatches=inputs.PatchCallback; frame.ReleaseInputs=inputs.ReleaseCallback;
+        frame.RenderInputs = SpeedLightFrame.TimestampObserver == null ? inputs.RenderCallback
+            : (rd, f) => { inputs.RenderCallback(rd, f); SpeedLightFrame.TimestampObserver?.Invoke(rd); };
+        frame.RenderPatches=inputs.PatchCallback; frame.ReleaseInputs=inputs.ReleaseCallback;
     }
 
     // Probe-only check (GUO_SPEED_WINDOW_VERIFY=1): the cached candidates must name the same

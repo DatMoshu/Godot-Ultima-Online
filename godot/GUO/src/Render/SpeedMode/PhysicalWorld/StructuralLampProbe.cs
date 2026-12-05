@@ -163,6 +163,18 @@ public partial class StructuralLampProbe : Node
             Sample(multiBytes, snap2, projB, new N3(7, 0, 5), true, "dusk-on-B-preserved", pass.SlotOf(1));
             Sample(multiBytes, snap2, projC, new N3(0, 6, 5), false, "dusk-on-C-built", pass.SlotOf(2));
 
+            // Ground-level NativeFloor without BlocksLocalLight lets a carried torch light neighbouring terrain.
+            var plazaToTerrain = Builder();
+            var pavingMat = PhysicalMaterial.BlocksSun | PhysicalMaterial.BlocksWeather | PhysicalMaterial.Receiver;
+            plazaToTerrain.AddTriangle(new PhysicalTriangle(new(0, -1, 2), new(1, -1, 2), new(1, 2, 2), new(PhysicalSourceKind.MapStatic, 300), pavingMat, PhysicalProvenance.NativeFloor));
+            plazaToTerrain.AddTriangle(new PhysicalTriangle(new(0, -1, 2), new(1, 2, 2), new(0, 2, 2), new(PhysicalSourceKind.MapStatic, 300), pavingMat, PhysicalProvenance.NativeFloor));
+            plazaToTerrain.AddTriangle(new PhysicalTriangle(new(1, -1, 0), new(4, -1, 0), new(4, 2, 0), new(PhysicalSourceKind.Land, 301), PhysicalMaterial.Terrain, PhysicalProvenance.NativeTerrain));
+            plazaToTerrain.AddTriangle(new PhysicalTriangle(new(1, -1, 0), new(4, 2, 0), new(1, 2, 0), new(PhysicalSourceKind.Land, 301), PhysicalMaterial.Terrain, PhysicalProvenance.NativeTerrain));
+            var plazaSnap = plazaToTerrain.Seal();
+            var torchOnPlaza = new ShadowLamp(new N3(0.5f, 0.5f, 10f), 6, 302);
+            var torchProj = PhysicalLampProjection.Create(plazaSnap, torchOnPlaza, N2.Zero, 0);
+            Sample(Draw(rd, pass, plazaSnap, torchProj), plazaSnap, torchProj, new N3(2.5f, 0.5f, 0.2f), false, "carried-torch-on-paving-lights-neighbour-terrain");
+
             pass.Dispose();
             Check(!pass.Ready && !pass.DepthRid.IsValid && !pass.ParametersRid.IsValid && pass.SnapshotKey == default,
                 "dispose revokes all published GPU identities");
