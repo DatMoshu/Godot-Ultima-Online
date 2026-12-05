@@ -292,6 +292,11 @@ internal static class ShotDump
                 case "spells":
                     RunMovieSpells(int.Parse(arg, CultureInfo.InvariantCulture));
                     return;
+#if GUO_LABS
+                case "sparks":
+                    RunMovieSparks(int.Parse(arg, CultureInfo.InvariantCulture));
+                    return;
+#endif
 #endif
                 case "goto":
                     {
@@ -794,6 +799,81 @@ internal static class ShotDump
         }
         tree.ProcessFrame += OnFrame;
     }
+
+#if GUO_LABS
+    private static void RunMovieSparks(int totalFrames)
+    {
+        var tree = (Godot.SceneTree)Godot.Engine.GetMainLoop();
+        var vpRid = tree.Root.GetViewportRid();
+        Godot.RenderingServer.ViewportSetMeasureRenderTime(vpRid, true);
+        GUO.Labs.Sparks.SparksLab.Reset();
+        GUO.Labs.Sparks.SparksLab.Active = true;
+        ulong startFrame = Godot.Engine.GetProcessFrames();
+        ulong lastFrame = startFrame;
+        int step = 0;
+        var passTimes = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<double>>();
+        var passLock = new object();
+        ulong lastStampFrame = ulong.MaxValue;
+        GUO.Renderer.SpeedMode.SpeedLightFrame.TimestampObserver = rdev =>
+            RecordRdTimestamps(rdev, passTimes, ref lastStampFrame, passLock);
+
+        void OnFrame()
+        {
+            if (step < totalFrames)
+            {
+                lastFrame = Godot.Engine.GetProcessFrames();
+                double vpGpu = Godot.RenderingServer.ViewportGetMeasuredRenderTimeGpu(vpRid);
+                if (vpGpu > 0) lock (passLock)
+                {
+                    if (!passTimes.TryGetValue("viewport_gpu", out var list)) passTimes["viewport_gpu"] = list = new();
+                    list.Add(vpGpu);
+                }
+
+                if (step % 65 == 6)
+                {
+                    // Burst aimed at Britain Bank south stone wall (y ~ 1693)
+                    GUO.Labs.Sparks.SparksLab.SpawnBurst(
+                        new Godot.Vector3(1434.5f, 1696.0f, 8.0f),
+                        new Godot.Vector3(0.4f, -6.8f, 11.0f),
+                        28, 2.6f, 1000 + step);
+                    // Burst aimed at left plaza stone wall (x ~ 1431)
+                    GUO.Labs.Sparks.SparksLab.SpawnBurst(
+                        new Godot.Vector3(1434.5f, 1697.0f, 8.0f),
+                        new Godot.Vector3(-6.8f, 0.2f, 10.5f),
+                        24, 2.4f, 2000 + step);
+                }
+                if (step % 65 == 34)
+                {
+                    // Fountain burst over plaza floor
+                    GUO.Labs.Sparks.SparksLab.SpawnBurst(
+                        new Godot.Vector3(1435.5f, 1697.5f, 4.0f),
+                        new Godot.Vector3(0.0f, 0.0f, 14.0f),
+                        30, 4.2f, 3000 + step);
+                }
+
+                GUO.Labs.Sparks.SparksLab.Step(1f / 60f);
+                step++;
+                return;
+            }
+
+            tree.ProcessFrame -= OnFrame;
+            GUO.Renderer.SpeedMode.SpeedLightFrame.TimestampObserver = null;
+            Godot.RenderingServer.ViewportSetMeasureRenderTime(vpRid, false);
+            Note($"SPARKS_STATS wall_bounces={GUO.Labs.Sparks.SparksLab.WallBounces} floor_bounces={GUO.Labs.Sparks.SparksLab.FloorBounces} remaining={GUO.Labs.Sparks.SparksLab.ActiveCount}");
+            GUO.Labs.Sparks.SparksLab.Active = false;
+            GUO.Labs.Sparks.SparksLab.Reset();
+            Note($"SPARKS_GPU_MS {FormatGpuMs(passTimes, passLock)}");
+            Note($"MOVIE_CLIP_RANGE start={startFrame} end={lastFrame} frames={totalFrames}");
+            for (int i = _restore.Count - 1; i >= 0; i--)
+                _restore[i].Item1.SetValue(ProfileManager.CurrentProfile, _restore[i].Item2);
+            Directory.CreateDirectory(_dir);
+            File.WriteAllLines(Path.Combine(_dir, _variant + ".done"), _log);
+            Console.WriteLine($"[shot_dump] {_variant}: done");
+            tree.Quit(0);
+        }
+        tree.ProcessFrame += OnFrame;
+    }
+#endif
 
     private static void EquipTorch()
     {

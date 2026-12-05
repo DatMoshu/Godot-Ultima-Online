@@ -73,6 +73,19 @@ internal partial class GameScene
                 }
             }
 #endif
+#if GUO_LABS
+            if (GUO.Labs.Sparks.SparksLab.Active)
+            {
+                foreach (var sl in GUO.Labs.Sparks.SparksLab.FrameLights)
+                {
+                    if (_rtSourceCount >= RtSourceCapacity) break;
+                    if (_rtSourceWindow != null) _rtSourceWindow[_rtSourceCount] = false;
+                    if (_rtSourceLampGraphic != null) _rtSourceLampGraphic[_rtSourceCount] = 0;
+                    if (_rtSourceLampDefaultStyle != null) _rtSourceLampDefaultStyle[_rtSourceCount] = false;
+                    _rtSources[_rtSourceCount++] = sl;
+                }
+            }
+#endif
             _speedLights ??=new SpeedLightFrame { BindLightTarget=OnSpeedLightTarget,ClearLightTarget=OnSpeedLightClear };
             var frame=_speedLights;
             frame.Batcher=batcher;

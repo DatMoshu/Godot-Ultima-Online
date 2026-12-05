@@ -214,6 +214,11 @@ namespace GUO.Renderer
 
             batcher.SetBlendState(null);
 
+#if GUO_LABS
+            if (GUO.Labs.Sparks.SparksLab.Active)
+                GUO.Labs.Sparks.SparksLab.DrawPostLight(batcher, _gameWorldSceneOnScreen);
+#endif
+
             DrawCloud(batcher); // PORT DEVIATION (GUO): lit weather world -> foreground -> UI.
 
             // Draw UI at original window size (render target is DPI-scaled but destination is not)

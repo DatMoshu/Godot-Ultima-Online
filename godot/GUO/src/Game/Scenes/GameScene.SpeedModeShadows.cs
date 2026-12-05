@@ -92,7 +92,11 @@ internal partial class GameScene
         frame.LightingStudy=new Vector4(-sky.Direction.X,-sky.Direction.Y,
             RealtimeAmbientLevel(),GUO.Labs.LightingStudy.LightingStudy.Enabled ? 1 : 0);
 #endif
-        if(sun && sky.Strength>0 || inputs.Requested>0 && frame.Count>0 || inputs.ShelterEnabled) {
+        bool sparksActive = false;
+#if GUO_LABS
+        sparksActive = GUO.Labs.Sparks.SparksLab.Active;
+#endif
+        if(sun && sky.Strength>0 || inputs.Requested>0 && frame.Count>0 || inputs.ShelterEnabled || sparksActive) {
             // Physical source is independent of visible chunks and roof cutaways.
             // Keep a bounded, chunk-aligned region around the current viewer.
             int x=(_world.Player.X>>3)*8-24,y=(_world.Player.Y>>3)*8-24;
@@ -101,6 +105,12 @@ internal partial class GameScene
             if(sun && sky.Strength>0) inputs.PhysicalSun=PhysicalSunProjection.Create(inputs.PhysicalWorld,
                 new N2(frame.Origin.X,frame.Origin.Y),sky.Direction,sky.Length,sky.Strength);
         }
+#if GUO_LABS
+        if(sparksActive) {
+            GUO.Labs.Sparks.SparksLab.CaptureSnapshot(inputs.PhysicalWorld);
+            GUO.Labs.Sparks.SparksLab.CaptureCamera(matrix,new Vector2(_offset.X,_offset.Y),Camera.Bounds.Width,Camera.Bounds.Height);
+        }
+#endif
         long t2=System.Diagnostics.Stopwatch.GetTimestamp(); SpeedLightFrame.ShadowPhysicalTicks+=t2-t1;
         N2 ray=sky.Direction;
         Vector2 direction=new(ray.X-ray.Y,ray.X+ray.Y);

@@ -3173,12 +3173,15 @@ speed-mode light offers read it; the classic light path never does.
   item over light id over default, field by field; a field no level sets keeps
   the offer's value.
 - `curve`: the falloff over `t = distance / radius`, each 1 at the source and
-  0 at the radius: **A** linear `1 - t`; **B** smoothstep (the default until
-  2026-11-21; an offer with no profile curve now uses **C**);
-  **C** windowed inverse square `(1 - t²)² / (1 + 8t²)`, a hot core;
-  **D** quadratic `1 - t²`, broad; **E** a plateau to `t = 0.6`, then a
-  smoothstep edge. Or the name of a `curves` entry: 2 or more samples
-  (0..4), evenly spaced over `t`, resampled to 33 and forced to 0 at the radius.
+  0 at the radius. Built-in curves **A..E** use the Unreal/Frostbite windowed
+  inverse-square falloff `(1 - t⁴)² / (1 + kt²)` reaching 0 smoothly at `t = 1`
+  with no hard rim: **A** (`k = 3`), **B** (`k = 4`), **C** (`k = 6`, the
+  default since 2026-11-21), **D** (`k = 2`), **E** (`k = 4`). Note: because
+  `RealtimeLightField.Falloff` and `RealtimeLightProfiles.Evaluate` share these
+  curves, this windowed falloff also alters the **Realtime Lights** option
+  outside Lighting Speed Mode. Or the name of a `curves` entry: 2 or more
+  samples (0..4), evenly spaced over `t`, resampled to 33 and forced to 0 at the
+  radius.
 - Curves and energy shape each frame's falloff only; the cached visibility
   (walls, roofs) is unchanged, so editing them never invalidates a reach.
 
@@ -3186,8 +3189,9 @@ speed-mode light offers read it; the classic light path never does.
 `Add(x, y, z, radius, color, durationMs, curve = E, energy = 2.2, fadeOut = true)`
 returns a handle (0 for a zero duration); `Remove(handle)`, `Clear()`. Each
 live light joins the frame's sources after the light offers, through the same
-blockers and roofs. Duration is capped at 60 s; with `fadeOut` the energy falls
-linearly to 0 over the last 30 % of it. At most 64 live; a full table drops the
+blockers and roofs. Duration is capped at 60 s; with `fadeOut` the energy ramps
+smoothly in over the first 10 % (from 20 % to 100 %) and fades smoothly to 0
+over the last 30 % of its duration. At most 64 live; a full table drops the
 oldest. Time is `Time.Ticks`. With speed mode off nothing reads them and they
 expire on their own.
 
