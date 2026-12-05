@@ -20,6 +20,8 @@ internal sealed class SpeedLightFrame
     internal readonly Entry[] Lights=new Entry[RealtimeLightEffects.FrameLightCap];
     internal int Count, Soften;
     internal Vector3 Ambient;
+    internal Vector3 SkyAmbientColor, DirectSunColor;
+    internal bool UseSkySunSplit;
     internal float RoofShare;
     // Once-resolved artistic shadow strength; it is not solar irradiance.
     internal float SunShadowStrength;

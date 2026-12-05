@@ -213,6 +213,9 @@ internal sealed partial class OrderedWorldDevice
                     _rd.DrawListBindUniformSet(list,frame.Count>0 ? sets[0] : _speedAmbientSet,1);
                     Span<LightPush> push=stackalloc LightPush[1];
                     push[0]=new LightPush { Rect=new Vector4(0,0,Size.X,Size.Y),
+                        WorldRadius=Vector4.Zero,
+                        ColourEnergy=new Vector4(frame.DirectSunColor.X,frame.DirectSunColor.Y,frame.DirectSunColor.Z,frame.UseSkySunSplit ? 1f : 0f),
+                        ReachBounds=new Vector4(frame.SkyAmbientColor.X,frame.SkyAmbientColor.Y,frame.SkyAmbientColor.Z,0f),
                         ScreenMode=new Vector4(Size.X,Size.Y,-1,0),
                         OriginCurve=new Vector4(0,0,0,SkyLightTerms.QuantizedSunBudget(frame.SunShadowStrength)),
                         AmbientRoof=new Vector4(frame.Ambient.X,frame.Ambient.Y,frame.Ambient.Z,frame.RoofShare),

@@ -77,8 +77,11 @@ internal partial class GameScene
             frame.Soften=Math.Clamp(ProfileManager.CurrentProfile.SpeedModeSoften,0,10);
             float level=RealtimeAmbientLevel();
             float floor=Math.Clamp(ProfileManager.CurrentProfile.SpeedModeNightFloor,0,100)*0.01f;
-            var ambient=RealtimeLightField.AmbientFor(Math.Max(floor,level));
-            frame.Ambient=new Vector3(ambient.R,ambient.G,ambient.B);
+            SkyLightTerms.EvaluateDayNight(level,floor,out var skyColor,out var sunColor);
+            frame.SkyAmbientColor=new Vector3(skyColor.X,skyColor.Y,skyColor.Z);
+            frame.DirectSunColor=new Vector3(sunColor.X,sunColor.Y,sunColor.Z);
+            frame.UseSkySunSplit=true;
+            frame.Ambient=frame.SkyAmbientColor+frame.DirectSunColor;
             frame.RoofShare=RealtimeLightField.RoofDaylight+(1-RealtimeLightField.RoofDaylight)*(1-Math.Clamp(level,0,1));
             for(int i=0;i<frame.Count;i++)
             {

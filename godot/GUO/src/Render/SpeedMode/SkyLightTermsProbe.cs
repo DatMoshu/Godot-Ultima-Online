@@ -100,6 +100,18 @@ public partial class SkyLightTermsProbe : Godot.Node
             "invalid visibility, budget and roof inputs cannot claim a valid split");
         Check(SkyLightTerms.OutputGlsl.Contains("light=vec4(pc.ambient_roof.rgb*(roof*sun),1); return;", StringComparison.Ordinal),
             "shared production shader body retains the exact old neutral expression");
+
+        context = "EvaluateDayNight curve";
+        SkyLightTerms.EvaluateDayNight(1f, 0.03f, out var noonSky, out var noonSun);
+        N3 noonTotal = noonSky + noonSun;
+        Check(Math.Abs(noonTotal.X - 1f) < 0.001f && Math.Abs(noonTotal.Y - 1f) < 0.001f && Math.Abs(noonTotal.Z - 1f) < 0.001f,
+            "noon sky plus sun equals neutral white");
+        SkyLightTerms.EvaluateDayNight(0.5f, 0.03f, out var duskSky, out var duskSun);
+        Check(duskSun.X > duskSun.Z && duskSky.Z > duskSky.X,
+            "dusk splits warm sun key from cool sky fill");
+        SkyLightTerms.EvaluateDayNight(0.125f, 0.03f, out var nightSky, out var nightSun);
+        Check(nightSun == N3.Zero && nightSky.Z > nightSky.X && nightSky.Y > 0.1f && nightSky.Z < 0.3f,
+            "midnight drops direct sun to zero and keeps a readable blue-slate floor");
         return checks;
     }
 

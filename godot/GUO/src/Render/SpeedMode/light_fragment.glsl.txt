@@ -63,6 +63,10 @@ void main() {
         // Union overlapping occlusion; repeated shadow sources must not multiply
         // the same blocked sun into an artificially black patch.
         sun=min(sun,structural_sun(surface.xyz,packed));
+        if(pc.colour_energy.w>0.5 && pc.screen_mode.w==0.0) {
+            float direct_vis=pc.origin_curve.w>0.0001 ? clamp((sun-(1.0-pc.origin_curve.w))/pc.origin_curve.w,0.0,1.0) : sun;
+            light=vec4((pc.reach_bounds.rgb+pc.colour_energy.rgb*direct_vis)*roof,1.0); return;
+        }
         // AMBIENT_LIGHT_OUTPUT
     }
     if(kind==0) discard;
