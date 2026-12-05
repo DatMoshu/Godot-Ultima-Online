@@ -200,14 +200,9 @@ internal sealed class BoatFrameTrace
 
         trace._world = null;
         var rider = world.Mobiles.Get(trace._rider);
-        var hull = world.Items.Get(trace._hull);
         var boats = world.BoatMovingManager;
         bool hasPose = boats.TryGetPresentationPose(trace._hull, out var pose);
         bool hasMember = boats.TryGetPresentationMember(trace._hull, trace._rider, out var member);
-        int heave = 0;
-#if GUO_LABS
-        heave = hull?.HarborPixels ?? 0;
-#endif
         if (hasPose && hasMember)
         {
             int x = pose.OriginX + member.X;
@@ -217,7 +212,7 @@ internal sealed class BoatFrameTrace
             // the captured camera, hull displacement and native body baseline.
             trace._support = Coordinates(trace._matrix * new Vector2(
                 (x - y) * 22 - cameraX + pose.OffsetX,
-                (x + y) * 22 - z * 4 - cameraY + pose.OffsetY + heave - 3));
+                (x + y) * 22 - z * 4 - cameraY + pose.OffsetY - 3));
         }
 
         var profile = ProfileManager.CurrentProfile;
@@ -232,12 +227,18 @@ internal sealed class BoatFrameTrace
             viewport_size = new[] { trace._size.X, trace._size.Y },
             hull_heading = hasPose ? (int?)pose.Facing : null,
             hull_tile = hasPose ? new[] { (int)pose.OriginX, pose.OriginY, pose.OriginZ } : null,
-            hull_offset_px = hasPose ? new[] { pose.OffsetX, pose.OffsetY + heave } : null,
+            hull_offset_px = hasPose ? new[] { pose.OffsetX, pose.OffsetY } : null,
             pose_ticks = hasPose ? (uint?)pose.UpdatedTicks : null,
             deck_local_support = hasMember ? new[] { member.X, member.Y, member.Z } : null,
             rider_tile = rider == null ? null : new[] { (int)rider.X, rider.Y, rider.Z },
             rider_facing = rider == null ? null : (int?)rider.Direction,
             rider_walk_offset = rider == null ? null : new[] { rider.Offset.X, rider.Offset.Y, rider.Offset.Z },
+#if GUO_LABS
+            labs_build = true,
+#else
+            labs_build = false,
+#endif
+            harbor_pose_override_present = Environment.GetEnvironmentVariable("GUO_HARBOR_POSE") != null,
             smooth_boats = profile.UseSmoothBoatMovement,
             water = profile.WaterStyle,
             enhanced_hd = profile.EnhancedHD,

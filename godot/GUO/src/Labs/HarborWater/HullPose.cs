@@ -12,6 +12,7 @@ internal static class HullPose
     private static readonly bool Forced = Environment.GetEnvironmentVariable("GUO_HARBOR_POSE") == "1";
     /// <summary>Boats ride the swell and the harbour bed shows stones and fish: the Water panel's choice, or GUO_HARBOR_POSE=1.</summary>
     internal static bool Enabled => Forced || GUO.Configuration.ProfileManager.CurrentProfile?.WaterBoatsRide == true;
+    private static bool _reportedPresentationOverlap;
     private static Dictionary<GameObject, int> previous = new();
     private static Dictionary<GameObject, int> current = new();
 
@@ -23,16 +24,10 @@ internal static class HullPose
         current.Clear();
     }
 
-    internal static void Add(World world, Item hull, WaterRipples ripples)
+    internal static void Add(World world, Item hull, WaterRipples ripples, float x, float y)
     {
         // Classic small, medium and large hulls (four facings per type).
         if (hull.Graphic > 0x17 || !world.HouseManager.TryGetHouse(hull.Serial, out var house)) return;
-        float x = hull.X, y = hull.Y;
-        if (world.BoatMovingManager.TryGetPresentationPose(hull.Serial, out var pose))
-        {
-            x += (pose.OffsetX + pose.OffsetY) / 44f;
-            y += (pose.OffsetY - pose.OffsetX) / 44f;
-        }
         float time = GUO.Renderer.Water.WaterRender.FrozenSeconds ?? GUO.Renderer.Water.WaterRender.ClockSeconds;
         float sum = 0f;
         var r = hull.MultiInfo.Value;
@@ -45,6 +40,12 @@ internal static class HullPose
             sum += h + 1.1f * ripples.HeightAt((int)MathF.Round(u), (int)MathF.Round(v));
         }
         int pixels = -(int)MathF.Round(sum * 0.25f);
+        if (pixels != 0 && !_reportedPresentationOverlap
+            && world.BoatMovingManager.TryGetPresentationPose(hull.Serial, out _))
+        {
+            _reportedPresentationOverlap = true;
+            GUO.Utility.Logging.Log.Warn("[HarborWater] Labs swell is applying an additional offset to a tracked boat.");
+        }
         Mark(hull);
         // The root tile may be the invisible first multi entry. It still
         // carries passengers and has no drawn component to visit below.
