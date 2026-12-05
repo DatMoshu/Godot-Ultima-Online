@@ -134,14 +134,41 @@ def missing_adr_rows(root):
     return issues
 
 
+def _tracked_tool_folders(root):
+    """Return tracked top-level tools/<job> folder names when root is a git checkout, else None."""
+    import subprocess
+    root = Path(root)
+    if not (root / ".git").exists():
+        return None
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "--", "tools"],
+            capture_output=True, text=True, check=False,
+        )
+    except OSError:
+        return None
+    if res.returncode != 0:
+        return None
+    names = set()
+    for line in res.stdout.splitlines():
+        parts = line.split("/")
+        if len(parts) >= 3 and parts[0] == "tools":
+            names.add(parts[1])
+    return names
+
+
 def missing_readmes(root):
-    """Every tools/<job>/ folder carries a README.md: what it is, how to run it, its tests."""
+    """Every tracked tools/<job>/ folder carries a README.md: what it is, how to run it, its tests."""
     tools = Path(root) / "tools"
     if not tools.is_dir():
         return []
+    tracked = _tracked_tool_folders(root)
     return [Issue(folder, 0, "job folder has no README.md")
             for folder in sorted(tools.iterdir())
-            if folder.is_dir() and not folder.name.startswith((".", "_")) and not (folder / "README.md").is_file()]
+            if folder.is_dir()
+            and not folder.name.startswith((".", "_"))
+            and (tracked is None or folder.name in tracked)
+            and not (folder / "README.md").is_file()]
 
 
 def main():

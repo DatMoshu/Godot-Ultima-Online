@@ -63,6 +63,21 @@ class DocsTests(unittest.TestCase):
     def test_no_tools_folder_is_not_an_issue(self):
         self.assertEqual(missing_readmes(self.root), [])
 
+    def test_untracked_tool_folder_is_ignored_in_git_repo(self):
+        import subprocess
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        for name in ("documented", "bare", "untracked_scratch"):
+            (self.root / "tools" / name).mkdir(parents=True)
+        (self.root / "tools" / "documented" / "README.md").write_text("# documented\n", encoding="utf-8")
+        (self.root / "tools" / "bare" / "run.py").write_text("", encoding="utf-8")
+        (self.root / "tools" / "untracked_scratch" / "note.txt").write_text("", encoding="utf-8")
+        subprocess.run(
+            ["git", "-C", str(self.root), "add", "tools/documented/README.md", "tools/bare/run.py"],
+            check=True,
+        )
+        issues = missing_readmes(self.root)
+        self.assertEqual([i.path.name for i in issues], ["bare"])
+
     def test_numbered_adr_files_need_an_index_row(self):
         folder = self.root / "docs" / "architecture"
         folder.mkdir(parents=True)
