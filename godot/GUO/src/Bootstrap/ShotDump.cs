@@ -632,13 +632,13 @@ internal static class ShotDump
         // bobbing in Z (0..40), with the white light orbiting inside the bank below its roof.
         var specs = new (Godot.Color Col, float Cx, float Cy, float OrbitR, float Speed, float Phase, int ZMin, int ZMax, float ZFreq, int Radius, float Energy)[]
         {
-            (new(1.00f, 0.14f, 0.10f), 1436.5f, 1696.5f, 3.2f,  1.00f, 0.0f, 2, 40, 1.3f, 6, 2.8f), // Red
-            (new(0.12f, 1.00f, 0.22f), 1436.5f, 1696.5f, 4.2f, -0.80f, 0.9f, 0, 38, 1.1f, 6, 2.6f), // Green
-            (new(0.15f, 0.42f, 1.00f), 1436.5f, 1696.5f, 2.5f,  1.35f, 1.8f, 4, 40, 1.6f, 6, 2.8f), // Blue
-            (new(1.00f, 0.65f, 0.12f), 1436.5f, 1696.5f, 5.0f,  0.65f, 2.7f, 0, 34, 0.9f, 5, 2.5f), // Amber
-            (new(0.76f, 0.22f, 1.00f), 1436.5f, 1696.5f, 3.7f, -1.15f, 3.6f, 2, 38, 1.4f, 5, 2.6f), // Violet
-            (new(0.10f, 0.92f, 1.00f), 1436.5f, 1696.5f, 4.6f,  0.90f, 4.5f, 0, 36, 1.2f, 6, 2.6f), // Cyan
-            (new(0.96f, 0.96f, 1.00f), 1434.0f, 1690.0f, 1.3f,  0.75f, 5.2f, 4, 20, 1.0f, 5, 2.4f), // White inside bank under roof
+            (new(1.00f, 0.14f, 0.10f), 1436.0f, 1697.5f, 3.0f,  1.00f, 0.0f, 2, 40, 1.3f, 6, 2.8f), // Red
+            (new(0.12f, 1.00f, 0.22f), 1436.0f, 1697.5f, 4.0f, -0.80f, 0.9f, 0, 38, 1.1f, 6, 2.6f), // Green
+            (new(0.15f, 0.42f, 1.00f), 1436.0f, 1697.5f, 2.4f,  1.35f, 1.8f, 4, 40, 1.6f, 6, 2.8f), // Blue
+            (new(1.00f, 0.65f, 0.12f), 1436.0f, 1697.5f, 4.8f,  0.65f, 2.7f, 0, 34, 0.9f, 5, 2.5f), // Amber
+            (new(0.76f, 0.22f, 1.00f), 1436.0f, 1697.5f, 3.5f, -1.15f, 3.6f, 2, 38, 1.4f, 5, 2.6f), // Violet
+            (new(0.10f, 0.92f, 1.00f), 1436.0f, 1697.5f, 4.4f,  0.90f, 4.5f, 0, 36, 1.2f, 6, 2.6f), // Cyan
+            (new(0.96f, 0.96f, 1.00f), 1434.0f, 1690.0f, 1.2f,  0.75f, 5.2f, 0,  6, 1.0f, 5, 2.4f), // White inside bank strictly below roof (lightZ 10..16 < roofZ 20)
         };
 
         void OnFrame()
