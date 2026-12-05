@@ -56,7 +56,8 @@ internal partial class GameScene
             SpeedLightFrame.GridTicks+=reachStart-gridStart;
             _rtField.BeginSpeedReach(gridChanged);
             _rtSources ??=new RealtimeLightField.Source[RtSourceCapacity];
-            FilterSpeedWindowLights();
+            float level=RealtimeAmbientLevel();
+            FilterSpeedWindowLights(level<=0.65f);
             _rtSourceCount+=RealtimeLightEffects.Collect(Time.Ticks,_rtSources,_rtSourceCount,
                 SpellLighting.Enabled(ProfileManager.CurrentProfile));
             _speedLights ??=new SpeedLightFrame { BindLightTarget=OnSpeedLightTarget,ClearLightTarget=OnSpeedLightClear };
@@ -75,7 +76,6 @@ internal partial class GameScene
             frame.Count=Math.Min(_rtSourceCount,frame.Lights.Length);
             frame.Origin=batcher.SpeedSurfaceOrigin;
             frame.Soften=Math.Clamp(ProfileManager.CurrentProfile.SpeedModeSoften,0,10);
-            float level=RealtimeAmbientLevel();
             float floor=Math.Clamp(ProfileManager.CurrentProfile.SpeedModeNightFloor,0,100)*0.01f;
             SkyLightTerms.EvaluateDayNight(level,floor,out var skyColor,out var sunColor);
             frame.SkyAmbientColor=new Vector3(skyColor.X,skyColor.Y,skyColor.Z);

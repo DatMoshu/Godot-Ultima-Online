@@ -24,6 +24,7 @@ namespace GUO.Game.Scenes
         private RealtimeLightField.Source[] _rtSources;
         private int _rtSourceCount;
         private bool[] _rtSourceWindow;
+        private bool[] _rtSourceLampPost;
 
         /// <summary>A window light glows only with a non-window light this many tiles away, on a roofed (inside) tile.</summary>
         private const int WindowLightInteriorReach = 4;
@@ -35,13 +36,17 @@ namespace GUO.Game.Scenes
         /// Lighting speed mode only: drop window light offers with no interior light
         /// behind them and turn the rest into a soft glow. Compacts the offer list.
         /// </summary>
-        private void FilterSpeedWindowLights()
+        private void FilterSpeedWindowLights(bool outdoorLampsOn)
         {
             if (_rtSourceWindow == null || _rtField == null) return;
             int kept = 0;
             for (int i = 0; i < _rtSourceCount; i++)
             {
                 var s = _rtSources[i];
+                if (_rtSourceLampPost != null && _rtSourceLampPost[i] && !outdoorLampsOn && !_rtField.IsRoofed(s.X, s.Y))
+                {
+                    continue;
+                }
                 if (_rtSourceWindow[i])
                 {
                     bool lit = false;
@@ -57,9 +62,14 @@ namespace GUO.Game.Scenes
                         s.OffsetX, s.OffsetY, s.Curve, Math.Min(s.Energy, WindowGlowEnergy), s.CustomCurve);
                 }
                 _rtSourceWindow[kept] = false;
+                if (_rtSourceLampPost != null) _rtSourceLampPost[kept] = false;
                 _rtSources[kept++] = s;
             }
-            for (int i = kept; i < _rtSourceCount; i++) _rtSourceWindow[i] = false;
+            for (int i = kept; i < _rtSourceCount; i++)
+            {
+                _rtSourceWindow[i] = false;
+                if (_rtSourceLampPost != null) _rtSourceLampPost[i] = false;
+            }
             _rtSourceCount = kept;
         }
 
@@ -132,9 +142,21 @@ namespace GUO.Game.Scenes
             // small window-light shape). Mark them: lighting speed mode keeps their
             // glow only when a real light stands inside behind them.
             _rtSourceWindow ??= new bool[RtSourceCapacity];
-            _rtSourceWindow[_rtSourceCount] = obj is Static or Multi
-                && obj.Graphic < Client.Game.UO.FileManager.TileData.StaticData.Length
-                && Client.Game.UO.FileManager.TileData.StaticData[obj.Graphic].IsWindow;
+            _rtSourceLampPost ??= new bool[RtSourceCapacity];
+            ref var statics = ref Client.Game.UO.FileManager.TileData.StaticData;
+            bool isWindow = obj is Static or Multi && obj.Graphic < statics.Length && statics[obj.Graphic].IsWindow;
+            bool isLampPost = obj is Static or Multi or Item && !isWindow
+                && ((obj.Graphic >= 0x0B20 && obj.Graphic <= 0x0B28)
+                    || (obj.Graphic < statics.Length && statics[obj.Graphic].Name != null
+                        && statics[obj.Graphic].Name.Contains("lamp", StringComparison.OrdinalIgnoreCase)));
+            if (isLampPost)
+            {
+                if (p.Radius <= 0) radius = Math.Clamp(radius, 5, 6);
+                if (p.Color == null && light.Color == 0) color = new Godot.Color(0.94f, 0.95f, 0.92f);
+                if (p.Energy <= 0f) energy = 1.65f;
+            }
+            _rtSourceWindow[_rtSourceCount] = isWindow;
+            _rtSourceLampPost[_rtSourceCount] = isLampPost;
             _rtSources[_rtSourceCount++] = new RealtimeLightField.Source(
                 obj.X, obj.Y, obj.Z, radius, color, ox, oy, curve, energy, custom);
 #if DEBUG

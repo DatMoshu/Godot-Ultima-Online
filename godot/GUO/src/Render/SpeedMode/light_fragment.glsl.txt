@@ -125,7 +125,11 @@ void main() {
     // Wrapped Lambert: a face turned away from the light takes none of it.
     if(kind==2) facing=clamp((direction.y+0.25)/1.25,0.0,1.0);
     else if(kind==3) facing=clamp((direction.x+0.25)/1.25,0.0,1.0);
-    else if(kind==4) facing=max(0.2,dot(direction,normalize(vec3(1,1,0))));
+    else if(kind==4) {
+        facing=max(0.2,dot(direction,normalize(vec3(1,1,0))));
+        float head=1.0-smoothstep(0.25,0.85,length(physical));
+        facing=mix(facing,1.0,head);
+    }
     // Upward-facing receivers (ground, floors, roofs) are lit only from above:
     // a lamp below a roof never lights the roof's top (owner 2026-11-21).
     if(kind==1 || kind==5 || kind==6) facing*=smoothstep(-3.0,3.0,delta.z);
