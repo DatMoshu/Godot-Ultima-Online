@@ -43,6 +43,15 @@ namespace GUO.Renderer.Lights
         /// <summary>The tint of an uncoloured light: warm, as a flame is.</summary>
         public static readonly Color WarmLight = new Color(1.0f, 0.72f, 0.38f);
 
+        /// <summary>Ambient level at or below which outdoor streetlamps switch on.</summary>
+        public const float OutdoorLampThreshold = 0.65f;
+
+        /// <summary>True for unroofed classic streetlamp posts (0x0B20-0x0B28); indoor/roofed lamps stay warm.</summary>
+        public static bool IsOutdoorLampPost(ushort graphic, bool isRoofed) => !isRoofed && graphic >= 0x0B20 && graphic <= 0x0B28;
+
+        /// <summary>True when outdoor streetlamps should be lit for the given ambient level.</summary>
+        public static bool OutdoorLampActive(float ambientLevel) => float.IsFinite(ambientLevel) && ambientLevel <= OutdoorLampThreshold;
+
         private const int CacheLimit = 512;
 
         public readonly struct Source

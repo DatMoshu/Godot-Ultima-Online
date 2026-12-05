@@ -86,6 +86,13 @@ public partial class RealtimeLightsProbe : Node
         field.AddEdge(5, 5, true, 0.5f, 20);
         Require(Math.Abs(field.LightOrigin(5, 5).Y - (5.5f + RealtimeLightField.WallLampStandoff)) < 0.001f
             && Math.Abs(field.LightOrigin(4, 5).Y - 5.5f) < 0.001f, "A wall lamp stands off its wall on the shown side");
+
+        // Outdoor streetlamp classification and dusk/dawn schedule.
+        Require(RealtimeLightField.IsOutdoorLampPost(0x0B20, false), "Unroofed streetlamp post 0x0B20 is classified outdoor");
+        Require(!RealtimeLightField.IsOutdoorLampPost(0x0B20, true), "Roofed streetlamp post stays excluded from outdoor schedule");
+        Require(!RealtimeLightField.IsOutdoorLampPost(0x0A22, false), "Indoor lantern 0x0A22 is not classified as an outdoor post");
+        Require(!RealtimeLightField.OutdoorLampActive(0.9f), "Outdoor streetlamps stay off in daylight (level 0.9)");
+        Require(RealtimeLightField.OutdoorLampActive(0.3f), "Outdoor streetlamps switch on at dusk/night (level 0.3)");
     }
 
     private static WallFaces Wall(Func<int, int> bottom) => WallFaces.Classify(Silhouette(44, 100, bottom), 44, 100);
