@@ -31,6 +31,10 @@ internal static class SpellLighting
                 (impact ? 4 : 3, new Color(0.35f, 0.5f, 1f), impact ? 700u : 450u, LightCurve.E),
             (GraphicEffectType.FixedFrom or GraphicEffectType.FixedXYZ, 0x376A) =>
                 (3, new Color(0.3f, 1f, 0.55f), 900u, LightCurve.E),
+            (GraphicEffectType.FixedFrom or GraphicEffectType.FixedXYZ, 0x3709) =>
+                (5, new Color(1f, 0.48f, 0.08f), 1200u, LightCurve.C),
+            (GraphicEffectType.FixedFrom or GraphicEffectType.FixedXYZ, 0x36BD or 0x36B0) =>
+                (5, new Color(1f, 0.32f, 0.05f), 900u, LightCurve.C),
             (GraphicEffectType.Lightning, _) =>
                 (4, new Color(0.6f, 0.75f, 1f), 400u, LightCurve.E),
             _ => (0, default, 0u, LightCurve.E)

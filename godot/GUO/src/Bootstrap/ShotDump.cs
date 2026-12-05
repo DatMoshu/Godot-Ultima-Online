@@ -252,6 +252,27 @@ internal static class ShotDump
                 case "equiptorch":
                     EquipTorch();
                     break;
+                case "unequiptorch":
+                    UnequipTorch();
+                    break;
+                case "toggledoor":
+                    {
+                        var p = World.Player;
+                        var statics = Client.Game.UO.FileManager.TileData.StaticData;
+                        int toggled = 0;
+                        foreach (var item in World.Items.Values)
+                        {
+                            if (p != null && item != null && !item.IsDestroyed && item.OnGround && !item.IsMulti
+                                && item.Graphic < statics.Length && statics[item.Graphic].IsDoor
+                                && Math.Abs(item.X - p.X) <= 3 && Math.Abs(item.Y - p.Y) <= 3)
+                            {
+                                GameActions.DoubleClick(World, item.Serial);
+                                toggled++;
+                            }
+                        }
+                        Note($"toggledoor: {toggled}");
+                        break;
+                    }
                 case "openpack":
                     {
                         var bp = World.Player?.FindItemByLayer(GUO.Game.Data.Layer.Backpack);
@@ -267,6 +288,9 @@ internal static class ShotDump
                     break;
                 case "dynlights":
                     RunMovieDynLights(int.Parse(arg, CultureInfo.InvariantCulture));
+                    return;
+                case "spells":
+                    RunMovieSpells(int.Parse(arg, CultureInfo.InvariantCulture));
                     return;
 #endif
                 case "goto":
@@ -685,6 +709,92 @@ internal static class ShotDump
         tree.ProcessFrame += OnFrame;
     }
 
+    private static void RunMovieSpells(int totalFrames)
+    {
+        var profile = ProfileManager.CurrentProfile;
+        bool prevSpellEnabled = UoPlusOptions.Enabled(profile, UoPlusFeature.SpellLights);
+        int prevSpellDensity = UoPlusOptions.Density(profile, UoPlusFeature.SpellLights);
+        UoPlusOptions.Set(profile, UoPlusFeature.SpellLights, true, 100);
+
+        var tree = (Godot.SceneTree)Godot.Engine.GetMainLoop();
+        var vpRid = tree.Root.GetViewportRid();
+        Godot.RenderingServer.ViewportSetMeasureRenderTime(vpRid, true);
+        ulong startFrame = Godot.Engine.GetProcessFrames();
+        ulong lastFrame = startFrame;
+        int step = 0, nextCastStep = 10;
+        var rng = new Random(42);
+        var passTimes = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<double>>();
+        var passLock = new object();
+        ulong lastStampFrame = ulong.MaxValue;
+        GUO.Renderer.SpeedMode.SpeedLightFrame.TimestampObserver = rdev =>
+            RecordRdTimestamps(rdev, passTimes, ref lastStampFrame, passLock);
+
+        void OnFrame()
+        {
+            if (step < totalFrames)
+            {
+                lastFrame = Godot.Engine.GetProcessFrames();
+                double vpGpu = Godot.RenderingServer.ViewportGetMeasuredRenderTimeGpu(vpRid);
+                if (vpGpu > 0) lock (passLock)
+                {
+                    if (!passTimes.TryGetValue("viewport_gpu", out var list)) passTimes["viewport_gpu"] = list = new();
+                    list.Add(vpGpu);
+                }
+                if (step >= nextCastStep && World != null)
+                {
+                    int kind = rng.Next(6);
+                    ushort tx = (ushort)rng.Next(1429, 1442);
+                    ushort ty = (ushort)rng.Next(1694, 1702);
+                    sbyte tz = 2;
+                    ushort sx = (ushort)Math.Clamp(tx + rng.Next(-6, 7), 1424, 1446);
+                    ushort sy = (ushort)Math.Clamp(ty + rng.Next(-5, 6), 1692, 1705);
+                    switch (kind)
+                    {
+                        case 0: // Fireball
+                            World.SpawnEffect(GraphicEffectType.Moving, 0, 0, 0x36D4, 0,
+                                sx, sy, 14, tx, ty, tz, 6, 0, true, true, false, GraphicEffectBlendMode.Normal);
+                            break;
+                        case 1: // Energy Bolt
+                            World.SpawnEffect(GraphicEffectType.Moving, 0, 0, 0x379F, 0,
+                                sx, sy, 14, tx, ty, tz, 7, 0, true, false, false, GraphicEffectBlendMode.Normal);
+                            break;
+                        case 2: // Lightning
+                            World.SpawnEffect(GraphicEffectType.Lightning, 0, 0, 0, 0,
+                                tx, ty, tz, tx, ty, tz, 0, 12, true, false, false, GraphicEffectBlendMode.Normal);
+                            break;
+                        case 3: // Flamestrike
+                            World.SpawnEffect(GraphicEffectType.FixedXYZ, 0, 0, 0x3709, 0,
+                                tx, ty, tz, tx, ty, tz, 10, 30, true, false, false, GraphicEffectBlendMode.Normal);
+                            break;
+                        case 4: // Heal sparkles
+                            World.SpawnEffect(GraphicEffectType.FixedXYZ, 0, 0, 0x376A, 0,
+                                tx, ty, tz, tx, ty, tz, 10, 24, true, false, false, GraphicEffectBlendMode.Normal);
+                            break;
+                        case 5: // Explosion
+                            World.SpawnEffect(GraphicEffectType.FixedXYZ, 0, 0, 0x36BD, 0,
+                                tx, ty, tz, tx, ty, tz, 10, 18, true, false, false, GraphicEffectBlendMode.Normal);
+                            break;
+                    }
+                    nextCastStep = step + rng.Next(32, 68);
+                }
+                step++;
+                return;
+            }
+            tree.ProcessFrame -= OnFrame;
+            GUO.Renderer.SpeedMode.SpeedLightFrame.TimestampObserver = null;
+            UoPlusOptions.Set(profile, UoPlusFeature.SpellLights, prevSpellEnabled, prevSpellDensity);
+            Note($"SPELLS_GPU_MS {FormatGpuMs(passTimes, passLock)}");
+            Note($"MOVIE_CLIP_RANGE start={startFrame} end={lastFrame} frames={totalFrames}");
+            for (int i = _restore.Count - 1; i >= 0; i--)
+                _restore[i].Item1.SetValue(ProfileManager.CurrentProfile, _restore[i].Item2);
+            Directory.CreateDirectory(_dir);
+            File.WriteAllLines(Path.Combine(_dir, _variant + ".done"), _log);
+            Console.WriteLine($"[shot_dump] {_variant}: done");
+            tree.Quit(0);
+        }
+        tree.ProcessFrame += OnFrame;
+    }
+
     private static void EquipTorch()
     {
         var p = World.Player;
@@ -721,6 +831,19 @@ internal static class ShotDump
             }
         }
         Note("equiptorch: no torch found");
+    }
+
+    private static void UnequipTorch()
+    {
+        var p = World.Player;
+        var hand = p?.FindItemByLayer(GUO.Game.Data.Layer.TwoHanded);
+        if (hand != null && hand.Graphic == 0x0A12)
+        {
+            GameActions.DoubleClick(World, hand.Serial);
+            Note($"unequiptorch: extinguished 0x{hand.Graphic:X4}");
+            return;
+        }
+        Note("unequiptorch: none lit");
     }
 
     private static void RunMovieTour(string arg)
