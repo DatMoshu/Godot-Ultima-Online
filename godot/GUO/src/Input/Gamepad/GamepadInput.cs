@@ -103,6 +103,8 @@ namespace GUO.Input.Gamepad
         public const double BumperHoldSeconds = 0.22;
         private static bool _ltHeld, _rtHeld;
         private static bool _bumperChordActive;
+        // True once another button was pressed during the LB+RB chord; a chord let go without one is a set swap.
+        private static bool _bumperChordUsed;
         private static bool _lbPending, _rbPending;
         private static double _lbHoldElapsed, _rbHoldElapsed;
         private static int _lastMotionDevice = -1;
@@ -987,6 +989,17 @@ namespace GUO.Input.Gamepad
             }
 
             var input = PadInput.Button(printed.Value);
+
+            // The LB+RB chord outranks gump focus and swallowed presses: a focused window must not
+            // eat the second bumper (no chord) or the release (no swap, chord stuck on).
+            if (printed.Value is JoyButton.LeftShoulder or JoyButton.RightShoulder
+                && (_bumperChordActive || (_lbHeld && _rbHeld)))
+            {
+                _swallow.Remove(input.Id);
+                HandleLayeredBumper(printed.Value, e.Pressed);
+                return;
+            }
+
             if (!e.Pressed && _swallow.Remove(input.Id))
             {
                 return;
@@ -1026,13 +1039,23 @@ namespace GUO.Input.Gamepad
                 return;
             }
 
-            // 7. Recognized two-bumper chord (LB+RB + D-pad Left/Right or A/B/X/Y).
+            // 7. Recognized two-bumper chord (LB+RB + D-pad Left/Right, A/B/X/Y or Menu).
+            //    LB+RB tapped alone (no other button) swaps to the next set on release.
             if (_bumperChordActive)
             {
                 if (e.Pressed)
                 {
+                    _bumperChordUsed = true;
                     switch (printed.Value)
                     {
+                        case JoyButton.Start:
+                            // The editor takes the pad (and the bumper releases): end the chord here.
+                            _bumperChordActive = false;
+                            _bumperChordUsed = false;
+                            PadLayeredEditor.Open();
+                            _swallow.Add(input.Id);
+                            PadLayeredHud.MarkDirty();
+                            return;
                         case JoyButton.DpadLeft:
                             PadBindings.CycleSet(-1);
                             _swallow.Add(input.Id);
@@ -1123,6 +1146,7 @@ namespace GUO.Input.Gamepad
                 if (_lbHeld && _rbHeld)
                 {
                     _bumperChordActive = true;
+                    _bumperChordUsed = false;
                     _lbPending = false;
                     _rbPending = false;
                     _lbHoldElapsed = 0;
@@ -1151,6 +1175,14 @@ namespace GUO.Input.Gamepad
                 if (!_lbHeld && !_rbHeld)
                 {
                     _bumperChordActive = false;
+                    if (!_bumperChordUsed)
+                    {
+                        PadBindings.CycleSet(1);
+                        PadLayeredHud.FlashSet();
+                        GD.Print($"[GUO] pad layered: LB+RB tap -> set {PadBindings.ActiveSet + 1} {PadBindings.GetSetName(PadBindings.ActiveSet)}");
+                    }
+
+                    _bumperChordUsed = false;
                     PadLayeredHud.MarkDirty();
                 }
 
@@ -1293,6 +1325,7 @@ namespace GUO.Input.Gamepad
             _ltHeld = false;
             _rtHeld = false;
             _bumperChordActive = false;
+            _bumperChordUsed = false;
             _lbPending = false;
             _rbPending = false;
             _lbHoldElapsed = 0;

@@ -352,6 +352,33 @@ internal static class PadLayeredProbe
         Button(JoyButton.RightShoulder, false);
         Check("two-bumper chord suppresses single-bumper targeting on release",
             !GamepadInput.BumperChordHeld && PadTargetPicker.LastResult == "" && !PadTargetPicker.IsOpen);
+        Check("a used chord does not also swap the set on release", PadBindings.ActiveSet == 0);
+
+        // LB+RB tapped alone (no other button) swaps to the next set on release, rolling over.
+        Button(JoyButton.LeftShoulder, true);
+        Button(JoyButton.RightShoulder, true);
+        Check("LB+RB held alone keeps the set until release", PadBindings.ActiveSet == 0);
+        Button(JoyButton.RightShoulder, false);
+        Check("LB+RB swap waits for both bumpers to be let go", PadBindings.ActiveSet == 0 && GamepadInput.BumperChordHeld);
+        Button(JoyButton.LeftShoulder, false);
+        Check("LB+RB tap swaps to Set 2", PadBindings.ActiveSet == 1 && !GamepadInput.BumperChordHeld);
+        Check("LB+RB tap fires no single-bumper targeting", PadTargetPicker.LastResult == "" && !PadTargetPicker.IsOpen);
+        Button(JoyButton.LeftShoulder, true); Button(JoyButton.RightShoulder, true);
+        Button(JoyButton.LeftShoulder, false); Button(JoyButton.RightShoulder, false);
+        Button(JoyButton.RightShoulder, true); Button(JoyButton.LeftShoulder, true);
+        Button(JoyButton.RightShoulder, false); Button(JoyButton.LeftShoulder, false);
+        Check("LB+RB tap rolls over 3->1 in either press order", PadBindings.ActiveSet == 0);
+
+        // LB+RB + Menu opens the action editor and does not swap the set.
+        Button(JoyButton.LeftShoulder, true);
+        Button(JoyButton.RightShoulder, true);
+        Tap(JoyButton.Start);
+        Check("LB+RB + Menu opens the Layered action editor", PadLayeredEditor.IsOpen && !PadWheel.IsOpen);
+        PadLayeredEditor.Close();
+        Button(JoyButton.LeftShoulder, false);
+        Button(JoyButton.RightShoulder, false);
+        Check("LB+RB + Menu leaves the set unchanged", PadBindings.ActiveSet == 0);
+        GamepadInput.ReleaseAll();
     }
 
     private static void CheckFriendlyHostileTargetingNoAttack()
