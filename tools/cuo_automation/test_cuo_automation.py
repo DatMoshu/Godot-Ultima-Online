@@ -18,9 +18,13 @@ CHUNK = r'(?:[^"' + BS * 2 + r']|' + BS * 2 + r'.)*'
 TOOL = re.compile(r'Tool\("(?P<name>guo_\w+)",\s*"(?P<desc>' + CHUNK + r')",\s*"(?P<schema>' + CHUNK + r')"\)')
 
 
+DEBUG_ONLY = re.compile(r"^#if DEBUG\b.*?^#endif\b", re.M | re.S)
+
+
 def catalogue(path: Path) -> dict[str, dict]:
+    """The tools a release build serves: tools inside #if DEBUG blocks are left out."""
     tools = {}
-    for m in TOOL.finditer(path.read_text(encoding="utf-8")):
+    for m in TOOL.finditer(DEBUG_ONLY.sub("", path.read_text(encoding="utf-8"))):
         schema = m.group("schema").replace('\\"', '"').replace("\\\\", "\\")
         tools[m.group("name")] = json.loads(schema)
     return tools
