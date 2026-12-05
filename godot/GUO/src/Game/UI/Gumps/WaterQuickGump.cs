@@ -25,6 +25,7 @@ internal sealed class WaterQuickGump : Gump
     private readonly string _origStyle;
     private readonly int _origSpeed, _origWave, _origFoam, _origGlint, _origDepth, _origShore, _origCaustics;
     private readonly int _origWind, _origRipplesDensity, _origShallowStrength;
+    private readonly float _origWindStrength;
     private readonly bool _origRipples, _origShallow, _origBoats;
 
     internal static void Toggle(World world)
@@ -51,7 +52,8 @@ internal sealed class WaterQuickGump : Gump
         _origDepth = _profile.WaterTuneDepth;
         _origShore = _profile.WaterTuneShore;
         _origCaustics = _profile.WaterTuneCaustics;
-        _origWind = (int)MathF.Round(_profile.WindStrength * 100);
+        _origWindStrength = _profile.WindStrength;
+        _origWind = (int)MathF.Round(_origWindStrength * 100);
         _origRipples = UoPlusOptions.Enabled(_profile, UoPlusFeature.WaterRipples);
         _origRipplesDensity = UoPlusOptions.Density(_profile, UoPlusFeature.WaterRipples);
         _origShallow = UoPlusOptions.Enabled(_profile, UoPlusFeature.ShallowShores);
@@ -216,7 +218,15 @@ internal sealed class WaterQuickGump : Gump
         _shore.Slider.Value = Math.Clamp(_origShore, 0, _shore.Slider.MaxValue);
         _caustics.Slider.Value = Math.Clamp(_origCaustics, 0, _caustics.Slider.MaxValue);
         _wind.Value = Math.Clamp(_origWind, 0, 100);
-        _profile.WindStrength = _wind.Value / 100f;
+        // Restore exact snapshot values after slider clamping so legacy above-max tuning is preserved.
+        _profile.WaterTuneSpeed = _origSpeed;
+        _profile.WaterTuneWave = _origWave;
+        _profile.WaterTuneFoam = _origFoam;
+        _profile.WaterTuneGlint = _origGlint;
+        _profile.WaterTuneDepth = _origDepth;
+        _profile.WaterTuneShore = _origShore;
+        _profile.WaterTuneCaustics = _origCaustics;
+        _profile.WindStrength = _origWindStrength;
         _ripples.IsChecked = _origRipples;
         _ripplesDensity.Value = Math.Clamp(_origRipplesDensity, 0, 100);
         UoPlusOptions.Set(_profile, UoPlusFeature.WaterRipples, _origRipples, _origRipplesDensity);
