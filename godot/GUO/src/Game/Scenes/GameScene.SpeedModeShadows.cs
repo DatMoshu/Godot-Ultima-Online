@@ -109,9 +109,12 @@ internal partial class GameScene
         Span<int> selected=stackalloc int[10];
         int selectedCount=PolarShadowGeometry.Select(inputs.Lamps.AsSpan(0,frame.Count),inputs.Viewer,inputs.Requested,selected);
         if(selectedCount>0 && inputs.PhysicalWorld!=null) {
-            inputs.StructuralLampOffer=selected[0];
-            inputs.PhysicalLamp=PhysicalLampProjection.Create(inputs.PhysicalWorld,inputs.Lamps[selected[0]],
-                new N2(frame.Origin.X,frame.Origin.Y),selected[0]);
+            int structuralCount=Math.Min(selectedCount,StructuralLampDepthRd.MaxLamps);
+            inputs.PhysicalLampCount=structuralCount;
+            for(int i=0;i<structuralCount;i++) {
+                inputs.PhysicalLamps[i]=PhysicalLampProjection.Create(inputs.PhysicalWorld,inputs.Lamps[selected[i]],
+                    new N2(frame.Origin.X,frame.Origin.Y),selected[i],faceResolution:192);
+            }
         }
         // Window light. The objects that can be windows change only when a chunk's contents do
         // (Chunk.ObjectsVersion), so each chunk keeps its short list in tile order and the frame

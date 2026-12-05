@@ -34,8 +34,9 @@ internal sealed class SpeedShadowInputs
     internal PhysicalWorldSnapshot PhysicalWorld;
     internal PhysicalSunProjection PhysicalSun;
     internal StructuralSunDepthRd StructuralSun { get; private set; }
-    internal PhysicalLampProjection PhysicalLamp;
-    internal int StructuralLampOffer=-1;
+    internal readonly PhysicalLampProjection[] PhysicalLamps = new PhysicalLampProjection[StructuralLampDepthRd.MaxLamps];
+    internal int PhysicalLampCount;
+    internal int StructuralLampOffer => PhysicalLampCount > 0 ? PhysicalLamps[0].OfferIndex : -1;
     internal StructuralLampDepthRd StructuralLamp { get; private set; }
     internal bool ShelterEnabled;
     internal PhysicalShelterPassRd Shelter { get; private set; }
@@ -51,7 +52,7 @@ internal sealed class SpeedShadowInputs
     {
         Sun.Clear(); Windows.Clear(); Rays.Clear();
         PhysicalWorld=null;
-        PhysicalSun=default; StructuralLampOffer=-1;
+        PhysicalSun=default; PhysicalLampCount=0;
         _generation++; _rayGate.Clear(); _rayMask=default;
         foreach(var list in Mobile) list?.Clear();
     }
@@ -91,9 +92,9 @@ internal sealed class SpeedShadowInputs
             frame.StructuralSunParameters=StructuralSun.ParametersRid;
         }
         else { StructuralSun?.Dispose(); StructuralSun=null; }
-        if(Requested>0 && StructuralLampOffer>=0 && PhysicalWorld!=null) {
+        if(Requested>0 && PhysicalLampCount>0 && PhysicalWorld!=null) {
             StructuralLamp??=new StructuralLampDepthRd();
-            StructuralLamp.Render(rd,PhysicalWorld,PhysicalLamp);
+            StructuralLamp.Render(rd,PhysicalWorld,PhysicalLamps.AsSpan(0,PhysicalLampCount));
             frame.StructuralLampDepth=StructuralLamp.DepthRid;
             frame.StructuralLampParameters=StructuralLamp.ParametersRid;
         }

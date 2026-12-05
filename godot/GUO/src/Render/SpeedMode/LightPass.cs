@@ -138,7 +138,8 @@ internal sealed partial class OrderedWorldDevice
         Rid structuralDepth=frame.StructuralSunDepth.IsValid ? frame.StructuralSunDepth : _surfaceColor;
         if(!_speedEmptyStructuralParameters.IsValid) {
             // Zero-ready header makes the fallback sampler unreachable in GLSL.
-            _speedEmptyStructuralParameters=_rd.StorageBufferCreate(132,new byte[132]);
+            int emptyBytes=Math.Max(132,StructuralLampDepthRd.ParameterHeaderBytes);
+            _speedEmptyStructuralParameters=_rd.StorageBufferCreate((uint)emptyBytes,new byte[emptyBytes]);
             Require(_speedEmptyStructuralParameters,"empty structural parameters");
         }
         Rid structuralParameters=frame.StructuralSunParameters.IsValid ? frame.StructuralSunParameters : _speedEmptyStructuralParameters;

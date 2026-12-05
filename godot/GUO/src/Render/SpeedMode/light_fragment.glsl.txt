@@ -14,7 +14,9 @@ layout(set=2,binding=4,std430) readonly buffer PhysicalSun {
 } physical_sun;
 layout(set=2,binding=5) uniform sampler2D structural_lamp_depth;
 layout(set=2,binding=6,std430) readonly buffer PhysicalLamp {
-    vec4 lamp; vec4 info; vec4 bounds; vec4 domain; vec4 origin; uint known[];
+    vec4 meta; vec4 bounds; vec4 origin;
+    vec4 slot_lamp[6]; vec4 slot_info[6]; vec4 slot_offer[6];
+    uint known[];
 } physical_lamp;
 layout(push_constant,std430) uniform Light {
     vec4 rect; vec4 world_radius; vec4 colour_energy; vec4 reach_bounds;
