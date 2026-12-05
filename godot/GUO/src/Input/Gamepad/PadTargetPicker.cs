@@ -129,8 +129,18 @@ namespace GUO.Input.Gamepad
             }
 
             List<Mobile> list = GatherCandidates(world, hostile);
+            bool cursor = world.TargetManager.IsTargeting;
             if (list.Count == 0)
             {
+                // A target cursor with nobody of that kind around: aim it at the last target, as Classic LB did.
+                if (cursor && world.TargetManager.LastTargetInfo.IsEntity && world.Get(world.TargetManager.LastTargetInfo.Serial) != null)
+                {
+                    world.TargetManager.TargetLast();
+                    LastResult = (hostile ? "tap:hostile" : "tap:friendly") + ":none:sent-last";
+                    GD.Print($"[GUO] pad target: {LastResult}");
+                    return null;
+                }
+
                 LastResult = hostile ? "tap:hostile:none" : "tap:friendly:none";
                 if (world.InGame)
                 {
@@ -151,9 +161,11 @@ namespace GUO.Input.Gamepad
                 }
             }
 
-            Mobile next = list[(at + 1) % list.Count];
+            // With a target cursor up a tap commits: the current pick if it is of this kind, else the nearest.
+            // Without one a tap cycles. (Hold LB/RB for the list to choose someone else for the cursor.)
+            Mobile next = cursor ? list[Math.Max(at, 0)] : list[(at + 1) % list.Count];
             SelectOnly(world, next);
-            LastResult = $"tap:{(hostile ? "hostile" : "friendly")}:0x{next.Serial:X8}";
+            LastResult = $"tap:{(hostile ? "hostile" : "friendly")}:0x{next.Serial:X8}" + SendCursor(world, next);
             GD.Print($"[GUO] pad target: {LastResult} ({NameOf(next)})");
             View.UpdateBanner();
             return next;
@@ -223,10 +235,25 @@ namespace GUO.Input.Gamepad
             }
 
             SelectOnly(world, chosen);
-            LastResult = $"confirm:{(_hostile ? "hostile" : "friendly")}:0x{chosen.Serial:X8}";
+            LastResult = $"confirm:{(_hostile ? "hostile" : "friendly")}:0x{chosen.Serial:X8}" + SendCursor(world, chosen);
             GD.Print($"[GUO] pad target: {LastResult} ({NameOf(chosen)})");
             View.UpdateBanner();
             return chosen;
+        }
+
+        /// <summary>
+        /// A spell, skill or item asked for a target: send it to the pick (the radar does the same).
+        /// Only an open cursor is answered; with none this does nothing, so picking never attacks.
+        /// </summary>
+        private static string SendCursor(World world, Mobile m)
+        {
+            if (world?.TargetManager == null || !world.TargetManager.IsTargeting || m == null)
+            {
+                return "";
+            }
+
+            world.TargetManager.Target(m.Serial);
+            return ":sent";
         }
 
         public static void Cancel()

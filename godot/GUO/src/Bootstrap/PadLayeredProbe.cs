@@ -298,7 +298,7 @@ internal static class PadLayeredProbe
         Check("LT+RT combined layer active", GamepadInput.CurrentLayer == PadLayer.LTRT);
         int countBefore = PadLayeredActions.DispatchCount;
         Button(JoyButton.X, true);
-        Check("LT+RT+X resolves combined-layer slot", PadLayeredActions.LastDispatchedId == PadLayeredActions.MenuWheelId && PadLayeredActions.DispatchCount == countBefore + 1);
+        Check("LT+RT+X resolves combined-layer slot", PadLayeredActions.LastDispatchedId == PadLayeredActions.OpenOptionsId && PadLayeredActions.DispatchCount == countBefore + 1);
 
         // Repeated press without release must NOT double-fire non-repeatable action
         Button(JoyButton.X, true);
@@ -309,7 +309,7 @@ internal static class PadLayeredProbe
         Axis(JoyAxis.TriggerRight, 0.0f);
         Button(JoyButton.X, false);
         Check("releasing triggers before button never fires Base slot",
-            PadLayeredActions.DispatchCount == countBefore + 1 && PadLayeredActions.LastDispatchedId == PadLayeredActions.MenuWheelId);
+            PadLayeredActions.DispatchCount == countBefore + 1 && PadLayeredActions.LastDispatchedId == PadLayeredActions.OpenOptionsId);
     }
 
     private static void CheckChordsAndSetSwitching()
@@ -631,11 +631,96 @@ internal static class PadLayeredProbe
         await CaptureViewportPass(host, dir, "1280x720", new Vector2I(1280, 720), world);
         await CaptureViewportPass(host, dir, "1920x1080", new Vector2I(1920, 1080), world);
 
+        await CheckWovenLive(host, dir, world);
+
         // Clean up to Classic default in scratch profile
         PadBindings.Preset = PadPreset.Classic;
         GamepadInput.ReleaseAll();
         Passed = _failed == 0;
         GD.Print($"[GUO] pad layered live: {(Passed ? "PASS" : "FAIL")} ({_checks - _failed}/{_checks})");
+    }
+
+    /// <summary>Classic features woven into Layered: hold-to-use radar, cursor aiming, attack-last fallback, D-pad walk option.</summary>
+    private static async Task CheckWovenLive(Node host, string dir, World world)
+    {
+        PadBindings.Preset = PadPreset.Layered;
+        PadBindings.ActiveSet = 0; // PvM: Base D-pad down is the radar
+        GamepadInput.ReleaseAll();
+        await InputProbe.Wait(host, 4);
+
+        // 1. Radar: hold the slot to open, let go to end it (as RT in Classic).
+        Check("woven: PvM Base D-pad down is the radar", PadBindings.GetActiveSlot(PadLayer.Base, PadSlot.DpadDown) == PadLayeredActions.InteractRadarId);
+        Button(JoyButton.DpadDown, true);
+        await InputProbe.Wait(host, 12);
+        Check("woven: holding the radar slot opens the radar", PadRadar.IsOpen);
+        await Shot(host, dir, "woven_radar_held");
+        Tap(JoyButton.B); // close without using, so nothing is walked to or opened
+        await InputProbe.Wait(host, 2);
+        Button(JoyButton.DpadDown, false);
+        await InputProbe.Wait(host, 4);
+        Check("woven: B closes the held radar and the release fires no slot", !PadRadar.IsOpen && !PadWheel.IsOpen);
+        Button(JoyButton.DpadDown, true);
+        await InputProbe.Wait(host, 8);
+        bool openAgain = PadRadar.IsOpen;
+        Button(JoyButton.DpadDown, false);
+        await InputProbe.Wait(host, 4);
+        Check("woven: letting go of the radar slot ends the radar", openAgain && !PadRadar.IsOpen);
+        PadRadar.CancelApproach();
+        for (int i = 0; i < 4 && (PadGumpNav.IsActive || PadScreen.IsOpen); i++)
+        {
+            if (PadScreen.IsOpen) PadScreen.Close(); else Tap(JoyButton.B);
+            await InputProbe.Wait(host, 4);
+        }
+
+        // 2. A target cursor waiting: LB sends it (friendly; self when alone), RB too.
+        world.TargetManager.SetTargeting(CursorTarget.Object, 0x7E570001, TargetType.Beneficial);
+        Check("woven: test cursor is up", world.TargetManager.IsTargeting);
+        PadTargetPicker.ResetProbeState();
+        Tap(JoyButton.LeftShoulder);
+        await InputProbe.Wait(host, 4);
+        Check("woven: LB tap aims a waiting cursor", !world.TargetManager.IsTargeting && PadTargetPicker.LastResult.Contains("sent"),
+            PadTargetPicker.LastResult);
+        world.TargetManager.SetTargeting(CursorTarget.Object, 0x7E570002, TargetType.Harmful);
+        Tap(JoyButton.RightShoulder);
+        await InputProbe.Wait(host, 4);
+        Check("woven: RB tap aims a waiting cursor (hostile, else last target)", !world.TargetManager.IsTargeting,
+            PadTargetPicker.LastResult);
+        if (world.TargetManager.IsTargeting) world.TargetManager.CancelTarget();
+        Check("woven: aiming fires no attack", PadTargetPicker.AttacksTriggeredByTargeting == 0);
+
+        // 3. X with nothing picked attacks the last target instead of failing.
+        Mobile other = null;
+        foreach (Mobile m in world.Mobiles.Values)
+        {
+            if (m != world.Player && !m.IsDestroyed) { other = m; break; }
+        }
+
+        if (other != null)
+        {
+            world.TargetManager.SelectedTarget = 0;
+            world.TargetManager.LastTargetInfo.SetEntity(other.Serial);
+            PadLayeredActions.ResetProbeState();
+            Tap(JoyButton.X);
+            await InputProbe.Wait(host, 4);
+            Check("woven: X with no pick attacks the last target",
+                PadLayeredActions.LastDispatchedId == PadLayeredActions.AttackSelectedId && PadLayeredActions.LastDispatchStatus == "ok",
+                PadLayeredActions.LastDispatchStatus);
+            if (world.Player.InWarMode) GameActions.RequestWarMode(world.Player, false);
+        }
+
+        // 4. Option: the Base D-pad walks and fires no Base slot.
+        PadBindings.DpadWalksOnBase = true;
+        bool war = world.Player.InWarMode;
+        PadLayeredActions.ResetProbeState();
+        Button(JoyButton.DpadUp, true);
+        await InputProbe.Wait(host, 10);
+        Button(JoyButton.DpadUp, false);
+        await InputProbe.Wait(host, 4);
+        Check("woven: with the walk option the Base D-pad fires no slot",
+            PadLayeredActions.LastDispatchedId != PadLayeredActions.WarModeId && world.Player.InWarMode == war);
+        PadBindings.DpadWalksOnBase = false;
+        GamepadInput.ReleaseAll();
+        await InputProbe.Wait(host, 4);
     }
 
     private static async Task CaptureViewportPass(Node host, string dir, string tag, Vector2I size, World world)

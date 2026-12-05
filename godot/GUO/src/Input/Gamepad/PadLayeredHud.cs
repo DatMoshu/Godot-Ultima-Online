@@ -416,7 +416,15 @@ namespace GUO.Input.Gamepad
             _legend.Visible = legend;
             _legendBody.Text = _chordHeld
                 ? "LB + RB held\n  let go     next set\n  < / >      previous / next set\n  Menu       action editor\n  A  Backpack    B  Buffs\n  X  Map         Y  Chat"
-                : "LB   tap / hold   friendly target\nRB   tap / hold   hostile target\nLT / RT          switch action bar\nLB + RB tap      next set\nLB + RB + Menu   action editor\nL3  run      R3  war mode";
+                : "LB / RB  tap      friendly / hostile target\n"
+                + "         hold     pick from a list\n"
+                + "         (spell or bandage waiting: aims it)\n"
+                + "Radar    hold     everything usable nearby\n"
+                + "         let go   use it  (A use, X look, Y menu)\n"
+                + "Menu     hold     window wheel   tap: last window\n"
+                + "LT / RT           switch action bar\n"
+                + "LB + RB  tap      next set\n"
+                + "LB + RB + Menu    action editor";
 
             for (int l = 0; l < 4; l++)
             {
@@ -432,7 +440,8 @@ namespace GUO.Input.Gamepad
                 for (int k = 0; k < 8; k++)
                 {
                     PadSlot slot = (PadSlot) k;
-                    string id = PadBindings.GetSlot(set, (PadLayer) l, slot);
+                    bool walks = l == (int) PadLayer.Base && !IsFace(slot) && PadBindings.DpadWalksOnBase;
+                    string id = walks ? "" : PadBindings.GetSlot(set, (PadLayer) l, slot);
                     bool empty = string.IsNullOrEmpty(id);
                     PadActionInfo info = empty ? default : PadLayeredActions.Resolve(id);
                     bool unavail = !empty && !info.Available;

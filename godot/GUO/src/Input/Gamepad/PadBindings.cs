@@ -212,6 +212,7 @@ namespace GUO.Input.Gamepad
         private static WheelWindow[] _wheel;
         private static int _radarRange = DefaultRadarRange;
         private static bool _offered;
+        private static bool _dpadWalks;
         private static PadPreset _preset = PadPreset.Classic;
         private static int _activeSet;
         private static string[,,] _layeredSlots;
@@ -301,6 +302,31 @@ namespace GUO.Input.Gamepad
                 }
 
                 _preset = value;
+                Save();
+                Changed?.Invoke();
+            }
+        }
+
+        /// <summary>
+        /// Layered option (off by default): on the Base bar the D-pad walks, as in Classic, instead of
+        /// firing its four Base slots. LT, RT and LT+RT bars keep their D-pad actions.
+        /// </summary>
+        public static bool DpadWalksOnBase
+        {
+            get
+            {
+                EnsureLoaded();
+                return _dpadWalks;
+            }
+            set
+            {
+                EnsureLoaded();
+                if (_dpadWalks == value)
+                {
+                    return;
+                }
+
+                _dpadWalks = value;
                 Save();
                 Changed?.Invoke();
             }
@@ -578,6 +604,7 @@ namespace GUO.Input.Gamepad
             _wheel = DefaultWheel();
             _radarRange = DefaultRadarRange;
             _preset = PadPreset.Classic;
+            _dpadWalks = false;
             _activeSet = 0;
             _layeredSlots = PadLayeredActions.DefaultSets();
             _setNames = PadLayeredActions.DefaultSetNames();
@@ -593,6 +620,7 @@ namespace GUO.Input.Gamepad
             _radarRange = DefaultRadarRange;
             _offered = false;
             _preset = PadPreset.Classic;
+            _dpadWalks = false;
             _activeSet = 0;
             _layeredSlots = PadLayeredActions.DefaultSets();
             _setNames = PadLayeredActions.DefaultSetNames();
@@ -646,6 +674,11 @@ namespace GUO.Input.Gamepad
                 if (root.TryGetProperty("radarRange", out JsonElement r) && r.TryGetInt32(out int range))
                 {
                     _radarRange = Math.Clamp(range, 1, 24);
+                }
+
+                if (root.TryGetProperty("dpadWalksOnBase", out JsonElement dw) && (dw.ValueKind == JsonValueKind.True || dw.ValueKind == JsonValueKind.False))
+                {
+                    _dpadWalks = dw.GetBoolean();
                 }
 
                 if (root.TryGetProperty("wizardOffered", out JsonElement o) && (o.ValueKind == JsonValueKind.True || o.ValueKind == JsonValueKind.False))
@@ -762,6 +795,7 @@ namespace GUO.Input.Gamepad
                     json.WriteEndArray();
                     json.WriteNumber("radarRange", _radarRange);
                     json.WriteBoolean("wizardOffered", _offered);
+                    json.WriteBoolean("dpadWalksOnBase", _dpadWalks);
                     if (_layeredSlots != null)
                     {
                         json.WriteStartObject("layered");

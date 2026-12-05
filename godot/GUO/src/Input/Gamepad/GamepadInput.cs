@@ -105,6 +105,9 @@ namespace GUO.Input.Gamepad
         private static bool _bumperChordActive;
         // True once another button was pressed during the LB+RB chord; a chord let go without one is a set swap.
         private static bool _bumperChordUsed;
+        // A slot bound to the radar or the wheel opened it: letting go of that button ends it (use / open),
+        // as letting go of RT / LT does in Classic.
+        private static JoyButton? _overlayHold;
         private static bool _lbPending, _rbPending;
         private static double _lbHoldElapsed, _rbHoldElapsed;
         private static int _lastMotionDevice = -1;
@@ -942,6 +945,14 @@ namespace GUO.Input.Gamepad
             }
 
             // 4. Wheel and Radar take priority while open.
+            if (_overlayHold is JoyButton held && !e.Pressed && PrintedButton(e.ButtonIndex, e.Device) == held)
+            {
+                _overlayHold = null;
+                if (PadWheel.IsOpen) PadWheel.End();
+                if (PadRadar.IsOpen) PadRadar.End();
+                return;
+            }
+
             if (PadWheel.IsOpen)
             {
                 if (e.ButtonIndex == JoyButton.Start && !e.Pressed)
@@ -1110,6 +1121,33 @@ namespace GUO.Input.Gamepad
                     return;
             }
 
+            // 8b. Option "D-pad walks on the Base bar": the Base D-pad walks as in Classic; the trigger
+            //     bars keep their D-pad actions. A walking arrow let go always stops, even after a layer change.
+            int arrow = printed.Value switch
+            {
+                JoyButton.DpadUp => 0,
+                JoyButton.DpadDown => 1,
+                JoyButton.DpadLeft => 2,
+                JoyButton.DpadRight => 3,
+                _ => -1,
+            };
+            if (arrow >= 0)
+            {
+                if (!e.Pressed && _dpad[arrow])
+                {
+                    _dpad[arrow] = false;
+                    UpdateArrows();
+                    return;
+                }
+
+                if (e.Pressed && PadBindings.DpadWalksOnBase && CurrentLayer == PadLayer.Base)
+                {
+                    _dpad[arrow] = true;
+                    UpdateArrows();
+                    return;
+                }
+            }
+
             // 9. Active action layer (Base, LT, RT, LT+RT): sample triggers BEFORE resolving press, latch through release.
             if (TryMapSlot(printed.Value, out PadSlot slot))
             {
@@ -1130,6 +1168,12 @@ namespace GUO.Input.Gamepad
                     if (!string.IsNullOrEmpty(actionId))
                     {
                         PadLayeredActions.Execute(actionId, true, ContextualUse, ContextualCancel);
+                        if ((actionId == PadLayeredActions.InteractRadarId && PadRadar.IsOpen)
+                            || (actionId == PadLayeredActions.MenuWheelId && PadWheel.IsOpen))
+                        {
+                            _overlayHold = printed.Value;
+                            _latchedSlots.Remove(slot);
+                        }
                     }
                 }
                 else if (_latchedSlots.Remove(slot, out string latchedId) && !string.IsNullOrEmpty(latchedId))
@@ -1326,6 +1370,7 @@ namespace GUO.Input.Gamepad
             _rtHeld = false;
             _bumperChordActive = false;
             _bumperChordUsed = false;
+            _overlayHold = null;
             _lbPending = false;
             _rbPending = false;
             _lbHoldElapsed = 0;

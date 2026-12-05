@@ -230,14 +230,14 @@ namespace GUO.Input.Gamepad
 
                 case PadActivityTemplate.PvP:
                     g[(int) PadLayer.Base, (int) PadSlot.DpadUp] = WarModeId;
-                    g[(int) PadLayer.Base, (int) PadSlot.DpadDown] = "potion:cure";
+                    g[(int) PadLayer.Base, (int) PadSlot.DpadDown] = InteractRadarId; // hold: radar, let go: use
                     g[(int) PadLayer.Base, (int) PadSlot.DpadLeft] = PrimaryAbilityId;
                     g[(int) PadLayer.Base, (int) PadSlot.DpadRight] = SecondaryAbilityId;
                     g[(int) PadLayer.Base, (int) PadSlot.FaceX] = AttackSelectedId;
                     g[(int) PadLayer.Base, (int) PadSlot.FaceY] = BandageSelfId;
 
                     g[(int) PadLayer.LT, (int) PadSlot.DpadUp] = "potion:heal";
-                    g[(int) PadLayer.LT, (int) PadSlot.DpadDown] = "potion:refresh";
+                    g[(int) PadLayer.LT, (int) PadSlot.DpadDown] = "potion:cure";
                     g[(int) PadLayer.LT, (int) PadSlot.DpadLeft] = "potion:strength";
                     g[(int) PadLayer.LT, (int) PadSlot.DpadRight] = "potion:agility";
                     g[(int) PadLayer.LT, (int) PadSlot.FaceA] = TargetSelfId;
@@ -296,13 +296,13 @@ namespace GUO.Input.Gamepad
                     g[(int) PadLayer.LTRT, (int) PadSlot.DpadRight] = WarModeId;
                     g[(int) PadLayer.LTRT, (int) PadSlot.FaceA] = EquipLastWeaponId;
                     g[(int) PadLayer.LTRT, (int) PadSlot.FaceB] = ArmDisarmId;
-                    g[(int) PadLayer.LTRT, (int) PadSlot.FaceX] = MenuWheelId;
+                    g[(int) PadLayer.LTRT, (int) PadSlot.FaceX] = OpenMacrosId;
                     g[(int) PadLayer.LTRT, (int) PadSlot.FaceY] = OpenOptionsId;
                     break;
 
                 case PadActivityTemplate.Tamer:
                     g[(int) PadLayer.Base, (int) PadSlot.DpadUp] = "say:all kill";
-                    g[(int) PadLayer.Base, (int) PadSlot.DpadDown] = "say:all follow me";
+                    g[(int) PadLayer.Base, (int) PadSlot.DpadDown] = InteractRadarId; // hold: radar, let go: use
                     g[(int) PadLayer.Base, (int) PadSlot.DpadLeft] = "say:all guard me";
                     g[(int) PadLayer.Base, (int) PadSlot.DpadRight] = "say:all stop";
                     g[(int) PadLayer.Base, (int) PadSlot.FaceX] = BandageTargetId;
@@ -320,7 +320,7 @@ namespace GUO.Input.Gamepad
                     g[(int) PadLayer.RT, (int) PadSlot.DpadUp] = OpenBackpackId;
                     g[(int) PadLayer.RT, (int) PadSlot.DpadDown] = OpenMapId;
                     g[(int) PadLayer.RT, (int) PadSlot.DpadLeft] = OpenSkillsId;
-                    g[(int) PadLayer.RT, (int) PadSlot.DpadRight] = InteractRadarId;
+                    g[(int) PadLayer.RT, (int) PadSlot.DpadRight] = "say:all follow me";
                     g[(int) PadLayer.RT, (int) PadSlot.FaceA] = OpenDoorId;
                     g[(int) PadLayer.RT, (int) PadSlot.FaceB] = AlwaysRunId;
                     g[(int) PadLayer.RT, (int) PadSlot.FaceX] = "spell:32"; // Recall
@@ -332,7 +332,7 @@ namespace GUO.Input.Gamepad
                     g[(int) PadLayer.LTRT, (int) PadSlot.DpadRight] = "say:guards";
                     g[(int) PadLayer.LTRT, (int) PadSlot.FaceA] = UseSelectedId;
                     g[(int) PadLayer.LTRT, (int) PadSlot.FaceB] = ToggleDrawerId;
-                    g[(int) PadLayer.LTRT, (int) PadSlot.FaceX] = MenuWheelId;
+                    g[(int) PadLayer.LTRT, (int) PadSlot.FaceX] = OpenMacrosId;
                     g[(int) PadLayer.LTRT, (int) PadSlot.FaceY] = OpenOptionsId;
                     break;
 
@@ -368,7 +368,7 @@ namespace GUO.Input.Gamepad
                     g[(int) PadLayer.LTRT, (int) PadSlot.DpadRight] = "say:all stop";
                     g[(int) PadLayer.LTRT, (int) PadSlot.FaceA] = UseSelectedId;
                     g[(int) PadLayer.LTRT, (int) PadSlot.FaceB] = "spell:32"; // Recall
-                    g[(int) PadLayer.LTRT, (int) PadSlot.FaceX] = MenuWheelId;
+                    g[(int) PadLayer.LTRT, (int) PadSlot.FaceX] = OpenOptionsId;
                     g[(int) PadLayer.LTRT, (int) PadSlot.FaceY] = "say:guards";
                     break;
             }
@@ -634,10 +634,14 @@ namespace GUO.Input.Gamepad
             {
                 case AttackSelectedId:
                     if (!inWorld) { LastDispatchStatus = "offline"; return true; }
-                    if (!ValidateSelectedTarget(world, out Entity atkTarget))
+                    // The LB/RB pick; with none, the last target (Classic X, "attack last").
+                    if (!ValidateSelectedTarget(world, out Entity atkTarget)
+                        && !(world.TargetManager.LastTargetInfo.IsEntity
+                             && world.Get(world.TargetManager.LastTargetInfo.Serial) is Mobile lastMob && !lastMob.IsDestroyed
+                             && (atkTarget = lastMob) != null))
                     {
                         LastDispatchStatus = "unavailable";
-                        GameActions.Print(world, "Selected target is no longer available.", 0x22, MessageType.System);
+                        GameActions.Print(world, "No target: tap RB to pick a hostile.", 0x22, MessageType.System);
                         return false;
                     }
 

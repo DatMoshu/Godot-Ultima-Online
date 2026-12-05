@@ -69,7 +69,8 @@ namespace GUO.Game.UI.Gumps
         // PORT DEVIATION (GUO): the gamepad's face-button layout and preset (Input.Gamepad).
         private Combobox _gamepadLayout;
         private Combobox _gamepadPreset;
-        private Checkbox _gamepad; // PORT DEVIATION (GUO)
+        private Checkbox _gamepad;
+        private Checkbox _padDpadWalks; // PORT DEVIATION (GUO): Layered "D-pad walks on the Base bar"
         private static readonly string[] GamepadLayouts = { "auto", "labels", "swapped" };
         private Combobox _cotType;
         private DataBox _databox;
@@ -775,6 +776,9 @@ namespace GUO.Game.UI.Gumps
                     200
                 )
             );
+
+            // PORT DEVIATION (GUO): Layered option, off by default: the Base bar's D-pad walks as in Classic.
+            sectionPad.Add(_padDpadWalks = AddCheckBox(null, "Layered: D-pad walks on the Base bar", GUO.Input.Gamepad.PadBindings.DpadWalksOnBase, startX, startY));
 
             // PORT DEVIATION (GUO): "Set controls" (Classic wizard or Layered action editor) + "Calibrate controller...".
             NiceButton setControls = new NiceButton(startX, startY, 160, 20, ButtonAction.Activate, "Set controls...")
@@ -4450,6 +4454,7 @@ namespace GUO.Game.UI.Gumps
 
                     _gamepadLayout.SelectedIndex = 0;
                     if (_gamepadPreset != null) _gamepadPreset.SelectedIndex = 0;
+                    if (_padDpadWalks != null) _padDpadWalks.IsChecked = false;
                     _gamepad.IsChecked = true;
                     _canvasBackgroundMode.SelectedIndex = 0;
                     _canvasBackgroundPath.SetText("");
@@ -5021,6 +5026,11 @@ namespace GUO.Game.UI.Gumps
                 GUO.Input.Gamepad.PadBindings.Preset = _gamepadPreset.SelectedIndex == 1
                     ? GUO.Input.Gamepad.PadPreset.Layered
                     : GUO.Input.Gamepad.PadPreset.Classic;
+            }
+
+            if (_padDpadWalks != null)
+            {
+                GUO.Input.Gamepad.PadBindings.DpadWalksOnBase = _padDpadWalks.IsChecked;
             }
 
             if (_currentProfile.GamepadLayout != gamepadLayout)
