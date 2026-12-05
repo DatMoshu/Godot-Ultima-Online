@@ -113,7 +113,7 @@ internal partial class GameScene
             inputs.PhysicalLampCount=structuralCount;
             for(int i=0;i<structuralCount;i++) {
                 inputs.PhysicalLamps[i]=PhysicalLampProjection.Create(inputs.PhysicalWorld,inputs.Lamps[selected[i]],
-                    new N2(frame.Origin.X,frame.Origin.Y),selected[i],faceResolution:192);
+                    new N2(frame.Origin.X,frame.Origin.Y),selected[i],faceResolution:i<2?192:128);
             }
         }
         // Window light. The objects that can be windows change only when a chunk's contents do

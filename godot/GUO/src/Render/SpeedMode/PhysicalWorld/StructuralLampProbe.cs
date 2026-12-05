@@ -82,7 +82,7 @@ public partial class StructuralLampProbe : Node
             Sample(Draw(rd, pass, lowSnapshot, p), lowSnapshot, p, new N3(5, 0, 5), false, "short-first-wall-ray-over-top");
             Wall(low, 3, 0, 30, 2);
             var layered = low.Seal();
-            Sample(Draw(rd, pass, layered, p), layered, p, new N3(5, 0, 5), true, "taller-second-wall-still-blocks");
+            Sample(Draw(rd, pass, layered, p), layered, p, new N3(5, 0, 5), true, "taller-second-wall-still-blocks", pass.SlotOf(0));
 
             var beam = Builder(); Wall(beam, 2, 20, 30);
             var beamSnapshot = beam.Seal();
@@ -145,9 +145,11 @@ public partial class StructuralLampProbe : Node
         }
     }
 
+    private int _lastSlot;
     private byte[] Draw(RenderingDevice rd, StructuralLampDepthRd pass, PhysicalWorldSnapshot snapshot, PhysicalLampProjection p)
     {
         pass.Render(rd, snapshot, p); rd.Submit(); rd.Sync();
+        _lastSlot = pass.SlotOf(0);
         Check(pass.Ready && pass.SnapshotKey == snapshot.Key, "GPU pass publishes correct immutable snapshot");
         byte[] bytes = rd.TextureGetData(pass.DepthRid, 0);
         Check(bytes.Length == p.FaceResolution * p.FaceResolution * 6 * StructuralLampDepthRd.MaxLamps * 4, "actual D32 six-face atlas readback size");
@@ -155,9 +157,9 @@ public partial class StructuralLampProbe : Node
     }
 
     private void Sample(byte[] bytes, PhysicalWorldSnapshot snapshot, PhysicalLampProjection p,
-        N3 receiver, bool expectedBlocked, string name)
+        N3 receiver, bool expectedBlocked, string name, int slot = -1)
     {
-        Check(p.TryProjectAtlas(receiver, 0, out int face, out N2 uv, out _), "receiver projects: " + name);
+        Check(p.TryProjectAtlas(receiver, slot >= 0 ? slot : _lastSlot, out int face, out N2 uv, out _), "receiver projects: " + name);
         int width = p.FaceResolution * 6, height = p.FaceResolution * StructuralLampDepthRd.MaxLamps;
         int px = Math.Clamp((int)MathF.Floor(uv.X * width), 0, width - 1);
         int py = Math.Clamp((int)MathF.Floor(uv.Y * height), 0, height - 1);
