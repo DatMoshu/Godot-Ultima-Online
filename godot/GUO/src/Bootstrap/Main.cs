@@ -415,6 +415,10 @@ public partial class Main : Node
                 {
                     PadWheelsProbeThenQuit();
                 }
+                else if (_options.PadLayeredLiveProbe)
+                {
+                    PadLayeredLiveThenQuit();
+                }
                 else if (_options.OneScreenProbe)
                 {
                     OneScreenProbeThenQuit();
@@ -801,6 +805,7 @@ public partial class Main : Node
         || _options.ExtractTest
         || _options.GamepadProbe
         || _options.PadWheelsProbe
+        || _options.PadLayeredLiveProbe
         || _options.PadRegressionProbe
         || _options.TouchGestureProbe
         || _options.UoPlusUiProbe
@@ -1011,6 +1016,20 @@ public partial class Main : Node
         }
 
         Quit(PadWheelsProbe.Passed ? 0 : 1);
+    }
+
+    /// <summary>Live-shard Layered gamepad HUD, targeting, inventory and calibration capture probe.</summary>
+    private async void PadLayeredLiveThenQuit()
+    {
+        await Preamble();
+        await PadLayeredProbe.RunLive(this, _options.ScreenshotDir);
+
+        if (_options.Stay)
+        {
+            return;
+        }
+
+        Quit(PadLayeredProbe.Passed ? 0 : 1);
     }
 
     /// <summary>Walk and confirm/cancel by injected joypad events; see GamepadProbe.</summary>
@@ -1753,6 +1772,7 @@ public partial class Main : Node
                 || ExtractTest
                 || GamepadProbe
                 || PadWheelsProbe
+                || PadLayeredLiveProbe
                 || PadRegressionProbe
                 || TouchGestureProbe
                 || UoPlusUiProbe
@@ -1939,6 +1959,9 @@ public partial class Main : Node
 
         /// <summary>The pad's menu wheel, radar, buttons and "Set controls" (--pad-wheels-probe).</summary>
         public bool PadWheelsProbe { get; private set; }
+
+        /// <summary>Live-shard Layered gamepad HUD, targeting and inventory capture (--pad-layered-live).</summary>
+        public bool PadLayeredLiveProbe { get; private set; }
 
         public bool PadRegressionProbe { get; private set; }
 
@@ -2320,6 +2343,10 @@ public partial class Main : Node
                         break;
                     case "--pad-wheels-probe":
                         o.PadWheelsProbe = true;
+                        o.ScratchProfile = true;
+                        break;
+                    case "--pad-layered-live":
+                        o.PadLayeredLiveProbe = true;
                         o.ScratchProfile = true;
                         break;
                     case "--pregame-3d":

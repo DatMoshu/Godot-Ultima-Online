@@ -97,6 +97,31 @@ namespace GUO.Input.Gamepad
 
         // LB held: R3 cycles the debug UI scale instead of doing R3's job. Lone R3 does not.
         private static bool _lbHeld;
+        private static bool _rbHeld;
+
+        // Layered preset state: trigger layers, bumper chord deferral, latched slot presses, reconnect neutral guard.
+        public const double BumperHoldSeconds = 0.22;
+        private static bool _ltHeld, _rtHeld;
+        private static bool _bumperChordActive;
+        private static bool _lbPending, _rbPending;
+        private static double _lbHoldElapsed, _rbHoldElapsed;
+        private static int _lastMotionDevice = -1;
+        private static readonly Dictionary<PadSlot, string> _latchedSlots = new();
+        private static readonly HashSet<(int device, JoyAxis axis)> _reconnectNeutralGuard = new();
+        private static bool _presetHooked;
+        private static PadPreset _lastPreset = PadPreset.Classic;
+
+        /// <summary>Current sampled trigger layer for the Layered preset.</summary>
+        public static PadLayer CurrentLayer => (_ltHeld, _rtHeld) switch
+        {
+            (false, false) => PadLayer.Base,
+            (true, false) => PadLayer.LT,
+            (false, true) => PadLayer.RT,
+            (true, true) => PadLayer.LTRT,
+        };
+
+        /// <summary>True when both LB and RB are held as the Layered chord.</summary>
+        public static bool BumperChordHeld => _bumperChordActive;
 
 
         /// <summary>Returns true when the event was a joypad event and is handled.</summary>
@@ -111,6 +136,7 @@ namespace GUO.Input.Gamepad
             }
 
             HookConnections();
+            HookPresetAndMode();
 
             // The pad-first pregame (docs/ui/pregame_3d.md) takes the D-pad, the left
             // stick, the face buttons, Start and the shoulders while it is up,
@@ -118,6 +144,22 @@ namespace GUO.Input.Gamepad
             // the pointer. Off or not up, one false test.
             if (GUO.Pregame3D.PregameScreen.HandlePad(e))
             {
+                return true;
+            }
+
+            // Calibration takes exclusive pad input so capture never triggers gameplay actions.
+            if (PadCalibration.IsOpen && e is InputEventJoypadButton or InputEventJoypadMotion)
+            {
+                ReleaseAll();
+                PadCalibration.Handle(e);
+                return true;
+            }
+
+            // Layered action editor takes exclusive pad input while open.
+            if (PadLayeredEditor.IsOpen && e is InputEventJoypadButton or InputEventJoypadMotion)
+            {
+                ReleaseAll();
+                PadLayeredEditor.Handle(e);
                 return true;
             }
 
@@ -174,12 +216,26 @@ namespace GUO.Input.Gamepad
                 return;
             }
 
+            PadCalibration.Update(delta);
+            PadLayeredEditor.Update(delta);
             PadWizard.Update(delta);
             PadWizard.MaybeOffer();
 
-            if (PadWizard.IsOpen)
+            if (PadCalibration.IsOpen || PadLayeredEditor.IsOpen || PadWizard.IsOpen)
             {
+                PadLayeredHud.Hide();
                 return;
+            }
+
+            if (PadBindings.IsLayered)
+            {
+                UpdateBumperHold(delta);
+                PadTargetPicker.Update();
+                PadLayeredHud.Update(CurrentLayer, _bumperChordActive);
+            }
+            else
+            {
+                PadLayeredHud.Hide();
             }
 
             // A full-screen window takes the sticks: no walking, no pointer.
@@ -211,7 +267,8 @@ namespace GUO.Input.Gamepad
                 return;
             }
 
-            if (Math.Abs(_rightX) < 0.2f && Math.Abs(_rightY) < 0.2f)
+            float pointerThreshold = _lastMotionDevice >= 0 ? PadCalibration.PointerThreshold(_lastMotionDevice) : 0.2f;
+            if (Math.Abs(_rightX) < pointerThreshold && Math.Abs(_rightY) < pointerThreshold)
             {
                 return;
             }
@@ -332,6 +389,10 @@ namespace GUO.Input.Gamepad
             {
                 _lbHeld = e.Pressed;
             }
+            else if (e.ButtonIndex == JoyButton.RightShoulder)
+            {
+                _rbHeld = e.Pressed;
+            }
 
             // LB + R3 (click). Physical buttons, not the rebinding: lone R3 still
             // does its job (war mode, by default). Does not touch the D-pad.
@@ -339,6 +400,12 @@ namespace GUO.Input.Gamepad
             {
                 PadOverlay.CycleDebugScale();
 
+                return;
+            }
+
+            if (PadBindings.IsLayered)
+            {
+                OnLayeredButton(e);
                 return;
             }
 
@@ -686,27 +753,482 @@ namespace GUO.Input.Gamepad
 
         private static void OnMotion(InputEventJoypadMotion e)
         {
-            switch (e.Axis)
+            _lastMotionDevice = e.Device;
+            float value = e.Axis switch
             {
-                case JoyAxis.LeftX: _leftX = e.AxisValue; break;
-                case JoyAxis.LeftY: _leftY = e.AxisValue; break;
-                case JoyAxis.RightX: _rightX = e.AxisValue; break;
-                case JoyAxis.RightY: _rightY = e.AxisValue; break;
+                JoyAxis.LeftX or JoyAxis.LeftY or JoyAxis.RightX or JoyAxis.RightY => PadCalibration.NormalizeStick(e.Device, e.Axis, e.AxisValue),
+                JoyAxis.TriggerLeft or JoyAxis.TriggerRight => PadCalibration.NormalizeTrigger(e.Device, e.Axis, e.AxisValue),
+                _ => e.AxisValue,
+            };
+
+            // Reconnect neutral guard: a reconnected pad with a held or drifting axis
+            // cannot trigger movement or a macro until it settles to neutral first.
+            if (_reconnectNeutralGuard.Contains((e.Device, e.Axis)))
+            {
+                if (Math.Abs(value) <= 0.15f)
+                {
+                    _reconnectNeutralGuard.Remove((e.Device, e.Axis));
+                }
+                else
+                {
+                    return;
+                }
             }
 
-            // Each half of the axis is an input of its own: a trigger, or a
-            // stick pushed one way. A half bound to a job acts on and off.
-            Half(PadInput.Axis(e.Axis, 1), e.AxisValue);
-            Half(PadInput.Axis(e.Axis, -1), -e.AxisValue);
+            switch (e.Axis)
+            {
+                case JoyAxis.LeftX: _leftX = value; break;
+                case JoyAxis.LeftY: _leftY = value; break;
+                case JoyAxis.RightX: _rightX = value; break;
+                case JoyAxis.RightY: _rightY = value; break;
+                case JoyAxis.TriggerLeft:
+                    _ltHeld = _ltHeld ? value > PadBindings.AxisOff : value >= PadBindings.AxisOn;
+                    break;
+                case JoyAxis.TriggerRight:
+                    _rtHeld = _rtHeld ? value > PadBindings.AxisOff : value >= PadBindings.AxisOn;
+                    break;
+            }
+
+            if (PadBindings.IsLayered)
+            {
+                // Left stick walks; D-pad belongs to the action bar / focused UI.
+                if (e.Axis is JoyAxis.LeftX or JoyAxis.LeftY)
+                {
+                    float dz = PadCalibration.WalkThreshold(e.Device);
+                    int neg = e.Axis == JoyAxis.LeftX ? 2 : 0;
+                    _stick[neg] = value < -dz;
+                    _stick[neg + 1] = value > dz;
+                    UpdateArrows();
+                }
+
+                return;
+            }
+
+            // Classic preset: each half of the axis is an input of its own.
+            Half(PadInput.Axis(e.Axis, 1), value);
+            Half(PadInput.Axis(e.Axis, -1), -value);
 
             // The left stick walks, on whatever half is bound to no job.
             if (e.Axis is JoyAxis.LeftX or JoyAxis.LeftY)
             {
+                float dz = PadCalibration.WalkThreshold(e.Device);
                 int neg = e.Axis == JoyAxis.LeftX ? 2 : 0;
-                _stick[neg] = e.AxisValue < -StickDeadzone && PadBindings.CommandFor(PadInput.Axis(e.Axis, -1)) == null;
-                _stick[neg + 1] = e.AxisValue > StickDeadzone && PadBindings.CommandFor(PadInput.Axis(e.Axis, 1)) == null;
+                _stick[neg] = value < -dz && PadBindings.CommandFor(PadInput.Axis(e.Axis, -1)) == null;
+                _stick[neg + 1] = value > dz && PadBindings.CommandFor(PadInput.Axis(e.Axis, 1)) == null;
                 UpdateArrows();
             }
+        }
+
+        // ==========================
+        // === Layered Routing ======
+        // ==========================
+
+        private static void UpdateBumperHold(double delta)
+        {
+            if (_bumperChordActive || PadScreen.IsOpen || PadWheel.IsOpen || PadRadar.IsOpen || PadGumpNav.IsActive)
+            {
+                return;
+            }
+
+            if (_lbPending && _lbHeld && !_rbHeld)
+            {
+                _lbHoldElapsed += delta;
+                if (_lbHoldElapsed >= BumperHoldSeconds && !PadTargetPicker.IsOpen)
+                {
+                    _lbPending = false;
+                    PadTargetPicker.Open(hostile: false);
+                }
+            }
+
+            if (_rbPending && _rbHeld && !_lbHeld)
+            {
+                _rbHoldElapsed += delta;
+                if (_rbHoldElapsed >= BumperHoldSeconds && !PadTargetPicker.IsOpen)
+                {
+                    _rbPending = false;
+                    PadTargetPicker.Open(hostile: true);
+                }
+            }
+        }
+
+        private static void OnLayeredButton(InputEventJoypadButton e)
+        {
+            // 1. Target picker owns D-pad, B, and bumper release while open.
+            if (PadTargetPicker.IsOpen)
+            {
+                if (e.ButtonIndex == JoyButton.LeftShoulder && !e.Pressed && !PadTargetPicker.IsHostileMode)
+                {
+                    PadTargetPicker.ConfirmRelease();
+                    return;
+                }
+
+                if (e.ButtonIndex == JoyButton.RightShoulder && !e.Pressed && PadTargetPicker.IsHostileMode)
+                {
+                    PadTargetPicker.ConfirmRelease();
+                    return;
+                }
+
+                if (e.Pressed)
+                {
+                    if (e.ButtonIndex == JoyButton.DpadUp) { PadTargetPicker.Navigate(-1); return; }
+                    if (e.ButtonIndex == JoyButton.DpadDown) { PadTargetPicker.Navigate(1); return; }
+                    JoyButton? p = PrintedButton(e.ButtonIndex, e.Device);
+                    if (p == JoyButton.B) { PadTargetPicker.Cancel(); return; }
+                }
+
+                return;
+            }
+
+            // 2. Active full-screen PadScreen modal takes priority (no gameplay leak).
+            if (PadScreen.IsOpen)
+            {
+                if (e.ButtonIndex is JoyButton.DpadUp or JoyButton.DpadDown or JoyButton.DpadLeft or JoyButton.DpadRight)
+                {
+                    if (e.Pressed)
+                    {
+                        int dx = e.ButtonIndex == JoyButton.DpadLeft ? -1 : e.ButtonIndex == JoyButton.DpadRight ? 1 : 0;
+                        int dy = e.ButtonIndex == JoyButton.DpadUp ? -1 : e.ButtonIndex == JoyButton.DpadDown ? 1 : 0;
+                        PadScreen.Move(dx, dy);
+                    }
+
+                    return;
+                }
+
+                JoyButton? p = PrintedButton(e.ButtonIndex, e.Device);
+                if (p == null) { TellUnknown(e.Device); return; }
+
+                if (e.Pressed)
+                {
+                    switch (p.Value)
+                    {
+                        case JoyButton.A: PadScreen.Activate(); break;
+                        case JoyButton.B: PadScreen.Close(); break;
+                        case JoyButton.X: if (PadScreen.HasItemActions) PadScreen.Drop(); break;
+                        case JoyButton.Y: if (PadScreen.HasItemActions) PadScreen.Equip(); break;
+                        case JoyButton.Back: if (PadScreen.HasItemActions) PadScreen.Context(); break;
+                        case JoyButton.LeftShoulder: PadScreen.Page(-1); break;
+                        case JoyButton.RightShoulder: PadScreen.Page(1); break;
+                    }
+                }
+
+                return;
+            }
+
+            // 3. Window menu modal takes priority.
+            if (Touch.WindowMenu.IsOpen)
+            {
+                if (e.ButtonIndex is JoyButton.DpadUp or JoyButton.DpadDown or JoyButton.DpadLeft or JoyButton.DpadRight)
+                {
+                    if (e.Pressed)
+                    {
+                        Touch.WindowMenu.Navigate(e.ButtonIndex switch
+                        {
+                            JoyButton.DpadUp => "ui_up",
+                            JoyButton.DpadDown => "ui_down",
+                            JoyButton.DpadLeft => "ui_left",
+                            _ => "ui_right",
+                        });
+                    }
+
+                    return;
+                }
+
+                JoyButton? p = PrintedButton(e.ButtonIndex, e.Device);
+                if (p == JoyButton.A) { Touch.WindowMenu.Accept(e.Pressed); return; }
+                if (p == JoyButton.B && e.Pressed) { Touch.WindowMenu.Close(); return; }
+                return;
+            }
+
+            // 4. Wheel and Radar take priority while open.
+            if (PadWheel.IsOpen)
+            {
+                if (e.ButtonIndex == JoyButton.Start && !e.Pressed)
+                {
+                    PadWheel.End();
+                    return;
+                }
+
+                JoyButton? p = PrintedButton(e.ButtonIndex, e.Device);
+                if (p == JoyButton.B && e.Pressed)
+                {
+                    PadWheel.Close();
+                }
+
+                return;
+            }
+
+            if (PadRadar.IsOpen)
+            {
+                JoyButton? p = PrintedButton(e.ButtonIndex, e.Device);
+                if (e.Pressed && p is JoyButton pb)
+                {
+                    switch (pb)
+                    {
+                        case JoyButton.A: PadRadar.Use(); break;
+                        case JoyButton.B: PadRadar.Cancel(); break;
+                        case JoyButton.X:
+                            if (Client.Game?.UO?.World?.Player?.InWarMode == true) PadRadar.AttackLast();
+                            else PadRadar.Look();
+                            break;
+                        case JoyButton.Y: PadRadar.Context(); break;
+                        case JoyButton.LeftShoulder: PadRadar.Step(-1); break;
+                        case JoyButton.RightShoulder: PadRadar.Step(1); break;
+                    }
+                }
+
+                return;
+            }
+
+            JoyButton? printed = PrintedButton(e.ButtonIndex, e.Device);
+            if (printed == null)
+            {
+                TellUnknown(e.Device);
+                return;
+            }
+
+            var input = PadInput.Button(printed.Value);
+            if (!e.Pressed && _swallow.Remove(input.Id))
+            {
+                return;
+            }
+
+            _swallow.Remove(input.Id);
+
+            // 5. Classic navigable gump focus (PadGumpNav) takes D-pad, A, B, LB/RB scroll, View focus cycle.
+            if (PadGumpNav.IsActive)
+            {
+                if (printed.Value == JoyButton.Back && e.Pressed)
+                {
+                    PadGumpNav.CycleFocus();
+                    _swallow.Add(input.Id);
+                    return;
+                }
+
+                if (e.Pressed)
+                {
+                    if (printed.Value == JoyButton.A && PadGumpNav.HandleCommand(PadCommand.Use)) { _swallow.Add(input.Id); return; }
+                    if (printed.Value == JoyButton.B && PadGumpNav.HandleCommand(PadCommand.Cancel)) { _swallow.Add(input.Id); return; }
+                    if (printed.Value == JoyButton.LeftShoulder && PadGumpNav.HandleCommand(PadCommand.TargetLast)) { _swallow.Add(input.Id); return; }
+                    if (printed.Value == JoyButton.RightShoulder && PadGumpNav.HandleCommand(PadCommand.NextHostile)) { _swallow.Add(input.Id); return; }
+                }
+
+                if (PadGumpNav.HandleButton(printed.Value, e.Pressed))
+                {
+                    if (e.Pressed) _swallow.Add(input.Id);
+                    return;
+                }
+            }
+
+            // 6. Shoulder bumpers: defer single-bumper targeting so LB+RB chord always wins!
+            if (printed.Value is JoyButton.LeftShoulder or JoyButton.RightShoulder)
+            {
+                HandleLayeredBumper(printed.Value, e.Pressed);
+                return;
+            }
+
+            // 7. Recognized two-bumper chord (LB+RB + D-pad Left/Right or A/B/X/Y).
+            if (_bumperChordActive)
+            {
+                if (e.Pressed)
+                {
+                    switch (printed.Value)
+                    {
+                        case JoyButton.DpadLeft:
+                            PadBindings.CycleSet(-1);
+                            _swallow.Add(input.Id);
+                            return;
+                        case JoyButton.DpadRight:
+                            PadBindings.CycleSet(1);
+                            _swallow.Add(input.Id);
+                            return;
+                        case JoyButton.A:
+                            PadLayeredActions.Execute(PadLayeredActions.OpenBackpackId, true, ContextualUse, ContextualCancel);
+                            _swallow.Add(input.Id);
+                            return;
+                        case JoyButton.B:
+                            PadLayeredActions.Execute(PadLayeredActions.OpenBuffsId, true, ContextualUse, ContextualCancel);
+                            _swallow.Add(input.Id);
+                            return;
+                        case JoyButton.X:
+                            PadLayeredActions.Execute(PadLayeredActions.OpenMapId, true, ContextualUse, ContextualCancel);
+                            _swallow.Add(input.Id);
+                            return;
+                        case JoyButton.Y:
+                            PadLayeredActions.Execute(PadLayeredActions.OpenChatId, true, ContextualUse, ContextualCancel);
+                            _swallow.Add(input.Id);
+                            return;
+                    }
+                }
+
+                return;
+            }
+
+            // 8. Menu (Start) opens wheel; View (Back) cycles focus / drawer; L3 Always Run; R3 War Mode.
+            switch (printed.Value)
+            {
+                case JoyButton.Start:
+                    Dispatch(PadCommand.MenuWheel, e.Pressed);
+                    return;
+                case JoyButton.Back:
+                    if (e.Pressed)
+                    {
+                        if (!PadGumpNav.CycleFocus())
+                        {
+                            GUO.Platform.Android.DualScreen.ToggleDrawer();
+                        }
+                    }
+
+                    return;
+                case JoyButton.LeftStick:
+                    Dispatch(PadCommand.AlwaysRun, e.Pressed);
+                    return;
+                case JoyButton.RightStick:
+                    Dispatch(PadCommand.WarMode, e.Pressed);
+                    return;
+            }
+
+            // 9. Active action layer (Base, LT, RT, LT+RT): sample triggers BEFORE resolving press, latch through release.
+            if (TryMapSlot(printed.Value, out PadSlot slot))
+            {
+                if (e.Pressed)
+                {
+                    // Prevent repeat unless the mapped native action supports it.
+                    if (_latchedSlots.TryGetValue(slot, out string heldId))
+                    {
+                        if (!PadLayeredActions.Resolve(heldId).SupportsRepeat)
+                        {
+                            return;
+                        }
+                    }
+
+                    PadLayer layer = CurrentLayer;
+                    string actionId = PadBindings.GetActiveSlot(layer, slot);
+                    _latchedSlots[slot] = actionId;
+                    if (!string.IsNullOrEmpty(actionId))
+                    {
+                        PadLayeredActions.Execute(actionId, true, ContextualUse, ContextualCancel);
+                    }
+                }
+                else if (_latchedSlots.Remove(slot, out string latchedId) && !string.IsNullOrEmpty(latchedId))
+                {
+                    PadLayeredActions.Execute(latchedId, false, ContextualUse, ContextualCancel);
+                }
+            }
+        }
+
+        private static void HandleLayeredBumper(JoyButton bumper, bool pressed)
+        {
+            if (pressed)
+            {
+                if (_lbHeld && _rbHeld)
+                {
+                    _bumperChordActive = true;
+                    _lbPending = false;
+                    _rbPending = false;
+                    _lbHoldElapsed = 0;
+                    _rbHoldElapsed = 0;
+                    PadLayeredHud.MarkDirty();
+                    return;
+                }
+
+                if (bumper == JoyButton.LeftShoulder)
+                {
+                    _lbPending = true;
+                    _lbHoldElapsed = 0;
+                }
+                else
+                {
+                    _rbPending = true;
+                    _rbHoldElapsed = 0;
+                }
+
+                return;
+            }
+
+            // Released: if the two-bumper chord took ownership, suppress single-bumper targeting!
+            if (_bumperChordActive)
+            {
+                if (!_lbHeld && !_rbHeld)
+                {
+                    _bumperChordActive = false;
+                    PadLayeredHud.MarkDirty();
+                }
+
+                return;
+            }
+
+            if (bumper == JoyButton.LeftShoulder && _lbPending)
+            {
+                _lbPending = false;
+                PadTargetPicker.CycleNext(hostile: false);
+            }
+            else if (bumper == JoyButton.RightShoulder && _rbPending)
+            {
+                _rbPending = false;
+                PadTargetPicker.CycleNext(hostile: true);
+            }
+        }
+
+        private static bool TryMapSlot(JoyButton b, out PadSlot slot)
+        {
+            switch (b)
+            {
+                case JoyButton.DpadUp: slot = PadSlot.DpadUp; return true;
+                case JoyButton.DpadDown: slot = PadSlot.DpadDown; return true;
+                case JoyButton.DpadLeft: slot = PadSlot.DpadLeft; return true;
+                case JoyButton.DpadRight: slot = PadSlot.DpadRight; return true;
+                case JoyButton.A: slot = PadSlot.FaceA; return true;
+                case JoyButton.B: slot = PadSlot.FaceB; return true;
+                case JoyButton.X: slot = PadSlot.FaceX; return true;
+                case JoyButton.Y: slot = PadSlot.FaceY; return true;
+                default: slot = default; return false;
+            }
+        }
+
+        private static bool ContextualUse(bool pressed)
+        {
+            Dispatch(PadCommand.Use, pressed);
+            return true;
+        }
+
+        private static bool ContextualCancel(bool pressed)
+        {
+            Dispatch(PadCommand.Cancel, pressed);
+            return true;
+        }
+
+        private static void HookPresetAndMode()
+        {
+            if (_presetHooked)
+            {
+                return;
+            }
+
+            _presetHooked = true;
+            _lastPreset = PadBindings.Preset;
+            PadBindings.Changed += () =>
+            {
+                if (PadBindings.Preset != _lastPreset)
+                {
+                    _lastPreset = PadBindings.Preset;
+                    ReleaseAll();
+                }
+            };
+            InputMode.Changed += kind =>
+            {
+                if (kind != InputKind.Gamepad)
+                {
+                    ReleaseAll();
+                    PadLayeredHud.Hide();
+                }
+            };
+        }
+
+        /// <summary>Reset held state on window/application focus loss.</summary>
+        public static void OnFocusLost()
+        {
+            ReleaseAll();
+            PadCalibration.OnInterrupted();
         }
 
         private static void Half(PadInput input, float value)
@@ -762,11 +1284,34 @@ namespace GUO.Input.Gamepad
             };
         }
 
-        /// <summary>Drop anything held when the gate closes, so nothing keeps walking.</summary>
+        /// <summary>Drop anything held when the gate closes, focus is lost, or preset changes.</summary>
         internal static void ReleaseAll()
         {
             _touchSource = false;
             _lbHeld = false;
+            _rbHeld = false;
+            _ltHeld = false;
+            _rtHeld = false;
+            _bumperChordActive = false;
+            _lbPending = false;
+            _rbPending = false;
+            _lbHoldElapsed = 0;
+            _rbHoldElapsed = 0;
+            _latchedSlots.Clear();
+            _axisOn.Clear();
+            _swallow.Clear();
+
+            if (_clickDown)
+            {
+                _clickDown = false;
+                Click(false);
+            }
+
+            if (_escapeDown)
+            {
+                _escapeDown = false;
+                PressKey(Godot.Key.Escape, false);
+            }
 
             if (_held[0] || _held[1] || _held[2] || _held[3] || _rightX != 0f || _rightY != 0f || _leftX != 0f || _leftY != 0f)
             {
@@ -784,6 +1329,11 @@ namespace GUO.Input.Gamepad
             if (PadRadar.IsOpen)
             {
                 PadRadar.Close();
+            }
+
+            if (PadTargetPicker.IsOpen)
+            {
+                PadTargetPicker.Close();
             }
         }
 
@@ -930,20 +1480,31 @@ namespace GUO.Input.Gamepad
             }
         }
 
-        private static void OnJoyConnectionChanged(long device, bool connected)
+        internal static void OnJoyConnectionChanged(long device, bool connected)
         {
             // The Thor's Controller style tile reconnects the pad under a new
             // name: resolve again, and let go of anything it was holding.
-            _layouts.Remove((int) device);
-            Array.Clear(_dpad);
-            Array.Clear(_stick);
-            UpdateArrows();
-            _rightX = _rightY = _leftX = _leftY = 0;
-            _axisOn.Clear();
-            PadWheel.Close();
-            PadRadar.Close();
+            int dev = (int) device;
+            _layouts.Remove(dev);
+            ReleaseAll();
 
-            Describe((int) device, connected ? "connected" : "disconnected");
+            if (!connected)
+            {
+                PadCalibration.OnInterrupted(dev);
+            }
+            else
+            {
+                // Reconnecting with a held or drifting axis cannot trigger movement
+                // or a macro until a valid neutral sample is observed first.
+                _reconnectNeutralGuard.Add((dev, JoyAxis.LeftX));
+                _reconnectNeutralGuard.Add((dev, JoyAxis.LeftY));
+                _reconnectNeutralGuard.Add((dev, JoyAxis.RightX));
+                _reconnectNeutralGuard.Add((dev, JoyAxis.RightY));
+                _reconnectNeutralGuard.Add((dev, JoyAxis.TriggerLeft));
+                _reconnectNeutralGuard.Add((dev, JoyAxis.TriggerRight));
+            }
+
+            Describe(dev, connected ? "connected" : "disconnected");
         }
 
         private static void Describe(int device, string what)

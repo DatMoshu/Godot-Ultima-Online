@@ -66,8 +66,9 @@ namespace GUO.Game.UI.Gumps
         private Checkbox _splashIntro; // PORT DEVIATION (GUO): the boot splash (SplashIntro), device-wide
         private Checkbox _loadMods; // PORT DEVIATION (GUO): packet mods (ADR-0038), device-wide
 
-        // PORT DEVIATION (GUO): the gamepad's face-button layout (Input.Gamepad).
+        // PORT DEVIATION (GUO): the gamepad's face-button layout and preset (Input.Gamepad).
         private Combobox _gamepadLayout;
+        private Combobox _gamepadPreset;
         private Checkbox _gamepad; // PORT DEVIATION (GUO)
         private static readonly string[] GamepadLayouts = { "auto", "labels", "swapped" };
         private Combobox _cotType;
@@ -760,13 +761,48 @@ namespace GUO.Game.UI.Gumps
             // PORT DEVIATION (GUO): the pad is on by default; this turns it off.
             sectionPad.Add(_gamepad = AddCheckBox(null, "Use a controller", _currentProfile.Gamepad, startX, startY));
 
-            // PORT DEVIATION (GUO): "Set controls", the pad's rebinding (Input.Gamepad.PadWizard).
+            // PORT DEVIATION (GUO): Classic (default) or Layered (WoW Forever-inspired quick access).
+            sectionPad.Add(AddLabel(null, "Layout preset", startX, startY));
+            sectionPad.AddRight
+            (
+                _gamepadPreset = AddCombobox
+                (
+                    null,
+                    new[] { "Classic (default)", "Layered (quick access)" },
+                    GUO.Input.Gamepad.PadBindings.IsLayered ? 1 : 0,
+                    startX,
+                    startY,
+                    200
+                )
+            );
+
+            // PORT DEVIATION (GUO): "Set controls" (Classic wizard or Layered action editor) + "Calibrate controller...".
             NiceButton setControls = new NiceButton(startX, startY, 160, 20, ButtonAction.Activate, "Set controls...")
             {
                 IsSelectable = false, ButtonParameter = (int) Buttons.Disabled
             };
-            setControls.MouseUp += (s, e) => GUO.Input.Gamepad.PadWizard.OpenList();
+            setControls.MouseUp += (s, e) =>
+            {
+                bool layered = (_gamepadPreset?.SelectedIndex ?? (GUO.Input.Gamepad.PadBindings.IsLayered ? 1 : 0)) == 1;
+                if (layered)
+                {
+                    GUO.Input.Gamepad.PadBindings.Preset = GUO.Input.Gamepad.PadPreset.Layered;
+                    GUO.Input.Gamepad.PadLayeredEditor.Open();
+                }
+                else
+                {
+                    GUO.Input.Gamepad.PadBindings.Preset = GUO.Input.Gamepad.PadPreset.Classic;
+                    GUO.Input.Gamepad.PadWizard.OpenList();
+                }
+            };
             sectionPad.Add(setControls);
+
+            NiceButton calibratePad = new NiceButton(startX, startY, 160, 20, ButtonAction.Activate, "Calibrate controller...")
+            {
+                IsSelectable = false, ButtonParameter = (int) Buttons.Disabled
+            };
+            calibratePad.MouseUp += (s, e) => GUO.Input.Gamepad.PadCalibration.Open();
+            sectionPad.AddRight(calibratePad, 8);
 
             // PORT DEVIATION (GUO): what each pad button does, in the glyphs of
             // the pad last used (Input.Glyphs, ADR-0025).
@@ -4413,6 +4449,7 @@ namespace GUO.Game.UI.Gumps
                     }
 
                     _gamepadLayout.SelectedIndex = 0;
+                    if (_gamepadPreset != null) _gamepadPreset.SelectedIndex = 0;
                     _gamepad.IsChecked = true;
                     _canvasBackgroundMode.SelectedIndex = 0;
                     _canvasBackgroundPath.SetText("");
@@ -4976,9 +5013,15 @@ namespace GUO.Game.UI.Gumps
                 Settings.GlobalSettings.Save();
             }
 
-            // PORT DEVIATION (GUO): a new layout choice applies to connected pads at once.
+            // PORT DEVIATION (GUO): a new layout or preset choice applies to connected pads at once.
             string gamepadLayout = GamepadLayouts[Math.Max(0, _gamepadLayout.SelectedIndex)];
             _currentProfile.Gamepad = _gamepad.IsChecked; // PORT DEVIATION (GUO)
+            if (_gamepadPreset != null)
+            {
+                GUO.Input.Gamepad.PadBindings.Preset = _gamepadPreset.SelectedIndex == 1
+                    ? GUO.Input.Gamepad.PadPreset.Layered
+                    : GUO.Input.Gamepad.PadPreset.Classic;
+            }
 
             if (_currentProfile.GamepadLayout != gamepadLayout)
             {

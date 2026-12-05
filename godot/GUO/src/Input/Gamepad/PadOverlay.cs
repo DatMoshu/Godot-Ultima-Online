@@ -207,6 +207,7 @@ namespace GUO.Input.Gamepad
             WheelWindow.Status => 0x0E21,    // a bandage
             WheelWindow.Party => 0x0E79,     // a pouch
             WheelWindow.Speech => 0x0FBF,    // a scribe's pen
+            WheelWindow.InteractRadar => 0x14F5, // a spyglass
             _ => 0x0E75,
         };
 

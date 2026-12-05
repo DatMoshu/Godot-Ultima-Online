@@ -280,6 +280,13 @@ namespace GUO.Input.Gamepad
                     {
                         Open();
                     }
+                    else if (input == PadInput.Button(JoyButton.X))
+                    {
+                        PadBindings.Preset = PadPreset.Layered;
+                        LastResult = "layered";
+                        GD.Print("[GUO] pad wizard: enabled Layered quick-access preset from first-run offer");
+                        Close();
+                    }
                     else if (input == PadInput.Button(JoyButton.B))
                     {
                         LastResult = "skipped";
@@ -631,8 +638,11 @@ namespace GUO.Input.Gamepad
                 foreach ((PadAction action, string words) in items)
                 {
                     HBoxContainer pair = Overlay.Row(3);
-                    // The wizard's own A and B are the printed ones, whatever is bound.
-                    pair.AddChild(PadArt.Cap(PadInput.Button(action == PadAction.Confirm ? JoyButton.A : JoyButton.B)));
+                    // The wizard's own A, X and B are the printed ones, whatever is bound.
+                    JoyButton capBtn = action == PadAction.Confirm ? JoyButton.A
+                        : action == PadAction.WindowMenu ? JoyButton.X
+                        : JoyButton.B;
+                    pair.AddChild(PadArt.Cap(PadInput.Button(capBtn)));
                     pair.AddChild(Overlay.Text(words, UoTheme.Ink));
                     row.AddChild(pair);
                 }
@@ -644,8 +654,9 @@ namespace GUO.Input.Gamepad
             {
                 Clear();
                 Centred("Set controls", UoTheme.Heading, 2);
-                Prompt(new[] { (PadAction.Confirm, "Set controls"), (PadAction.Cancel, "Not now") });
-                VisibleText = "Set controls\nSet controls\nNot now";
+                Centred("Keep Classic defaults, or press X for Layered quick-access bars.", UoTheme.Ink, 1, true);
+                Prompt(new[] { (PadAction.Confirm, "Classic setup"), (PadAction.WindowMenu, "Layered preset"), (PadAction.Cancel, "Not now") });
+                VisibleText = "Set controls\nClassic setup\nLayered preset\nNot now";
                 GlyphCount = CountGlyphs(_col);
                 Layout();
             }
