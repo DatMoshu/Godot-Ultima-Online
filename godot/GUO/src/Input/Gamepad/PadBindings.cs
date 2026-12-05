@@ -41,7 +41,8 @@ namespace GUO.Input.Gamepad
         Options,
         Status,
         Party,
-        Speech
+        Speech,
+        InteractRadar
     }
 
     /// <summary>
@@ -178,6 +179,7 @@ namespace GUO.Input.Gamepad
         {
             WheelWindow.WorldMap => "World map",
             WheelWindow.Speech => "Say",
+            WheelWindow.InteractRadar => "Interact radar",
             _ => w.ToString(),
         };
 
@@ -210,6 +212,10 @@ namespace GUO.Input.Gamepad
         private static WheelWindow[] _wheel;
         private static int _radarRange = DefaultRadarRange;
         private static bool _offered;
+        private static PadPreset _preset = PadPreset.Classic;
+        private static int _activeSet;
+        private static string[,,] _layeredSlots;
+        private static string[] _setNames;
 
         /// <summary>For probes: a file other than the one beside settings.json.</summary>
         public static string PathOverride { get; set; }
@@ -276,6 +282,212 @@ namespace GUO.Input.Gamepad
                 _offered = value;
                 Save();
             }
+        }
+
+        /// <summary>Selected controller preset: Classic (default) or Layered (WoW Forever-inspired quick access).</summary>
+        public static PadPreset Preset
+        {
+            get
+            {
+                EnsureLoaded();
+                return _preset;
+            }
+            set
+            {
+                EnsureLoaded();
+                if (_preset == value)
+                {
+                    return;
+                }
+
+                _preset = value;
+                Save();
+                Changed?.Invoke();
+            }
+        }
+
+        /// <summary>True when the opt-in Layered preset is active.</summary>
+        public static bool IsLayered => Preset == PadPreset.Layered;
+
+        /// <summary>Active Layered action set (0..2).</summary>
+        public static int ActiveSet
+        {
+            get
+            {
+                EnsureLoaded();
+                return _activeSet;
+            }
+            set
+            {
+                EnsureLoaded();
+                int next = ((value % 3) + 3) % 3;
+                if (_activeSet == next)
+                {
+                    return;
+                }
+
+                _activeSet = next;
+                Save();
+                Changed?.Invoke();
+            }
+        }
+
+        public static void CycleSet(int delta) => ActiveSet = ActiveSet + delta;
+
+        public static string GetSetName(int set)
+        {
+            EnsureLoaded();
+            set = Math.Clamp(set, 0, 2);
+            if (_setNames != null && set < _setNames.Length && !string.IsNullOrWhiteSpace(_setNames[set]))
+            {
+                return _setNames[set];
+            }
+
+            return $"Set {set + 1}";
+        }
+
+        public static void SetSetName(int set, string name, bool save = true)
+        {
+            EnsureLoaded();
+            set = Math.Clamp(set, 0, 2);
+            _setNames ??= PadLayeredActions.DefaultSetNames();
+            _setNames[set] = string.IsNullOrWhiteSpace(name) ? $"Set {set + 1}" : name.Trim();
+            if (save)
+            {
+                Save();
+                Changed?.Invoke();
+            }
+        }
+
+        public static void ApplyTemplateToSet(int set, PadActivityTemplate template, bool save = true)
+        {
+            EnsureLoaded();
+            set = Math.Clamp(set, 0, 2);
+            string[,] grid = PadLayeredActions.BuildTemplate(template);
+            for (int l = 0; l < 4; l++)
+            {
+                for (int k = 0; k < 8; k++)
+                {
+                    _layeredSlots[set, l, k] = (l == (int) PadLayer.Base && k == (int) PadSlot.FaceA)
+                        ? PadLayeredActions.UseContextId
+                        : (grid[l, k] ?? "");
+                }
+            }
+
+            _setNames ??= PadLayeredActions.DefaultSetNames();
+            _setNames[set] = PadLayeredActions.TemplateName(template);
+            if (save)
+            {
+                Save();
+                Changed?.Invoke();
+            }
+        }
+
+        public static string GetSlot(int set, PadLayer layer, PadSlot slot)
+        {
+            EnsureLoaded();
+            set = Math.Clamp(set, 0, 2);
+            if (layer == PadLayer.Base && slot == PadSlot.FaceA)
+            {
+                return PadLayeredActions.UseContextId;
+            }
+
+            return _layeredSlots[set, (int) layer, (int) slot] ?? "";
+        }
+
+        public static string GetActiveSlot(PadLayer layer, PadSlot slot) => GetSlot(ActiveSet, layer, slot);
+
+        public static bool SetSlot(int set, PadLayer layer, PadSlot slot, string actionId, bool save = true)
+        {
+            EnsureLoaded();
+            set = Math.Clamp(set, 0, 2);
+
+            // Base A is reserved for GUO's native contextual Use across all sets.
+            if (layer == PadLayer.Base && slot == PadSlot.FaceA)
+            {
+                return false;
+            }
+
+            _layeredSlots[set, (int) layer, (int) slot] = string.IsNullOrWhiteSpace(actionId) ? "" : actionId.Trim();
+            if (save)
+            {
+                Save();
+                Changed?.Invoke();
+            }
+
+            return true;
+        }
+
+        public static void ReplaceLayeredSlots(string[,,] slots) => ReplaceLayeredSets(slots, null);
+
+        public static void ReplaceLayeredSets(string[,,] slots, string[] names)
+        {
+            EnsureLoaded();
+            _layeredSlots = new string[3, 4, 8];
+
+            for (int s = 0; s < 3; s++)
+            {
+                for (int l = 0; l < 4; l++)
+                {
+                    for (int k = 0; k < 8; k++)
+                    {
+                        _layeredSlots[s, l, k] = (l == (int) PadLayer.Base && k == (int) PadSlot.FaceA)
+                            ? PadLayeredActions.UseContextId
+                            : (slots != null ? slots[s, l, k] ?? "" : "");
+                    }
+                }
+            }
+
+            if (names != null && names.Length == 3)
+            {
+                _setNames ??= PadLayeredActions.DefaultSetNames();
+                for (int s = 0; s < 3; s++)
+                {
+                    _setNames[s] = string.IsNullOrWhiteSpace(names[s]) ? $"Set {s + 1}" : names[s].Trim();
+                }
+            }
+
+            Save();
+            Changed?.Invoke();
+        }
+
+        public static void ResetLayeredToDefaults()
+        {
+            EnsureLoaded();
+            _layeredSlots = PadLayeredActions.DefaultSets();
+            _setNames = PadLayeredActions.DefaultSetNames();
+            _activeSet = 0;
+            Save();
+            Changed?.Invoke();
+        }
+
+        public static WheelWindow[] WheelForCurrentPreset()
+        {
+            EnsureLoaded();
+            if (_preset != PadPreset.Layered)
+            {
+                return _wheel;
+            }
+
+            // Ensure InteractRadar and Options are reachable on the Layered wheel.
+            bool hasRadar = false;
+            for (int i = 0; i < _wheel.Length; i++)
+            {
+                if (_wheel[i] == WheelWindow.InteractRadar)
+                {
+                    hasRadar = true;
+                    break;
+                }
+            }
+
+            if (hasRadar)
+            {
+                return _wheel;
+            }
+
+            var copy = (WheelWindow[]) _wheel.Clone();
+            copy[6] = WheelWindow.InteractRadar;
+            return copy;
         }
 
         /// <summary>The input bound to <paramref name="c"/>, or null.</summary>
@@ -365,6 +577,10 @@ namespace GUO.Input.Gamepad
             _map = Defaults();
             _wheel = DefaultWheel();
             _radarRange = DefaultRadarRange;
+            _preset = PadPreset.Classic;
+            _activeSet = 0;
+            _layeredSlots = PadLayeredActions.DefaultSets();
+            _setNames = PadLayeredActions.DefaultSetNames();
             Save();
             Changed?.Invoke();
         }
@@ -376,6 +592,10 @@ namespace GUO.Input.Gamepad
             _wheel = DefaultWheel();
             _radarRange = DefaultRadarRange;
             _offered = false;
+            _preset = PadPreset.Classic;
+            _activeSet = 0;
+            _layeredSlots = PadLayeredActions.DefaultSets();
+            _setNames = PadLayeredActions.DefaultSetNames();
             string path = FilePath;
 
             try
@@ -433,6 +653,72 @@ namespace GUO.Input.Gamepad
                     _offered = o.GetBoolean();
                 }
 
+                if (root.TryGetProperty("preset", out JsonElement pr) && pr.ValueKind == JsonValueKind.String
+                    && Enum.TryParse(pr.GetString(), true, out PadPreset parsedPreset))
+                {
+                    _preset = parsedPreset;
+                }
+
+                if (root.TryGetProperty("activeSet", out JsonElement aset) && aset.TryGetInt32(out int sidx))
+                {
+                    _activeSet = Math.Clamp(sidx, 0, 2);
+                }
+
+                if (root.TryGetProperty("layered", out JsonElement lay) && lay.ValueKind == JsonValueKind.Object)
+                {
+                    if (lay.TryGetProperty("setNames", out JsonElement namesEl) && namesEl.ValueKind == JsonValueKind.Array)
+                    {
+                        int n = 0;
+                        foreach (JsonElement ne in namesEl.EnumerateArray())
+                        {
+                            if (n >= 3) break;
+                            if (ne.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(ne.GetString()))
+                            {
+                                _setNames[n] = ne.GetString().Trim();
+                            }
+
+                            n++;
+                        }
+                    }
+
+                    if (lay.TryGetProperty("sets", out JsonElement setsEl) && setsEl.ValueKind == JsonValueKind.Array)
+                {
+                    var loaded = new string[3, 4, 8];
+                    int s = 0;
+                    foreach (JsonElement setEl in setsEl.EnumerateArray())
+                    {
+                        if (s >= 3) break;
+                        if (setEl.ValueKind == JsonValueKind.Object)
+                        {
+                            for (int l = 0; l < 4; l++)
+                            {
+                                string layerKey = ((PadLayer) l).ToString();
+                                if (setEl.TryGetProperty(layerKey, out JsonElement layerEl) && layerEl.ValueKind == JsonValueKind.Object)
+                                {
+                                    for (int k = 0; k < 8; k++)
+                                    {
+                                        string slotKey = ((PadSlot) k).ToString();
+                                        if (layerEl.TryGetProperty(slotKey, out JsonElement slotEl) && slotEl.ValueKind == JsonValueKind.String)
+                                        {
+                                            loaded[s, l, k] = slotEl.GetString() ?? "";
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Always enforce Base A reservation.
+                        loaded[s, (int) PadLayer.Base, (int) PadSlot.FaceA] = PadLayeredActions.UseContextId;
+                        s++;
+                    }
+
+                    if (s > 0)
+                    {
+                        _layeredSlots = loaded;
+                    }
+                    }
+                }
+
                 GD.Print($"[GUO] pad bindings: {path}");
             }
             catch (Exception ex)
@@ -452,7 +738,9 @@ namespace GUO.Input.Gamepad
                 using (var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
                 {
                     json.WriteStartObject();
-                    json.WriteNumber("version", 1);
+                    json.WriteNumber("version", 2);
+                    json.WriteString("preset", _preset.ToString());
+                    json.WriteNumber("activeSet", _activeSet);
                     json.WriteStartObject("bindings");
 
                     foreach (PadCommand c in Order)
@@ -474,6 +762,48 @@ namespace GUO.Input.Gamepad
                     json.WriteEndArray();
                     json.WriteNumber("radarRange", _radarRange);
                     json.WriteBoolean("wizardOffered", _offered);
+                    if (_layeredSlots != null)
+                    {
+                        json.WriteStartObject("layered");
+                        if (_setNames != null)
+                        {
+                            json.WriteStartArray("setNames");
+                            for (int s = 0; s < 3; s++)
+                            {
+                                json.WriteStringValue(GetSetName(s));
+                            }
+
+                            json.WriteEndArray();
+                        }
+
+                        json.WriteStartArray("sets");
+                        for (int s = 0; s < 3; s++)
+                        {
+                            json.WriteStartObject();
+                            for (int l = 0; l < 4; l++)
+                            {
+                                json.WriteStartObject(((PadLayer) l).ToString());
+                                for (int k = 0; k < 8; k++)
+                                {
+                                    string val = (l == (int) PadLayer.Base && k == (int) PadSlot.FaceA)
+                                        ? PadLayeredActions.UseContextId
+                                        : (_layeredSlots[s, l, k] ?? "");
+                                    if (!string.IsNullOrEmpty(val))
+                                    {
+                                        json.WriteString(((PadSlot) k).ToString(), val);
+                                    }
+                                }
+
+                                json.WriteEndObject();
+                            }
+
+                            json.WriteEndObject();
+                        }
+
+                        json.WriteEndArray();
+                        json.WriteEndObject();
+                    }
+
                     json.WriteEndObject();
                 }
 

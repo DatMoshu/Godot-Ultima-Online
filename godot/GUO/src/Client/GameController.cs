@@ -1295,6 +1295,7 @@ namespace GUO
                     if (GUO.Input.Touch.TouchInput.Enabled) GUO.Input.Touch.TouchInput.CancelGesture();
                     // PORT DEVIATION (GUO): the key-ups SDL raises when focus goes; see GodotInput.ReleaseHeldKeys.
                     GodotInput.ReleaseHeldKeys();
+                    GUO.Input.Gamepad.GamepadInput.OnFocusLost(); // PORT DEVIATION (GUO)
                     Deactivated?.Invoke(this, EventArgs.Empty);
                     Plugin.OnFocusLost();
 
@@ -1340,6 +1341,7 @@ namespace GUO
 
                 case NotificationWMWindowFocusIn:
                 case NotificationWMWindowFocusOut:
+                    GUO.Input.Gamepad.GamepadInput.OnFocusLost(); // PORT DEVIATION (GUO)
                     UpdateWindowCursor();
                     break;
             }

@@ -31,6 +31,9 @@ namespace GUO.Input.Gamepad
             && !PadWheel.IsOpen
             && !PadRadar.IsOpen
             && !PadWizard.IsOpen
+            && !PadCalibration.IsOpen
+            && !PadLayeredEditor.IsOpen
+            && !PadTargetPicker.IsOpen
             && !IsTargeting()
             && TopNavigable() != null;
 
@@ -118,6 +121,32 @@ namespace GUO.Input.Gamepad
                 case PadCommand.NextHostile: NudgeScroll(1); break;
             }
 
+            return true;
+        }
+
+        /// <summary>View/Back in Layered mode: cycle focus across eligible navigable gumps.</summary>
+        public static bool CycleFocus()
+        {
+            var eligible = new List<Gump>();
+            for (LinkedListNode<Gump> n = UIManager.Gumps.First; n != null; n = n.Next)
+            {
+                Gump g = n.Value;
+                if (g == null || g.IsDisposed || !g.IsVisible || !g.IsEnabled) continue;
+                if (g is WorldViewportGump or TopBarGump or NameOverHeadHandlerGump or NameOverheadGump) continue;
+                string typeName = g.GetType().Name;
+                if (typeName.Contains("Popup", StringComparison.Ordinal) || typeName.Contains("Context", StringComparison.Ordinal)) continue;
+                if (HasFocusable(g)) eligible.Add(g);
+            }
+
+            if (eligible.Count <= 1)
+            {
+                return eligible.Count == 1;
+            }
+
+            // Bring the second eligible gump to the front so View cycles through open panels.
+            Gump next = eligible[1];
+            UIManager.MakeTopMostGump(next);
+            Refresh();
             return true;
         }
 

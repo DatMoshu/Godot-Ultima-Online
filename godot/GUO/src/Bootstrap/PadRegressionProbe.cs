@@ -123,6 +123,7 @@ internal static class PadRegressionProbe
             Axes();
             Rebind();
             ReviewRegressions();
+            Check("layered preset, calibration, chords and targeting contract", PadLayeredProbe.RunOffline());
         }
         catch (Exception e) { Check($"unexpected exception {e}", false); }
         finally

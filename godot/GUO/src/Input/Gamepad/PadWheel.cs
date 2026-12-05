@@ -107,7 +107,7 @@ namespace GUO.Input.Gamepad
 
             if (focus >= 0)
             {
-                WheelWindow w = PadBindings.Wheel[focus];
+                WheelWindow w = PadBindings.WheelForCurrentPreset()[focus];
                 _last = w;
                 LastResult = "opened " + w;
                 Open(w);
@@ -145,6 +145,12 @@ namespace GUO.Input.Gamepad
 
             if (world == null || !world.InGame || world.Player == null)
             {
+                return;
+            }
+
+            if (w == WheelWindow.InteractRadar)
+            {
+                PadRadar.Begin();
                 return;
             }
 
@@ -206,9 +212,10 @@ namespace GUO.Input.Gamepad
                 Build(layer);
             }
 
+            WheelWindow[] wheel = PadBindings.WheelForCurrentPreset();
             for (int i = 0; i < 8; i++)
             {
-                _icons[i].Texture = PadArt.Art(PadArt.Icon(PadBindings.Wheel[i]));
+                _icons[i].Texture = PadArt.Art(PadArt.Icon(wheel[i]));
             }
 
             _root.Visible = true;
@@ -289,7 +296,8 @@ namespace GUO.Input.Gamepad
                 card.ZIndex = lit ? 1 : 0;
             }
 
-            _hub.Text = _focus >= 0 ? PadBindings.Name(PadBindings.Wheel[_focus]) : "Point at a window";
+            WheelWindow[] wheel = PadBindings.WheelForCurrentPreset();
+            _hub.Text = _focus >= 0 ? PadBindings.Name(wheel[_focus]) : "Point at a window";
             _hubHint.Text = _focus >= 0 ? "Let go to open" : (_last is WheelWindow w ? $"Tap: {PadBindings.Name(w)}" : "Middle: nothing");
             _hubCard.Scale = Vector2.One;
             _hubCard.ResetSize();
