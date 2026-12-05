@@ -93,6 +93,22 @@ public partial class RealtimeLightsProbe : Node
         Require(!RealtimeLightField.IsOutdoorLampPost(0x0A22, false), "Indoor lantern 0x0A22 is not classified as an outdoor post");
         Require(!RealtimeLightField.OutdoorLampActive(0.9f), "Outdoor streetlamps stay off in daylight (level 0.9)");
         Require(RealtimeLightField.OutdoorLampActive(0.3f), "Outdoor streetlamps switch on at dusk/night (level 0.3)");
+
+        // Structural lamp hardware depth metric: stored gl_Position.z/w == sampled HardwareDepth across all 6 faces.
+        const float near = 0.025f, far = 8f * 1.41421356f + 0.25f, bias = 0.02f;
+        for (int face = 0; face < 6; face++)
+        {
+            GUO.Renderer.SpeedMode.PhysicalWorld.PhysicalLampProjection.Basis(face, out var fwd, out _, out _);
+            var caster = fwd * 2.0f;
+            float dCaster = MathF.Abs(System.Numerics.Vector3.Dot(fwd, caster));
+            float stored = (far / (far - near) * dCaster - near * far / (far - near)) / dCaster;
+            float sampled = GUO.Renderer.SpeedMode.PhysicalWorld.PhysicalLampProjection.HardwareDepth(dCaster, near, far);
+            Require(MathF.Abs(stored - sampled) < 1e-6f, $"Face {face}: stored and sampled hardware depth match");
+            float recBehind = GUO.Renderer.SpeedMode.PhysicalWorld.PhysicalLampProjection.HardwareDepth(3.5f - bias, near, far);
+            float recFront = GUO.Renderer.SpeedMode.PhysicalWorld.PhysicalLampProjection.HardwareDepth(1.5f - bias, near, far);
+            Require(stored < recBehind, $"Face {face}: caster at 2.0 occludes receiver at 3.5");
+            Require(stored >= recFront, $"Face {face}: caster at 2.0 leaves receiver at 1.5 lit");
+        }
     }
 
     private static WallFaces Wall(Func<int, int> bottom) => WallFaces.Classify(Silhouette(44, 100, bottom), 44, 100);
