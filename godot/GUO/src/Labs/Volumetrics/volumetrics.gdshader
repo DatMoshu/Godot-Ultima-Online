@@ -110,13 +110,13 @@ void fragment() {
         float ds = s_max / float(FOG_STEPS);
         vec3 base_fog_col = mix(vec3(0.07, 0.10, 0.17), vec3(0.55, 0.48, 0.44), daylight);
         float sun_shadow_dim = mix(1.0, clamp(surf_luma * 1.25, 0.22, 1.0), daylight);
-        float dusk_density_scale = mix(0.52, 0.24, daylight);
+        float dusk_density_scale = mix(0.88, 0.56, daylight);
 
         for (int i = 0; i < FOG_STEPS; i++) {
             float s = (float(i) + jitter) * ds;
             vec3 p = point + s * ray_step_dir;
-            float contact = smoothstep(0.0, 2.8, p.z - blur_z);
-            float h_falloff = exp(-max(0.0, p.z - 0.3) * 0.28);
+            float contact = smoothstep(0.0, 1.8, p.z - blur_z);
+            float h_falloff = exp(-max(0.0, p.z - 0.3) * 0.24);
 
             // Scrolling 3D curl-like warped FBM
             vec3 warp = vec3(
@@ -143,7 +143,7 @@ void fragment() {
                     float w = max(0.0, 1.0 - t * t * t * t);
                     float falloff = (w * w) / (1.0 + 4.0 * t * t);
                     float occ = mix(0.18, 1.0, clamp(surf_luma * 2.4, 0.0, 1.0));
-                    local_scatter += lc.rgb * (lc.w * falloff * occ * 0.36);
+                    local_scatter += lc.rgb * (lc.w * falloff * occ * 0.48);
 
                     // Downward volumetric light shaft cone below elevated lamps/fire
                     float below = lp.z - p.z;
@@ -151,7 +151,7 @@ void fragment() {
                         float cone_r = 0.35 + below * 0.16;
                         float radial = smoothstep(cone_r, 0.0, length(dvec.xy));
                         float vert = smoothstep(0.0, 1.8, below) * (1.0 - smoothstep(9.0, 16.0, below));
-                        float shaft = radial * vert * occ * lc.w * 0.24;
+                        float shaft = radial * vert * occ * lc.w * 0.34;
                         beam_strength += shaft;
                         local_scatter += lc.rgb * shaft * (0.45 + 0.55 * n);
                     }
@@ -160,7 +160,7 @@ void fragment() {
             // Hue-preserving soft-clip so lamp pools glow with their tint instead of clipping to white
             float sc_max = max(local_scatter.r, max(local_scatter.g, local_scatter.b));
             if (sc_max > 0.001) {
-                local_scatter *= (1.0 - exp(-sc_max * 1.25)) / sc_max;
+                local_scatter *= (1.0 - exp(-sc_max * 1.15)) / sc_max;
             }
 
             // 3D dust motes lit inside beams
@@ -175,7 +175,7 @@ void fragment() {
             }
 
             vec3 sample_col = base_fog_col * sun_shadow_dim + local_scatter;
-            float step_alpha = clamp(fog_d * ds * 6.5 + beam_strength * ds * 1.8, 0.0, 0.85);
+            float step_alpha = clamp(fog_d * ds * 9.5 + beam_strength * ds * 2.4, 0.0, 0.85);
             accum += trans * (sample_col * step_alpha + vec3(1.0, 0.90, 0.65) * mote * 0.95);
             trans *= (1.0 - step_alpha);
             if (trans < 0.04) break;
