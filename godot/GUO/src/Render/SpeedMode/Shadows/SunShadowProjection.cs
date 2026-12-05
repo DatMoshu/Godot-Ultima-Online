@@ -8,11 +8,11 @@ namespace GUO.Renderer.SpeedMode.Shadows;
 
 internal static class SunShadowProjection
 {
-    internal static int? CaptureMinuteOverride;
+    internal static float? CaptureMinuteOverride;
 
     internal static (N2 Direction,float Length,float Strength,string Source) Resolve(in ShardClockState clock,float brightness,uint now)
     {
-        if (CaptureMinuteOverride is int capMin)
+        if (CaptureMinuteOverride is float capMin)
         {
             var sky = FromShardMinute(capMin);
             return (sky.Direction,sky.Length,sky.Strength,"capture-override");
@@ -50,11 +50,14 @@ internal static class SunShadowProjection
 
     // minute is the server/shard's clock, never a machine wall clock. The
     // midnight moon uses the opposite solar arc; local time is not consulted.
-    public static (N2 Direction,float Length,float Strength) FromShardMinute(int minute)
+    public static (N2 Direction,float Length,float Strength) FromShardMinute(int minute) =>
+        FromShardMinute((float)minute);
+
+    public static (N2 Direction,float Length,float Strength) FromShardMinute(float minute)
     {
-        minute = ((minute%1440)+1440)%1440;
-        bool day = minute is >= 360 and < 1080;
-        float phase = ((minute+(day ? -360 : 360))%720)/720f;
+        minute = ((minute%1440f)+1440f)%1440f;
+        bool day = minute is >= 360f and < 1080f;
+        float phase = ((minute+(day ? -360f : 360f))%720f)/720f;
         float azimuth = (0.5f - phase) * 2.0f + 0.45f;
         N2 direction = new(MathF.Cos(azimuth),MathF.Sin(azimuth));
         if (!day) direction = -direction;

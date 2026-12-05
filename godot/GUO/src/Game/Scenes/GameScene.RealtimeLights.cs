@@ -171,6 +171,8 @@ namespace GUO.Game.Scenes
 #endif
         }
 
+        internal static float? CaptureAmbientLevelOverride;
+
         /// <summary>
         /// The classic grey for this frame: the shard's levels with the profile's
         /// Light level override applied as the packet handler applies it, so the
@@ -178,6 +180,10 @@ namespace GUO.Game.Scenes
         /// </summary>
         private float RealtimeAmbientLevel()
         {
+            if (CaptureAmbientLevelOverride is float capLevel)
+            {
+                return Math.Clamp(capLevel, 0f, 1f);
+            }
             var profile = ProfileManager.CurrentProfile;
 #if GUO_LABS
             // PORT DEVIATION (GUO): local lighting test clock never edits shard state.

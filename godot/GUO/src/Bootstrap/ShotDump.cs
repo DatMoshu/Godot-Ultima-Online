@@ -186,6 +186,7 @@ internal static class ShotDump
             }
 #if !PERF_DUMP_CUO
             GUO.Renderer.SpeedMode.Shadows.SunShadowProjection.CaptureMinuteOverride = null;
+            GameScene.CaptureAmbientLevelOverride = null;
 #endif
 
             Directory.CreateDirectory(_dir);
@@ -242,9 +243,12 @@ internal static class ShotDump
 #if !PERF_DUMP_CUO
                 case "sun":
                     GUO.Renderer.SpeedMode.Shadows.SunShadowProjection.CaptureMinuteOverride =
-                        arg == "clear" ? null : int.Parse(arg, CultureInfo.InvariantCulture);
+                        arg == "clear" ? null : float.Parse(arg, CultureInfo.InvariantCulture);
                     Note($"sun {arg}");
                     break;
+                case "cycle":
+                    RunMovieCycle(int.Parse(arg, CultureInfo.InvariantCulture));
+                    return;
 #endif
                 case "goto":
                     {
@@ -480,6 +484,46 @@ internal static class ShotDump
         _log.Add(line);
         Console.WriteLine($"[shot_dump] {_variant}: {line}");
     }
+
+#if !PERF_DUMP_CUO
+    private static void RunMovieCycle(int totalFrames)
+    {
+        var tree = (Godot.SceneTree)Godot.Engine.GetMainLoop();
+        ulong startFrame = Godot.Engine.GetProcessFrames();
+        int step = 0;
+        static float SmoothStep(float e0, float e1, float x)
+        {
+            float t = Math.Clamp((x - e0) / (e1 - e0), 0f, 1f);
+            return t * t * (3f - 2f * t);
+        }
+        void OnFrame()
+        {
+            if (step < totalFrames)
+            {
+                float u = step / (float)Math.Max(1, totalFrames);
+                float minute = (420f + u * 1440f) % 1440f;
+                float hour = minute / 60f;
+                float dayFactor = SmoothStep(5.0f, 8.5f, hour) * (1f - SmoothStep(15.5f, 19.0f, hour));
+                GUO.Renderer.SpeedMode.Shadows.SunShadowProjection.CaptureMinuteOverride = minute;
+                GameScene.CaptureAmbientLevelOverride = 0.125f + 0.875f * dayFactor;
+                step++;
+                return;
+            }
+            tree.ProcessFrame -= OnFrame;
+            ulong endFrame = Godot.Engine.GetProcessFrames();
+            GUO.Renderer.SpeedMode.Shadows.SunShadowProjection.CaptureMinuteOverride = null;
+            GameScene.CaptureAmbientLevelOverride = null;
+            Note($"MOVIE_CLIP_RANGE start={startFrame} end={endFrame} frames={totalFrames}");
+            for (int i = _restore.Count - 1; i >= 0; i--)
+                _restore[i].Item1.SetValue(ProfileManager.CurrentProfile, _restore[i].Item2);
+            Directory.CreateDirectory(_dir);
+            File.WriteAllLines(Path.Combine(_dir, _variant + ".done"), _log);
+            Console.WriteLine($"[shot_dump] {_variant}: done");
+            tree.Quit(0);
+        }
+        tree.ProcessFrame += OnFrame;
+    }
+#endif
 
     private static object Field(object target, string name)
     {
