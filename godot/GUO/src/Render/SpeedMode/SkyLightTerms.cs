@@ -63,7 +63,7 @@ internal static class SkyLightTerms
         // retain readable silhouettes (~0.08-0.11 on roofs, ~0.035-0.05 on cobbles).
         N3 nightSky = new N3(0.19f, 0.23f, 0.29f) * MathF.Max(1f, floor / 0.22f);
         N3 duskSky = new(0.28f, 0.31f, 0.38f);
-        N3 noonSky = new(0.42f, 0.46f, 0.54f);
+        N3 noonSky = new(0.56f, 0.59f, 0.64f);
 
         float skyMid = SmoothStep(0.12f, 0.55f, t);
         float skyHigh = SmoothStep(0.50f, 0.95f, t);
@@ -74,7 +74,7 @@ internal static class SkyLightTerms
         float sunPresence = SmoothStep(0.18f, 0.52f, t);
         float sunWarmth = SmoothStep(0.45f, 0.92f, t);
         N3 duskSun = new(0.50f, 0.46f, 0.38f);
-        N3 noonSun = new(0.58f, 0.54f, 0.46f);
+        N3 noonSun = new(0.44f, 0.41f, 0.36f);
         directSun = Lerp(duskSun, noonSun, sunWarmth) * sunPresence;
     }
 

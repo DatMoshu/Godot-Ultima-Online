@@ -98,10 +98,12 @@ void main() {
         if(soft && pc.screen_mode.w==0.0) {
             float direct_vis=pc.origin_curve.w>0.0001 ? clamp((sun-(1.0-pc.origin_curve.w))/pc.origin_curve.w,0.0,1.0) : sun;
             vec3 sdir=length(pc.origin_curve.xyz)>0.001 ? normalize(pc.origin_curve.xyz) : vec3(0.0,0.0,1.0);
+            float high_sun=clamp((sdir.z-0.55)/0.35,0.0,1.0);
             float ndotl=1.0;
-            if(kind==2) ndotl=clamp(sdir.y*0.70+0.40,0.15,1.0);
-            else if(kind==3) ndotl=clamp(sdir.x*0.70+0.40,0.15,1.0);
+            if(kind==2) ndotl=clamp(sdir.y*0.60+0.50+high_sun*0.22,0.22,1.0);
+            else if(kind==3) ndotl=clamp(sdir.x*0.60+0.50+high_sun*0.22,0.22,1.0);
             else if(kind==4) ndotl=clamp(dot(normalize(vec3(0.5,0.5,0.707)),sdir)*0.45+0.55,0.35,1.0);
+            if(kind==2||kind==3) direct_vis=mix(direct_vis,max(direct_vis,0.55),high_sun*0.65);
             float ao=contact_ao(ivec2(gl_FragCoord.xy),surface.xyz,kind);
             light=vec4((pc.reach_bounds.rgb*ao+pc.colour_energy.rgb*(direct_vis*ndotl*mix(1.0,ao,0.35)))*roof,1.0); return;
         }
