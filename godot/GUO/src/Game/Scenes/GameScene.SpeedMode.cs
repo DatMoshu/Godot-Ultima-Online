@@ -91,6 +91,8 @@ internal partial class GameScene
             frame.Soften=Math.Clamp(ProfileManager.CurrentProfile.SpeedModeSoften,0,10);
             float floor=Math.Clamp(ProfileManager.CurrentProfile.SpeedModeNightFloor,0,100)*0.01f;
             SkyLightTerms.EvaluateDayNight(level,floor,out var skyColor,out var sunColor);
+            float daylight=Math.Clamp((level-0.35f)/0.65f,0f,1f);
+            float localLightScale=1f-0.85f*(daylight*daylight*(3f-2f*daylight));
             frame.SkyAmbientColor=new Vector3(skyColor.X,skyColor.Y,skyColor.Z);
             frame.DirectSunColor=new Vector3(sunColor.X,sunColor.Y,sunColor.Z);
             frame.UseSkySunSplit=true;
@@ -104,7 +106,7 @@ internal partial class GameScene
                 // The same wall standoff as ComputeReach, plus walking offsets.
                 source=new RealtimeLightField.Source(source.X,source.Y,source.Z,source.Radius,source.Color,
                     source.OffsetX+centre.X-source.X-0.5f,source.OffsetY+centre.Y-source.Y-0.5f,
-                    source.Curve,source.Energy,source.CustomCurve);
+                    source.Curve,source.Energy*localLightScale,source.CustomCurve);
                 float x=source.X+source.OffsetX+0.5f,y=source.Y+source.OffsetY+0.5f;
                 var pixel=matrix*new Vector2((x-y)*22-_offset.X,(x+y)*22-(source.Z+10)*4-_offset.Y);
                 float flicker=0.975f+0.025f*MathF.Sin(Time.Ticks*0.006f+source.X*7.13f+source.Y*3.17f);

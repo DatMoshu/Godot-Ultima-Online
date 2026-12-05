@@ -173,7 +173,7 @@ public partial class StructuralLampProbe : Node
             var plazaSnap = plazaToTerrain.Seal();
             var torchOnPlaza = new ShadowLamp(new N3(0.5f, 0.5f, 10f), 6, 302);
             var torchProj = PhysicalLampProjection.Create(plazaSnap, torchOnPlaza, N2.Zero, 0);
-            Sample(Draw(rd, pass, plazaSnap, torchProj), plazaSnap, torchProj, new N3(2.5f, 0.5f, 0.2f), false, "carried-torch-on-paving-lights-neighbour-terrain");
+            Sample(Draw(rd, pass, plazaSnap, torchProj), plazaSnap, torchProj, new N3(2.5f, 0.5f, 0f), false, "carried-torch-on-paving-lights-neighbour-terrain");
 
             pass.Dispose();
             Check(!pass.Ready && !pass.DepthRid.IsValid && !pass.ParametersRid.IsValid && pass.SnapshotKey == default,

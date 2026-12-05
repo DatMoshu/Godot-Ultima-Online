@@ -21,7 +21,7 @@ internal enum PhysicalMaterial : byte
 {
     None = 0, BlocksSun = 1, BlocksLocalLight = 2, BlocksWeather = 4, Receiver = 8,
     OpaqueStructure = BlocksSun | BlocksLocalLight | BlocksWeather | Receiver,
-    Terrain = BlocksSun | BlocksLocalLight | Receiver
+    Terrain = BlocksSun | Receiver
 }
 
 internal enum PhysicalProvenance : byte { NativeTerrain, NativeFloor, ArtQualifiedWall, NeighbourRoof }
