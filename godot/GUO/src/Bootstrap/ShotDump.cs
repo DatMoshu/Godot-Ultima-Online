@@ -184,6 +184,9 @@ internal static class ShotDump
             {
                 _restore[i].Item1.SetValue(ProfileManager.CurrentProfile, _restore[i].Item2);
             }
+#if !PERF_DUMP_CUO
+            GUO.Renderer.SpeedMode.Shadows.SunShadowProjection.CaptureMinuteOverride = null;
+#endif
 
             Directory.CreateDirectory(_dir);
             File.WriteAllLines(Path.Combine(_dir, _variant + ".done"), _log);
@@ -236,6 +239,13 @@ internal static class ShotDump
                     Walk(arg);
                     delay = 120;
                     break;
+#if !PERF_DUMP_CUO
+                case "sun":
+                    GUO.Renderer.SpeedMode.Shadows.SunShadowProjection.CaptureMinuteOverride =
+                        arg == "clear" ? null : int.Parse(arg, CultureInfo.InvariantCulture);
+                    Note($"sun {arg}");
+                    break;
+#endif
                 case "goto":
                     {
                         string[] xyz = arg.Split(',');

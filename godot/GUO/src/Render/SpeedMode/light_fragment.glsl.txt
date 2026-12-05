@@ -36,7 +36,7 @@ float structural_sun(vec3 position,int packed,bool soft) {
         float depth=textureLod(structural_depth,q.xy,0.0).r;
         return depth<q.z-physical_sun.info.w ? 1.0-physical_sun.sun.w : 1.0;
     }
-    float texel=physical_sun.info.z*1.5;
+    float texel=physical_sun.info.z*2.5;
     float occ=0.0;
     for(int oy=-1;oy<=1;oy++) for(int ox=-1;ox<=1;ox++) {
         vec2 uv=clamp(q.xy+vec2(ox,oy)*texel,vec2(0.0),vec2(0.9999));

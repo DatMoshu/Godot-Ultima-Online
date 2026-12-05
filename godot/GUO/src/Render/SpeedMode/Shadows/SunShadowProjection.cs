@@ -8,8 +8,15 @@ namespace GUO.Renderer.SpeedMode.Shadows;
 
 internal static class SunShadowProjection
 {
+    internal static int? CaptureMinuteOverride;
+
     internal static (N2 Direction,float Length,float Strength,string Source) Resolve(in ShardClockState clock,float brightness,uint now)
     {
+        if (CaptureMinuteOverride is int capMin)
+        {
+            var sky = FromShardMinute(capMin);
+            return (sky.Direction,sky.Length,sky.Strength,"capture-override");
+        }
         if (clock.Valid)
         {
             var sky = FromShardMinute(clock.MinuteAt(now));
@@ -48,7 +55,7 @@ internal static class SunShadowProjection
         minute = ((minute%1440)+1440)%1440;
         bool day = minute is >= 360 and < 1080;
         float phase = ((minute+(day ? -360 : 360))%720)/720f;
-        float azimuth = (phase-.5f)*MathF.PI;
+        float azimuth = (0.5f - phase) * 2.0f + 0.45f;
         N2 direction = new(MathF.Cos(azimuth),MathF.Sin(azimuth));
         if (!day) direction = -direction;
         float altitude = MathF.Max(.15f,MathF.Sin(phase*MathF.PI));
