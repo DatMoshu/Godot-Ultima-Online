@@ -38,12 +38,15 @@ internal static class NativePhysicalWorldProducer
     private static object _blockCacheFiles;
     private static long _blockCacheMapRevision = -1;
     private static int _blockCacheFacet = -1;
-    internal static long BlockFileReads { get; private set; }
     internal static long BlockCacheHits { get; private set; }
 
     public static PhysicalWorldSnapshot Build(World world, PhysicalSnapshotKey key, PhysicalRect bounds,
         bool enumerationIncomplete = false)
-        => new Capture(world, key, bounds, enumerationIncomplete).Run();
+        => new IncrementalCapture(world, key, bounds, enumerationIncomplete).Step(double.PositiveInfinity)!;
+
+    internal static IncrementalCapture BeginIncremental(World world, PhysicalSnapshotKey key, PhysicalRect bounds,
+        bool enumerationIncomplete = false)
+        => new IncrementalCapture(world, key, bounds, enumerationIncomplete);
 
     // GetChunk(x,y,false) still reloads a destroyed chunk and touches its access
     // time. This pure table lookup neither streams source data nor pins pages.
@@ -83,7 +86,7 @@ internal static class NativePhysicalWorldProducer
         PhysicalOwnerKey Owner, StaticTiles Tile, bool Moving = false);
     private readonly record struct Ground(ushort Graphic, int Z);
 
-    private sealed class Capture
+    internal sealed class IncrementalCapture
     {
         private readonly World _world;
         private readonly PhysicalSnapshotKey _key;
@@ -99,8 +102,13 @@ internal static class NativePhysicalWorldProducer
         private int _blocks, _statics, _items, _multis, _excluded, _unsupported;
         private int _visitedRecords;
         private bool _recordLimit;
+        private double _totalMs;
+        private int _stage; // 0=init, 1=blocks, 2=overlay, 3=terrain, 4=structures, 5=done
+        private int _bx, _by, _firstX, _lastX, _firstY, _lastY, _mapHeight;
+        private int _terrainY, _sourceIndex;
+        private PhysicalWorldSnapshot _result;
 
-        public Capture(World world, PhysicalSnapshotKey key, PhysicalRect bounds, bool enumerationIncomplete)
+        public IncrementalCapture(World world, PhysicalSnapshotKey key, PhysicalRect bounds, bool enumerationIncomplete)
         {
             _world = world;
             _key = key;
@@ -132,131 +140,197 @@ internal static class NativePhysicalWorldProducer
             return true;
         }
 
-        public PhysicalWorldSnapshot Run()
+        private static bool OverBudget(long startTick, double budgetMs)
+            => !double.IsPositiveInfinity(budgetMs)
+            && (Stopwatch.GetTimestamp() - startTick) * 1000.0 / Stopwatch.Frequency >= budgetMs;
+
+        public PhysicalWorldSnapshot Step(double budgetMs)
         {
-            var timer = Stopwatch.StartNew();
-            if (_recordLimit)
+            if (_result != null) return _result;
+            long t0 = Stopwatch.GetTimestamp();
+            try
             {
-                ForCells((x, y) => _builder.MarkUnknown(x, y, PhysicalUnknownReason.EnumerationLimit));
-                return _builder.Seal();
+                if (_stage == 0)
+                {
+                    if (_recordLimit)
+                    {
+                        ForCells((x, y) => _builder.MarkUnknown(x, y, PhysicalUnknownReason.EnumerationLimit));
+                        _stage = 5;
+                        return _result = _builder.Seal();
+                    }
+                    if (_world?.Map == null || Client.Game?.UO?.FileManager == null || _world.Map.Index != _key.Facet)
+                    {
+                        _stage = 5;
+                        return _result = _builder.Seal();
+                    }
+                    Hash((ulong)_key.Facet);
+                    Hash(1); // Recipe/schema version; units remain native tile/tile/Z.
+                    var files = Client.Game.UO.FileManager;
+                    var maps = files.Maps;
+                    if (!ReferenceEquals(_blockCacheFiles, files) || _blockCacheMapRevision != maps.DataRevision || _blockCacheFacet != _key.Facet)
+                    {
+                        _blockCache.Clear();
+                        _blockOrder.Clear();
+                        _blockCacheFiles = files;
+                        _blockCacheMapRevision = maps.DataRevision;
+                        _blockCacheFacet = _key.Facet;
+                    }
+                    int width = maps.MapBlocksSize[_key.Facet, 0];
+                    _mapHeight = maps.MapBlocksSize[_key.Facet, 1];
+                    _firstX = Math.Max(0, (_bounds.X - 1) >> 3);
+                    _firstY = Math.Max(0, (_bounds.Y - 1) >> 3);
+                    _lastX = Math.Min(width - 1, _bounds.Right >> 3);
+                    _lastY = Math.Min(_mapHeight - 1, _bounds.Bottom >> 3);
+                    _bx = _firstX;
+                    _by = _firstY;
+                    _stage = 1;
+                }
+
+                if (_stage == 1)
+                {
+                    int processed = 0;
+                    while (_bx <= _lastX)
+                    {
+                        while (_by <= _lastY)
+                        {
+                            ReadSingleBlock(_bx, _by, _mapHeight);
+                            _by++;
+                            processed++;
+                            if (_recordLimit) break;
+                            if (OverBudget(t0, budgetMs)) return null;
+                        }
+                        if (_recordLimit) break;
+                        _by = _firstY;
+                        _bx++;
+                    }
+                    _stage = _recordLimit ? 5 : 2;
+                    if (_stage == 2 && OverBudget(t0, budgetMs)) return null;
+                }
+
+                if (_stage == 2)
+                {
+                    ReadLiveOverlay();
+                    _terrainY = _bounds.Y;
+                    _stage = _recordLimit ? 5 : 3;
+                    if (_stage == 3 && OverBudget(t0, budgetMs)) return null;
+                }
+
+                if (_stage == 3)
+                {
+                    var landTiles = Client.Game.UO.FileManager.TileData.LandData;
+                    while (_terrainY < _bounds.Bottom)
+                    {
+                        EmitTerrainRow(_terrainY, landTiles);
+                        _terrainY++;
+                        if (_terrainY < _bounds.Bottom && OverBudget(t0, budgetMs)) return null;
+                    }
+                    _sourceIndex = 0;
+                    _stage = 4;
+                    if (OverBudget(t0, budgetMs)) return null;
+                }
+
+                if (_stage == 4)
+                {
+                    while (_sourceIndex < _sources.Count)
+                    {
+                        Source source = _sources[_sourceIndex++];
+                        if (_bounds.Contains(source.X, source.Y)) EmitStructure(source);
+                        if (_sourceIndex < _sources.Count && OverBudget(t0, budgetMs)) return null;
+                    }
+                    _stage = 5;
+                    if (OverBudget(t0, budgetMs)) return null;
+                }
+
+                if (_recordLimit)
+                    ForCells((x, y) => _builder.MarkUnknown(x, y, PhysicalUnknownReason.EnumerationLimit));
+                double sliceMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+                _totalMs += sliceMs;
+                return _result = _builder.Seal(_fingerprint, new PhysicalWorldDiagnostics(_blocks, _statics,
+                    _items, _multis, _excluded, _unsupported, _totalMs));
             }
-            if (_world?.Map == null || Client.Game?.UO?.FileManager == null || _world.Map.Index != _key.Facet)
-                return _builder.Seal();
-            Hash((ulong)_key.Facet);
-            Hash(1); // Recipe/schema version; units remain native tile/tile/Z.
-            ReadNativeBlocks();
-            if (!_recordLimit) ReadLiveOverlay();
-            // A truncated set cannot certify roof-neighbour uniqueness, either.
-            // Publish explicit Unknown without inferred positive blocker geometry.
-            if (!_recordLimit)
+            finally
             {
-                EmitTerrain();
-                foreach (Source source in _sources)
-                    if (_bounds.Contains(source.X, source.Y)) EmitStructure(source);
+                if (_result == null)
+                    _totalMs += (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
             }
-            if (_recordLimit)
-                ForCells((x, y) => _builder.MarkUnknown(x, y, PhysicalUnknownReason.EnumerationLimit));
-            timer.Stop();
-            return _builder.Seal(_fingerprint, new PhysicalWorldDiagnostics(_blocks, _statics,
-                _items, _multis, _excluded, _unsupported, timer.Elapsed.TotalMilliseconds));
         }
 
-        private unsafe void ReadNativeBlocks()
+        private unsafe void ReadSingleBlock(int bx, int by, int height)
         {
-            var files = Client.Game.UO.FileManager;
-            var maps = files.Maps;
-            if (!ReferenceEquals(_blockCacheFiles, files) || _blockCacheMapRevision != maps.DataRevision || _blockCacheFacet != _key.Facet)
+            if (_blockCache.TryGetValue((bx, by), out CachedBlock cached))
             {
-                _blockCache.Clear();
-                _blockOrder.Clear();
-                _blockCacheFiles = files;
-                _blockCacheMapRevision = maps.DataRevision;
-                _blockCacheFacet = _key.Facet;
+                BlockCacheHits++;
             }
-            int width = maps.MapBlocksSize[_key.Facet, 0], height = maps.MapBlocksSize[_key.Facet, 1];
-            // One tile halo supplies all four terrain corners and roof neighbours.
-            int firstX = Math.Max(0, (_bounds.X - 1) >> 3), firstY = Math.Max(0, (_bounds.Y - 1) >> 3);
-            int lastX = Math.Min(width - 1, _bounds.Right >> 3), lastY = Math.Min(height - 1, _bounds.Bottom >> 3);
-            for (int bx = firstX; bx <= lastX; bx++)
-            for (int by = firstY; by <= lastY; by++)
+            else
             {
-                if (_blockCache.TryGetValue((bx, by), out CachedBlock cached))
+                ref IndexMap index = ref _world.Map.GetIndex(bx, by);
+                if (!index.IsValid() || index.MapFile == null || index.MapFile.Length < 196 || index.MapAddress > (ulong)(index.MapFile.Length - 196))
+                    return;
+                index.MapFile.Seek((long)index.MapAddress, SeekOrigin.Begin);
+                var readBlock = index.MapFile.Read<MapBlock>();
+                bool staticInvalid = false;
+                StaticsBlock[] readStatics = Array.Empty<StaticsBlock>();
+                if (index.StaticAddress != 0 && index.StaticCount != 0)
                 {
-                    BlockCacheHits++;
-                }
-                else
-                {
-                    ref IndexMap index = ref _world.Map.GetIndex(bx, by);
-                    if (!index.IsValid() || index.MapFile == null || index.MapFile.Length < 196 || index.MapAddress > (ulong)(index.MapFile.Length - 196))
-                        continue;
-                    index.MapFile.Seek((long)index.MapAddress, SeekOrigin.Begin);
-                    var readBlock = index.MapFile.Read<MapBlock>();
-                    BlockFileReads++;
-                    bool staticInvalid = false;
-                    StaticsBlock[] readStatics = Array.Empty<StaticsBlock>();
-                    if (index.StaticAddress != 0 && index.StaticCount != 0)
+                    long bytes = (long)index.StaticCount * 7;
+                    if (index.StaticFile == null ||
+                        index.StaticAddress > (ulong)Math.Max(0, index.StaticFile.Length - bytes) ||
+                        index.StaticCount > MaxSourceRecords)
                     {
-                        long bytes = (long)index.StaticCount * 7;
-                        if (index.StaticFile == null ||
-                            index.StaticAddress > (ulong)Math.Max(0, index.StaticFile.Length - bytes) ||
-                            index.StaticCount > MaxSourceRecords)
+                        staticInvalid = true;
+                    }
+                    else
+                    {
+                        readStatics = new StaticsBlock[index.StaticCount];
+                        index.StaticFile.Seek((long)index.StaticAddress, SeekOrigin.Begin);
+                        if (index.StaticFile.Read(MemoryMarshal.AsBytes(readStatics.AsSpan())) != bytes)
                         {
                             staticInvalid = true;
+                            readStatics = Array.Empty<StaticsBlock>();
                         }
                         else
                         {
-                            readStatics = new StaticsBlock[index.StaticCount];
-                            index.StaticFile.Seek((long)index.StaticAddress, SeekOrigin.Begin);
-                            if (index.StaticFile.Read(MemoryMarshal.AsBytes(readStatics.AsSpan())) != bytes)
-                            {
-                                staticInvalid = true;
-                                readStatics = Array.Empty<StaticsBlock>();
-                            }
-                            else
-                            {
-                                BlockFileReads++;
-                            }
                         }
                     }
-                    cached = new CachedBlock(readBlock, staticInvalid, readStatics);
-                    if (_blockOrder.Count >= MaxCachedBlocks)
-                        _blockCache.Remove(_blockOrder.Dequeue());
-                    _blockCache[(bx, by)] = cached;
-                    _blockOrder.Enqueue((bx, by));
                 }
-
-                var block = cached.Map;
-                _blocks++;
-                for (int i = 0; i < 64; i++)
-                {
-                    int x = bx * 8 + (i & 7), y = by * 8 + (i >> 3);
-                    var cell = block.Cells[i];
-                    if (InHalo(x, y)) SetGround(x, y, new Ground((ushort)(cell.TileID & 0x3FFF), cell.Z));
-                    Hash((uint)x | ((ulong)(uint)y << 32));
-                    Hash(cell.TileID | ((ulong)(byte)cell.Z << 16));
-                    _builder.MarkComplete(x, y);
-                }
-                if (cached.StaticInvalid)
-                {
-                    MarkBlock(bx, by, PhysicalUnknownReason.InvalidSource);
-                    continue;
-                }
-                if (cached.Statics.Length == 0) continue;
-                int count = Math.Min(cached.Statics.Length, MaxSourceRecords - _visitedRecords);
-                if (count == 0) { _recordLimit = true; return; }
-                for (int ordinal = 0; ordinal < count; ordinal++)
-                {
-                    _visitedRecords++;
-                    var record = cached.Statics[ordinal];
-                    if (record.Color == 0 || record.Color == ushort.MaxValue) continue;
-                    if (record.X > 7 || record.Y > 7) { MarkBlock(bx, by, PhysicalUnknownReason.InvalidSource); continue; }
-                    ulong blockIdentity = (ulong)(uint)(bx * height + by);
-                    Add(new Source(bx * 8 + record.X, by * 8 + record.Y, record.Z, record.Color,
-                        new PhysicalOwnerKey(PhysicalSourceKind.MapStatic, blockIdentity, (uint)ordinal), Tile(record.Color)));
-                    _statics++;
-                }
-                if (count < cached.Statics.Length) { _recordLimit = true; return; }
+                cached = new CachedBlock(readBlock, staticInvalid, readStatics);
+                if (_blockOrder.Count >= MaxCachedBlocks)
+                    _blockCache.Remove(_blockOrder.Dequeue());
+                _blockCache[(bx, by)] = cached;
+                _blockOrder.Enqueue((bx, by));
             }
+
+            var block = cached.Map;
+            _blocks++;
+            for (int i = 0; i < 64; i++)
+            {
+                int x = bx * 8 + (i & 7), y = by * 8 + (i >> 3);
+                var cell = block.Cells[i];
+                if (InHalo(x, y)) SetGround(x, y, new Ground((ushort)(cell.TileID & 0x3FFF), cell.Z));
+                Hash((uint)x | ((ulong)(uint)y << 32));
+                Hash(cell.TileID | ((ulong)(byte)cell.Z << 16));
+                _builder.MarkComplete(x, y);
+            }
+            if (cached.StaticInvalid)
+            {
+                MarkBlock(bx, by, PhysicalUnknownReason.InvalidSource);
+                return;
+            }
+            if (cached.Statics.Length == 0) return;
+            int count = Math.Min(cached.Statics.Length, MaxSourceRecords - _visitedRecords);
+            if (count == 0) { _recordLimit = true; return; }
+            for (int ordinal = 0; ordinal < count; ordinal++)
+            {
+                _visitedRecords++;
+                var record = cached.Statics[ordinal];
+                if (record.Color == 0 || record.Color == ushort.MaxValue) continue;
+                if (record.X > 7 || record.Y > 7) { MarkBlock(bx, by, PhysicalUnknownReason.InvalidSource); continue; }
+                ulong blockIdentity = (ulong)(uint)(bx * height + by);
+                Add(new Source(bx * 8 + record.X, by * 8 + record.Y, record.Z, record.Color,
+                    new PhysicalOwnerKey(PhysicalSourceKind.MapStatic, blockIdentity, (uint)ordinal), Tile(record.Color)));
+                _statics++;
+            }
+            if (count < cached.Statics.Length) _recordLimit = true;
         }
 
         private void ReadLiveOverlay()
@@ -336,20 +410,19 @@ internal static class NativePhysicalWorldProducer
             }
         }
 
-        private void EmitTerrain()
+        private void EmitTerrainRow(int y, LandTiles[] tiles)
         {
-            var tiles = Client.Game.UO.FileManager.TileData.LandData;
-            ForCells((x, y) =>
+            for (int x = _bounds.X; x < _bounds.Right; x++)
             {
                 if (!TryGetGround(x, y, out Ground top) || top.Graphic <= 2 || top.Graphic >= tiles.Length)
-                { _builder.MarkUnknown(x, y, PhysicalUnknownReason.MissingNativeBlock); return; }
+                { _builder.MarkUnknown(x, y, PhysicalUnknownReason.MissingNativeBlock); continue; }
                 var tile = tiles[top.Graphic];
                 bool stretched = !(tile.TexID == 0 && tile.IsWet) &&
                     Client.Game.UO.FileManager.Texmaps.File.GetValidRefEntry(tile.TexID).Length > 0;
                 Ground right = top, left = top, bottom = top;
                 if (stretched && (!TryGetGround(x + 1, y, out right) || !TryGetGround(x, y + 1, out left) ||
                     !TryGetGround(x + 1, y + 1, out bottom)))
-                { _builder.MarkUnknown(x, y, PhysicalUnknownReason.Boundary); return; }
+                { _builder.MarkUnknown(x, y, PhysicalUnknownReason.Boundary); continue; }
                 var owner = new PhysicalOwnerKey(PhysicalSourceKind.Land, (uint)x | ((ulong)(uint)y << 32));
                 var material = tile.IsWet ? PhysicalMaterial.Receiver : PhysicalMaterial.Terrain;
                 N3 a = new(x, y, top.Z), b = new(x + 1, y, right.Z), c = new(x + 1, y + 1, bottom.Z), d = new(x, y + 1, left.Z);
@@ -358,7 +431,7 @@ internal static class NativePhysicalWorldProducer
                 // Land.AverageZ's opposite-corner choice is a movement rule instead.
                 Quad(b, c, d, a, owner, material, PhysicalProvenance.NativeTerrain, top.Graphic);
                 Hash((ulong)tile.Flags); Hash(tile.TexID);
-            });
+            }
         }
 
         private void EmitStructure(Source source)

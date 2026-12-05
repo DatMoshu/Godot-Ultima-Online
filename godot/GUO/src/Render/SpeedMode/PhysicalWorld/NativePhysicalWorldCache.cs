@@ -19,15 +19,17 @@ internal sealed class NativePhysicalWorldCache
 {
     private readonly List<ulong> _overlayCandidate = new(), _overlayAccepted = new();
     private readonly List<ulong> _coverageCandidate = new(), _coverageAccepted = new();
+    private readonly List<ulong> _pendingOverlay = new(), _pendingCoverage = new();
     private readonly byte[] _loadedScratch = new byte[PhysicalWorldBuilder.MaxSide * PhysicalWorldBuilder.MaxSide];
     private World _world;
     private object _map, _files, _staticData, _landData;
     private PhysicalWorldSnapshot _snapshot;
-    private PhysicalRect _bounds;
+    private PhysicalRect _bounds, _pendingBounds;
+    private NativePhysicalWorldProducer.IncrementalCapture _pending;
     private ulong _worldIdentity, _artRevision;
     private long _mapRevision;
     private int _themeRevision, _season, _facet;
-    private bool _acceptedComplete, _slitsTransmit;
+    private bool _acceptedComplete, _pendingComplete, _slitsTransmit;
     public long CacheHits { get; private set; }
     public long CoverageFastHits { get; private set; }
     public long CacheBuilds { get; private set; }
@@ -37,18 +39,29 @@ internal sealed class NativePhysicalWorldCache
     {
         var files = Client.Game.UO.FileManager;
         long t0 = Stopwatch.GetTimestamp();
-        bool signatureComplete = BuildLiveSignature(world, bounds, files.TileData);
-        bool metadataAndOverlayMatch = signatureComplete && _acceptedComplete && _snapshot != null
+        bool staticMatch = _snapshot != null
             && ReferenceEquals(_world, world) && ReferenceEquals(_map, world.Map)
             && ReferenceEquals(_files, files) && ReferenceEquals(_staticData, files.TileData.StaticData)
             && ReferenceEquals(_landData, files.TileData.LandData) && _worldIdentity == key.World && _facet == key.Facet
-            && _bounds == bounds && _mapRevision == files.Maps.DataRevision && _artRevision == files.Arts.DataRevision
+            && _mapRevision == files.Maps.DataRevision && _artRevision == files.Arts.DataRevision
             && _themeRevision == ThemeManager.Revision && _season == (int)world.Season
-            && _slitsTransmit == GUO.Renderer.Lights.LightOpenings.ProbeSlitsTransmit
+            && _slitsTransmit == GUO.Renderer.Lights.LightOpenings.ProbeSlitsTransmit;
+
+        // Resume an active chunk-crossing slice without re-scanning live tiles every intermediate frame.
+        if (_pending != null && staticMatch && _pendingBounds == bounds)
+        {
+            PhysicalWorldSnapshot completed = _pending.Step(0.95);
+            return completed == null ? _snapshot : CommitPending(bounds, completed);
+        }
+
+        bool signatureComplete = BuildLiveSignature(world, bounds, files.TileData);
+        bool metadataAndOverlayMatch = signatureComplete && _acceptedComplete && staticMatch
+            && _bounds == bounds
             && CollectionsMarshal.AsSpan(_overlayCandidate).SequenceEqual(CollectionsMarshal.AsSpan(_overlayAccepted));
 
         if (metadataAndOverlayMatch)
         {
+            _pending = null;
             if (CollectionsMarshal.AsSpan(_coverageCandidate).SequenceEqual(CollectionsMarshal.AsSpan(_coverageAccepted)))
             {
                 CacheHits++;
@@ -62,6 +75,27 @@ internal sealed class NativePhysicalWorldCache
             return _snapshot;
         }
 
+        // Chunk-boundary crossing: time-slice the new snapshot across frames (~1.1ms/frame)
+        // while keeping the previous immutable snapshot active (zero shadow pop or hitch).
+        if (staticMatch && _bounds != bounds)
+        {
+            _pending = NativePhysicalWorldProducer.BeginIncremental(world, key, bounds, !signatureComplete);
+            _pendingBounds = bounds;
+            _pendingComplete = signatureComplete;
+            _pendingOverlay.Clear();
+            _pendingCoverage.Clear();
+            if (signatureComplete)
+            {
+                _pendingOverlay.AddRange(_overlayCandidate);
+                _pendingCoverage.AddRange(_coverageCandidate);
+            }
+            double sigMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+            if (sigMs >= 0.85) return _snapshot;
+            PhysicalWorldSnapshot completed = _pending.Step(0.95 - sigMs);
+            return completed == null ? _snapshot : CommitPending(bounds, completed);
+        }
+
+        _pending = null;
         PhysicalWorldSnapshot next = NativePhysicalWorldProducer.Build(world, key, bounds, !signatureComplete);
         _world = world; _map = world.Map; _files = files;
         _staticData = files.TileData.StaticData; _landData = files.TileData.LandData;
@@ -79,6 +113,23 @@ internal sealed class NativePhysicalWorldCache
         _acceptedComplete = signatureComplete;
         _snapshot = next; CacheBuilds++;
         return next;
+    }
+
+    private PhysicalWorldSnapshot CommitPending(PhysicalRect bounds, PhysicalWorldSnapshot completed)
+    {
+        _pending = null;
+        _bounds = bounds;
+        _overlayAccepted.Clear();
+        _coverageAccepted.Clear();
+        if (_pendingComplete)
+        {
+            _overlayAccepted.AddRange(_pendingOverlay);
+            _coverageAccepted.AddRange(_pendingCoverage);
+        }
+        _acceptedComplete = _pendingComplete;
+        _snapshot = completed;
+        CacheBuilds++;
+        return completed;
     }
 
     private bool BuildLiveSignature(World world, PhysicalRect bounds, TileDataLoader tileData)

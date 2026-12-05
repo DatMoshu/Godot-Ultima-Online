@@ -78,7 +78,7 @@ internal sealed class PhysicalWorldSnapshot
         CompleteCellCount = overflow ? 0 : complete;
     }
 
-    private PhysicalWorldSnapshot(PhysicalSnapshotKey key, PhysicalRect bounds,
+    internal PhysicalWorldSnapshot(PhysicalSnapshotKey key, PhysicalRect bounds,
         PhysicalTriangle[] triangles, PhysicalUnknownReason[] unknown, N3 min, N3 max,
         ulong sourceFingerprint, PhysicalWorldDiagnostics diagnostics, bool overflow)
     {
@@ -142,6 +142,7 @@ internal sealed class PhysicalWorldBuilder
     private readonly PhysicalRect _bounds;
     private readonly List<PhysicalTriangle> _triangles = new();
     private readonly PhysicalUnknownReason[] _unknown;
+    private N3 _min, _max;
     private bool _overflow;
 
     public PhysicalWorldBuilder(PhysicalSnapshotKey key, PhysicalRect bounds)
@@ -150,6 +151,8 @@ internal sealed class PhysicalWorldBuilder
             throw new ArgumentOutOfRangeException(nameof(bounds));
         _key = key;
         _bounds = bounds;
+        _min = new(bounds.X, bounds.Y, 0);
+        _max = new(bounds.Right, bounds.Bottom, 0);
         _unknown = new PhysicalUnknownReason[bounds.Width * bounds.Height];
         Array.Fill(_unknown, PhysicalUnknownReason.MissingNativeBlock);
     }
@@ -170,11 +173,13 @@ internal sealed class PhysicalWorldBuilder
         if (!Finite(triangle.A) || !Finite(triangle.B) || !Finite(triangle.C))
         { _overflow = true; return false; }
         _triangles.Add(triangle);
+        _min = N3.Min(_min, N3.Min(triangle.A, N3.Min(triangle.B, triangle.C)));
+        _max = N3.Max(_max, N3.Max(triangle.A, N3.Max(triangle.B, triangle.C)));
         return true;
     }
 
     private static bool Finite(N3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
     public PhysicalWorldSnapshot Seal(ulong sourceFingerprint = 0, PhysicalWorldDiagnostics diagnostics = default)
-        => new(_key, _bounds, _triangles.ToArray(), (PhysicalUnknownReason[])_unknown.Clone(), sourceFingerprint, diagnostics, _overflow);
+        => new(_key, _bounds, _triangles.ToArray(), (PhysicalUnknownReason[])_unknown.Clone(), _min, _max, sourceFingerprint, diagnostics, _overflow);
 }
