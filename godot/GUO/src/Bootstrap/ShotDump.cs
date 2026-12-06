@@ -219,6 +219,14 @@ internal static class ShotDump
                     Note($"said {arg}");
                     delay = 1500;
                     break;
+                case "cmd":
+                    {
+                        // A client command exactly as chat runs it ("-labs fog on": Execute(tt[0], tt)).
+                        string[] tt = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                        if (tt.Length != 0) World.CommandManager.Execute(tt[0], tt);
+                        Note($"command {arg}");
+                    }
+                    break;
                 case "set":
                     Set(arg);
                     break;
