@@ -12,7 +12,9 @@ routes: `GUO_SHOT_DUMP` steps (`src/Bootstrap/ShotDump.cs`) and the probes that
 already save pictures (`--ui-gallery`, `--pregame-probe`, `--pad-wheels-probe`,
 `--one-screen-probe`). The only client code is `src/Bootstrap/ReviewFixtures.cs`,
 a handful of ShotDump steps that open a named surface and write down what is on
-screen. Nothing runs unless `GUO_SHOT_DUMP` is set.
+screen. It is compiled into Debug builds only, so no exported client carries
+the steps that place or remove things, and nothing runs unless `GUO_SHOT_DUMP`
+is set.
 
 ## Run
 

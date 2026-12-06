@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+// Debug builds only: these steps place and remove things on a shard, so no exported client carries them.
+#if DEBUG
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -548,3 +550,4 @@ internal static class ReviewFixtures
         return $"{(all ? "clear" : "close")}: {closed} closed";
     }
 }
+#endif

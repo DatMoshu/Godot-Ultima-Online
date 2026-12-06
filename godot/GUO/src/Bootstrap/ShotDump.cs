@@ -67,7 +67,7 @@ namespace GUO.Host;
 /// <item>hide -- hide every gump but the game window, for this run only (nothing is closed or saved)</item>
 /// <item>walk:DIRECTION[:run] -- one step (North, Right, East, Down, South, Left, West, Up); the
 /// next step follows 120 ms on, so a shot right after it lands mid-step</item>
-/// <item>mark, surface:NAME[:ARG], surfaces:NAME, use, place:TYPE,X,Y,Z, sweep -- GUO only: the content
+/// <item>mark, surface:NAME[:ARG], surfaces:NAME, give:TYPE, use, place:TYPE,X,Y,Z, sweep, note:TEXT -- GUO Debug builds only: the content
 /// review's fixtures (ReviewFixtures; tools/content_review/README.md)</item>
 /// <item>goto:X,Y,Z -- the client's pathfinder walks the player to within a tile of X,Y,Z; the
 /// next step follows once it stops (60 s at most). A player without [go reaches a place this way</item>
@@ -310,7 +310,8 @@ internal static class ShotDump
                     RunMovieVolumetrics(int.Parse(arg, CultureInfo.InvariantCulture));
                     return;
 #endif
-                // The content review's fixtures (tools/content_review; ReviewFixtures).
+                // The content review's fixtures (tools/content_review; ReviewFixtures). Debug builds only.
+#if DEBUG
                 case "mark":
                     Note(ReviewFixtures.Mark(World));
                     break;
@@ -349,6 +350,7 @@ internal static class ShotDump
                         delay = total + 1200;
                     }
                     break;
+#endif
 #endif
                 case "goto":
                     {
