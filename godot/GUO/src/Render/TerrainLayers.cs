@@ -32,7 +32,23 @@ namespace GUO.Renderer
         public float Opacity = 1f;
 
         public Texture2D Texture;
+
+        /// <summary>
+        /// The texture the ordered Depth World records the overlay with
+        /// (TerrainLayers.OrderedTexture): premultiplied, as that world blends,
+        /// and pre-shrunk to about screen size, since it samples level 0 only.
+        /// </summary>
+        public Texture2D OrderedTexture;
         public ArrayMesh Mesh;
+
+        /// <summary>
+        /// Per-tile pieces of the overlay in world pixels, built on demand for
+        /// redrawing a tile over the cover land the canvas sort draws again
+        /// (GameScene.DrawTerrainOverlayOver). Keyed by tile index in the rect;
+        /// cleared when the overlay's height (PiecesZ) changes.
+        /// </summary>
+        public Dictionary<int, ArrayMesh> Pieces;
+        public int PiecesZ;
         public int CenterX, CenterY, CenterZ;
 
         /// <summary>The last cull answer GameScene.LayerVisible logged (null: none yet).</summary>
@@ -95,9 +111,11 @@ namespace GUO.Renderer
         {
             defaults = new LayerDefaults();
             var layers = new List<TerrainLayer>();
+            string manifest = null;
+            _loadHadError = false;
             try
             {
-                if (!TerrainLayerPaths.TryResolve(LayerDir(), "layers.json", out string manifest, out _, out _))
+                if (!TerrainLayerPaths.TryResolve(LayerDir(), "layers.json", out manifest, out _, out _))
                 {
                     return layers;
                 }
@@ -118,25 +136,20 @@ namespace GUO.Renderer
                     return layers;
                 }
 
+                int index = -1;
                 foreach (JsonElement e in list.EnumerateArray())
                 {
-                    var layer = new TerrainLayer
+                    index++;
+                    TerrainLayer layer;
+                    try
                     {
-                        Id = e.TryGetProperty("id", out JsonElement id) ? id.GetString() ?? "" : "",
-                        Name = e.TryGetProperty("name", out JsonElement n) ? n.GetString() ?? "" : "",
-                        Facet = e.TryGetProperty("facet", out JsonElement f) ? f.GetInt32() : 0,
-                        X0 = e.TryGetProperty("x0", out JsonElement x0) ? x0.GetInt32() : 0,
-                        Y0 = e.TryGetProperty("y0", out JsonElement y0) ? y0.GetInt32() : 0,
-                        X1 = e.TryGetProperty("x1", out JsonElement x1) ? x1.GetInt32() : 0,
-                        Y1 = e.TryGetProperty("y1", out JsonElement y1) ? y1.GetInt32() : 0,
-                        Image = e.TryGetProperty("image", out JsonElement img) ? img.GetString() ?? "" : "",
-                        Prompt = e.TryGetProperty("prompt", out JsonElement p) ? p.GetString() ?? "" : "",
-                        Opacity = e.TryGetProperty("opacity", out JsonElement o) && o.TryGetSingle(out float op) ? op : 1f,
-                    };
-                    if (e.TryGetProperty("kind", out JsonElement k)
-                        && string.Equals(k.GetString(), "underlay", StringComparison.OrdinalIgnoreCase))
+                        layer = ReadLayer(e);
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or FormatException)
                     {
-                        layer.Kind = LayerKind.Underlay;
+                        // A wrong-typed field ("x0": "12") skips that layer, not the file.
+                        ReportLoadError(manifest, $"layer #{index} skipped: {ex.Message}");
+                        continue;
                     }
 
                     if (string.IsNullOrEmpty(layer.Id) || string.IsNullOrEmpty(layer.Image))
@@ -147,11 +160,62 @@ namespace GUO.Renderer
                     layers.Add(layer);
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                // Malformed JSON (or an unreadable file) loads no layers: say so,
+                // once per distinct error, rather than drawing nothing silently.
+                ReportLoadError(manifest ?? LayerDir(), $"no layers loaded: {ex.GetType().Name}: {ex.Message}");
+            }
+
+            if (!_loadHadError)
+            {
+                _reportedLoadErrors.Clear();
             }
 
             return layers;
+        }
+
+        /// <summary>One layers.json entry; throws on a wrong-typed field.</summary>
+        private static TerrainLayer ReadLayer(JsonElement e)
+        {
+            var layer = new TerrainLayer
+            {
+                Id = e.TryGetProperty("id", out JsonElement id) ? id.GetString() ?? "" : "",
+                Name = e.TryGetProperty("name", out JsonElement n) ? n.GetString() ?? "" : "",
+                Facet = e.TryGetProperty("facet", out JsonElement f) ? f.GetInt32() : 0,
+                X0 = e.TryGetProperty("x0", out JsonElement x0) ? x0.GetInt32() : 0,
+                Y0 = e.TryGetProperty("y0", out JsonElement y0) ? y0.GetInt32() : 0,
+                X1 = e.TryGetProperty("x1", out JsonElement x1) ? x1.GetInt32() : 0,
+                Y1 = e.TryGetProperty("y1", out JsonElement y1) ? y1.GetInt32() : 0,
+                Image = e.TryGetProperty("image", out JsonElement img) ? img.GetString() ?? "" : "",
+                Prompt = e.TryGetProperty("prompt", out JsonElement p) ? p.GetString() ?? "" : "",
+                Opacity = e.TryGetProperty("opacity", out JsonElement o) && o.TryGetSingle(out float op) ? op : 1f,
+            };
+            if (e.TryGetProperty("kind", out JsonElement k)
+                && string.Equals(k.GetString(), "underlay", StringComparison.OrdinalIgnoreCase))
+            {
+                layer.Kind = LayerKind.Underlay;
+            }
+
+            return layer;
+        }
+
+        private static readonly HashSet<string> _reportedLoadErrors = new();
+        private static bool _loadHadError;
+
+        /// <summary>
+        /// Logs a layers.json problem with its path. Load runs per scene and per
+        /// -relayers (and from the editor dock), so each error is said once;
+        /// after a load with no errors, a returning one is said again.
+        /// </summary>
+        private static void ReportLoadError(string path, string message)
+        {
+            _loadHadError = true;
+            string line = $"[GUO] terrain layers: {path}: {message}";
+            if (_reportedLoadErrors.Add(line))
+            {
+                GD.PrintErr(line);
+            }
         }
 
         public static void ReadDefaults(JsonElement d, LayerDefaults into)
@@ -278,6 +342,46 @@ namespace GUO.Renderer
             {
                 return null;
             }
+        }
+
+        /// <summary>
+        /// The overlay texture for the ordered Depth World (lighting speed mode):
+        /// premultiplied, because that world blends premultiplied (out = colour
+        /// times alpha), and shrunk to about 32 px per tile (a tile edge is 31 px
+        /// on screen at zoom 1), because it samples level 0 nearest with no
+        /// mipmaps. Without the shrink a 64 px/tile photo sparkles. Null when
+        /// the source texture has no image.
+        /// </summary>
+        public static Texture2D OrderedTexture(TerrainLayer layer)
+        {
+            if (layer.OrderedTexture != null || layer.Texture == null)
+            {
+                return layer.OrderedTexture;
+            }
+
+            using Image image = layer.Texture.GetImage();
+            if (image == null || image.IsEmpty())
+            {
+                return null;
+            }
+
+            image.ClearMipmaps();
+            if (image.GetFormat() != Image.Format.Rgba8)
+            {
+                image.Convert(Image.Format.Rgba8);
+            }
+
+            int tilesX = Math.Abs(layer.X1 - layer.X0) + 1, tilesY = Math.Abs(layer.Y1 - layer.Y0) + 1;
+            int w = image.GetWidth(), h = image.GetHeight();
+            int tw = Math.Min(w, Math.Max(1, tilesX * 32)), th = Math.Min(h, Math.Max(1, tilesY * 32));
+            if (w > tw * 3 / 2 || h > th * 3 / 2)
+            {
+                image.Resize(tw, th, Image.Interpolation.Lanczos);
+            }
+
+            image.PremultiplyAlpha();
+            layer.OrderedTexture = ImageTexture.CreateFromImage(image);
+            return layer.OrderedTexture;
         }
 
         /// <summary>

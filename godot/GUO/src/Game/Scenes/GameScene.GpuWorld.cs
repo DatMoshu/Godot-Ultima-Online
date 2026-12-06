@@ -145,6 +145,11 @@ namespace GUO.Game.Scenes
             GpuWorld.RedrawOnCanvas = false;
             FillGameObjectList();
             QueueStagedSplats();
+            // Overlays are re-armed (they draw again over the redrawn land).
+            // Underlays are not redrawn on purpose: DrawWorld drew them before
+            // the failed attempt, nothing clears the world target in between,
+            // and the redrawn land covers them exactly where the first land
+            // did. Drawing them again would double a translucent underlay.
             QueueTerrainLayers();
 #if GUO_LABS
             QueueWeatherLab();

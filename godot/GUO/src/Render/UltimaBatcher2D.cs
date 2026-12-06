@@ -889,6 +889,34 @@ void fragment() {
         }
 
         /// <summary>
+        /// DrawLayerMesh for a mesh built once in world pixels, at
+        /// <paramref name="offset"/> (minus the camera offset): the route
+        /// DrawMeshSprite's covering tiles take, the offset on the item and the
+        /// mesh drawn untransformed. (A command transform instead leaves the
+        /// world-pixel mesh culled.) Later sprites put their own item back.
+        /// </summary>
+        public void DrawLayerMesh(ArrayMesh mesh, Texture2D texture, Vector2 offset)
+        {
+            _orderedWorld?.Reject("terrain layer");
+            EnsureStarted();
+            SelectSpriteSampler(null);
+            if (!ReferenceEquals(_itemMaterial, _layerMaterial) || _itemOffset != offset)
+            {
+                Vector2 keep = _worldOffset;
+                _worldOffset = offset;
+                _nextMaterial = _layerMaterial;
+                Cut(CutReason.Material);
+                _nextMaterial = _currentMaterial;
+                _worldOffset = keep;
+            }
+
+            FlushRun();
+            Commands++;
+            Count(2, default);
+            CanvasMesh(_current, mesh.GetRid(), Transform2D.Identity, Colors.White, texture.GetRid());
+        }
+
+        /// <summary>
         /// One merged land mesh (MergedLand, --merged-land): drawn as a run of
         /// DrawMeshLayer is, on the mesh material under the world offset.
         /// </summary>
