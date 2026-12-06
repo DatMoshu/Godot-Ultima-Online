@@ -24,7 +24,7 @@ internal static class LightExplorerCommands
     internal static string LastMessage = "";
     internal const string Usage =
         "usage: lightexplorer [open|close] | view <off|depth|shape|ao|direct|ambient|occlusion|bleed> | select <id>|none | "
-        + "isolate on|off | markers on|off | proxy on|off | spill on|off | add [x y z] | delete <id> | set <id> <enabled|intensity|range> <value> | "
+        + "isolate on|off | markers on|off | proxy on|off | spill on|off | windows on|off | add [x y z] | delete <id> | set <id> <enabled|intensity|range> <value> | "
         + "revert <id> | undo | redo | save | reload | house preview [all]|accept|clear | list | dump | cost   (needs Lighting speed mode)";
 
     private static void Say(World world, string text)
@@ -42,7 +42,7 @@ internal static class LightExplorerCommands
         switch (verb)
         {
             case "open": LightExplorerWindow.Open(world); Say(world, "window open."); return;
-            case "close": LightExplorerWindow.Close(); LightExplorer.LightExplorer.View = LightView.Off; LightExplorer.LightExplorer.ApertureSpill = false; LightExplorer.LightExplorer.Enabled = false; Say(world, "closed; ordinary frame."); return;
+            case "close": LightExplorerWindow.Close(); LightExplorer.LightExplorer.View = LightView.Off; LightExplorer.LightExplorer.ApertureSpill = false; GUO.Renderer.Lights.LightOpenings.WindowWallsCast = false; LightExplorer.LightExplorer.Enabled = false; Say(world, "closed; ordinary frame."); return;
             case "view":
                 if (LightExplorer.LightExplorer.TrySetView(a)) Say(world, $"view {LightExplorer.LightExplorer.View}: {LightExplorer.LightExplorer.Legend}");
                 else Say(world, Usage);
@@ -54,6 +54,7 @@ internal static class LightExplorerCommands
             case "isolate": LightExplorer.LightExplorer.Enable(); LightExplorer.LightExplorer.Isolate = on; Say(world, "isolate " + (on ? "on" : "off")); return;
             case "markers": LightExplorer.LightExplorer.Enable(); LightExplorer.LightExplorer.ShowMarkers = on; Say(world, "markers " + (on ? "on" : "off")); return;
             case "spill": LightExplorer.LightExplorer.Enable(); LightExplorer.LightExplorer.ApertureSpill = on; Say(world, "opening spill " + (on ? "on" : "off")); return;
+            case "windows": LightExplorer.LightExplorer.Enable(); GUO.Renderer.Lights.LightOpenings.WindowWallsCast = on; Say(world, "window walls cast " + (on ? "on" : "off")); return;
             case "proxy": LightExplorer.LightExplorer.Enable(); LightExplorer.LightExplorer.ShowProxy = on; Say(world, "proxy shape " + (on ? "on" : "off")); return;
             case "add":
             {

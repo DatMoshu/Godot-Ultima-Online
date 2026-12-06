@@ -76,10 +76,22 @@ A second shape source can be plugged in (`LightExplorer.SecondShape`); the table
   open door it can see (a segment query at the opening's height). No opening, a closed door or an unlit room
   gives none. Derived each frame, never saved.
 
+## Window walls cast (`lightexplorer windows on`)
+
+Without it a window wall piece casts nothing: the reach map, the wall-shadow grid and the physical world all
+drop it, so each window is a gap the full height and width of the wall, a roof piece the slope recipe cannot
+place leaves the room open to the sun, and a door leaf never casts. With the switch on, the physical world
+(ADR-0049) takes a window piece as its wall with a rectangular opening (from the art's see-through pixels, else
+a centred default: half the span wide, Z 6 to 17), an unplaced roof piece as a flat lid at its base with a short
+skirt, and a door leaf as a wall where it is drawn. Sun shadows and the nearest structural lamps then follow the
+opening. Experiment only: the opening and the lid are approximations, lamps beyond the structural set still use
+the reach map, and `close` switches it off. The seams are in `LightOpenings.cs`, `NativePhysicalWorldProducer.cs`,
+`NativePhysicalWorldCache.cs` and `PhysicalArtRecipe.cs`; in a build without Labs the switch is a constant false.
+
 ## Commands
 
 `lightexplorer [open|close] | view <name> | select <id>|none | isolate on|off | markers on|off | proxy on|off |
-spill on|off | add [x y z] | delete <id> | set <id> <enabled|intensity|range> <value> | revert <id> | undo | redo |
+spill on|off | windows on|off | add [x y z] | delete <id> | set <id> <enabled|intensity|range> <value> | revert <id> | undo | redo |
 save | reload | house preview [all]|accept|clear | list | dump | cost`. Options row: `Labs: Light Explorer`.
 
 ## Automated contract check

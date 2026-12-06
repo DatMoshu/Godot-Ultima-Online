@@ -27,4 +27,7 @@ or type in chat:
 4. `-lightexplorer house preview`, `house accept`, `house preview`: the second preview proposes nothing.
 5. `-lightexplorer spill on`: warm light appears on the ground outside the windows a lamp can see, and none outside
    a solid wall, a closed door or an unlit room.
-6. `-lightexplorer save`, `reload`, `undo`: the file round-trips; `close` returns to the ordinary frame.
+6. `-lightexplorer view direct`, then `windows on`: by day the house's wall shadow has no full-height gaps at its
+   windows and the roofed room is out of the sun; at night no round pool of lamp light lies outside a window.
+   `windows off` returns the earlier frame.
+7. `-lightexplorer save`, `reload`, `undo`: the file round-trips; `close` returns to the ordinary frame.

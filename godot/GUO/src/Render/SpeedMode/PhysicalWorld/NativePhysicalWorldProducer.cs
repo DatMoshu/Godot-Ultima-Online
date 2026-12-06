@@ -462,16 +462,19 @@ internal static class NativePhysicalWorldProducer
             // art-qualified wall recipe (and stays unknown if its art fails it).
             bool slit = tile.IsWindow && !LightOpenings.TransmitsLight(source.Graphic, true);
             if (slit) Hash(source.Graphic);
+            // Labs: the wall around a window casts; only its opening stays clear.
+            if (LightOpenings.WindowWallsCast && tile.IsWindow && !slit && tile.IsWall && tile.Height > 0
+                && EmitWindowWall(source)) return;
             if ((tile.IsWindow && !slit) || tile.IsTransparent || tile.IsTranslucent)
             { Unknown(source, PhysicalUnknownReason.OpticalOpening); return; }
             if (tile.IsRoof)
             {
                 if (!TryRoofCorner(source, 1, 0, out int east) || !TryRoofCorner(source, 0, 1, out int south) ||
                     !TryRoofCorner(source, 1, 1, out int southeast))
-                { Unknown(source, PhysicalUnknownReason.UnsupportedRoof); return; }
+                { if (!RoofLid(source)) Unknown(source, PhysicalUnknownReason.UnsupportedRoof); return; }
                 if (southeast != east + south - source.Z ||
                     !PhysicalReceiverRecipe.FitRoof(source.Graphic, east - source.Z, south - source.Z).Qualified)
-                { Unknown(source, PhysicalUnknownReason.UnsupportedRoof); return; }
+                { if (!RoofLid(source)) Unknown(source, PhysicalUnknownReason.UnsupportedRoof); return; }
                 // Four native corner samples; no art-lift twin or synthetic gable is admitted.
                 Quad(new(source.X, source.Y, source.Z), new(source.X + 1, source.Y, east),
                     new(source.X + 1, source.Y + 1, southeast), new(source.X, source.Y + 1, south),
@@ -490,6 +493,18 @@ internal static class NativePhysicalWorldProducer
                 { Unknown(source, PhysicalUnknownReason.UnsupportedWall); return; }
                 bool emitted = EmitWallFace(source, art, art.Faces.First);
                 if (art.Faces.Count == 2) emitted &= EmitWallFace(source, art, art.Faces.Second);
+                // Labs: a door leaf whose art is not a full wall face still casts where it is drawn.
+                if (!emitted && LightOpenings.WindowWallsCast && tile.IsDoor && art.Faces.Count >= 1
+                    && PhysicalReceiverRecipe.WallSpan(art, art.Faces.First, out float dlo, out float dhi))
+                {
+                    WallFaces.Face f = art.Faces.First;
+                    N3 a = f.AlongX ? new(source.X + dlo, source.Y + f.Offset, source.Z) : new(source.X + f.Offset, source.Y + dlo, source.Z);
+                    N3 b = f.AlongX ? new(source.X + dhi, source.Y + f.Offset, source.Z) : new(source.X + f.Offset, source.Y + dhi, source.Z);
+                    Hash(4);
+                    Quad(a, b, b + new N3(0, 0, tile.Height), a + new N3(0, 0, tile.Height), source.Owner,
+                        PhysicalMaterial.OpaqueStructure & ~PhysicalMaterial.Receiver, PhysicalProvenance.ArtQualifiedWall, source.Graphic);
+                    emitted = true;
+                }
                 if (!emitted) Unknown(source, PhysicalUnknownReason.OpticalOpening);
                 return;
             }
@@ -584,6 +599,54 @@ internal static class NativePhysicalWorldProducer
             N3 b = face.AlongX ? new(source.X + hi, source.Y + face.Offset, source.Z) : new(source.X + face.Offset, source.Y + hi, source.Z);
             Quad(a, b, b + new N3(0, 0, source.Tile.Height), a + new N3(0, 0, source.Tile.Height),
                 source.Owner, PhysicalMaterial.OpaqueStructure, PhysicalProvenance.ArtQualifiedWall, source.Graphic);
+            return true;
+        }
+
+        // One wall face with a rectangular opening: sill, head and two jambs. The piece
+        // stays unknown (as before) when its art does not fit one full wall face.
+        private bool EmitWindowWall(Source source)
+        {
+            PhysicalArtRecipe art = Recipe(source.Graphic);
+            if (art.Faces.Count != 1) return false;
+            WallFaces.Face face = art.Faces.First;
+            float height = source.Tile.Height;
+            if (!PhysicalReceiverRecipe.WallSpan(art, face, out float lo, out float hi)
+                || !art.WindowFrame(face, lo, hi, height, out float a0, out float a1, out float z0, out float z1)) return false;
+            Hash(2); Hash(source.Graphic);
+            void Part(float from, float to, float bottom, float top)
+            {
+                if (to - from < .02f || top - bottom < .25f) return;
+                N3 a = face.AlongX ? new(source.X + from, source.Y + face.Offset, source.Z + bottom) : new(source.X + face.Offset, source.Y + from, source.Z + bottom);
+                N3 b = face.AlongX ? new(source.X + to, source.Y + face.Offset, source.Z + bottom) : new(source.X + face.Offset, source.Y + to, source.Z + bottom);
+                Quad(a, b, b + new N3(0, 0, top - bottom), a + new N3(0, 0, top - bottom),
+                    source.Owner, PhysicalMaterial.OpaqueStructure, PhysicalProvenance.ArtQualifiedWall, source.Graphic);
+            }
+            Part(lo, hi, 0, z0); Part(lo, hi, z1, height); Part(lo, a0, z0, z1); Part(a1, hi, z0, z1);
+            return true;
+        }
+
+        // Labs (window walls cast): a roof piece the slope recipe cannot place still keeps
+        // the sun and the lamps of the storey below under it, as a flat lid at its base.
+        private bool RoofLid(Source source)
+        {
+            if (!LightOpenings.WindowWallsCast) return false;
+            Hash(3);
+            Quad(new(source.X, source.Y, source.Z), new(source.X + 1, source.Y, source.Z),
+                new(source.X + 1, source.Y + 1, source.Z), new(source.X, source.Y + 1, source.Z),
+                source.Owner, PhysicalMaterial.OpaqueStructure & ~PhysicalMaterial.Receiver,
+                PhysicalProvenance.NeighbourRoof, source.Graphic);
+            // Stepped lids leave risers open to a slanted sun: close them with a skirt.
+            const float Skirt = 6;
+            var material = PhysicalMaterial.BlocksSun;
+            for (int side = 0; side < 4; side++)
+            {
+                N3 a = side switch { 0 => new(source.X, source.Y, source.Z), 1 => new(source.X + 1, source.Y, source.Z),
+                    2 => new(source.X + 1, source.Y + 1, source.Z), _ => new(source.X, source.Y + 1, source.Z) };
+                N3 b = side switch { 0 => new(source.X + 1, source.Y, source.Z), 1 => new(source.X + 1, source.Y + 1, source.Z),
+                    2 => new(source.X, source.Y + 1, source.Z), _ => new(source.X, source.Y, source.Z) };
+                Quad(a - new N3(0, 0, Skirt), b - new N3(0, 0, Skirt), b, a, source.Owner, material,
+                    PhysicalProvenance.NeighbourRoof, source.Graphic);
+            }
             return true;
         }
 
