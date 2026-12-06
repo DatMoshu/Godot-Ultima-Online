@@ -112,6 +112,10 @@ internal sealed partial class OrderedWorldCapture : IDisposable
     // the chunk land/statics drawn from resident buffers this frame.
     internal float Depth;
     internal SpeedMode.SurfaceRow Surface;
+    // PORT DEVIATION (GUO): the batcher's sampler for the next sprite quad, as
+    // its canvas path would set it. HD art takes its HD filter whatever this
+    // says, and land meshes ignore it (the canvas draws them by texture too).
+    internal SamplerState Sampler = SamplerState.PointClamp;
     internal Vector2I SurfaceOrigin;
     internal void ClearSurfaceBinding(bool clearConsumer=false)
     {
@@ -211,6 +215,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
         var tex = layer.Textures[index];
         var size = new Vector2(tex.GetWidth(), tex.GetHeight());
         var command = new OrderedWorldCanvas.Command {
+            Filter = OrderedWorldDevice.Filters.ForTexture(tex),
             Type = isStatic ? OrderedWorldCanvas.Kind.Rect : OrderedWorldCanvas.Kind.Mesh,
             Texture = tex.GetRid(), Offset = isStatic ? Vector2.Zero : new Vector2(-cameraX, -cameraY),
             Local = Transform2D.Identity,
@@ -276,7 +281,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
         if (_speedMode) { _surfaceRows ??= new(8192); _surfaceRows.Clear(); }
         _batchArtCount = _textureRuns = 0;
         _canvas = default;
-        Depth = 0f; Group = 0; _landEnd = -1; RecoverCanvas = null;
+        Depth = 0f; Group = 0; _landEnd = -1; RecoverCanvas = null; Sampler = SamplerState.PointClamp;
         Resident?.BeginFrame();
         _water = null; WaterFrame = false;
         _hue = hue; _light = light ?? hue;
@@ -333,15 +338,23 @@ internal sealed partial class OrderedWorldCapture : IDisposable
         { Reject("ordered occurrence capacity exceeded"); return false; }
         if (!_textures.TryGetValue(texture, out var textures))
         {
-            if (GUO.Renderer.Arts.Art.IsHdTexture(texture)) { Reject("HD texture"); return false; }
             if (!_rids.TryGetValue(texture, out Rid rid))
             {
                 if (_rids.Count >= 8192) _rids.Clear();
                 _rids.Add(texture, rid = texture.GetRid());
             }
-            textures = new OrderedWorldDevice.Textures(rid, _hueRid, _lightRid);
+            // PORT DEVIATION (GUO): HD art is admitted with the filter the canvas
+            // would give it (Art.HdSampler, fixed for the frame), instead of
+            // rejecting the frame. Native art keeps Nearest.
+            textures = new OrderedWorldDevice.Textures(rid, _hueRid, _lightRid,
+                OrderedWorldDevice.Filters.ForTexture(texture));
             _textures.Add(texture, textures); // Strong owner reference held until the ticket retires.
         }
+        // An explicit sampler (SetSampler, e.g. a linear-filtered composite)
+        // applies to sprite quads of native-filtered art, as on the canvas.
+        if (!meshColor && textures.Filter == OrderedWorldDevice.Filters.Nearest
+            && !ReferenceEquals(Sampler, SamplerState.PointClamp))
+            textures = textures with { Filter = OrderedWorldDevice.Filters.Of(Sampler) };
         // Reserve before mutating any stream. A rejected command leaves the
         // captured geometry, original replay commands and occurrence rows aligned.
         _occurrences.EnsureCapacity(checked(_occurrences.Count + 1));
@@ -374,7 +387,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
         {
             Group = Group,
             Type = meshColor ? OrderedWorldCanvas.Kind.Mesh : rectangle ? OrderedWorldCanvas.Kind.Rect : OrderedWorldCanvas.Kind.Triangles,
-            FirstCorner = checked(_occurrences.Count * 4), Texture = textures.ArtRs, Offset = offset,
+            FirstCorner = checked(_occurrences.Count * 4), Texture = textures.ArtRs, Filter = textures.Filter, Offset = offset,
             Local = local ?? Transform2D.Identity, Destination = destination, Source = source,
             Color0 = meshColor ? color0 : default,
             Color1 = meshColor ? color1 : default,
@@ -479,11 +492,11 @@ internal sealed partial class OrderedWorldCapture : IDisposable
             // Decals draw in their own device phase: never share a segment with ordinary quads.
             if (last.Decal == decal && last.Textures.Hue == textures.HueRs && last.Textures.Light == textures.LightRs)
             {
-                int slot = last.Textures.FindArt(textures.ArtRs, _batchArtCount);
+                int slot = last.Textures.FindArt(textures.ArtRs, textures.Filter, _batchArtCount);
                 if (slot < 0 && _batchArtCount < OrderedWorldDevice.ArtSlots)
                 {
                     slot = _batchArtCount++;
-                    last.Textures = last.Textures.WithArt(slot, textures.ArtRs);
+                    last.Textures = last.Textures.WithArt(slot, textures.ArtRs, textures.Filter);
                 }
                 if (slot >= 0)
                 {

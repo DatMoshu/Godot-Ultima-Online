@@ -19,6 +19,12 @@ public sealed partial class UltimaBatcher2D
     internal static long OrderedCanvasItemsCleared;
     internal bool HasOrderedRecovery => OrderedWorldRecording && _orderedWorld.RecoverCanvas != null;
     internal void RejectOrderedWorld(string reason) => _orderedWorld?.Reject(reason);
+
+    // PORT DEVIATION (GUO): the sampler this sprite's canvas path would use for
+    // native-filtered art. Captures run before SelectSpriteSampler, which would
+    // drop a previous HD sprite's filter back to nearest; HD art itself is
+    // given its HD filter by the capture.
+    private SamplerState CaptureSampler => _hdSpriteSampler ? SamplerState.PointClamp : _sampler;
     internal bool OrderedWorldRecording => _orderedWorld?.Recording == true;
 
     // Built once: a string argument makes a new StringName every frame.
@@ -222,6 +228,7 @@ public sealed partial class UltimaBatcher2D
         MeshQuad q = OrderedScratchQuad(hue);
         _orderedWorld.Depth = OrderedDepth;
         _orderedWorld.Surface = OrderedSurface;
+        _orderedWorld.Sampler = CaptureSampler;
         return _orderedWorld.Quad(texture, q, _worldOffset, false, rectangle, destination: destination, source: source);
     }
 
@@ -265,6 +272,7 @@ public sealed partial class UltimaBatcher2D
         }
         _orderedWorld.Depth = OrderedDepth;
         _orderedWorld.Surface = OrderedSurface;
+        _orderedWorld.Sampler = CaptureSampler;
         return _orderedWorld.Quad(texture, q, _worldOffset, false, true, destination: destination, source: source, record: record);
     }
 
@@ -282,6 +290,7 @@ public sealed partial class UltimaBatcher2D
         };
         _orderedWorld.Depth = OrderedDepth;
         _orderedWorld.Surface = OrderedSurface;
+        _orderedWorld.Sampler = CaptureSampler;
         return _orderedWorld.Quad(texture,q,_worldOffset,false,true,local,rect,rect);
     }
 }

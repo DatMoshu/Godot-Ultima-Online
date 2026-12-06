@@ -59,32 +59,70 @@ internal sealed partial class OrderedWorldDevice
 
     // These are RenderingServer texture RIDs, not RD RIDs. Hold their Texture2D
     // owners alive in the immutable frame ticket. All three textures must exist.
-    public readonly record struct Textures(Rid ArtRs, Rid HueRs, Rid LightRs);
+    // PORT DEVIATION (GUO): Filter picks the art's sampler (Filters below), so an
+    // HD or explicitly linear draw stays in the ordered world instead of
+    // rejecting the whole frame to the canvas.
+    public readonly record struct Textures(Rid ArtRs, Rid HueRs, Rid LightRs, byte Filter = Filters.Nearest);
     internal const int ArtSlots = 4;
+
+    /// <summary>
+    /// PORT DEVIATION (GUO): the samplers an art slot can bind, matching the
+    /// canvas filters the batcher uses (SamplerState). Nearest is the original
+    /// sampler and stays the only one native pixel art ever gets.
+    /// </summary>
+    internal static class Filters
+    {
+        internal const byte Nearest = 0, Linear = 1, NearestMipmaps = 2, LinearMipmaps = 3, Count = 4;
+
+        internal static byte Of(SamplerState sampler) =>
+            ReferenceEquals(sampler, SamplerState.LinearClamp) ? Linear
+            : ReferenceEquals(sampler, SamplerState.PointMipmapsClamp) ? NearestMipmaps
+            : ReferenceEquals(sampler, SamplerState.SmoothMipmapsClamp) ? LinearMipmaps
+            : Nearest;
+
+        internal static RenderingServer.CanvasItemTextureFilter Canvas(byte filter) => filter switch
+        {
+            Linear => RenderingServer.CanvasItemTextureFilter.Linear,
+            NearestMipmaps => RenderingServer.CanvasItemTextureFilter.NearestWithMipmaps,
+            LinearMipmaps => RenderingServer.CanvasItemTextureFilter.LinearWithMipmaps,
+            _ => RenderingServer.CanvasItemTextureFilter.Nearest,
+        };
+
+        /// <summary>The filter the canvas gives this texture when no explicit sampler is set.</summary>
+        internal static byte ForTexture(Texture2D texture) =>
+            GUO.Renderer.Arts.Art.IsHdTexture(texture) ? Of(GUO.Renderer.Arts.Art.HdSampler(texture)) : Nearest;
+    }
 
     // Original views only. Unused slots repeat Art0, so every descriptor is valid.
     // The same shape keys both captured RS bindings and their validated raw RD views.
-    public readonly record struct TextureSet(Rid Art0, Rid Art1, Rid Art2, Rid Art3, Rid Hue, Rid Light)
+    // SlotFilters packs each slot's Filters value in two bits (slot 0 lowest).
+    public readonly record struct TextureSet(Rid Art0, Rid Art1, Rid Art2, Rid Art3, Rid Hue, Rid Light, byte SlotFilters = 0)
     {
         public TextureSet(Textures textures) : this(textures.ArtRs, textures.ArtRs, textures.ArtRs,
-            textures.ArtRs, textures.HueRs, textures.LightRs) { }
+            textures.ArtRs, textures.HueRs, textures.LightRs, (byte)(textures.Filter * 0x55)) { }
 
-        public int FindArt(Rid art, int count)
+        public byte FilterOf(int slot) => (byte)((SlotFilters >> (slot * 2)) & 3);
+
+        public int FindArt(Rid art, byte filter, int count)
         {
-            if (Art0 == art) return 0;
-            if (count > 1 && Art1 == art) return 1;
-            if (count > 2 && Art2 == art) return 2;
-            if (count > 3 && Art3 == art) return 3;
+            if (Art0 == art && FilterOf(0) == filter) return 0;
+            if (count > 1 && Art1 == art && FilterOf(1) == filter) return 1;
+            if (count > 2 && Art2 == art && FilterOf(2) == filter) return 2;
+            if (count > 3 && Art3 == art && FilterOf(3) == filter) return 3;
             return -1;
         }
 
-        public TextureSet WithArt(int slot, Rid art) => slot switch
+        public TextureSet WithArt(int slot, Rid art, byte filter = Filters.Nearest)
         {
-            1 => this with { Art1 = art },
-            2 => this with { Art2 = art },
-            3 => this with { Art3 = art },
-            _ => throw new ArgumentOutOfRangeException(nameof(slot)),
-        };
+            byte filters = (byte)((SlotFilters & ~(3 << (slot * 2))) | ((filter & 3) << (slot * 2)));
+            return slot switch
+            {
+                1 => this with { Art1 = art, SlotFilters = filters },
+                2 => this with { Art2 = art, SlotFilters = filters },
+                3 => this with { Art3 = art, SlotFilters = filters },
+                _ => throw new ArgumentOutOfRangeException(nameof(slot)),
+            };
+        }
     }
 
     public struct Segment
@@ -102,6 +140,8 @@ internal sealed partial class OrderedWorldDevice
     public Vector2I Size { get; private set; }
     private RD _rd;
     private Rid _shader, _pipeline, _color, _framebuffer, _sampler, _storage, _orderStorage, _stateStorage, _storageSet;
+    // PORT DEVIATION (GUO): art samplers by Filters value; [Nearest] is _sampler.
+    private readonly Rid[] _artSamplers = new Rid[Filters.Count];
     private Rid _retiredColor;
     // ADR-0044 Depth World: a depth attachment, and chunk land/statics drawn
     // from resident buffers by a second pipeline before the ordered stream.
@@ -214,6 +254,12 @@ internal sealed partial class OrderedWorldDevice
             };
             _sampler = _rd.SamplerCreate(sampler);
             Require(_sampler, "nearest sampler");
+            _artSamplers[Filters.Nearest] = _sampler;
+            // The canvas's own filters (Godot's default: linear between mip
+            // levels, no bias). Created up front so a frame never fails late.
+            _artSamplers[Filters.Linear] = ArtSampler(RD.SamplerFilter.Linear, false);
+            _artSamplers[Filters.NearestMipmaps] = ArtSampler(RD.SamplerFilter.Nearest, true);
+            _artSamplers[Filters.LinearMipmaps] = ArtSampler(RD.SamplerFilter.Linear, true);
 
             using var source = new RDShaderSource
             {
@@ -491,17 +537,17 @@ internal sealed partial class OrderedWorldDevice
         {
             key = new TextureSet(ResolveTextureRT(textures.Art0), ResolveTextureRT(textures.Art1),
                 ResolveTextureRT(textures.Art2), ResolveTextureRT(textures.Art3),
-                ResolveTextureRT(textures.Hue), ResolveTextureRT(textures.Light));
+                ResolveTextureRT(textures.Hue), ResolveTextureRT(textures.Light), textures.SlotFilters);
             _resolvedTextures.Add(textures, key);
         }
         _usedTextureSets.Add(key);
         if (cache.TryGetValue(key, out Rid existing) && _rd.UniformSetIsValid(existing))
             return existing;
         // An invalid existing set may already have been destroyed with its dependency.
-        using var a0 = SamplerUniform(new RDUniform { UniformType = RD.UniformType.SamplerWithTexture, Binding = 0 }, key.Art0);
-        using var a1 = SamplerUniform(new RDUniform { UniformType = RD.UniformType.SamplerWithTexture, Binding = 1 }, key.Art1);
-        using var a2 = SamplerUniform(new RDUniform { UniformType = RD.UniformType.SamplerWithTexture, Binding = 2 }, key.Art2);
-        using var a3 = SamplerUniform(new RDUniform { UniformType = RD.UniformType.SamplerWithTexture, Binding = 3 }, key.Art3);
+        using var a0 = SamplerUniform(new RDUniform { UniformType = RD.UniformType.SamplerWithTexture, Binding = 0 }, key.Art0, key.FilterOf(0));
+        using var a1 = SamplerUniform(new RDUniform { UniformType = RD.UniformType.SamplerWithTexture, Binding = 1 }, key.Art1, key.FilterOf(1));
+        using var a2 = SamplerUniform(new RDUniform { UniformType = RD.UniformType.SamplerWithTexture, Binding = 2 }, key.Art2, key.FilterOf(2));
+        using var a3 = SamplerUniform(new RDUniform { UniformType = RD.UniformType.SamplerWithTexture, Binding = 3 }, key.Art3, key.FilterOf(3));
         using var h = SamplerUniform(new RDUniform { UniformType = RD.UniformType.SamplerWithTexture, Binding = 4 }, key.Hue);
         using var l = SamplerUniform(new RDUniform { UniformType = RD.UniformType.SamplerWithTexture, Binding = 5 }, key.Light);
         var uniforms = new Godot.Collections.Array<RDUniform> { a0, a1, a2, a3, h, l };
@@ -511,11 +557,27 @@ internal sealed partial class OrderedWorldDevice
         return set;
     }
 
-    private RDUniform SamplerUniform(RDUniform u, Rid texture)
+    private RDUniform SamplerUniform(RDUniform u, Rid texture, byte filter = Filters.Nearest)
     {
-        u.AddId(_sampler); // Combined sampler binding order: sampler, then texture.
+        u.AddId(_artSamplers[filter]); // Combined sampler binding order: sampler, then texture.
         u.AddId(texture);
         return u;
+    }
+
+    private Rid ArtSampler(RD.SamplerFilter filter, bool mipmaps)
+    {
+        using var state = new RDSamplerState
+        {
+            MagFilter = filter, MinFilter = filter,
+            MipFilter = mipmaps ? RD.SamplerFilter.Linear : RD.SamplerFilter.Nearest,
+            RepeatU = RD.SamplerRepeatMode.ClampToEdge,
+            RepeatV = RD.SamplerRepeatMode.ClampToEdge,
+            RepeatW = RD.SamplerRepeatMode.ClampToEdge,
+            MinLod = 0, MaxLod = mipmaps ? 1000f : 0f, UseAnisotropy = false, EnableCompare = false,
+        };
+        Rid sampler = _rd.SamplerCreate(state);
+        Require(sampler, "art sampler");
+        return sampler;
     }
 
     // Each call records exactly one target image for one immutable frame ticket.
@@ -737,6 +799,8 @@ internal sealed partial class OrderedWorldDevice
             _retiredColor = _color;
             _color = default;
         }
+        for (int f = 1; f < Filters.Count; f++) Free(ref _artSamplers[f]);
+        _artSamplers[Filters.Nearest] = default;
         Free(ref _sampler);
         _capacityBytes = _orderCapacityBytes = _stateCapacityBytes = 0;
         ActiveStateBytes = StateCapacityBytes = 0;
