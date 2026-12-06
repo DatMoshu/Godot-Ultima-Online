@@ -29,9 +29,10 @@ namespace GUO.Game.Scenes
         private bool _terrainLayersInView;
 
         /// <summary>
-        /// Whether any terrain layer that would draw this frame touches the view.
+        /// Whether any underlay that would draw this frame touches the view.
         /// Off-screen or other-facet layers do not count. A visible underlay still
-        /// blocks the Depth World (DrawLayerMesh rejects it), as before.
+        /// blocks the Depth World (DrawLayerMesh rejects it), as before. Overlays
+        /// are decals (ADR-0048) and never block it.
         /// </summary>
         private bool TerrainLayersInView()
         {
@@ -43,7 +44,7 @@ namespace GUO.Game.Scenes
 
             foreach (TerrainLayer layer in _terrainLayers)
             {
-                if (layer.Texture == null || (layer.Kind != LayerKind.Overlay && layer.Kind != LayerKind.Underlay))
+                if (layer.Texture == null || layer.Kind != LayerKind.Underlay)
                 {
                     continue;
                 }
@@ -187,9 +188,11 @@ namespace GUO.Game.Scenes
         /// <summary>
         /// The decal pass (RenderLists.DrawDecals): every visible overlay,
         /// flat at its rect's highest corner, over the land just drawn and
-        /// under every static, item and mobile still to come. An overlay
-        /// above maxGroundZ (under a roof, on a floor the scene is hiding)
-        /// is skipped, as the sorted pass skips objects above it.
+        /// under every static, item and mobile still to come. Under the Depth
+        /// World each corner carries its own depth, so taller land in front
+        /// hides the overlay (ADR-0048). An overlay above maxGroundZ (under a
+        /// roof, on a floor the scene is hiding) is skipped, as the sorted
+        /// pass skips objects above it.
         /// </summary>
         private void DrawTerrainOverlays(UltimaBatcher2D batcher, sbyte maxGroundZ)
         {
@@ -211,7 +214,8 @@ namespace GUO.Game.Scenes
                     continue;
                 }
 
-                batcher.DrawLayerMesh(layer.Mesh, layer.Texture);
+                batcher.DrawDecalMesh(layer.Mesh, layer.Texture, layer.CornerA, layer.CornerB, layer.CornerC,
+                    layer.CornerD, layer.CornerDepth, System.Math.Clamp(layer.Opacity, 0f, 1f));
             }
         }
 

@@ -91,8 +91,10 @@ internal sealed partial class OrderedWorldDevice
     {
         public uint FirstVertex, VertexCount;
         public TextureSet Textures;
-        public Segment(uint firstVertex, uint vertexCount, TextureSet textures)
-        { FirstVertex = firstVertex; VertexCount = vertexCount; Textures = textures; }
+        /// <summary>Terrain overlay decal: drawn after the land, depth tested, depth never written.</summary>
+        public bool Decal;
+        public Segment(uint firstVertex, uint vertexCount, TextureSet textures, bool decal = false)
+        { FirstVertex = firstVertex; VertexCount = vertexCount; Textures = textures; Decal = decal; }
     }
 
     // Create the wrapper on the main thread. The API's C# spelling is Texture2Drd.
@@ -105,6 +107,9 @@ internal sealed partial class OrderedWorldDevice
     // from resident buffers by a second pipeline before the ordered stream.
     private bool _depthMode;
     private Rid _depth, _residentShader, _residentPipeline, _residentQuads, _residentVisible, _residentSet;
+    // ADR-0048 decal category: terrain overlays. Same storage as the ordered
+    // stream; depth from each corner; LessEqual test; depth write off.
+    private Rid _decalShader, _decalPipeline;
     private uint _residentQuadCapacity, _residentVisibleCapacity;
     internal static long ResidentBytes, ResidentDrawCalls;
     private uint _capacityBytes, _orderCapacityBytes, _stateCapacityBytes;
@@ -130,7 +135,8 @@ internal sealed partial class OrderedWorldDevice
 
     // ALL methods with RT suffix run through RenderingServer.CallOnRenderThread.
     // Initialization/resize is a separate transaction; use canvas until published ready.
-    public void InitializeRT(Vector2I size, string vertexGlsl, string fragmentGlsl, string residentVertexGlsl = null)
+    public void InitializeRT(Vector2I size, string vertexGlsl, string fragmentGlsl, string residentVertexGlsl = null,
+        string decalVertexGlsl = null)
     {
         _depthMode = residentVertexGlsl != null;
         if (_color.IsValid || _shader.IsValid)
@@ -274,6 +280,33 @@ internal sealed partial class OrderedWorldDevice
                     RD.InvalidId, RD.RenderPrimitive.Triangles, raster, samples, depth, blend,
                     (RD.PipelineDynamicStateFlags)0, 0, specializations);
                 Require(_residentPipeline, "resident pipeline");
+                // Optional: callers without the decal program (probes) get no decal pipeline;
+                // the record path refuses decals on such a target (see Record).
+                if (decalVertexGlsl != null)
+                {
+                    using var decalSource = new RDShaderSource
+                    {
+                        Language = RD.ShaderLanguage.Glsl,
+                        SourceVertex = decalVertexGlsl, SourceFragment = fragmentGlsl,
+                    };
+                    using RDShaderSpirV decalSpirv = _rd.ShaderCompileSpirVFromSource(decalSource, true);
+                    if (!string.IsNullOrEmpty(decalSpirv.CompileErrorVertex)
+                        || !string.IsNullOrEmpty(decalSpirv.CompileErrorFragment))
+                        throw new InvalidOperationException(decalSpirv.CompileErrorVertex + "\n" + decalSpirv.CompileErrorFragment);
+                    _decalShader = _rd.ShaderCreateFromSpirV(decalSpirv, "guo_depth_world_decal");
+                    Require(_decalShader, "decal shader");
+                    // Depth test on, depth write off: taller land in front hides a
+                    // decal; statics drawn later still cover it; land never reads it.
+                    using var decalDepth = new RDPipelineDepthStencilState
+                    {
+                        EnableDepthTest = true, EnableDepthWrite = false, EnableStencil = false,
+                        DepthCompareOperator = RD.CompareOperator.LessOrEqual,
+                    };
+                    _decalPipeline = _rd.RenderPipelineCreate(_decalShader, _rd.FramebufferGetFormat(_framebuffer),
+                        RD.InvalidId, RD.RenderPrimitive.Triangles, raster, samples, decalDepth, blend,
+                        (RD.PipelineDynamicStateFlags)0, 0, specializations);
+                    Require(_decalPipeline, "decal pipeline");
+                }
             }
             Presenter.TextureRdRid = _color; // RS wrapper of our owned main-device texture.
             Free(ref _retiredColor); // Replace the wrapper's dependent view before retiring its old source.
@@ -525,6 +558,8 @@ internal sealed partial class OrderedWorldDevice
         }
         if (next / 6 != (uint)occurrences.Length) throw new InvalidOperationException("Incomplete command stream.");
         if (resident != null && !_depthMode) throw new InvalidOperationException("Resident chunks need the depth target.");
+        if (!_decalPipeline.IsValid && System.Linq.Enumerable.Any(segments.ToArray(), x => x.Decal))
+            throw new InvalidOperationException("Decals need the Depth World target; use canvas.");
         int residentDrawCount = resident?.Draws.Count ?? 0;
         if (_residentFrameTextureSets.Length < residentDrawCount)
         {
@@ -566,6 +601,8 @@ internal sealed partial class OrderedWorldDevice
         if (water != null) PrepareWaterRT(water, waterAmbient, waterLit, out waterSet, out waterResidentSet);
         Rid orderedPipeline = water != null ? _waterPipeline : _pipeline;
         Rid residentPipeline = water != null ? _waterResidentPipeline : _residentPipeline;
+        // Decals are classic no-hue overlays: they never take the water programs.
+        Rid decalPipeline = _decalPipeline;
 
         // No uploads, allocations or texture discovery inside the open draw list.
         _clear[0] = opaqueBackdrop ? Colors.Black : Colors.Transparent;
@@ -574,12 +611,14 @@ internal sealed partial class OrderedWorldDevice
         if (list == RD.InvalidId) throw new InvalidOperationException("DrawListBegin failed.");
         try
         {
-            // CUO order: resident land, loose land, resident statics, remaining categories.
-            // Depth resolves overlap; LessEqual ties retain the later submission.
+            // CUO order: resident land, loose land, terrain decals (ADR-0048), resident
+            // statics, remaining categories. Depth resolves overlap; LessEqual ties
+            // retain the later submission. Decals never write depth, so statics and
+            // taller land read the depth the land left behind.
             Span<Push> push = stackalloc Push[1];
-            for (int phase = 0; phase < 4; phase++)
+            for (int phase = 0; phase < 5; phase++)
             {
-            if ((phase == 0 || phase == 2) && resident != null && resident.Draws.Count != 0)
+            if ((phase == 0 || phase == 3) && resident != null && resident.Draws.Count != 0)
             {
                 _rd.DrawListBindRenderPipeline(list, residentPipeline);
                 _rd.DrawListBindUniformSet(list, _residentSet, 0);
@@ -599,15 +638,17 @@ internal sealed partial class OrderedWorldDevice
                     ResidentDrawCalls++;
                 }
             }
-            if ((phase == 1 || phase == 3) && !occurrences.IsEmpty)
+            if ((phase == 1 || phase == 2 || phase == 4) && !occurrences.IsEmpty && (phase != 2 || decalPipeline.IsValid))
             {
-                _rd.DrawListBindRenderPipeline(list, orderedPipeline);
+                _rd.DrawListBindRenderPipeline(list, phase == 2 ? decalPipeline : orderedPipeline);
                 _rd.DrawListBindUniformSet(list, _storageSet, 0);
-                if (water != null) _rd.DrawListBindUniformSet(list, waterSet, 2);
+                if (water != null && phase != 2) _rd.DrawListBindUniformSet(list, waterSet, 2);
                 for (int i = 0; i < segments.Length; i++)
                 {
-                    bool isLand = resident != null && segments[i].FirstVertex < landEnd * 6;
-                    if (isLand != (phase == 1)) continue;
+                    bool isDecal = segments[i].Decal;
+                    bool isLand = resident != null && !isDecal && segments[i].FirstVertex < landEnd * 6;
+                    int want = isDecal ? 2 : isLand ? 1 : 4;
+                    if (want != phase) continue;
                     push[0] = frame;
                     push[0].FirstVertex = segments[i].FirstVertex;
                     push[0].Reserved0 = _depthMode ? 1u : 0u; // ADR-0044: depth from the state row
@@ -673,6 +714,8 @@ internal sealed partial class OrderedWorldDevice
         Free(ref _residentVisible);
         _residentQuadCapacity = _residentVisibleCapacity = 0;
         Free(ref _residentPipeline);
+        Free(ref _decalPipeline);
+        Free(ref _decalShader);
         Free(ref _residentShader);
         Free(ref _storageSet);
         Free(ref _storage);

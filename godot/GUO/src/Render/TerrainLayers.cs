@@ -35,6 +35,15 @@ namespace GUO.Renderer
         public ArrayMesh Mesh;
         public int CenterX, CenterY, CenterZ;
 
+        /// <summary>
+        /// The quad's corners as RefreshMesh lays them (camera-relative pixels,
+        /// corner order a, b, c, d = the mesh's 0, 1, 2, 3) and each corner's
+        /// upstream depth on the overlay's plane (x: a, y: b, z: c, w: d). Read by
+        /// the Depth World decal path (ADR-0048).
+        /// </summary>
+        public Vector2 CornerA, CornerB, CornerC, CornerD;
+        public Vector4 CornerDepth;
+
         /// <summary>The last cull answer GameScene.LayerVisible logged (null: none yet).</summary>
         public bool? LoggedVisible;
     }
@@ -384,6 +393,15 @@ namespace GUO.Renderer
             Vector2 b = TilePxF(x1 + 1.5f, y0 - 0.5f, ztop) - off;
             Vector2 c = TilePxF(x0 + 0.5f, y1 + 0.5f, ztop) - off;
             Vector2 d = TilePxF(x1 + 1.5f, y1 + 0.5f, ztop) - off;
+            layer.CornerA = a; layer.CornerB = b; layer.CornerC = c; layer.CornerD = d;
+            // Land depth is (x + y) + 0.5 + (127 + z) * 0.01 at a tile; corners are in
+            // tile space, so each corner takes its own tile-space sum on the plane.
+            float plane = 0.5f + (127 + ztop) * 0.01f;
+            layer.CornerDepth = new Vector4(
+                x0 + y0 + plane,
+                x1 + y0 + 1 + plane,
+                x0 + y1 + 1 + plane,
+                x1 + y1 + 2 + plane);
             var color = new Color(1f, 1f, 1f, Math.Max(0f, Math.Min(1f, layer.Opacity)));
             var verts = new Vector3[6];
             var colors = new Color[6];

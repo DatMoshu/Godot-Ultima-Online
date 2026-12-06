@@ -66,7 +66,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
     private string _unsupported;
     private bool _queued, _disposed;
     private int _pending, _sceneRetiring;
-    private readonly string _vertexSource, _fragmentSource, _residentVertexSource;
+    private readonly string _vertexSource, _fragmentSource, _residentVertexSource, _decalVertexSource;
     // PORT DEVIATION (GUO): ADR-0044 water. This frame's styled-water inputs, or
     // null for Classic (the original programs, untouched). Reused: Begin refuses
     // a frame while the previous ticket is pending.
@@ -245,7 +245,10 @@ internal sealed partial class OrderedWorldCapture : IDisposable
         _vertexSource = ShaderSource("resident_world_vertex.glsl.txt");
         _fragmentSource = ShaderSource("ordered_world_fragment.glsl.txt");
         if (Resident != null)
+        {
             _residentVertexSource = ShaderSource("depth_world_resident_vertex.glsl.txt");
+            _decalVertexSource = ShaderSource("decal_world_vertex.glsl.txt");
+        }
         _render = Callable.From(RenderThread);
         RenderingServer.FramePreDraw += BeforeDraw;
     }
@@ -316,7 +319,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
 
     internal bool Quad(Texture2D texture, in MeshQuad q, Vector2 offset, bool meshColor, bool rectangle = false,
         Transform2D? local = null, Rect2 destination = default, Rect2 source = default,
-        OrderedWorldRecords.Record record = null)
+        OrderedWorldRecords.Record record = null, bool decal = false)
     {
         if (!Recording || _unsupported != null) return false;
         if (texture == null) { Reject("missing texture"); return false; }
@@ -380,7 +383,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
         });
         if (_textureRuns == 0 || _lastTextures != textures) _textureRuns++;
         _lastTextures = textures;
-        uint artSlot = AppendTextureBatch(first, textures);
+        uint artSlot = AppendTextureBatch(first, textures, decal);
         if (record != null)
         {
             _occurrences.Add(new OrderedWorldResidency.Occurrence(Records.Capture(record)));
@@ -407,6 +410,32 @@ internal sealed partial class OrderedWorldCapture : IDisposable
         });
         SuppressedCommands++;
         return true;
+    }
+
+    /// <summary>
+    /// ADR-0048 decal category: one terrain overlay quad. Corners are camera-relative
+    /// like every mesh the queue draws, so the transform is the view alone. Each
+    /// corner's upstream depth travels in Normal.z (the device's decal pipeline reads
+    /// it per corner); its hue is the classic no-hue mode with opacity as alpha, so the
+    /// PNG colour passes through unchanged. Decal occurrences never write the surface.
+    /// </summary>
+    internal bool Decal(Texture2D texture, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector4 depth, float opacity)
+    {
+        if (!Deferring) return false;
+        if (Resident == null) { Reject("terrain decal without Depth World"); return false; }
+        Vector3 hue = new(0f, 0f, opacity);
+        var q = new MeshQuad
+        {
+            Position0 = a, Position1 = b, Position2 = c, Position3 = d,
+            TextureCoordinate0 = new Vector2(0, 0), TextureCoordinate1 = new Vector2(1, 0),
+            TextureCoordinate2 = new Vector2(0, 1), TextureCoordinate3 = new Vector2(1, 1),
+            Hue0 = hue, Hue1 = hue, Hue2 = hue, Hue3 = hue,
+            Normal0 = new Vector3(0, 0, depth.X), Normal1 = new Vector3(0, 0, depth.Y),
+            Normal2 = new Vector3(0, 0, depth.Z), Normal3 = new Vector3(0, 0, depth.W),
+        };
+        Depth = 0f;
+        Surface = default;
+        return Quad(texture, q, Vector2.Zero, true, decal: true);
     }
 
     /// <summary>ADR-0044: queue the visible chunks' land and statics from resident buffers.</summary>
@@ -442,12 +471,13 @@ internal sealed partial class OrderedWorldCapture : IDisposable
             CollectionsMarshal.AsSpan(_dynamic), CollectionsMarshal.AsSpan(_commands));
     }
 
-    private uint AppendTextureBatch(uint first, OrderedWorldDevice.Textures textures)
+    private uint AppendTextureBatch(uint first, OrderedWorldDevice.Textures textures, bool decal)
     {
         if (_segments.Count != 0 && !(RecoverCanvas != null && first == _landEnd * 6))
         {
             ref var last = ref CollectionsMarshal.AsSpan(_segments)[^1];
-            if (last.Textures.Hue == textures.HueRs && last.Textures.Light == textures.LightRs)
+            // Decals draw in their own device phase: never share a segment with ordinary quads.
+            if (last.Decal == decal && last.Textures.Hue == textures.HueRs && last.Textures.Light == textures.LightRs)
             {
                 int slot = last.Textures.FindArt(textures.ArtRs, _batchArtCount);
                 if (slot < 0 && _batchArtCount < OrderedWorldDevice.ArtSlots)
@@ -464,7 +494,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
         }
         // Never recycle a slot inside an existing batch: earlier occurrences
         // still reference it. A fifth art view or palette change starts a draw.
-        _segments.Add(new OrderedWorldDevice.Segment(first, 6, new OrderedWorldDevice.TextureSet(textures)));
+        _segments.Add(new OrderedWorldDevice.Segment(first, 6, new OrderedWorldDevice.TextureSet(textures), decal));
         _batchArtCount = 1;
         return 0;
     }
@@ -572,7 +602,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
             if (_device.Size != size)
             {
                 _device.DisposeRT(false);
-                _device.InitializeRT(size, _vertexSource, _fragmentSource, _residentVertexSource);
+                _device.InitializeRT(size, _vertexSource, _fragmentSource, _residentVertexSource, _decalVertexSource);
             }
             if (InjectFailure == 1) throw new InvalidOperationException("injected before upload");
             var water = _water;

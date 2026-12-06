@@ -872,6 +872,24 @@ void fragment() {
         }
 
         /// <summary>
+        /// A terrain overlay (ADR-0048 decal category). While the Depth World
+        /// records, the quad becomes a decal occurrence: drawn after the land,
+        /// depth tested, depth never written, and no surface. Otherwise, or if
+        /// the recording refuses it, the layer's canvas mesh draws as before.
+        /// </summary>
+        public void DrawDecalMesh(ArrayMesh mesh, Texture2D texture, Vector2 a, Vector2 b, Vector2 c, Vector2 d,
+            Vector4 depth, float opacity)
+        {
+            if (OrderedWorldRecording)
+            {
+                EnsureStarted();
+                if (_orderedWorld.Decal(texture, a, b, c, d, depth, opacity)) return;
+            }
+
+            DrawLayerMesh(mesh, texture);
+        }
+
+        /// <summary>
         /// A terrain-layer quad (ComfyUI underlays/overlays) on the batcher's
         /// current item, under the layer shader: plain texture times vertex
         /// colour, normal alpha blending. Same call shape as DrawSplatMesh.

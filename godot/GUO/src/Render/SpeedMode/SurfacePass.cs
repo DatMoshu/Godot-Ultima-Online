@@ -217,6 +217,8 @@ internal sealed partial class OrderedWorldDevice
                         for (int i=0;i<segments.Length;i++)
                         {
                             var segment=segments[i];
+                            // ADR-0048 decal: an overlay writes no surface, so the lights read the floor beneath it.
+                            if (segment.Decal) continue;
                             bool land = resident != null && segment.FirstVertex < landEnd * 6;
                             if (land != (phase == 1)) continue;
                             push[0] = frame; push[0].FirstVertex = segment.FirstVertex;
