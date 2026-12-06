@@ -74,6 +74,12 @@ namespace GUO.Renderer.Arts
             Array.Clear(_spriteInfos);
             Array.Clear(_realArtBounds);
             _picker.Clear();
+            // PORT DEVIATION (GUO): the caches GUO keeps per sprite go with
+            // the sprites, as in Refresh: wall-plane classification
+            // (ADR-0039) and Enhanced HD textures.
+            GUO.Renderer.Lights.WallFaces.ClearCache();
+            RefreshAllHD();
+            // END PORT DEVIATION (GUO)
         }
 
         // PORT DEVIATION (GUO): Epic B, the land-array bump counter. Sprites
