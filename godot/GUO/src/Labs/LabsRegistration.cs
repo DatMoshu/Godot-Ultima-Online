@@ -22,6 +22,8 @@ internal static partial class LabsRegistration
         RegisterPaging(new Context(world, command, option));
         RegisterMobileDebug(new Context(world, command, option));
         RegisterLiveToggles(new Context(world, command, option));
+        RegisterLightExplorer(new Context(world, command, option));
+        RegisterShapeSources(new Context(world, command, option));
     }
 
     // Intentionally empty until a separately reviewed Labs feature implements it.
@@ -31,6 +33,8 @@ internal static partial class LabsRegistration
     static partial void RegisterPaging(Context context);
     static partial void RegisterMobileDebug(Context context);
     static partial void RegisterLiveToggles(Context context);
+    static partial void RegisterLightExplorer(Context context);
+    static partial void RegisterShapeSources(Context context);
 
     internal readonly struct Context
     {

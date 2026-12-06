@@ -147,6 +147,8 @@ if "%GuoLabs%"=="true" (
     "%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" --quit-after 60 res://src/Labs/Volumetrics/VolumetricsProbe.tscn || set "FAIL=1"
     echo [smoke] L4 labs commands: fog and sparks through CommandManager.Execute - needs --depth-world, synthetic
     "%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" --quit-after 120 res://src/Labs/LiveToggles/LiveTogglesProbe.tscn -- --depth-world || set "FAIL=1"
+    echo [smoke] L4 light explorer: store, proxy shape, house lights, commands - synthetic
+    "%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" --quit-after 120 res://src/Labs/LightExplorer/LightExplorerProbe.tscn || set "FAIL=1"
 )
 
 echo.
