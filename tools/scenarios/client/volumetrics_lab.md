@@ -15,3 +15,7 @@ Require exit `0` and `[volumetrics-lab] PASS`. `launchers/dev/smoke.bat` and `la
 ## Visual showcase
 
 With `LightingSpeedMode=True` at night, `ShotDump` step `volumetrics:600` enables `VolumetricsLab.InitBritainPlaza()` at `1435, 1697` and renders curling chimney/campfire smoke, lamp-lit drifting ground fog with volumetric light shafts, dust motes inside light beams, and rising embers above a flickering campfire light.
+
+## Live play
+
+With a `GuoLabs=true` build and Lighting speed mode on, log in and type `labs fog on` (at Britain bank plaza at dusk for fog). Fog appear without ShotDump; `labs fog off` clears them. Commands and messages: `src/Labs/LiveToggles/README.md`.

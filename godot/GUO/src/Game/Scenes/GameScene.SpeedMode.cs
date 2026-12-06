@@ -76,6 +76,7 @@ internal partial class GameScene
 #if GUO_LABS
             if (GUO.Labs.Sparks.SparksLab.Active)
             {
+                GUO.Labs.Sparks.SparksLab.CaptureSceneLights(_rtSources.AsSpan(0, _rtSourceCount));
                 foreach (var sl in GUO.Labs.Sparks.SparksLab.FrameLights)
                 {
                     if (_rtSourceCount >= RtSourceCapacity) break;

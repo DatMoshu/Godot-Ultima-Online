@@ -15,3 +15,7 @@ Require exit `0` and `[sparks-lab] PASS`. `launchers/dev/smoke.bat` and `launche
 ## Visual showcase
 
 With `LightingSpeedMode=True` at night, `ShotDump` step `sparks:600` enables `SparksLab.Active` at Britain Bank plaza (`1435, 1697`), launches bursts toward the south bank wall, left plaza wall, and floor, and records `WallBounces`, `FloorBounces`, additive emissive sparks, and tiny fading point lights.
+
+## Live play
+
+With a `GuoLabs=true` build and Lighting speed mode on, log in and type `labs sparks on` (at Britain bank plaza at dusk for fog). Bursts appear without ShotDump; `labs sparks off` clears them. Commands and messages: `src/Labs/LiveToggles/README.md`.
