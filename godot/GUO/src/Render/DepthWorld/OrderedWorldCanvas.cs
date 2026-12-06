@@ -17,6 +17,7 @@ internal sealed class OrderedWorldCanvas : IDisposable
         internal int Group;
         internal int FirstCorner;
         internal Rid Texture;
+        internal byte Filter; // PORT DEVIATION (GUO): OrderedWorldDevice.Filters, as the device sampled it.
         internal Vector2 Offset;
         internal Transform2D Local;
         internal Rect2 Destination, Source;
@@ -26,6 +27,7 @@ internal sealed class OrderedWorldCanvas : IDisposable
 
     private readonly ShaderMaterial _spriteMaterial, _meshMaterial; // Borrowed, strong owners.
     private readonly List<Rid> _items = new();
+    private readonly List<byte> _itemFilters = new(); // Each pooled item's current default filter.
     private readonly List<ArrayMesh> _meshes = new();
     private readonly Vector2[] _points = new Vector2[4], _uv = new Vector2[4];
     private readonly Color[] _colors = new Color[4];
@@ -63,6 +65,7 @@ internal sealed class OrderedWorldCanvas : IDisposable
         {
             RenderingServer.FreeRid(_items[^1]);
             _items.RemoveAt(_items.Count - 1);
+            _itemFilters.RemoveAt(_itemFilters.Count - 1);
         }
     }
 
@@ -129,6 +132,12 @@ internal sealed class OrderedWorldCanvas : IDisposable
                 RenderingServer.CanvasItemSetDefaultTextureFilter(item, RenderingServer.CanvasItemTextureFilter.Nearest);
                 RenderingServer.CanvasItemSetDrawIndex(item, i);
                 _items.Add(item);
+                _itemFilters.Add(OrderedWorldDevice.Filters.Nearest);
+            }
+            if (_itemFilters[i] != command.Filter)
+            {
+                RenderingServer.CanvasItemSetDefaultTextureFilter(item, OrderedWorldDevice.Filters.Canvas(command.Filter));
+                _itemFilters[i] = command.Filter;
             }
             RenderingServer.CanvasItemSetParent(item, group.HasValue ? Group(group.Value, group.Value) : _root);
             RenderingServer.CanvasItemSetDrawIndex(item, i);
@@ -182,6 +191,7 @@ internal sealed class OrderedWorldCanvas : IDisposable
         Clear();
         foreach (Rid item in _items) RenderingServer.FreeRid(item);
         _items.Clear();
+        _itemFilters.Clear();
         if (_root.IsValid) RenderingServer.FreeRid(_root);
         _root = default;
         // Materials and texture RIDs remain owned by the original batcher / capture ticket.

@@ -1198,9 +1198,10 @@ namespace GUO.Game.Scenes
             // Terrain layers gate on what is on screen this frame, not on what is
             // loaded: a layer off the view or on another facet keeps the Depth World.
             _terrainLayersInView = TerrainLayersInView();
+            // EnhancedHD art is admitted too: the ordered world samples each HD
+            // texture with its HD filter (OrderedWorldDevice.Filters).
             DepthWorldProbe.FrameAdmitted = batcher.CanAdmitDepthWorld(
-                _splatObjects.Count == 0 && !_terrainLayersInView
-                && !ProfileManager.CurrentProfile.EnhancedHD);
+                _splatObjects.Count == 0 && !_terrainLayersInView);
             // PORT DEVIATION (GUO): ADR-0044 water: styled water is admitted and
             // drawn by the Depth World's water programs (OrderedWorldWater).
             FillGameObjectList();

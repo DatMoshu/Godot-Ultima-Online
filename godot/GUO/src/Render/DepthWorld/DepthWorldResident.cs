@@ -50,6 +50,10 @@ internal sealed class DepthWorldResident
         // fits reuses them, so a fade's repeated repacks leave no waste.
         public int QuadBase, VisibleBase, Reserved;
         public readonly List<Group> Groups = new();
+        // PORT DEVIATION (GUO): HD land packed with the HD filter of HdKey; a
+        // zoom or filter-setting change repacks it with the new one.
+        public bool HasHd;
+        public int HdKey;
     }
 
     private readonly Dictionary<MeshLayer, Layer> _layers = new(ReferenceEqualityComparer.Instance);
@@ -75,7 +79,20 @@ internal sealed class DepthWorldResident
     {
         _frameGroups.Clear();
         _frame++;
+        _hdKeyFrame = -1;
         if (_frame % 600 == 0) Collect();
+    }
+
+    private int _hdKey, _hdKeyFrame = -1;
+
+    // What Art.HdSampler depends on besides the texture: zoom and the HD filter setting.
+    private int HdKey()
+    {
+        if (_hdKeyFrame == _frame) return _hdKey;
+        _hdKeyFrame = _frame;
+        double zoom = GUO.Client.Game?.GetScene<GUO.Game.Scenes.GameScene>()?.Camera.Zoom ?? 1f;
+        var mode = GUO.Configuration.ProfileManager.CurrentProfile?.HdFilter ?? GUO.Configuration.HdFilterMode.Auto;
+        return _hdKey = HashCode.Combine(zoom, mode);
     }
 
     /// <summary>Queues one layer's visible groups. False when a texture cannot be drawn here.</summary>
@@ -86,7 +103,8 @@ internal sealed class DepthWorldResident
         if (!_layers.TryGetValue(layer, out var entry))
             _layers.Add(layer, entry = new Layer());
         entry.LastFrame = _frame;
-        if (entry.Stamp != layer.ContentStamp || entry.Count != layer.Count)
+        if (entry.Stamp != layer.ContentStamp || entry.Count != layer.Count
+            || (entry.HasHd && entry.HdKey != HdKey()))
         {
             if (!Pack(layer, land, entry, hue, light, out reason)) return false;
         }
@@ -116,12 +134,14 @@ internal sealed class DepthWorldResident
     {
         reason = null;
         entry.Groups.Clear();
+        entry.HasHd = false;
         int count = layer.Count;
         if (entry.Reserved < count) Allocate(entry, count);
         // One interop call per texture run (the layer is texture-sorted), not two per quad.
         if (_rids.Length < count) _rids = new Rid[Math.Max(count, _rids.Length * 2)];
         Texture2D last = null;
         Rid lastRid = default;
+        byte lastFilter = OrderedWorldDevice.Filters.Nearest;
         int i = 0;
         while (i < count)
         {
@@ -133,9 +153,12 @@ internal sealed class DepthWorldResident
                 if (texture == null) { reason = "missing resident texture"; return false; }
                 if (!ReferenceEquals(texture, last))
                 {
-                    if (GUO.Renderer.Arts.Art.IsHdTexture(texture)) { reason = "HD texture in a chunk mesh"; return false; }
+                    // PORT DEVIATION (GUO): HD land is admitted with its HD filter
+                    // (the canvas's DrawMeshLayer choice) instead of rejecting.
                     last = texture;
                     lastRid = texture.GetRid();
+                    lastFilter = OrderedWorldDevice.Filters.ForTexture(texture);
+                    if (GUO.Renderer.Arts.Art.IsHdTexture(texture)) entry.HasHd = true;
                 }
                 Rid rid = _rids[i] = lastRid;
                 int slot = -1;
@@ -144,7 +167,7 @@ internal sealed class DepthWorldResident
                 {
                     if (group.ArtCount == OrderedWorldDevice.ArtSlots) break;
                     slot = group.ArtCount++;
-                    group.Arts[slot] = new OrderedWorldDevice.Textures(rid, hue, light);
+                    group.Arts[slot] = new OrderedWorldDevice.Textures(rid, hue, light, lastFilter);
                 }
                 i++;
             }
@@ -153,7 +176,7 @@ internal sealed class DepthWorldResident
             // Canonical art order, so groups on the same pages share one set and one draw.
             Array.Sort(group.Arts, 0, group.ArtCount, ArtOrder);
             group.Set = new OrderedWorldDevice.TextureSet(group.Arts[0]);
-            for (int a = 1; a < group.ArtCount; a++) group.Set = group.Set.WithArt(a, group.Arts[a].ArtRs);
+            for (int a = 1; a < group.ArtCount; a++) group.Set = group.Set.WithArt(a, group.Arts[a].ArtRs, group.Arts[a].Filter);
             int size = group.End - start;
             group.Base = entry.QuadBase + start;
             group.VisibleBase = entry.VisibleBase + start;
@@ -176,6 +199,7 @@ internal sealed class DepthWorldResident
         _mergeNeeded = true;
         entry.Stamp = layer.ContentStamp;
         entry.Count = count;
+        if (entry.HasHd) entry.HdKey = HdKey();
         entry.VisibilityStamp = int.MinValue; // fresh groups: compare once
         return true;
     }

@@ -1438,8 +1438,10 @@ void fragment() {
         /// </summary>
         public void SetSampler(SamplerState sampler)
         {
-            if ((sampler ?? SamplerState.PointClamp) != SamplerState.PointClamp)
-                _orderedWorld?.Reject("non-nearest sampler");
+            // PORT DEVIATION (GUO): no longer rejects the ordered world. Its
+            // capture records each quad's filter (CaptureSampler) and binds the
+            // matching sampler per art slot, so a linear or HD draw keeps the
+            // Depth World and lighting speed mode on.
             if (TraceSamplerCalls) SamplerCalls++;
             _hdSpriteSampler = false;
             _sampler = sampler ?? SamplerState.PointClamp;
