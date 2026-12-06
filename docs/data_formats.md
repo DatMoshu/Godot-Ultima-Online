@@ -4757,6 +4757,14 @@ process sandbox or transactional PNG-plus-JSON save claim. Tests use synthetic
 local files/links only; network spellings are lexical cases. See
 `tools/editor_smoke/terrain_paths/README.md` for focused checks.
 
+**Rendering (no schema change).** An overlay layer does not turn Lighting speed
+mode off: with the Depth World, it draws as a decal between land and statics,
+depth tested and not depth written, with its own per-corner depth (ADR-0048
+addendum). An underlay still refuses the Depth World while it is visible. The
+canvas fallback draws overlays as before, but land cover on raised slopes can
+hide an overlay there. Those rules do not change `layers.json`, the PNG
+references or any of the rules above.
+
 ## 54. Competition benchmark results (Labs CompetitionBench, `tools/competition_bench`)
 
 Debug GuoLabs, forward_plus on vulkan only; written under the explicit external `GUO_BENCH_OUT`, never in the repo.

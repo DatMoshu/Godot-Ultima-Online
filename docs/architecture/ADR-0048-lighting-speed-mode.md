@@ -176,6 +176,45 @@ receiver helpers are compiled and probed; the inverse per-pixel mask and a sun
 corridor that reaches the structural sky bound are not wired. Off remains the
 classic frame.
 
+## Addendum (2026-12-05): terrain overlays as a decal category
+
+Terrain layers (`layers.json`, ADR-0007 family) used to turn this mode off: any loaded
+overlay rejected the Depth World, so the frame fell back to the canvas. The decal category
+keeps overlays on the Depth World.
+
+- **Category.** An overlay occurrence is a `Decal` segment of the ordered stream. It is a
+  plain no-hue textured quad (the layer's PNG, opacity as alpha, the corners from
+  `TerrainLayers.RefreshMesh`, one depth per corner: `CornerDepth`). It records through
+  `OrderedWorldCapture.Decal` and replays as a Mesh command when the frame runs on the canvas, so
+  the fallback still draws it.
+- **Phase order.** Resident land, loose land, **decals**, resident statics, then the remaining
+  categories. Decals sit between land and statics, so a static drawn later covers them and taller
+  land in front hides them.
+- **Depth.** Decal pipeline: depth test on (LessEqual), depth write off. Each corner carries its
+  own land depth on the overlay's plane, so a single depth value per overlay is not used (that
+  re-creates the bug PR #208 fixed). Land never reads the decal, so land drawn later is not
+  affected by it.
+- **Surface.** Decals do not write the speed-mode surface buffer: `SurfacePass` skips them, so the
+  lights read the floor beneath (floor class under the overlay, not "none"). The decal pass has no
+  surface rows.
+- **Colour.** The decal program passes the PNG through unchanged (no squaring). In daylight the
+  colours match the PNG values, as in PR #208.
+- **Underlays** still refuse the Depth World while visible, and only while visible (step 1,
+  `TerrainLayersInView`). Moving them into a pre-land decal range was not done; they stay a
+  documented refusal.
+- **Canvas fallback limitation.** The canvas path has no per-pixel depth. Land cover (a raised
+  cover tile whose redraw is `CoverFromBelow`) still paints over an overlay on raised slopes there,
+  so an overlay can be hidden on canvas where the Depth World shows it. Three canvas-side fixes
+  were tried and rejected (overlay piece drawn after the cover redraw; piece at the overlay's
+  top or the tile's own height): each either painted black over walls drawn earlier or left
+  parts of the overlay hidden. The accepted position: **the Depth World is the reference for
+  overlays; the canvas is the fallback and is not a parity target for overlay-on-cover pixels.**
+  Skipping the cover redraw inside overlay rects was not taken: it would show statics behind
+  raised land.
+
+Out of scope here: splats (gate unchanged), the editor Layers dock, layer authoring, and Classic
+(lighting off) rendering. Refs: PR #208 (`79d232a3`), step 1 (`1f60886f`), decal (`cdc0c8c6`).
+
 ## Validation
 
 Filled in by the slices' heads: probe logs, the off-state capture diff, the Zoom 2 frame-time table, and stills
