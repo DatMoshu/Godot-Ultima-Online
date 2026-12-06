@@ -15,6 +15,41 @@ namespace GUO.Labs.LightExplorer;
 public partial class LightExplorerProbe : Node
 {
     private static int _failed;
+    // Synthetic wall art, 20 Z tall, along X on the tile's far edge; an optional see-through
+    // rectangle and an optional missing corner. Same pixel mapping as the wall recipe.
+    private static uint[] WallArt(int width, int height, float holeA0, float holeA1, float holeZ0, float holeZ1, bool cutCorner)
+    {
+        var pixels = new uint[width * height];
+        for (int row = 0; row < height; row++)
+        for (int column = 0; column < width; column++)
+        {
+            float along = 1 + (column + .5f - (width >> 1)) / 22;
+            float z = (height - 44 + 22 * (along + 1) - row - .5f) / 4;
+            bool wall = along >= 0 && along <= 1 && z >= 0 && z <= 20;
+            if (along > holeA0 && along < holeA1 && z > holeZ0 && z < holeZ1) wall = false;
+            if (cutCorner && along < .3f && z > 14) wall = false;
+            pixels[row * width + column] = wall ? 0xFF808080u : 0u;
+        }
+        return pixels;
+    }
+
+    private static void WindowWalls()
+    {
+        Check(!GUO.Renderer.Lights.LightOpenings.WindowWallsCast, "window walls cast is off until the command switches it on");
+        var face = new GUO.Renderer.Lights.WallFaces.Face(true, 22, 0, 22);
+        const int W = 44, H = 124;
+        bool Frame(uint[] pixels, out float a0, out float a1, out float z0, out float z1)
+            => GUO.Renderer.SpeedMode.PhysicalWorld.PhysicalArtRecipe.WindowFrame(
+                new GUO.Assets.ArtInfo { Pixels = pixels, Width = W, Height = H }, face, 0, 1, 20, out a0, out a1, out z0, out z1);
+        bool holed = Frame(WallArt(W, H, .3f, .7f, 8, 14, false), out float a0, out float a1, out float z0, out float z1);
+        Check(holed && MathF.Abs(a0 - .3f) < .06f && MathF.Abs(a1 - .7f) < .06f && MathF.Abs(z0 - 8) < .6f && MathF.Abs(z1 - 14) < .6f,
+            $"a window's opening is read from its see-through pixels ({a0:0.00}..{a1:0.00}, Z {z0:0.0}..{z1:0.0})");
+        bool plain = Frame(WallArt(W, H, 0, 0, 0, 0, false), out a0, out a1, out z0, out z1);
+        Check(plain && a0 == .25f && a1 == .75f && z0 == 6 && z1 == 17, "a painted pane falls back to the centred default opening");
+        Check(a0 > 0 && a1 < 1 && z0 > 0 && z1 < 20, "the opening leaves a sill, a head and two jambs to cast");
+        Check(!Frame(WallArt(W, H, .3f, .7f, 8, 14, true), out _, out _, out _, out _), "art that is not a full wall face is refused (stays unknown)");
+    }
+
     private static void Check(bool ok, string what)
     {
         if (!ok) _failed++;
@@ -27,6 +62,7 @@ public partial class LightExplorerProbe : Node
     {
         _failed = 0;
         Store(); var proxy = Shape(); Heuristic(proxy); Commands(); Shader();
+        WindowWalls();
         GD.Print(_failed == 0 ? "[light-explorer-probe] PASS" : $"[light-explorer-probe] FAILED {_failed}");
         return _failed == 0;
     }

@@ -137,8 +137,11 @@ internal sealed class PhysicalArtRecipe
     /// </summary>
     public bool WindowFrame(WallFaces.Face face, float lo, float hi, float height,
         out float a0, out float a1, out float z0, out float z1)
+        => WindowFrame(ReadArt(), face, lo, hi, height, out a0, out a1, out z0, out z1);
+
+    internal static bool WindowFrame(ArtInfo art, WallFaces.Face face, float lo, float hi, float height,
+        out float a0, out float a1, out float z0, out float z1)
     {
-        ArtInfo art = ReadArt();
         float mid = (lo + hi) * .5f, half = (hi - lo) * .25f;
         a0 = mid - half; a1 = mid + half; z0 = MathF.Min(6, height * .3f); z1 = MathF.Min(17, height - 3);
         int width = art.Width, artHeight = art.Height;
