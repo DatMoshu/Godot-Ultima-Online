@@ -3,6 +3,7 @@
 using System.Collections.Generic;
 using Godot;
 using GUO.Compat;
+using GUO.Game.GameObjects;
 using GUO.Renderer;
 
 namespace GUO.Game.Scenes
@@ -33,6 +34,8 @@ namespace GUO.Game.Scenes
                 {
                     layer.Texture?.Dispose();
                     layer.Texture = null;
+                    layer.OrderedTexture?.Dispose();
+                    layer.OrderedTexture = null;
                 }
             }
 
@@ -175,8 +178,126 @@ namespace GUO.Game.Scenes
                     continue;
                 }
 
+                // Lighting speed mode's ordered world takes the decal tile by
+                // tile; the canvas (and a frame already rejected) takes the quad.
+                if (batcher.OrderedWorldDeferring && RecordOverlay(batcher, layer))
+                {
+                    continue;
+                }
+
                 batcher.DrawLayerMesh(layer.Mesh, layer.Texture);
             }
+        }
+
+        private static readonly Vector3 DecalNormal = new(0, 0, 1);
+
+        /// <summary>
+        /// The overlay into the ordered Depth World (G-3): one piece per tile,
+        /// each the tile's share of the same flat quad and UVs RefreshMesh
+        /// builds (shared corners, so the pieces meet without seams), at that
+        /// tile's land depth (UltimaBatcher2D.RecordOrderedDecal). A single
+        /// quad cannot: one depth for the whole rect would hide the statics on
+        /// its north half or lose to the land on its south half. Pieces off the
+        /// view are skipped. False only when nothing was recorded (the caller
+        /// then draws the quad on the canvas); a rejection part-way leaves the
+        /// recorded pieces to the canvas replay.
+        /// </summary>
+        private bool RecordOverlay(UltimaBatcher2D batcher, TerrainLayer layer)
+        {
+            Texture2D texture = TerrainLayers.OrderedTexture(layer);
+            if (texture == null)
+            {
+                return false;
+            }
+
+            int x0 = System.Math.Min(layer.X0, layer.X1), x1 = System.Math.Max(layer.X0, layer.X1);
+            int y0 = System.Math.Min(layer.Y0, layer.Y1), y1 = System.Math.Max(layer.Y0, layer.Y1);
+            float tilesX = x1 - x0 + 1, tilesY = y1 - y0 + 1;
+            int z = layer.CenterZ;
+            var off = new Vector2(_offset.X, _offset.Y);
+            var hue = new Vector3(0, ShaderHueTranslator.SHADER_NONE, System.Math.Clamp(layer.Opacity, 0f, 1f));
+            bool surfaces = Renderer.SpeedMode.SpeedModeDebug.Active;
+            int recorded = 0;
+            for (int ty = y0; ty <= y1; ty++)
+            {
+                for (int tx = x0; tx <= x1; tx++)
+                {
+                    // RefreshMesh's tile space: X from x0 + 0.5, Y from y0 - 0.5.
+                    float u0 = (tx - x0) / tilesX, u1 = (tx - x0 + 1) / tilesX;
+                    float v0 = (ty - y0) / tilesY, v1 = (ty - y0 + 1) / tilesY;
+                    Vector2 a = TerrainLayers.TilePxF(tx + 0.5f, ty - 0.5f, z) - off;
+                    Vector2 b = TerrainLayers.TilePxF(tx + 1.5f, ty - 0.5f, z) - off;
+                    Vector2 c = TerrainLayers.TilePxF(tx + 0.5f, ty + 0.5f, z) - off;
+                    Vector2 d = TerrainLayers.TilePxF(tx + 1.5f, ty + 0.5f, z) - off;
+                    // On screen: c is the piece's left corner, b its right, a its top, d its bottom.
+                    if (b.X < _minPixel.X - 44 || c.X > _maxPixel.X + 44
+                        || d.Y < _minPixel.Y - 44 || a.Y > _maxPixel.Y + 44)
+                    {
+                        continue;
+                    }
+
+                    Land land = FirstLand(tx, ty);
+                    float depth = land != null
+                        ? land.CalculateDepthZ() + 0.5f // ChunkMesh's land depth, bias included
+                        : tx + ty + (127 + TileZ(tx, ty) - 2) * 0.01f + 0.5f; // a flat land's
+                    var quad = new MeshQuad
+                    {
+                        Position0 = a, Position1 = b, Position2 = c, Position3 = d,
+                        TextureCoordinate0 = new Vector2(u0, v0), TextureCoordinate1 = new Vector2(u1, v0),
+                        TextureCoordinate2 = new Vector2(u0, v1), TextureCoordinate3 = new Vector2(u1, v1),
+                        Hue0 = hue, Hue1 = hue, Hue2 = hue, Hue3 = hue,
+                        Normal0 = DecalNormal, Normal1 = DecalNormal, Normal2 = DecalNormal, Normal3 = DecalNormal,
+                    };
+                    var surface = surfaces && land != null ? Renderer.SpeedMode.SurfaceRow.For(land) : default;
+                    if (!batcher.RecordOrderedDecal(texture, quad, depth, surface))
+                    {
+                        return recorded > 0;
+                    }
+
+                    recorded++;
+                }
+            }
+
+            return true;
+        }
+
+        private Land FirstLand(int x, int y)
+        {
+            for (GameObject obj = _world.Map.GetTile(x, y, false); obj != null; obj = obj.TNext)
+            {
+                if (obj is Land land)
+                {
+                    return land;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Whether this frame's terrain layers need the canvas world, which turns
+        /// the ordered Depth World and lighting speed mode off (G-3). Overlays
+        /// record inside the ordered world (RecordOverlay); an underlay draws
+        /// before it, under its opaque backdrop, so only an underlay in view on
+        /// this facet does. Layers off-screen or on another facet cost nothing.
+        /// </summary>
+        private bool TerrainLayersNeedCanvas()
+        {
+            EnsureTerrainLayers();
+            if (_terrainLayers == null || _world?.Map == null)
+            {
+                return false;
+            }
+
+            foreach (TerrainLayer layer in _terrainLayers)
+            {
+                if (layer.Kind == LayerKind.Underlay && layer.Texture != null && LayerVisible(layer))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private bool _underlaysDebugDone;

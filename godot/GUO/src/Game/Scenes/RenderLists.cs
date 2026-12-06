@@ -703,9 +703,13 @@ namespace GUO.Game.Scenes
             batcher.EndOrderedLand();
             stageAt = PerfStages.Add(PerfStages.Stage.LandLoose, stageAt);
 
-            batcher.EndOrderedGroup();
             // PORT DEVIATION (GUO): overlay decals go between the land and the statics.
+            // After EndOrderedLand (the Depth World draws them with the sorted
+            // remainder, at land depth), but still in ordered group 0, so a
+            // rejected frame's canvas recovery replays them with the loose land,
+            // before the sorted world.
             DrawDecals?.Invoke(batcher, maxGroundZ);
+            batcher.EndOrderedGroup();
             // Cached statics and ordinary sprites share one depth-sorted pass.
             _meshOffsetX = offsetX;
             _meshOffsetY = offsetY;

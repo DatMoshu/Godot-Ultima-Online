@@ -1195,8 +1195,10 @@ namespace GUO.Game.Scenes
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
             PrepareGpuWorld(batcher, matrix, renderTargets); // PORT DEVIATION (GUO): --gpu-world (ADR-0007)
             // PORT DEVIATION (GUO): admit before static gather suppression.
+            // Only an underlay in view refuses it (G-3): overlays record inside the
+            // ordered world, and layers off-screen or on another facet cost nothing.
             DepthWorldProbe.FrameAdmitted = batcher.CanAdmitDepthWorld(
-                _splatObjects.Count == 0 && (_terrainLayers == null || _terrainLayers.Count == 0)
+                _splatObjects.Count == 0 && !TerrainLayersNeedCanvas()
                 && !ProfileManager.CurrentProfile.EnhancedHD);
             // PORT DEVIATION (GUO): ADR-0044 water: styled water is admitted and
             // drawn by the Depth World's water programs (OrderedWorldWater).
@@ -1333,7 +1335,7 @@ namespace GUO.Game.Scenes
             GUO.Automation.BoatFrameTrace.BeginWorld(_world, matrix, Camera.GetViewportRect().Size);
 #endif
             batcher.BeginOrderedWorld((!DepthWorldProbe.Enabled || DepthWorldProbe.FrameAdmitted)
-                && _splatObjects.Count == 0 && (_terrainLayers == null || _terrainLayers.Count == 0));
+                && _splatObjects.Count == 0 && !TerrainLayersNeedCanvas());
             _renderLists.FinishDepthWorldAdmission(batcher, _meshChunks, _maxGroundZ);
             RenderedObjectsCount = _renderLists.DrawRenderLists(
                 batcher,

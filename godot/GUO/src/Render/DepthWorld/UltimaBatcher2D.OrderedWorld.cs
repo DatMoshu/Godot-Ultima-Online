@@ -20,6 +20,8 @@ public sealed partial class UltimaBatcher2D
     internal bool HasOrderedRecovery => OrderedWorldRecording && _orderedWorld.RecoverCanvas != null;
     internal void RejectOrderedWorld(string reason) => _orderedWorld?.Reject(reason);
     internal bool OrderedWorldRecording => _orderedWorld?.Recording == true;
+    /// <summary>Recording and not yet rejected: a draw now joins the GPU transaction.</summary>
+    internal bool OrderedWorldDeferring => _orderedWorld?.Deferring == true;
 
     // Built once: a string argument makes a new StringName every frame.
     private static readonly StringName ParamWaterModel = "water_model";
@@ -226,6 +228,25 @@ public sealed partial class UltimaBatcher2D
     }
 
     private static readonly Vector3 ScratchNormal = new(0, 0, 1);
+
+    /// <summary>
+    /// PORT DEVIATION (GUO): one tile of a terrain-overlay decal (GameScene.Layers),
+    /// recorded at its land tile's own depth, so a decal in view keeps the
+    /// Depth World and lighting speed mode on instead of rejecting the frame.
+    /// With a depth buffer, a land-depth tie draws over the land (LessEqual,
+    /// later wins) and under every static, item and mobile on the tile (their
+    /// depth is greater); without one, recording order (after the land,
+    /// before the sorted world) does the same. The surface row lets speed
+    /// lights shade the decal as the land beneath it.
+    /// </summary>
+    internal bool RecordOrderedDecal(Texture2D texture, in MeshQuad quad, float depth, SpeedMode.SurfaceRow surface)
+    {
+        if (!OrderedWorldDeferring) return false;
+        EnsureStarted();
+        _orderedWorld.Depth = depth;
+        _orderedWorld.Surface = surface;
+        return _orderedWorld.Quad(texture, quad, _worldOffset, false);
+    }
 
     private MeshQuad OrderedScratchQuad(Vector3 hue) => new()
         {
