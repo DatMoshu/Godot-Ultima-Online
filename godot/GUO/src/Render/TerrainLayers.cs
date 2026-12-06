@@ -34,6 +34,9 @@ namespace GUO.Renderer
         public Texture2D Texture;
         public ArrayMesh Mesh;
         public int CenterX, CenterY, CenterZ;
+
+        /// <summary>The last cull answer GameScene.LayerVisible logged (null: none yet).</summary>
+        public bool? LoggedVisible;
     }
 
     /// <summary>

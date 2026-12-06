@@ -143,6 +143,14 @@ namespace GUO.Game.Scenes
         private List<GameObject> _stretchedTiles;
 
         /// <summary>
+        /// PORT DEVIATION (GUO): terrain overlay decals (GameScene.Layers.cs),
+        /// drawn once all the land is down and before the first static, so a
+        /// multi-tile overlay sits on the ground under everything standing on
+        /// it. Null (the default, and for every UI list) draws nothing.
+        /// </summary>
+        public Action<UltimaBatcher2D, sbyte> DrawDecals;
+
+        /// <summary>
         /// Statics, multis, items, mobiles, corpses and effects, together.
         /// </summary>
         /// <remarks>
@@ -522,8 +530,6 @@ namespace GUO.Game.Scenes
                 case GameEffect:
                 // PORT DEVIATION (GUO): staged splats sort and cover as statics do.
                 case Game.GameObjects.SplatObject:
-                // PORT DEVIATION (GUO): terrain overlay layers sort the same way.
-                case Game.GameObjects.LayerObject:
 #if GUO_LABS
                 // PORT DEVIATION (GUO): UO+ surface decals use the existing depth queue.
                 case GUO.Labs.Weather.WeatherSurface:
@@ -698,6 +704,8 @@ namespace GUO.Game.Scenes
             stageAt = PerfStages.Add(PerfStages.Stage.LandLoose, stageAt);
 
             batcher.EndOrderedGroup();
+            // PORT DEVIATION (GUO): overlay decals go between the land and the statics.
+            DrawDecals?.Invoke(batcher, maxGroundZ);
             // Cached statics and ordinary sprites share one depth-sorted pass.
             _meshOffsetX = offsetX;
             _meshOffsetY = offsetY;
@@ -865,7 +873,7 @@ namespace GUO.Game.Scenes
                     return;
                 }
 
-                if (obj is Game.GameObjects.SplatObject || obj is Game.GameObjects.LayerObject
+                if (obj is Game.GameObjects.SplatObject
 #if GUO_LABS
                     || obj is GUO.Labs.Weather.WeatherSurface
 #endif

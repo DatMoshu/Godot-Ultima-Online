@@ -1315,8 +1315,9 @@ namespace GUO.Game.Scenes
             QueueStagedSplats();
 
             // PORT DEVIATION (GUO): generated terrain layers (ComfyUI
-            // underlays/overlays). Overlays join the sorted stream at their
-            // centre depth; underlays draw here, below even the land.
+            // underlays/overlays). Overlays draw as decals between the land and
+            // the statics (RenderLists.DrawDecals); underlays draw here, below
+            // even the land.
             QueueTerrainLayers();
 #if GUO_LABS
             // PORT DEVIATION (GUO): owner-requested UO+ weather; absent from exports.
