@@ -22,6 +22,42 @@ namespace GUO.Game.Scenes
         private System.Action<UltimaBatcher2D, sbyte> _drawTerrainOverlays;
 
         /// <summary>
+        /// Set each world draw: a loaded overlay or underlay with a texture is
+        /// inside the view this frame. Read by the Depth World admission and
+        /// the ordered-world begin, so both see the same answer.
+        /// </summary>
+        private bool _terrainLayersInView;
+
+        /// <summary>
+        /// Whether any terrain layer that would draw this frame touches the view.
+        /// Off-screen or other-facet layers do not count. A visible underlay still
+        /// blocks the Depth World (DrawLayerMesh rejects it), as before.
+        /// </summary>
+        private bool TerrainLayersInView()
+        {
+            EnsureTerrainLayers();
+            if (_terrainLayers == null || _world == null)
+            {
+                return false;
+            }
+
+            foreach (TerrainLayer layer in _terrainLayers)
+            {
+                if (layer.Texture == null || (layer.Kind != LayerKind.Overlay && layer.Kind != LayerKind.Underlay))
+                {
+                    continue;
+                }
+
+                if (LayerVisible(layer))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// Drops the boot-loaded manifest and textures so the next frame
         /// re-reads layers.json (-relayers).
         /// </summary>
