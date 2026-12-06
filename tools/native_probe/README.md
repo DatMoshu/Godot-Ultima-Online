@@ -18,13 +18,17 @@ and a scratch profile per run. It passes only when all of these hold in the clie
 |---|---|
 | The client exits 0 | the runner's exit code (a timeout fails) |
 | The probe finished OK | `[GUO] ui probe: ok` (the world, the rendered viewport and the backpack were checked in game) |
-| Caption at login | `[GUO] window title: Godot Ultima Online stage=login` |
-| Caption at world entry | `[GUO] window title: Godot Ultima Online stage=world` |
+| Caption at login | `[GUO] window title: <caption> stage=login build=<debug\|release>` |
+| Caption at world entry | `[GUO] window title: <caption> stage=world build=<debug\|release>` |
 
 The caption lines come from `GameController.LogWindowTitle`, which reads the window's text back from the OS
 (`GetWindowTextW` on the game window's handle), not the string the client meant to set. The login line is written
 when the login scene loads; the world line when the game scene loads at world entry. `--expect <caption>` changes
 the expected caption (default `Godot Ultima Online`).
+
+The engine adds its `" (DEBUG)"` marker to the caption of a debug build, so a `build=debug` line must read
+`<caption> (DEBUG)`; a `build=release` line must read `<caption>` exactly. A debug build that lost the marker, or a
+release build that shows the engine's own `GodotUO` title, fails.
 
 Live caption sampling (a 0.15 s poll of window captions, as the older batch probe did) still runs beside the client
 and is printed as `info`. It is not the gate: a quick world entry can finish between two samples, which is exactly
@@ -34,6 +38,8 @@ why the gate moved to the client's own lines.
 
 - `--target source` (default): `launchers\game\play.bat` in this checkout, the ordinary player path.
 - `--target release --exe <path>`: a packaged `GUO.exe`, for example from `tools/windows/run.py export --release`.
+- `--password-env NAME`: take the lane password from an environment variable instead of the configuration (used to
+  prove a failed login fails the gate).
 
 ## Accounts and safety
 
@@ -50,7 +56,7 @@ why the gate moved to the client's own lines.
 Each run writes to `<build>/native_probe/<UTC stamp>-<target>/` (or `--out`):
 
 - `native-native.log`: the client's log (the evidence the verdict reads);
-- `native.png` when the client took its frame (`--screenshot-name native`);
+- `native.png`: the frame the client took at world entry (`--screenshot-name native`);
 - `verdict.txt`: one line per check and `native probe PASSED|FAILED`;
 - `native-native.exit`: `0` or `1`.
 
@@ -67,6 +73,7 @@ The run folder is the evidence; delete scratch under it when the story ends
 
 ## Pointing the batch recipe here
 
-The batch recipe's native step should run this tool instead of its own sampler and `stage` inference. Its pass rule
-becomes `exit 0 and ui probe ok and the captions at login and world`, and the batch receipt reads the `verdict.txt`
-lines instead of the sampled `observed captions` line.
+The batch recipe's native step runs this tool instead of its own sampler and its `stage` inference
+(`native-probe.py`: the `titles_for` sampling loop and the `b"[GUO] ui probe: platform"` stage test go). Its pass
+rule is the verdict above. The batch receipt's native lines take `verdict.txt` (one line per check) in place of
+`observed captions` and `exact title stages`. The exit file is `native-native.exit` in the run folder.
