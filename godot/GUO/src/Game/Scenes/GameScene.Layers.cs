@@ -3,29 +3,27 @@
 using System.Collections.Generic;
 using Godot;
 using GUO.Compat;
-using GUO.Game.GameObjects;
 using GUO.Renderer;
 
 namespace GUO.Game.Scenes
 {
     /// <summary>
     /// Generated terrain layers (ComfyUI underlays/overlays) as world
-    /// content. Overlays join the render lists at their centre depth, like
-    /// splats; underlays draw once before everything, below even the land.
-    /// Nothing without GUO_LAYER_DIR (or the default layers folder).
+    /// content. Overlays are decals: drawn in their own pass once all the
+    /// land is down and before the first static (RenderLists.DrawDecals), so
+    /// everything standing on the rect draws over them. Underlays draw once
+    /// before everything, below even the land. Nothing without GUO_LAYER_DIR
+    /// (or the default layers folder).
     /// </summary>
     internal partial class GameScene
     {
         private List<TerrainLayer> _terrainLayers;
         private bool _terrainLoaded;
-        private readonly Dictionary<string, LayerObject> _layerObjects = new();
-
-        private bool _layersDebugDone;
+        private System.Action<UltimaBatcher2D, sbyte> _drawTerrainOverlays;
 
         /// <summary>
-        /// Drops the boot-loaded manifest, textures and tile objects so the
-        /// next frame re-reads layers.json (-relayers). Stale tile objects
-        /// are parked invisible; the new rect mints fresh ones per tile.
+        /// Drops the boot-loaded manifest and textures so the next frame
+        /// re-reads layers.json (-relayers).
         /// </summary>
         internal void ReloadTerrainLayers()
         {
@@ -38,12 +36,7 @@ namespace GUO.Game.Scenes
                 }
             }
 
-            foreach (LayerObject o in _layerObjects.Values)
-            {
-                o.AllowedToDraw = false;
-            }
-
-            _layerObjects.Clear();
+            _renderLists.DrawDecals = null;
             _terrainLayers = null;
             _terrainLoaded = false;
         }
@@ -85,92 +78,104 @@ namespace GUO.Game.Scenes
             }
         }
 
-        private bool LayerVisible(TerrainLayer layer, bool debug = false)
+        /// <summary>
+        /// Whether the layer's rect touches the view. Logs only when the
+        /// answer changes, with the camera offset of that frame: the first
+        /// frame (offset still at its default, before the camera reaches the
+        /// player) reads as culled, and the next line shows the real camera
+        /// bringing it into view.
+        /// </summary>
+        private bool LayerVisible(TerrainLayer layer)
         {
+            bool hit;
+            string why;
+            float ox = _offset.X, oy = _offset.Y;
             if (layer.Facet != _world.MapIndex)
             {
-                if (debug)
-                {
-                    GD.Print($"[GUO] layer {layer.Id}: facet {layer.Facet} vs map {_world.MapIndex}");
-                }
-
-                return false;
+                hit = false;
+                why = $"facet {layer.Facet} vs map {_world.MapIndex}";
+            }
+            else
+            {
+                int x0 = System.Math.Min(layer.X0, layer.X1), x1 = System.Math.Max(layer.X0, layer.X1);
+                int y0 = System.Math.Min(layer.Y0, layer.Y1), y1 = System.Math.Max(layer.Y0, layer.Y1);
+                // TilePx is world-absolute; the pixel bounds (like everything
+                // the queue culls against) are camera-relative: same subtraction
+                // UpdateRealScreenPosition applies per object.
+                Vector2 a = TerrainLayers.TilePx(x0, y0, 0) - new Vector2(ox, oy);
+                Vector2 b = TerrainLayers.TilePx(x1, y0, 0) - new Vector2(ox, oy);
+                Vector2 c = TerrainLayers.TilePx(x0, y1, 0) - new Vector2(ox, oy);
+                Vector2 d = TerrainLayers.TilePx(x1, y1, 0) - new Vector2(ox, oy);
+                float lx = System.Math.Min(System.Math.Min(a.X, b.X), System.Math.Min(c.X, d.X)) - 256f;
+                float rx = System.Math.Max(System.Math.Max(a.X, b.X), System.Math.Max(c.X, d.X)) + 256f;
+                float ty = System.Math.Min(System.Math.Min(a.Y, b.Y), System.Math.Min(c.Y, d.Y)) - 256f;
+                float by = System.Math.Max(System.Math.Max(a.Y, b.Y), System.Math.Max(c.Y, d.Y)) + 256f;
+                hit = rx >= _minPixel.X && lx <= _maxPixel.X && by >= _minPixel.Y && ty <= _maxPixel.Y;
+                why = $"box {lx:0},{ty:0}-{rx:0},{by:0} vs pixels {_minPixel.X},{_minPixel.Y}-{_maxPixel.X},{_maxPixel.Y}";
             }
 
-            int x0 = System.Math.Min(layer.X0, layer.X1), x1 = System.Math.Max(layer.X0, layer.X1);
-            int y0 = System.Math.Min(layer.Y0, layer.Y1), y1 = System.Math.Max(layer.Y0, layer.Y1);
-            // TilePx is world-absolute; the pixel bounds (like everything
-            // the queue culls against) are camera-relative: same subtraction
-            // UpdateRealScreenPosition applies per object.
-            float ox = _offset.X, oy = _offset.Y;
-            Vector2 a = TerrainLayers.TilePx(x0, y0, 0) - new Vector2(ox, oy);
-            Vector2 b = TerrainLayers.TilePx(x1, y0, 0) - new Vector2(ox, oy);
-            Vector2 c = TerrainLayers.TilePx(x0, y1, 0) - new Vector2(ox, oy);
-            Vector2 d = TerrainLayers.TilePx(x1, y1, 0) - new Vector2(ox, oy);
-            float lx = System.Math.Min(System.Math.Min(a.X, b.X), System.Math.Min(c.X, d.X)) - 256f;
-            float rx = System.Math.Max(System.Math.Max(a.X, b.X), System.Math.Max(c.X, d.X)) + 256f;
-            float ty = System.Math.Min(System.Math.Min(a.Y, b.Y), System.Math.Min(c.Y, d.Y)) - 256f;
-            float by = System.Math.Max(System.Math.Max(a.Y, b.Y), System.Math.Max(c.Y, d.Y)) + 256f;
-            bool hit = rx >= _minPixel.X && lx <= _maxPixel.X && by >= _minPixel.Y && ty <= _maxPixel.Y;
-            if (debug && !hit)
+            if (layer.LoggedVisible != hit)
             {
-                GD.Print($"[GUO] layer {layer.Id}: culled box {lx:0},{ty:0}-{rx:0},{by:0} "
-                    + $"vs pixels {_minPixel.X},{_minPixel.Y}-{_maxPixel.X},{_maxPixel.Y} off {ox:0},{oy:0}");
+                layer.LoggedVisible = hit;
+                GD.Print($"[GUO] layer {layer.Id}: {(hit ? "in view" : "culled")} ({why}, camera offset {ox:0},{oy:0})");
             }
 
             return hit;
         }
 
         /// <summary>
-        /// Overlays join the sorted stream as one quad per layer (one image,
-        /// one mesh, no per-tile cutting, so stitching cannot tear), sorted
-        /// at the layer's height. A slab can sink under higher ground at its
-        /// far corner; areas are small and flat by construction.
+        /// Arms the decal pass when there is an overlay to draw. The overlay
+        /// is one quad per layer (one image, one mesh, no per-tile cutting,
+        /// so stitching cannot tear), drawn by DrawTerrainOverlays between
+        /// the land and the statics rather than sorted among them.
         /// </summary>
         private void QueueTerrainLayers()
         {
             EnsureTerrainLayers();
-            if (_terrainLayers == null || _world?.Player == null)
+            bool any = false;
+            if (_terrainLayers != null && _world?.Player != null)
+            {
+                foreach (TerrainLayer layer in _terrainLayers)
+                {
+                    if (layer.Kind == LayerKind.Overlay && layer.Texture != null)
+                    {
+                        any = true;
+                        break;
+                    }
+                }
+            }
+
+            _renderLists.DrawDecals = any ? _drawTerrainOverlays ??= DrawTerrainOverlays : null;
+        }
+
+        /// <summary>
+        /// The decal pass (RenderLists.DrawDecals): every visible overlay,
+        /// flat at its rect's highest corner, over the land just drawn and
+        /// under every static, item and mobile still to come. An overlay
+        /// above maxGroundZ (under a roof, on a floor the scene is hiding)
+        /// is skipped, as the sorted pass skips objects above it.
+        /// </summary>
+        private void DrawTerrainOverlays(UltimaBatcher2D batcher, sbyte maxGroundZ)
+        {
+            if (_terrainLayers == null)
             {
                 return;
             }
 
-            bool debug = !_layersDebugDone;
-            _layersDebugDone = true;
-
-            int queued = 0;
             foreach (TerrainLayer layer in _terrainLayers)
             {
-                if (layer.Kind != LayerKind.Overlay || layer.Texture == null)
+                if (layer.Kind != LayerKind.Overlay || layer.Texture == null || !LayerVisible(layer))
                 {
                     continue;
                 }
 
-                if (!LayerVisible(layer, debug))
-                {
-                    continue;
-                }
-
-                string key = $"layer:{layer.Id}";
-                if (!_layerObjects.TryGetValue(key, out LayerObject o))
-                {
-                    o = new LayerObject(_world, layer);
-                    _layerObjects[key] = o;
-                }
-
-                o.Layer = layer;
                 TerrainLayers.RefreshMesh(layer, TileZ, _offset.X, _offset.Y);
-                o.X = (ushort)System.Math.Max(0, layer.CenterX);
-                o.Y = (ushort)System.Math.Max(0, layer.CenterY);
-                o.Z = (sbyte)System.Math.Max(-128, System.Math.Min(127, layer.CenterZ));
-                o.PriorityZ = o.Z;
-                PushToRenderQueue(o, true, false);
-                queued++;
-            }
+                if (layer.CenterZ > maxGroundZ || layer.Mesh == null || layer.Mesh.GetSurfaceCount() == 0)
+                {
+                    continue;
+                }
 
-            if (debug)
-            {
-                GD.Print($"[GUO] terrain layers: {queued} overlay(s) queued");
+                batcher.DrawLayerMesh(layer.Mesh, layer.Texture);
             }
         }
 
@@ -206,7 +211,7 @@ namespace GUO.Game.Scenes
                         continue;
                     }
 
-                    bool visible = LayerVisible(layer, debug);
+                    bool visible = LayerVisible(layer);
                     if (debug)
                     {
                         GD.Print($"[GUO] underlay {layer.Id}: visible={visible}");
