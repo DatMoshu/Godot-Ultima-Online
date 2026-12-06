@@ -43,8 +43,12 @@ public static class LiveToggles
         return false;
     }
 
+    /// <summary>Last message the command printed. Read by LiveTogglesProbe; no game logic depends on it.</summary>
+    internal static string LastMessage;
+
     private static void Say(World world, string text)
     {
+        LastMessage = text;
         Godot.GD.Print("[labs] " + text);
         if (world != null)
             GameActions.Print(world, "[labs] " + text);
