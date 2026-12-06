@@ -104,9 +104,11 @@ namespace GUO.Renderer
         {
             defaults = new LayerDefaults();
             var layers = new List<TerrainLayer>();
+            string manifest = null;
+            _loadHadError = false;
             try
             {
-                if (!TerrainLayerPaths.TryResolve(LayerDir(), "layers.json", out string manifest, out _, out _))
+                if (!TerrainLayerPaths.TryResolve(LayerDir(), "layers.json", out manifest, out _, out _))
                 {
                     return layers;
                 }
@@ -127,25 +129,20 @@ namespace GUO.Renderer
                     return layers;
                 }
 
+                int index = -1;
                 foreach (JsonElement e in list.EnumerateArray())
                 {
-                    var layer = new TerrainLayer
+                    index++;
+                    TerrainLayer layer;
+                    try
                     {
-                        Id = e.TryGetProperty("id", out JsonElement id) ? id.GetString() ?? "" : "",
-                        Name = e.TryGetProperty("name", out JsonElement n) ? n.GetString() ?? "" : "",
-                        Facet = e.TryGetProperty("facet", out JsonElement f) ? f.GetInt32() : 0,
-                        X0 = e.TryGetProperty("x0", out JsonElement x0) ? x0.GetInt32() : 0,
-                        Y0 = e.TryGetProperty("y0", out JsonElement y0) ? y0.GetInt32() : 0,
-                        X1 = e.TryGetProperty("x1", out JsonElement x1) ? x1.GetInt32() : 0,
-                        Y1 = e.TryGetProperty("y1", out JsonElement y1) ? y1.GetInt32() : 0,
-                        Image = e.TryGetProperty("image", out JsonElement img) ? img.GetString() ?? "" : "",
-                        Prompt = e.TryGetProperty("prompt", out JsonElement p) ? p.GetString() ?? "" : "",
-                        Opacity = e.TryGetProperty("opacity", out JsonElement o) && o.TryGetSingle(out float op) ? op : 1f,
-                    };
-                    if (e.TryGetProperty("kind", out JsonElement k)
-                        && string.Equals(k.GetString(), "underlay", StringComparison.OrdinalIgnoreCase))
+                        layer = ReadLayer(e);
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or FormatException)
                     {
-                        layer.Kind = LayerKind.Underlay;
+                        // A wrong-typed field ("x0": "12") skips that layer, not the file.
+                        ReportLoadError(manifest, $"layer #{index} skipped: {ex.Message}");
+                        continue;
                     }
 
                     if (string.IsNullOrEmpty(layer.Id) || string.IsNullOrEmpty(layer.Image))
@@ -156,11 +153,62 @@ namespace GUO.Renderer
                     layers.Add(layer);
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                // Malformed JSON (or an unreadable file) loads no layers: say so,
+                // once per distinct error, rather than drawing nothing silently.
+                ReportLoadError(manifest ?? LayerDir(), $"no layers loaded: {ex.GetType().Name}: {ex.Message}");
+            }
+
+            if (!_loadHadError)
+            {
+                _reportedLoadErrors.Clear();
             }
 
             return layers;
+        }
+
+        /// <summary>One layers.json entry; throws on a wrong-typed field.</summary>
+        private static TerrainLayer ReadLayer(JsonElement e)
+        {
+            var layer = new TerrainLayer
+            {
+                Id = e.TryGetProperty("id", out JsonElement id) ? id.GetString() ?? "" : "",
+                Name = e.TryGetProperty("name", out JsonElement n) ? n.GetString() ?? "" : "",
+                Facet = e.TryGetProperty("facet", out JsonElement f) ? f.GetInt32() : 0,
+                X0 = e.TryGetProperty("x0", out JsonElement x0) ? x0.GetInt32() : 0,
+                Y0 = e.TryGetProperty("y0", out JsonElement y0) ? y0.GetInt32() : 0,
+                X1 = e.TryGetProperty("x1", out JsonElement x1) ? x1.GetInt32() : 0,
+                Y1 = e.TryGetProperty("y1", out JsonElement y1) ? y1.GetInt32() : 0,
+                Image = e.TryGetProperty("image", out JsonElement img) ? img.GetString() ?? "" : "",
+                Prompt = e.TryGetProperty("prompt", out JsonElement p) ? p.GetString() ?? "" : "",
+                Opacity = e.TryGetProperty("opacity", out JsonElement o) && o.TryGetSingle(out float op) ? op : 1f,
+            };
+            if (e.TryGetProperty("kind", out JsonElement k)
+                && string.Equals(k.GetString(), "underlay", StringComparison.OrdinalIgnoreCase))
+            {
+                layer.Kind = LayerKind.Underlay;
+            }
+
+            return layer;
+        }
+
+        private static readonly HashSet<string> _reportedLoadErrors = new();
+        private static bool _loadHadError;
+
+        /// <summary>
+        /// Logs a layers.json problem with its path. Load runs per scene and per
+        /// -relayers (and from the editor dock), so each error is said once;
+        /// after a load with no errors, a returning one is said again.
+        /// </summary>
+        private static void ReportLoadError(string path, string message)
+        {
+            _loadHadError = true;
+            string line = $"[GUO] terrain layers: {path}: {message}";
+            if (_reportedLoadErrors.Add(line))
+            {
+                GD.PrintErr(line);
+            }
         }
 
         public static void ReadDefaults(JsonElement d, LayerDefaults into)
