@@ -40,6 +40,15 @@ namespace GUO.Renderer
         /// </summary>
         public Texture2D OrderedTexture;
         public ArrayMesh Mesh;
+
+        /// <summary>
+        /// Per-tile pieces of the overlay in world pixels, built on demand for
+        /// redrawing a tile over the cover land the canvas sort draws again
+        /// (GameScene.DrawTerrainOverlayOver). Keyed by tile index in the rect;
+        /// cleared when the overlay's height (PiecesZ) changes.
+        /// </summary>
+        public Dictionary<int, ArrayMesh> Pieces;
+        public int PiecesZ;
         public int CenterX, CenterY, CenterZ;
 
         /// <summary>The last cull answer GameScene.LayerVisible logged (null: none yet).</summary>

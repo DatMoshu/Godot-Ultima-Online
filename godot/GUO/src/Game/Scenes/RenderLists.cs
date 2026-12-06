@@ -151,6 +151,13 @@ namespace GUO.Game.Scenes
         public Action<UltimaBatcher2D, sbyte> DrawDecals;
 
         /// <summary>
+        /// PORT DEVIATION (GUO): after a cover land (CoverFromBelow) is drawn
+        /// again in the sorted pass, the decals on that tile go back over it;
+        /// otherwise the cover erases the decal around every mobile.
+        /// </summary>
+        public Action<UltimaBatcher2D, Land, sbyte> DrawDecalsOver;
+
+        /// <summary>
         /// Statics, multis, items, mobiles, corpses and effects, together.
         /// </summary>
         /// <remarks>
@@ -1035,6 +1042,11 @@ namespace GUO.Game.Scenes
                 if (next.Object is Land land && _coverStamp.Marked(land.CoverStamp))
                 {
                     done += DrawCovering(batcher, land, next.Depth);
+                    if (!capturing)
+                    {
+                        DrawDecalsOver?.Invoke(batcher, land, maxGroundZ);
+                    }
+
                     continue;
                 }
 
