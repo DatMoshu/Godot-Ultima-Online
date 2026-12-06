@@ -76,6 +76,8 @@ echo [smoke] GUO effect ownership: spell lights and classic shadow replacement (
 "%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" res://src/Configuration/GuoEffectPolicyProbe.tscn -- --depth-world || set "FAIL=1"
 echo [smoke] GUO options category: no stale overwrites, section-scoped Apply/Defaults/Cancel, Classic+Modern entry (client data; task 1136)
 "%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" res://src/Game/UI/Gumps/GuoOptionsFlowProbe.tscn -- --depth-world --scratch-profile --no-focus --no-splash --silent --pregame-classic --cache-dir "%UO_BUILD_DIR%\guo-options-flow\cache" --client-data "%UO_CLIENT_DATA%" --client-version "%UO_CLIENT_VERSION%" || set "FAIL=1"
+echo [smoke] water tuning revert keeps legacy above-max values (task 3554; client data)
+"%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" res://src/Game/UI/Gumps/WaterRevertProbe.tscn -- --depth-world --scratch-profile --no-focus --no-splash --silent --pregame-classic --cache-dir "%UO_BUILD_DIR%\water-revert\cache" --client-data "%UO_CLIENT_DATA%" --client-version "%UO_CLIENT_VERSION%" || set "FAIL=1"
 echo [smoke] Lighting speed surface transport and default-off persistence (headless contract; ADR-0048)
 "%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" -- --lighting-speed-probe "--lighting-speed-out=%UO_BUILD_DIR%\lighting-speed-probe" --no-focus || set "FAIL=1"
 
