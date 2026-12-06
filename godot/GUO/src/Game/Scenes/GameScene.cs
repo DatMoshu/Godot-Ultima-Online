@@ -98,6 +98,7 @@ namespace GUO.Game.Scenes
             base.Load();
 
             Client.Game.Window.AllowUserResizing = true;
+            Client.Game.LogWindowTitle("world"); // PORT DEVIATION (GUO): title evidence at world entry for the native probe.
 
             // PORT DEVIATION (GUO): --zoom-max=N lets the camera zoom out past
             // upstream's 2.5 (DepthWorldProbe.ZoomMax); off unless given.

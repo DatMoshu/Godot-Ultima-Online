@@ -68,6 +68,10 @@ namespace GUO.Game.Scenes
             base.Load();
 
             Client.Game.Window.AllowUserResizing = false;
+            // PORT DEVIATION (GUO): the engine re-titles the window at startup (GodotUO); the login screen sets the caption
+            // once the scene tree is up, and logs what the OS window then carries for tools/native_probe.
+            Client.Game.SetWindowTitle(string.Empty);
+            Client.Game.LogWindowTitle("login");
 
             _autoLogin = Settings.GlobalSettings.AutoLogin;
 

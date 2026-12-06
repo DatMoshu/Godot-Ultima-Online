@@ -599,8 +599,38 @@ namespace GUO
 
         public void SetWindowTitle(string title)
         {
-            Window.Title = string.IsNullOrEmpty(title) ? DefaultWindowTitle : $"{title} - {DefaultWindowTitle}";
+            string caption = string.IsNullOrEmpty(title) ? DefaultWindowTitle : $"{title} - {DefaultWindowTitle}";
+            Window.Title = caption;
+
+            // PORT DEVIATION (GUO): the engine's root Window re-applies its own title over the OS caption (with a
+            // " (DEBUG)" suffix in debug builds), so the root keeps the same caption as the display server.
+            if (IsInsideTree())
+            {
+                GetTree().Root.Title = caption;
+            }
         }
+
+        // PORT DEVIATION (GUO): the caption the OS window really carries, read back from the display server
+        // rather than the string SetWindowTitle meant to set. tools/native_probe gates on these lines.
+        public void LogWindowTitle(string stage)
+        {
+            // The caption the OS window carries, read back from it. Debug builds add the engine's " (DEBUG)" marker.
+            string caption = GetTree().Root.Title;
+
+            if (OperatingSystem.IsWindows())
+            {
+                IntPtr hwnd = (IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle);
+                var buffer = new System.Text.StringBuilder(512);
+                int length = GetWindowTextW(hwnd, buffer, buffer.Capacity);
+                caption = buffer.ToString(0, Math.Max(0, length));
+            }
+
+            string build = OS.IsDebugBuild() ? "debug" : "release";
+            GD.Print($"[GUO] window title: {caption} stage={stage} build={build}");
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, EntryPoint = "GetWindowTextW")]
+        private static extern int GetWindowTextW(IntPtr hWnd, System.Text.StringBuilder text, int maxCount);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public T GetScene<T>() where T : Scene
