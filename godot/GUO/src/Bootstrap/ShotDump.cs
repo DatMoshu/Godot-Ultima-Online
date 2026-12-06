@@ -377,7 +377,11 @@ internal static class ShotDump
         string value = assignment.Substring(eq + 1);
         PropertyInfo prop = typeof(Profile).GetProperty(name, BindingFlags.Instance | BindingFlags.Public);
         _restore.Add((prop, prop!.GetValue(ProfileManager.CurrentProfile)));
-        prop.SetValue(ProfileManager.CurrentProfile, Convert.ChangeType(value, prop.PropertyType, CultureInfo.InvariantCulture));
+        // Enum fields (UoPlusFlags) take names, comma lists or integers; Enum.Parse reads all three.
+        object parsed = prop.PropertyType.IsEnum
+            ? Enum.Parse(prop.PropertyType, value, ignoreCase: true)
+            : Convert.ChangeType(value, prop.PropertyType, CultureInfo.InvariantCulture);
+        prop.SetValue(ProfileManager.CurrentProfile, parsed);
         Note($"profile {name} = {value}");
     }
 
