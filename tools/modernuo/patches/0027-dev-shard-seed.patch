@@ -1,0 +1,297 @@
+Seed private GUO dev accounts and their characters through AccountPrompt.
+Reject invalid seed configuration before starting listeners.
+
+diff --git a/Projects/Server/Main.cs b/Projects/Server/Main.cs
+index 211858dcf..1f679ab08 100644
+--- a/Projects/Server/Main.cs
++++ b/Projects/Server/Main.cs
+@@ -758,7 +758,7 @@ private static void TerminateProcess(bool restart)
+         Environment.Exit(0);
+     }
+
+-    private static void HandleClosed()
++    private static void HandleClosed(bool listenersStarted = true)
+     {
+         ClosingTokenSource.Cancel();
+
+@@ -768,10 +768,13 @@ private static void HandleClosed()
+
+             World.WaitForWriteOnShutdown();
+             World.ExitSerializationThreads();
+-            PingServer.Shutdown();
+-            NetState.Shutdown();
+-            BanChannel.Stop();
+-            ConnectionFilters.Stop();
++            if (listenersStarted)
++            {
++                PingServer.Shutdown();
++                NetState.Shutdown();
++                BanChannel.Stop();
++                ConnectionFilters.Stop();
++            }
+
+             if (!_crashed)
+             {
+@@ -962,7 +965,18 @@ You should have received a copy of the GNU General Public License
+         RegionJsonSerializer.LoadRegions();
+         World.Load();
+
+-        AssemblyHandler.Invoke("Initialize");
++        try
++        {
++            AssemblyHandler.Invoke("Initialize");
++        }
++        catch (TargetInvocationException ex) when (ex.InnerException is StartupValidationException)
++        {
++            // Report expected configuration errors without the reflection stack or user input.
++            Console.Error.WriteLine(ex.InnerException.Message);
++            HandleClosed(listenersStarted: false);
++            Environment.Exit(2);
++            return;
++        }
+
+         BanChannel.Start(ClosingTokenSource.Token);
+         ConnectionFilters.Start(ClosingTokenSource.Token);
+diff --git a/Projects/Server/StartupValidationException.cs b/Projects/Server/StartupValidationException.cs
+new file mode 100644
+index 000000000..b5df54021
+--- /dev/null
++++ b/Projects/Server/StartupValidationException.cs
+@@ -0,0 +1,6 @@
++using System;
++
++namespace Server;
++
++/// <summary>Rejects startup with a diagnostic safe to display without a stack trace.</summary>
++public sealed class StartupValidationException(string message) : Exception(message);
+diff --git a/Projects/UOContent/Misc/AccountPrompt.cs b/Projects/UOContent/Misc/AccountPrompt.cs
+--- a/Projects/UOContent/Misc/AccountPrompt.cs
++++ b/Projects/UOContent/Misc/AccountPrompt.cs
+@@ -12,5 +12,12 @@ public static class AccountPrompt
+     public static void Initialize()
+     {
++        var seedManifest = Environment.GetEnvironmentVariable("UO_SHARD_SEED_MANIFEST");
++        if (!string.IsNullOrEmpty(seedManifest))
++        {
++            DevShardSeed.Apply(seedManifest);
++            return;
++        }
++
+         // GUO patch: headless startup used to throw at the prompt below --
+         // Core.Headless is true whenever stdin is redirected, which is every
+         // scripted run. The owner account is made from the environment
+diff --git a/Projects/UOContent/Misc/DevShardSeed.cs b/Projects/UOContent/Misc/DevShardSeed.cs
+new file mode 100644
+index 000000000..c01fc76c1
+--- /dev/null
++++ b/Projects/UOContent/Misc/DevShardSeed.cs
+@@ -0,0 +1,209 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Security;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Server.Accounting;
++using Server.Items;
++using Server.Logging;
++using Server.Mobiles;
++
++namespace Server.Misc;
++
++internal static class DevShardSeed
++{
++    private static readonly ILogger logger = LogFactory.GetLogger(typeof(DevShardSeed));
++
++    private sealed class Entry
++    {
++        public required string Username { get; init; }
++        public required string Password { get; init; }
++        public required string Role { get; init; }
++        public required string Character { get; init; }
++        public required int Facet { get; init; }
++        public required int X { get; init; }
++        public required int Y { get; init; }
++        public required int Z { get; init; }
++    }
++
++    private static readonly JsonSerializerOptions Options = new()
++    {
++        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
++        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
++        AllowDuplicateProperties = false
++    };
++
++    internal static void Apply(string path)
++    {
++        var actors = ReadManifest(path);
++        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
++        var characters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
++        var owners = 0;
++
++        // Validate every entry before registering any account or mobile.
++        for (var i = 0; i < actors.Length; i++)
++        {
++            var actor = actors[i];
++            if (actor == null)
++            {
++                throw Invalid(i, "entry");
++            }
++
++            if (!IsLoginText(actor.Username) || !AccountHandler.IsValidUsername(actor.Username) ||
++                !names.Add(actor.Username))
++            {
++                throw Invalid(i, "username");
++            }
++
++            if (!IsLoginText(actor.Password) ||
++                string.Equals(actor.Password, actor.Username, StringComparison.OrdinalIgnoreCase) ||
++                string.Equals(actor.Password, "guoprobe", StringComparison.OrdinalIgnoreCase))
++            {
++                throw Invalid(i, "password");
++            }
++
++            if (!TryGetAccess(actor.Role, out var access))
++            {
++                throw Invalid(i, "role");
++            }
++
++            if (access == AccessLevel.Owner)
++            {
++                owners++;
++            }
++
++            if (actor.Character == null || actor.Character.Trim() != actor.Character ||
++                !NameVerification.ValidatePlayerName(actor.Character) || !characters.Add(actor.Character))
++            {
++                throw Invalid(i, "character");
++            }
++
++            if (actor.Facet < 0 || actor.Facet > 5 || Map.Maps[actor.Facet] is not { } map ||
++                actor.X < 0 || actor.X >= map.Width || actor.Y < 0 || actor.Y >= map.Height ||
++                actor.Z < sbyte.MinValue || actor.Z > sbyte.MaxValue)
++            {
++                throw Invalid(i, "facet or coordinates");
++            }
++        }
++
++        if (owners != 1)
++        {
++            throw new StartupValidationException("Dev shard seed requires exactly one owner entry.");
++        }
++
++        var created = 0;
++        foreach (var actor in actors)
++        {
++            if (Accounts.GetAccount(actor.Username) != null)
++            {
++                continue;
++            }
++
++            TryGetAccess(actor.Role, out var access);
++            Create(actor, access);
++            created++;
++        }
++
++        if (created > 0)
++        {
++            Timer.DelayCall(TimeSpan.Zero, World.Save);
++        }
++
++        logger.Information("Dev shard seed applied. Created {Created}; skipped existing {Skipped}.",
++            created, actors.Length - created);
++    }
++
++    private static Entry[] ReadManifest(string path)
++    {
++        if (!Path.IsPathFullyQualified(path))
++        {
++            throw new StartupValidationException("UO_SHARD_SEED_MANIFEST must be an absolute path.");
++        }
++
++        try
++        {
++            using var file = File.OpenRead(path);
++            return JsonSerializer.Deserialize<Entry[]>(file, Options)
++                   ?? throw new StartupValidationException("Dev shard seed requires a JSON array.");
++        }
++        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
++                                       or ArgumentException or SecurityException)
++        {
++            // Parser and I/O exceptions can contain the filename or manifest data.
++            throw new StartupValidationException("Cannot read dev shard seed manifest. Check the file and JSON fields.");
++        }
++    }
++
++    private static bool IsLoginText(string value)
++    {
++        if (string.IsNullOrEmpty(value) || value.Length > 29)
++        {
++            return false;
++        }
++
++        foreach (var ch in value)
++        {
++            if (ch < '!' || ch > '~')
++            {
++                return false;
++            }
++        }
++
++        return true;
++    }
++
++    private static bool TryGetAccess(string role, out AccessLevel access)
++    {
++        switch (role)
++        {
++            case "owner":
++                access = AccessLevel.Owner;
++                return true;
++            case "staff":
++                access = AccessLevel.GameMaster;
++                return true;
++            case "lane":
++                access = AccessLevel.Player;
++                return true;
++            default:
++                access = default;
++                return false;
++        }
++    }
++
++    private static StartupValidationException Invalid(int index, string field) =>
++        new($"Dev shard seed entry {index + 1} has an invalid {field}.");
++
++    private static void Create(Entry actor, AccessLevel access)
++    {
++        var account = new Account(actor.Username, actor.Password) { AccessLevel = access };
++        var staff = access != AccessLevel.Player;
++        var character = new PlayerMobile
++        {
++            Player = true,
++            AccessLevel = access,
++            Race = Race.Human,
++            Name = actor.Character,
++            Hue = Race.Human.ClipSkinHue(0) | 0x8000,
++            Hunger = 20,
++            Blessed = staff
++        };
++
++        account[0] = character;
++        character.AddItem(new Backpack { Movable = false });
++        if (staff)
++        {
++            character.InitStats(100, 100, 100);
++            character.AddItem(new StaffRobe(access));
++        }
++        else
++        {
++            character.InitStats(30, 20, 15);
++            character.AddItem(new Shirt());
++            character.AddItem(new LongPants());
++        }
++
++        character.MoveToWorld(new Point3D(actor.X, actor.Y, actor.Z), Map.Maps[actor.Facet]);
++    }
++}

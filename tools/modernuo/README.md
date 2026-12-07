@@ -96,6 +96,34 @@ ModernUO and every bug it has found there. Nothing is submitted upstream until
 the owner has reviewed the bundle. A story that changes a patch says "MUO patch"
 and updates the list in the same commit.
 
+### Seeding a dev shard
+
+Set `UO_SHARD_SEED_MANIFEST` to an absolute path in the environment or local
+launcher configuration and run the usual shard launcher. Keep the JSON outside
+the checkout in a private directory. The file contains an array with these
+required fields on each entry:
+
+| Field | Value |
+|---|---|
+| `username`, `password` | 1–29 printable ASCII characters without spaces. Use a private password different from the username and the published legacy default. |
+| `role` | `owner` (exactly one), `lane` (Player), or `staff` (GameMaster) |
+| `character` | The character name, subject to ModernUO player-name validation |
+| `facet` | A registered facet ID from 0 to 5 (Felucca, Trammel, Ilshenar, Malas, Tokuno, Ter Mur) |
+| `x`, `y`, `z` | Integer tile coordinates within the facet, with elevation from −128 to 127 |
+
+Account and character names must each be unique within the manifest, ignoring
+case. Choose known walkable tiles for the declared elevations. Startup validates
+the entire manifest before creating records. Invalid input prints one seed error
+to standard error and exits with status 2 before opening the shard listener.
+Correct the manifest and rerun the launcher. Each new account gets one character
+in its first slot, and the server requests a world save. Existing account names
+are skipped, including their credentials, privileges and characters.
+
+Keep the setting configured on subsequent launches. While it is set, the
+manifest replaces the legacy owner and GM environment bootstrap, including its
+password reconciliation. To exercise a seed independently, use a separate
+`UO_SHARD_DIST`, `UO_WORKSPACE_DIR`, and an unused loopback `UO_SHARD_PORT`.
+
 ### `patches/0001-headless-owner-account.patch`
 
 `AccountPrompt.Initialize()` insists on an owner account at first boot and
