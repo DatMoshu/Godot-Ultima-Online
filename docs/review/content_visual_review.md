@@ -10,6 +10,11 @@ A review is a person or an agent looking at a capture beside stock comparisons
 and writing down a verdict. The automated checks help and can fail a case.
 They cannot pass a look.
 
+Captures that create shard content use a
+[disposable review shard](../../tools/content_review/README.md#disposable-shard-for-mutation-cases).
+For those cases, the result includes the fixture server's cleanup acknowledgement.
+A case with refused or unconfirmed cleanup is blocked even if it produced a picture.
+
 ## Scope
 
 In scope: GUO-only gumps and overlays, ported gumps GUO visibly changed, shard

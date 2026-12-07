@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
@@ -14,7 +16,11 @@ sys.path.insert(0, str(HERE))
 
 import checks  # noqa: E402
 import discover  # noqa: E402
-import run  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("content_review_run", HERE / "run.py")
+run = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = run
+spec.loader.exec_module(run)
 
 PATCH = """\
 +++ b/Projects/UOContent/Custom/Stones.cs
@@ -161,14 +167,39 @@ def test_check_fails_until_reviewed(checkout: Path, capsys):
 
 
 def test_case_steps_sweep_what_they_place():
-    steps = run.case_steps({"id": "a.b", "steps": ["place:Ogre,1,2,3"], "after": ["cmd:labs fog off"]}, "a_b")
-    assert steps[:3] == ["note:case a.b", "surface:clear", "mark"]
-    assert steps[-3:] == ["sweep", "surface:close", "cmd:labs fog off"]
-    assert "sweep" not in run.case_steps({"id": "a.c", "steps": ["surface:voice"]}, "a_c")
-    # A case that moves must never sweep: everything around a new place looks new.
-    assert "sweep" not in run.case_steps({"id": "a.d", "steps": ["say:[go 1 2 0", "land:1,2"], "world": True}, "a_d")
+    def steps(*commands, after=()):
+        return run.case_steps({"id": "a.b", "adapter": "shotdump", "steps": commands, "after": after}, "a_b")
+
+    fixture = steps("place:Ogre,1,2,3", after=["cmd:labs fog off"])
+    assert fixture[:3] == ["note:case a.b", "surface:clear", "mark:fixture"]
+    assert fixture[-3:] == ["sweep", "surface:close", "cmd:labs fog off"]
+    assert "sweep" not in steps("surface:voice")
+    movement = steps("say:[go 1 2 0", "land:1,2")
+    assert movement[2] == "mark" and "sweep" not in movement
     with pytest.raises(SystemExit):
-        run.case_steps({"id": "a.e", "steps": ["say:[go 1 2 0", "place:Ogre,1,2,3"]}, "a_e")
+        steps("say:[go 1 2 0", "place:Ogre,1,2,3")
+    with pytest.raises(SystemExit):
+        steps("surface:voice", after=["give:Ogre"])
+    with pytest.raises(SystemExit):
+        steps("say:[add Ogre")
+
+
+@pytest.mark.parametrize("host, port, name", [
+    ("127.0.0.1", 2593, "review-" + "a" * 20),
+    ("127.0.0.1", 28143, None),
+    ("127.0.0.1", 28143, "shared"),
+    ("192.0.2.1", 28143, "review-" + "a" * 20),
+])
+def test_mutating_capture_refuses_before_launch(host, port, name):
+    cfg = SimpleNamespace(shard_host=host, shard_port=port)
+    case = {"adapter": "shotdump", "steps": ["give:FixtureItem"]}
+    with pytest.raises(SystemExit, match="disposable review shard"):
+        run.capture(cfg, None, [case], ["desktop"], "fixture-user", None, None, name)
+
+
+def test_disposable_fixture_endpoint():
+    cfg = SimpleNamespace(shard_host="127.0.0.1", shard_port=28143)
+    run.require_fixture(cfg, "review-" + "a" * 20)
 
 
 def gump(**kw) -> dict:

@@ -187,7 +187,9 @@ def cmd_approve(book: Book, args) -> int:
 
 
 def client_env(cfg) -> dict:
-    return {**os.environ, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(cfg.cache_dir),
+    inherited = {key: value for key, value in os.environ.items()
+                 if key not in {"GUO_REVIEW_FIXTURE", "GUO_SHOT_DUMP"}}
+    return {**inherited, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(cfg.cache_dir),
             "UO_CLIENT_VERSION": cfg.client_version, "UO_SHARD_HOST": cfg.shard_host, "UO_SHARD_PORT": str(cfg.shard_port),
             "UO_SHARD_GM_ACCOUNTS": ",".join(cfg.shard_gm_accounts), "UO_SHARD_GM_PASSWORD": cfg.shard_gm_password}
 
@@ -221,18 +223,40 @@ def run_client(cmd: list[str], env: dict, log: Path, done, timeout: float) -> tu
     return finished, time.monotonic() - start
 
 
+def mutates(case: dict) -> bool:
+    return case.get("adapter") == "shotdump" and any(s.startswith(("place:", "give:")) for s in case["steps"])
+
+
+def validate_steps(steps: list[str], *, placement: bool = False) -> None:
+    allowed = {"surface", "wait", "land", "set", "goto", "walk", "anim", "sun", "cmd", "say"}
+    if placement:
+        allowed.update(("place", "give", "use"))
+    for step in steps:
+        verb, _, arg = step.partition(":")
+        if (verb not in allowed or any(char in step for char in "|;\r\n")
+                or (verb == "say" and not re.fullmatch(r"\[go -?\d+ -?\d+(?: -?\d+)?", arg))):
+            raise SystemExit(f"unsupported content-review step: {step}")
+
+
 def case_steps(case: dict, name: str) -> list[str]:
-    places = any(s.startswith(("place:", "give:")) for s in case["steps"])
-    moves = any(s.startswith(("goto:", "walk:")) or "[go " in s for s in case["steps"])
+    validate_steps(case["steps"], placement=True)
+    validate_steps(case.get("after", []))
+    places = mutates(case)
+    moves = any(s.startswith(("goto:", "walk:", "say:")) for s in case["steps"])
     if places and moves:
-        raise SystemExit(f"{case['id']}: a case may place things or move the character, not both (sweep would not know what is its own)")
-    steps = [f"note:case {case['id']}", "surface:clear", "mark", *case["steps"], "wait:500", f"surfaces:{name}", f"shot:{name}"]
+        raise SystemExit(f"{case['id']}: a fixture case must stay at its marked position through cleanup")
+    mark = "mark:fixture" if places else "mark"
+    steps = [f"note:case {case['id']}", "surface:clear", mark, *case["steps"], "wait:500", f"surfaces:{name}", f"shot:{name}"]
     if places:
         steps.append("sweep")
     return steps + ["surface:close", *case.get("after", [])]
 
 
-def shotdump_session(cfg, book: Book, cases: list[dict], viewport: str, account: str, work: Path) -> dict:
+def shotdump_session(cfg, book: Book, cases: list[dict], viewport: str, account: str, work: Path,
+                     fixture: str | None = None) -> dict:
+    has_mutation = any(map(mutates, cases))
+    if has_mutation:
+        require_fixture(cfg, fixture)
     size = tuple(book.manifest["viewports"][viewport])
     pad = book.manifest["pad"]
     label = f"shotdump_{viewport}"
@@ -240,12 +264,18 @@ def shotdump_session(cfg, book: Book, cases: list[dict], viewport: str, account:
     session.mkdir(parents=True, exist_ok=True)
     (session / "guo.done").unlink(missing_ok=True)
     steps = list(book.manifest.get("session_steps", []))
+    validate_steps(steps)
     for case in cases:
-        steps += case_steps(case, safe(case["id"]))
+        name = safe(case["id"])
+        (session / f"guo_{name}.png").unlink(missing_ok=True)
+        (session / f"guo_{name}.surfaces.json").unlink(missing_ok=True)
+        steps += case_steps(case, name)
     spec = f"{work};{label};{pad[0]};{pad[1]};{pad[2]};{book.manifest.get('zoom', 1.0)};" + "|".join(steps)
     if len(spec) > 30000:
         raise SystemExit(f"session too long for one environment variable ({len(spec)} characters): batch fewer cases")
     env = {**client_env(cfg), "GUO_SHOT_DUMP": spec, "GUO_SHOT_VARIANT": "guo"}
+    if has_mutation:
+        env["GUO_REVIEW_FIXTURE"] = fixture
     cmd = client_command(cfg, size, account, ["--play", "--postfx", "off"])
     budget = 90 + sum(8 + 2 * len(c["steps"]) for c in cases)
     ok, secs = run_client(cmd, env, session / "client.log", (session / "guo.done").exists, budget)
@@ -264,6 +294,8 @@ def shotdump_session(cfg, book: Book, cases: list[dict], viewport: str, account:
         shot = session / f"guo_{name}.png"
         surfaces = session / f"guo_{name}.surfaces.json"
         log = per_case.get(case["id"], [])
+        if mutates(case) and not any(line.startswith("sweep: ok ") for line in log):
+            log = [*log, "sweep: FAIL cleanup was not confirmed; discard the scratch fixture"]
         results[case["id"]] = {
             "shot": shot if shot.is_file() else None, "surfaces": load_json(surfaces, None), "log": log,
             "blocked": None if shot.is_file() else ("the session ended before this case" if ok or notes else
@@ -296,9 +328,18 @@ def probe_session(cfg, book: Book, probe: str, cases: list[dict], viewport: str,
     return {"results": results, "secs": secs, "ok": True, "cases": len(cases), "label": label}
 
 
-def capture(cfg, book: Book, wanted: list[dict], viewports: list[str], account: str, out: Path, work: Path) -> dict:
+def require_fixture(cfg, fixture: str | None) -> None:
+    if (not fixture or not re.fullmatch(r"review-[0-9a-f]{20}", fixture)
+            or cfg.shard_host != "127.0.0.1" or not 1024 <= cfg.shard_port <= 65535 or cfg.shard_port == 2593):
+        raise SystemExit("mutation cases require --fixture NAME and a disposable review shard on an alternate loopback port")
+
+
+def capture(cfg, book: Book, wanted: list[dict], viewports: list[str], account: str, out: Path, work: Path,
+            fixture: str | None = None) -> dict:
     """Run the fewest client sessions that cover the wanted cases, then check and file every picture."""
     record = {"cases": [], "sessions": []}
+    if any(map(mutates, wanted)):
+        require_fixture(cfg, fixture)
     for viewport in viewports:
         cases = [c for c in wanted if viewport in c.get("viewports", ["desktop"]) or len(viewports) == 1 and c.get("auto")]
         groups: dict[str, list[dict]] = {}
@@ -318,7 +359,7 @@ def capture(cfg, book: Book, wanted: list[dict], viewports: list[str], account: 
                     size += cost
             for n, chunk in enumerate(chunks):
                 if key == "shotdump":
-                    session = shotdump_session(cfg, book, chunk, viewport, account, work / f"part{n}")
+                    session = shotdump_session(cfg, book, chunk, viewport, account, work / f"part{n}", fixture)
                 else:
                     session = probe_session(cfg, book, key[6:], chunk, viewport, account, work)
                 record["sessions"].append({"adapter": key, "viewport": viewport, "cases": session["cases"],
@@ -362,7 +403,7 @@ def cmd_capture(book: Book, args, single: bool) -> int:
     out.mkdir(parents=True, exist_ok=True)
     work = out / "_session"
     started = time.monotonic()
-    record = capture(cfg, book, wanted, viewports, args.account, out, work)
+    record = capture(cfg, book, wanted, viewports, args.account, out, work, args.fixture)
     record["pins"] = pins(cfg, book.root)
     record["secs"] = round(time.monotonic() - started, 1)
     previous = load_json(out / "results.json", {"cases": []}) if args.merge else {"cases": []}
@@ -382,7 +423,9 @@ def cmd_capture(book: Book, args, single: bool) -> int:
             continue
         bad = [k["name"] for k in c["checks"] if not k["ok"]]
         state = "BLOCKED" if c["status"] == "blocked" else ("FAIL" if bad else "ok")
-        expect = book.cases.get(c["id"], {}).get("expect")
+        case = book.cases.get(c["id"], {})
+        cleanup_confirmed = not mutates(case) or any(line.startswith("sweep: ok ") for line in c["log"])
+        expect = case.get("expect") if cleanup_confirmed else None
         if expect:  # a case kept to prove the checks catch a broken input
             state = "ok" if state.lower() == expect else f"FAIL (expected {expect}, got {state.lower()})"
             c["expected"] = expect
@@ -431,6 +474,7 @@ def main(argv: list[str] | None = None) -> int:
             c.add_argument("--only", action="append", metavar="REGEX", help="case ids to run")
             c.add_argument("--auto", action="store_true", help="include the cases generated from the shard patches")
         c.add_argument("--account", required=True, help="the shard account this run plays (lease one; never the owner's)")
+        c.add_argument("--fixture", metavar="NAME", help="name of the disposable review shard for mutation cases")
         c.add_argument("--viewport", action="append")
         c.add_argument("--out", help="result folder (default: <build>/content_review/latest)")
         c.add_argument("--merge", action="store_true", help="add to the results already in --out")

@@ -67,7 +67,7 @@ namespace GUO.Host;
 /// <item>hide -- hide every gump but the game window, for this run only (nothing is closed or saved)</item>
 /// <item>walk:DIRECTION[:run] -- one step (North, Right, East, Down, South, Left, West, Up); the
 /// next step follows 120 ms on, so a shot right after it lands mid-step</item>
-/// <item>mark, surface:NAME[:ARG], surfaces:NAME, give:TYPE, use, place:TYPE,X,Y,Z, sweep, note:TEXT -- GUO Debug builds only: the content
+/// <item>mark[:fixture], surface:NAME[:ARG], surfaces:NAME, give:TYPE, use, place:TYPE,X,Y,Z, sweep, note:TEXT -- GUO Debug builds only: the content
 /// review's fixtures (ReviewFixtures; tools/content_review/README.md)</item>
 /// <item>goto:X,Y,Z -- the client's pathfinder walks the player to within a tile of X,Y,Z; the
 /// next step follows once it stops (60 s at most). A player without [go reaches a place this way</item>
@@ -314,6 +314,11 @@ internal static class ShotDump
 #if DEBUG
                 case "mark":
                     Note(ReviewFixtures.Mark(World));
+                    if (arg == "fixture")
+                    {
+                        ReviewFixtures.Begin(World, QueueReviewAction, response => FinishReviewStep("mark", response, 300));
+                        return;
+                    }
                     break;
                 case "note":
                     Note(arg);
@@ -327,29 +332,17 @@ internal static class ShotDump
                     Note(ReviewFixtures.Dump(World, Path.Combine(_dir, $"{_variant}_{arg}.surfaces.json")));
                     break;
                 case "give":
-                    Note(ReviewFixtures.Give(World, arg, (at, action) => ClientRoot.Game.EnqueueAction(at, action)));
-                    delay = 1600;
-                    break;
+                case "place":
+                    ReviewFixtures.Create(World, verb, Placeholders(arg), QueueReviewAction,
+                        response => FinishReviewStep(verb, response, 500));
+                    return;
                 case "use":
                     Note(ReviewFixtures.Use(World));
                     delay = 1500;
                     break;
-                case "place":
-                    ReviewFixtures.Placing();
-                    SpawnNpc(Placeholders(arg));
-                    delay = 1500;
-                    break;
                 case "sweep":
-                    {
-                        uint total = 0;
-                        Note(ReviewFixtures.Sweep(World, (at, action) =>
-                        {
-                            total = Math.Max(total, at);
-                            ClientRoot.Game.EnqueueAction(at + 1, action);
-                        }));
-                        delay = total + 1200;
-                    }
-                    break;
+                    ReviewFixtures.Sweep(World, QueueReviewAction, response => FinishReviewStep("sweep", response, 500));
+                    return;
 #endif
 #endif
                 case "goto":
@@ -391,6 +384,16 @@ internal static class ShotDump
 
         ClientRoot.Game.EnqueueAction(delay, Next);
     }
+
+#if DEBUG && !PERF_DUMP_CUO
+    private static void QueueReviewAction(uint delay, Action action) => ClientRoot.Game.EnqueueAction(delay, action);
+
+    private static void FinishReviewStep(string verb, string response, uint delay)
+    {
+        Note($"{verb}: {response}");
+        QueueReviewAction(delay, Next);
+    }
+#endif
 
     private static void Shot(string name)
     {
