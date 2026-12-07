@@ -64,6 +64,10 @@ Their source inventory is in [Feature Coverage](Feature-Coverage.md).
 
 **Enhanced lighting** is experimental, off by default and requires Depth World. Spell lighting depends on it. The CPU realtime lighting path was retired.
 
+With Lighting Speed Mode and sun shadows enabled on Depth World, roof
+chimney shadows start at the supporting roof when one is present. Lighting
+Speed Mode Off uses the Classic lighting path.
+
 ## Reading performance evidence
 
 [Performance](Performance.md) explains the existing lab and its report fields.
