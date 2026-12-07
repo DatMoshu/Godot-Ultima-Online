@@ -58,6 +58,8 @@ one on a tag when the repository has the matching secrets. Details, and why the
 key never reaches the preset file: `tools/android/README.md`, "A release APK,
 signed with your key".
 
+Tagged or manual runs with signing secrets can attach the `GUO-android-arm64-release` artifact. See [Install and Update](Install-and-Update.md#downloaded-builds).
+
 ## The client data on the device
 
 The UO install is never inside the APK. `run.py push` copies it to the app's

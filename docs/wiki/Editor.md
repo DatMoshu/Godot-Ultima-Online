@@ -13,8 +13,13 @@ READMEs of `tools\editor_smoke`, `tools\editor_live`, `tools\editor_shard`,
 
 The add-on lives in `godot\GUO\addons\guo_editor\`. It is enabled in
 `project.godot`, so `launchers\editor\open_project.bat` opens with the UO
-tabs across the top (World, Assets, Store, Gumps, MapGen, Multis and Admin),
-the UO Inspector on the right and the UO Shard dock in the bottom panel.
+tabs across the top (World, Assets, Store, Gumps, MapGen, Multis, Admin and Pixelorama). Pixelorama is an experimental Windows
+integration.
+
+Docks include Inspector, Shard, Fit Lab, AI, Art, Static Studio, Logs,
+Layers and Regions. AI is visible while the editor preference is enabled.
+Fit Lab is experimental and downloads about 1 GB on first use. The World
+tab contains the [Water workspace](World-Editing.md#current-workspace-and-bounded-brushes).
 
 **Admin** is a tab for a server you run on this computer: health, Save and
 Restart, accounts, settings, backups, commands, a god view of who is where,
@@ -173,6 +178,8 @@ For a task-by-task walk-through (setup, world view, export, live tier) see
 [Manage Your Shard From the Editor](Manage-Your-Shard-From-The-Editor.md).
 For the Admin tab see [Admin Tab](Admin-Tab.md). The Store tab installs
 packs: see [Content Packs](Content-Packs.md).
+
+The headless editor smoke passed at source pin `6e58e2d1`. Use the checks above for individual workflows and record windowed and live-shard results separately.
 
 ## Detailed asset and automation workflows
 

@@ -1,32 +1,53 @@
-# GodotUO
+# Godot Ultima Online
 
-<p align="center">
-  <img src="godot/GUO/assets/brand/splash_sigil.png" alt="GodotUO — the Ultima Online ankh sigil from the GUO splash screen" width="320" />
-</p>
+**Play Classic Ultima Online and build worlds for your shard in Godot.** GUO
+brings ClassicUO's C# gameplay, networking, and data readers into Godot .NET.
+The playable client and the Godot editor tools use the same game data, so you
+can see how your map edits look with UO's own artwork and rendering rules.
 
-**Classic Ultima Online on Godot .NET.** GodotUO (GUO) carries over
-ClassicUO's C# game logic, networking and data readers, with Godot hosting
-rendering, input, audio and world/asset authoring tools.
+![Castle British gardens rendered in the GUO client on a local ModernUO shard](docs/images/castle-british.png)
 
-![Castle British gardens in GUO on a local ModernUO shard; historical repository illustration](docs/images/castle-british.png)
+**Pre-release.** Windows play on the local ModernUO shard has been verified.
+See [server compatibility](docs/wiki/Server-Compatibility.md),
+[platform support](docs/wiki/Platform-Support.md), and
+[known issues](docs/wiki/Known-Issues.md) for current scope. Bring your own
+legally obtained Classic UO installation. GUO reads it in place.
 
-**Pre-release.** Playable local-shard workflows have historical validation;
-complete gameplay, pixel parity and support for every shard/device are not
-claimed. You supply your own legally obtained UO installation. No game data
-is included or redistributed.
+## Play Ultima Online
 
-## Start here
+- **Classic gameplay on Godot.** Connect to a shard, play with classic pixel
+  art and gumps, and use the Depth World renderer on supported hardware. A
+  canvas renderer is available for compatibility.
+  [Gameplay](docs/wiki/Gameplay-and-Settings.md) · [Rendering](docs/wiki/Renderer-and-Performance.md)
+- **Make the client yours.** Set world zoom and gump scale, use grid containers,
+  or play with a controller. Touch and dual-screen layouts have their own
+  setup guides.
+  [Controller](docs/wiki/Controller.md) · [Touch](docs/wiki/Mobile-UI.md) · [Dual screen](docs/wiki/Dual-Screen.md)
+- **Choose your look and sound.** Opt into styled water, lighting, screen
+  effects, HD art, or regional audio. Some options need a compatible renderer
+  or a content pack.
+  [Water](docs/wiki/Water.md) · [Screen effects](docs/wiki/Screen-Effects.md) · [Content packs](docs/wiki/Content-Packs.md)
 
-| Goal | Guide |
-|---|---|
-| Build, install or update | [Getting started](docs/wiki/Getting-Started.md) · [Install and update](docs/wiki/Install-and-Update.md) |
-| Play and configure | [Gameplay and settings](docs/wiki/Gameplay-and-Settings.md) · [Renderer and recovery](docs/wiki/Renderer-and-Performance.md) |
-| Author worlds and assets | [Editor](docs/wiki/Editor.md) · [Assets and Fiddler](docs/wiki/Assets-and-Fiddler.md) · [World editing](docs/wiki/World-Editing.md) |
-| Use AI or automation | [AI and MCP](docs/wiki/AI-and-MCP.md) · [Scripted runs](docs/wiki/Scripted-Runs-and-Probes.md) |
-| Check scope and proof | [Feature coverage](docs/wiki/Feature-Coverage.md) · [Visual guide](docs/wiki/Visual-Guide.md) · [Known issues](docs/wiki/Known-Issues.md) |
+## Build worlds and run a shard
 
-The [GitHub Wiki](https://github.com/DatMoshu/GodotUO/wiki) is published from
-the reviewed [documentation source](docs/wiki/Home.md).
+![GUO World tab showing Britain with its map, brush library, and tile inspector](docs/images/guides/world-tools.png)
+
+- **Edit the actual UO map in Godot.** Browse facets, inspect stacked tiles,
+  paint terrain, raise and lower land, stamp or erase statics, and preview your
+  edits alongside the original map. Undo changes and save in a separate world
+  project. Export patched map files when you're ready.
+  [World editing](docs/wiki/World-Editing.md)
+- **Create buildings, assets, and interfaces.** Assemble buildings as multis,
+  generate map layouts, browse art and animations, edit hues and localized
+  strings, and design classic UO gumps in Gump Studio.
+  [Building multis](docs/wiki/Building-Multis.md) · [Assets and Fiddler](docs/wiki/Assets-and-Fiddler.md) · [Editor and Gump Studio](docs/wiki/Editor.md)
+- **Work with your own shard.** Start and manage a local ModernUO server from
+  the editor. Use separate server and client profiles, manage accounts and
+  backups, and preview live edits on a supported server with the bridge set up.
+  [Dev shard](docs/wiki/Dev-Shard.md) · [Profiles](docs/wiki/Servers-and-Accounts.md) · [Shard administration](docs/wiki/Admin-Tab.md)
+
+The authoring tools run in the Godot editor. Optional AI and MCP features
+have their own editor setting. [AI and MCP](docs/wiki/AI-and-MCP.md)
 
 ## Build on Windows
 
@@ -50,18 +71,19 @@ The default server address is loopback port 2593; run a
 Machine settings stay in gitignored local configuration. Generated output,
 caches and profiles belong outside the checkout.
 
-## Platforms and feature boundaries
+To open the authoring tools, run `launchers\editor\open_project.bat` and select
+**World** in Godot. See [Getting started](docs/wiki/Getting-Started.md) for the
+full setup and the [GitHub Wiki](https://github.com/DatMoshu/Godot-Ultima-Online/wiki)
+for more guides.
+
+## Platforms and documentation
 
 [Windows](docs/wiki/Windows-Build.md) · [Linux](docs/wiki/Linux.md) · [macOS](docs/wiki/macOS.md) ·
 [Android ARM64](docs/wiki/Android-Build.md) · [Steam Deck](docs/wiki/Steam-Deck.md) ·
 [Web community-engine target](docs/wiki/Web-Client.md)
 
-Evidence and limitations differ by target; an export path is not certification
-of every device. Controller, touch and dual-screen guides are in the wiki.
-The desktop renderer selects production Depth World where supported and keeps
-a canvas recovery path. HD art, audio packs and other presentation enhancements
-have their own opt-ins. Editor packages are excluded from exported clients;
-Labs requires an opted-in Debug build and never ships in an export.
+[Feature coverage](docs/wiki/Feature-Coverage.md) · [Screenshots](docs/wiki/Visual-Guide.md) ·
+[Scripted runs and probes](docs/wiki/Scripted-Runs-and-Probes.md) · [Modding](docs/wiki/Modding.md)
 
 ## Contribute
 

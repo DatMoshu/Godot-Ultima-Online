@@ -5,15 +5,14 @@ new device certification. The feature matrix for a platform is narrower than
 the repository's complete tool inventory. Follow the platform doctor before
 exporting; installed SDKs, signing and data paths are separate prerequisites.
 
-| Target | Entry point | Evidence and limits |
+| Target | Guide | Evidence at source pin `6e58e2d1` |
 |---|---|---|
-| Windows 10/11 x64 | [Windows Build](Windows-Build.md) | Main desktop development/export target; native assistant ABI and Windows-only managed .NET Framework host are separate |
-| Linux x86_64 | [Linux](Linux.md) | Historical Mint 22/X11 smoke and local-shard guide; ARM64 untested; Windows-only shell twins explain refusal |
-| Android ARM64 | [Android Build](Android-Build.md) | Android SDK/JDK/export template and own data needed; debug-signing differs from a release key; device-specific controls/displays need hardware proof |
-| Steam Deck / SteamOS | [Steam Deck](Steam-Deck.md) | Linux export pushed by SSH; historical login-screen smoke; Game Mode and all handheld variants are not implied |
-| Web browser | [Web Client](Web-Client.md) | Separate community Godot C# web build and WebSocket-to-TCP bridge; historical Chrome local play and Firefox login proof differ |
-| macOS (Apple Silicon) | [macOS](macOS.md) | Development run with the `.sh` launchers: bootstrap, smoke and a local-shard login to character creation; no export checked |
-| Other architectures | [Launcher Reference](Launcher-Reference.md) | A `.sh` file is not evidence of a tested native export; no certification asserted here |
+| Windows 10/11 x64 | [Windows Build](Windows-Build.md) | Source and Release export verified for ModernUO login, world entry and backpack |
+| Linux x86_64 | [Linux](Linux.md) | Unverified at pin; historical Mint 22/X11 smoke and local shard |
+| macOS Apple Silicon | [macOS](macOS.md) | Unverified at pin; November development run, canvas default, export pending |
+| Android ARM64 | [Android Build](Android-Build.md) | Unverified at pin; one handheld in September 2026 and emulator in October 2026 |
+| Steam Deck / SteamOS | [Steam Deck](Steam-Deck.md) | Unverified at pin; historical login-screen smoke |
+| Web | [Web Client](Web-Client.md) | Experimental; dated Chrome/Firefox coverage and source fixes |
 
 ## Build versus run
 

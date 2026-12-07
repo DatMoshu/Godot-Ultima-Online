@@ -1,8 +1,6 @@
 # Renderer and performance
 
-This page describes selection at `fc9e3588` (2026-10-28). It makes no new
-benchmark claim. Renderer implementations, defaults and historical timing
-results must be kept separate.
+Renderer selection and availability were checked against public source at `bd5059af`. Historical timing results retain their original test revisions.
 
 ## Production selection
 
@@ -24,6 +22,8 @@ The shared world traversal, depth/order contract and picking remain critical.
 A correct-looking empty scene does not prove roofs, mobiles, doors, blends,
 atlas uploads or targeting. See [Architecture](Architecture.md),
 [Parity and Drift](Parity-and-Drift.md) and the [performance gate](../perf/performance_gate.md).
+
+Terrain overlays use the Depth World decal pass. The canvas fallback can hide overlays where raised cover terrain is redrawn. Use Depth World when checking terrain overlays. See [ADR-0048](../architecture/ADR-0048-lighting-speed-mode.md#addendum-2026-12-05-terrain-overlays-as-a-decal-category).
 
 ## Recover with canvas
 
@@ -61,6 +61,8 @@ the appearance and cost of a frame. Record them when reporting a problem.
 Do not promote internal `GUO_PERF_*`, retention, residency or cache experiments
 into recommended player settings. Some switches are diagnostic or Labs-only.
 Their source inventory is in [Feature Coverage](Feature-Coverage.md).
+
+**Enhanced lighting** is experimental, off by default and requires Depth World. Spell lighting depends on it. The CPU realtime lighting path was retired.
 
 ## Reading performance evidence
 

@@ -181,6 +181,8 @@ A stick direction bound to a job no longer walks or moves the pointer that way.
 The choices are saved in `padbindings.json` beside `settings.json`, so they
 belong to this install, not to one character.
 
+**Set controls** rebinds 12 jobs. Walking uses a fixed 0.5 threshold. Trigger and stick-direction bindings use 0.6 to press and 0.3 to release. The layout selector changes the button mapping. Stick and trigger calibration is unavailable.
+
 ## Button glyphs
 
 On-screen hints use glyphs for your pad's family (Xbox, PlayStation, Nintendo,
@@ -501,6 +503,8 @@ and guild. Those later systems stay "Client only" or "Not yet" until a second
 player or a dedicated pad screen exists.
 
 See `docs/controller_backlog.md` for the ranked backlog with acceptance checks.
+
+The backlog tracks target lock, talk and server gump navigation as in progress. Corpse looting and dedicated vendor screens remain pending.
 
 ## For developers
 

@@ -45,6 +45,8 @@ the built multi's sidecar are documented in `docs/data_formats.md` section 16.
 - **Every piece is a real client tile**, picked by role and material from the
   catalogue and tiledata, so a build reads like the era's own buildings.
 
+The Multi Editor supports named layers for organizing components. See [Layered multi editing](../layered_multi_editor.md) for layer operations and export behavior.
+
 ## Checks
 
 The validator checks every multi before it's written:
