@@ -3767,7 +3767,8 @@ namespace GUO.Network
             writer.Dispose();
         }
 
-        public static void Send_WalkRequest(this NetClient socket, Direction direction, byte seq, bool run, uint fastWalk)
+        public static void Send_WalkRequest(this NetClient socket, Direction direction, byte seq, bool run, uint fastWalk,
+            byte fineStep = UohdMovement.UnitsPerTile)
         {
             const byte ID = 0x02;
 
@@ -3793,9 +3794,9 @@ namespace GUO.Network
 
             if (socket.PacketsTable.UsesUohdProtocol)
             {
-                // PORT DEVIATION (GUO): the tile-based client takes a full step in its eight-way direction.
-                writer.WriteUInt8(22);
-                writer.WriteUInt8((byte)(((byte)direction & (byte)Direction.Mask) * 2));
+                // PORT DEVIATION (GUO): encode the step using the existing eight-way input direction.
+                writer.WriteUInt8(fineStep);
+                writer.WriteUInt8(UohdMovement.FineDirection(direction));
             }
 
             if (length < 0)

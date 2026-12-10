@@ -156,6 +156,7 @@ namespace GUO.Game.UI.Gumps
         private HSliderBar _lightBar;
         private Checkbox _buffBarTime, _uiButtonsSingleClick, _queryBeforAttackCheckbox, _queryBeforeBeneficialCheckbox, _spellColoringCheckbox, _spellFormatCheckbox, _enableFastSpellsAssign;
         private Checkbox _newTargetSystem, _showDPSCheckbox;
+        private Checkbox _uohdSubTileMovement;
 
         // macro
         private MacroControl _macroControl;
@@ -1065,6 +1066,10 @@ namespace GUO.Game.UI.Gumps
             box.WantUpdateSize = true;
             rightArea.Add(box);
 
+
+            SettingsSection uohd = AddSettingsSection(box, "UOHD");
+            uohd.Add(_uohdSubTileMovement = AddCheckBox(null, "Sub-tile movement on UOHD shards (next login)",
+                _currentProfile.UohdSubTileMovement, startX, startY));
 
             SettingsSection section = AddSettingsSection(box, "General");
 
@@ -4266,6 +4271,7 @@ namespace GUO.Game.UI.Gumps
                     _holdAltToMoveGumps.IsChecked = false;
                     _holdShiftToSplitStack.IsChecked = false;
                     _enablePathfind.IsChecked = false;
+                    _uohdSubTileMovement.IsChecked = false;
                     _useShiftPathfind.IsChecked = false;
                     _alwaysRun.IsChecked = false;
                     _alwaysRunUnlessHidden.IsChecked = false;
@@ -4606,6 +4612,7 @@ namespace GUO.Game.UI.Gumps
             _currentProfile.HighlightGameObjects = _highlightObjects.IsChecked;
             _currentProfile.ReduceFPSWhenInactive = _reduceFPSWhenInactive.IsChecked;
             _currentProfile.EnablePathfind = _enablePathfind.IsChecked;
+            _currentProfile.UohdSubTileMovement = _uohdSubTileMovement.IsChecked;
             _currentProfile.UseShiftToPathfind = _useShiftPathfind.IsChecked;
             _currentProfile.AlwaysRun = _alwaysRun.IsChecked;
             _currentProfile.AlwaysRunUnlessHidden = _alwaysRunUnlessHidden.IsChecked;

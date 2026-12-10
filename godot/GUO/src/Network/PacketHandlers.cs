@@ -1216,6 +1216,12 @@ namespace GUO.Network
             Direction direction = (Direction)p.ReadUInt8();
             sbyte z = p.ReadInt8();
 
+            if (world.Player.UsesSubTileMovement && serial == world.Player)
+            {
+                // PORT DEVIATION (GUO): seed or correct the player's offset from the UOHD tail.
+                world.Player.SetSubTilePosition(p.ReadInt8(), p.ReadInt8());
+                direction = world.Player.UpdateFineFacing(p.ReadUInt8(), direction);
+            }
             UpdatePlayer(world, serial, graphic, graphic_inc, hue, flags, x, y, z, serverID, direction);
         }
 
@@ -1233,6 +1239,12 @@ namespace GUO.Network
             direction &= Direction.Up;
             sbyte z = p.ReadInt8();
 
+            if (world.Player.UsesSubTileMovement)
+            {
+                world.Player.SetSubTilePosition(p.ReadInt8(), p.ReadInt8());
+                direction = world.Player.UpdateFineFacing(p.ReadUInt8(), direction);
+                world.Player.Direction = direction;
+            }
             world.Player.Walker.DenyWalk(seq, x, y, z);
             world.Player.Direction = direction;
 
@@ -1255,7 +1267,14 @@ namespace GUO.Network
             }
 
             world.Player.NotorietyFlag = (NotorietyFlag)noto;
-            world.Player.Walker.ConfirmWalk(seq);
+            if (world.Player.UsesSubTileMovement)
+            {
+                world.Player.Walker.ConfirmWalk(seq, p.ReadInt8(), p.ReadInt8());
+            }
+            else
+            {
+                world.Player.Walker.ConfirmWalk(seq);
+            }
 
             world.Player.AddToTile();
         }

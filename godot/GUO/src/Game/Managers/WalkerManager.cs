@@ -42,6 +42,7 @@ namespace GUO.Game.Managers
         public long Timer;
         public ushort X, Y;
         public sbyte Z;
+        public sbyte SubTileX, SubTileY;
     }
 
     internal sealed class FastWalkStack
@@ -130,8 +131,13 @@ namespace GUO.Game.Managers
             _player.SyncServerDirection();
         }
 
-        public void ConfirmWalk(byte sequence)
+        public void ConfirmWalk(byte sequence, sbyte? subX = null, sbyte? subY = null)
         {
+            if (_player.UsesSubTileMovement && WalkingFailed)
+            {
+                return;
+            }
+
             if (UnacceptedPacketsCount != 0)
             {
                 UnacceptedPacketsCount--;
@@ -149,7 +155,8 @@ namespace GUO.Game.Managers
                 stepIndex++;
             }
 
-            bool isBadStep = stepIndex == StepsCount;
+            bool isBadStep = stepIndex == StepsCount || (subX.HasValue &&
+                (StepInfos[stepIndex].SubTileX != subX || StepInfos[stepIndex].SubTileY != subY));
 
 
             if (!isBadStep)
@@ -182,6 +189,10 @@ namespace GUO.Game.Managers
 
             if (isBadStep)
             {
+                if (_player.UsesSubTileMovement)
+                {
+                    _player.ClearSteps();
+                }
                 if (!ResendPacketResync)
                 {
                     NetClient.Socket.Send_Resync();

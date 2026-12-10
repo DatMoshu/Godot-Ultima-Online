@@ -146,6 +146,18 @@ public partial class DiagnosticsFunctionalProbe : Node
             peer.GetStream().ReadExactly(sent);
             Require(sent.SequenceEqual(new byte[] { 2, 2, 1, 0, 0, 0, 0, 22, 4, 0x22, 0, 0 }),
                 "UOHD full-tile walk followed by the standard resync request");
+            socket.Send_WalkRequest(GUO.Game.Data.Direction.East, 2, true, 0, GUO.Game.Data.UohdMovement.HalfTile);
+            socket.Flush();
+            var halfStep = new byte[9];
+            peer.GetStream().ReadExactly(halfStep);
+            Require(halfStep.SequenceEqual(new byte[] { 2, 0x82, 2, 0, 0, 0, 0, 11, 4 }),
+                "UOHD half-tile move preserves the eight-way direction and running bit");
+
+            int tile = 100;
+            sbyte subTile = GUO.Game.Data.UohdMovement.AdvanceAxis(ref tile, 0, 11);
+            Require(tile == 101 && subTile == -11, "positive half-step wraps at +11");
+            subTile = GUO.Game.Data.UohdMovement.AdvanceAxis(ref tile, subTile, -11);
+            Require(tile == 100 && subTile == 0, "reverse half-step returns to the original center");
 
             socket.Disconnect();
             Environment.SetEnvironmentVariable("GUO_UOHD_ENDPOINT", null);

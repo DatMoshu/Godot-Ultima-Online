@@ -51,7 +51,7 @@ internal sealed partial class ModernOptions : ModernGump
         public Action<object> Show; // puts a value into the setting's control
     }
 
-    private static readonly string[] Pages = { "General", "Sound", "Video", "GUO", "Macros", "Tooltip", "Fonts", "Speech", "Combat", "Touch" };
+    private static readonly string[] Pages = { "General", "Sound", "Video", "GUO", "UOHD", "Macros", "Tooltip", "Fonts", "Speech", "Combat", "Touch" };
 
     private readonly List<Setting> _settings = new();
     private readonly Dictionary<Setting, object> _values = new();
@@ -101,6 +101,7 @@ internal sealed partial class ModernOptions : ModernGump
 #endif
         Bool("General", "Highlight game objects", p => p.HighlightGameObjects, (p, v) => p.HighlightGameObjects = v);
         Bool("General", "Enable pathfinding", p => p.EnablePathfind, (p, v) => p.EnablePathfind = v);
+        Bool("UOHD", "Sub-tile movement on UOHD shards (next login)", p => p.UohdSubTileMovement, (p, v) => p.UohdSubTileMovement = v);
         Bool("General", "Always run", p => p.AlwaysRun, (p, v) => p.AlwaysRun = v);
         Bool("General", "Unless hidden", p => p.AlwaysRunUnlessHidden, (p, v) => p.AlwaysRunUnlessHidden = v);
         Bool("General", "Auto open doors", p => p.AutoOpenDoors, (p, v) => p.AutoOpenDoors = v);

@@ -265,10 +265,22 @@ namespace GUO.Game.GameObjects
             ProcessAnimation(true);
         }
 
+        internal sbyte SubTileX { get; private set; }
+        internal sbyte SubTileY { get; private set; }
+
+        internal void SetSubTilePosition(sbyte x, sbyte y)
+        {
+            SubTileX = x;
+            SubTileY = y;
+            Offset.X = x - y;
+            Offset.Y = x + y;
+        }
+
         public void ClearSteps()
         {
             Steps.Clear();
-            Offset = Vector3.Zero;
+            Offset.Z = 0;
+            SetSubTilePosition(SubTileX, SubTileY);
         }
 
         public bool EnqueueStep(int x, int y, sbyte z, Direction direction, bool run)
@@ -741,14 +753,22 @@ namespace GUO.Game.GameObjects
                             );
                     }
 
-                    int maxDelay =
-                        MovementSpeed.TimeToCompleteMovement(run, mounted)
-                        - (int)Client.Game.FrameDelay[1];
+                    int maxDelay = (step.SubTileDuration > 0 ? step.SubTileDuration
+                        : MovementSpeed.TimeToCompleteMovement(run, mounted)) - (int)Client.Game.FrameDelay[1];
 
                     bool removeStep = delay >= maxDelay;
                     bool directionChange = false;
 
-                    if (X != step.X || Y != step.Y)
+                    if (step.SubTileDuration > 0)
+                    {
+                        float progress = Math.Clamp(delay / (float)Math.Max(maxDelay, 1), 0f, 1f);
+                        float dx = (step.X - X) * UohdMovement.UnitsPerTile + step.SubTileX - SubTileX;
+                        float dy = (step.Y - Y) * UohdMovement.UnitsPerTile + step.SubTileY - SubTileY;
+                        Offset.X = SubTileX - SubTileY + (dx - dy) * progress;
+                        Offset.Y = SubTileX + SubTileY + (dx + dy) * progress;
+                        Offset.Z = (step.Z - Z) * 4 * progress;
+                    }
+                    else if (X != step.X || Y != step.Y)
                     {
                         bool badStep = false;
 
@@ -842,8 +862,7 @@ namespace GUO.Game.GameObjects
 
                         Direction = (Direction)step.Direction;
                         IsRunning = step.Run;
-                        Offset.X = 0;
-                        Offset.Y = 0;
+                        SetSubTilePosition(step.SubTileX, step.SubTileY);
                         Offset.Z = 0;
                         Steps.RemoveFromFront();
                         CalculateRandomIdleTime();
@@ -1086,6 +1105,8 @@ namespace GUO.Game.GameObjects
             public sbyte Z;
             public byte Direction;
             public bool Run;
+            public sbyte SubTileX, SubTileY;
+            public ushort SubTileDuration;
         }
     }
 }

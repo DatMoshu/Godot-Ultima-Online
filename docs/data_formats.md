@@ -4038,6 +4038,14 @@ stays after a disconnect so the failure text can use it.
 the version GUO reported. If the journal records a version refusal, the message includes the server's own words.
 A clean socket close while verifying the account or logging into the shard shows a connection-lost message.
 
+The character profile's `uohd_sub_tile_movement` Boolean defaults to false.
+At world entry GUO enables it only if the connection selected UOHD framing.
+Direct movement sends 11 of 22 fine units per step, and pathfinding sends 22.
+The player interpolates the sub-position on the existing isometric grid and
+resyncs if the server acknowledges a different sub-position. Fine facing is
+mapped to the matching classic direction. The renderer uses its existing
+animations and directional art.
+
 **Persisted.** On each entry into the world the record goes into the server's `servers.json` entry as `last_seen`
 (section 17).
 

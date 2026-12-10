@@ -29,6 +29,12 @@ namespace GUO.Game.GameObjects
 
             Walker = new WalkerManager(this);
             Pathfinder = new Pathfinder(world);
+            UsesSubTileMovement = NetClient.Socket.PacketsTable?.UsesUohdProtocol == true
+                && ProfileManager.CurrentProfile?.UohdSubTileMovement == true;
+            if (UsesSubTileMovement)
+            {
+                Log.Info("UOHD sub-tile movement enabled for this character.");
+            }
         }
 
         public Skill[] Skills { get; }
@@ -40,6 +46,14 @@ namespace GUO.Game.GameObjects
         protected override bool IsWalking => LastStepTime > Time.Ticks - Constants.PLAYER_WALKING_DELAY;
 
         internal WalkerManager Walker { get; }
+        internal bool UsesSubTileMovement { get; }
+        internal bool NeedsUohdTurn { get; private set; }
+
+        internal Direction UpdateFineFacing(byte facing, Direction fallback)
+        {
+            NeedsUohdTurn = facing < 16 && (facing & 1) != 0;
+            return facing < 16 ? (Direction)(facing >> 1) : fallback;
+        }
         public Pathfinder Pathfinder { get; }
 
 
@@ -520,7 +534,7 @@ namespace GUO.Game.GameObjects
         //}
         // #############################################
 
-        public bool Walk(Direction direction, bool run)
+        public bool Walk(Direction direction, bool run, bool wholeTile = false)
         {
             if (Walker.WalkingFailed || Walker.LastStepRequestTime > Time.Ticks || Walker.StepsCount >= Constants.MAX_STEP_COUNT || Client.Game.UO.Version >= ClientVersion.CV_60142 && IsParalyzed)
             {
@@ -549,6 +563,8 @@ namespace GUO.Game.GameObjects
             Direction oldDirection = _serverDirection;
 
             bool emptyStack = Steps.Count == 0;
+            sbyte subX = SubTileX;
+            sbyte subY = SubTileY;
 
             if (!emptyStack)
             {
@@ -557,12 +573,50 @@ namespace GUO.Game.GameObjects
                 y = walkStep.Y;
                 z = walkStep.Z;
                 oldDirection = (Direction) walkStep.Direction;
+                subX = walkStep.SubTileX;
+                subY = walkStep.SubTileY;
             }
 
             sbyte oldZ = z;
             ushort walkTime = (ushort)MovementSpeed.TurnDelay;
+            byte fineStep = UohdMovement.UnitsPerTile;
+            ushort subTileDuration = 0;
 
-            if ((oldDirection & Direction.Mask) == (direction & Direction.Mask))
+            if (UsesSubTileMovement)
+            {
+                direction &= Direction.Mask;
+                fineStep = wholeTile ? UohdMovement.UnitsPerTile : UohdMovement.HalfTile;
+
+                if ((oldDirection & Direction.Mask) == direction && !NeedsUohdTurn)
+                {
+                    int nextX = x;
+                    int nextY = y;
+                    Pathfinder.GetNewXY((byte)direction, ref nextX, ref nextY);
+                    int stepX = nextX - x;
+                    int stepY = nextY - y;
+                    nextX = x;
+                    nextY = y;
+                    subX = UohdMovement.AdvanceAxis(ref nextX, subX, stepX * fineStep);
+                    subY = UohdMovement.AdvanceAxis(ref nextY, subY, stepY * fineStep);
+
+                    // The tile pathfinder checks the boundary we actually cross. The shard checks
+                    // collisions within the tile and can reject the step if its footprint is blocked.
+                    if (nextX != x || nextY != y)
+                    {
+                        Direction crossing = DirectionHelper.CalculateDirection(x, y, nextX, nextY);
+                        if (!Pathfinder.CanWalk(ref crossing, ref x, ref y, ref z) || x != nextX || y != nextY)
+                        {
+                            return false;
+                        }
+                    }
+
+                    bool mounted = IsMounted || SpeedMode == CharacterSpeedType.FastUnmount
+                        || SpeedMode == CharacterSpeedType.FastUnmountAndCantRun || IsFlying;
+                    walkTime = subTileDuration = (ushort)(MovementSpeed.TimeToCompleteMovement(run, mounted)
+                        * fineStep / UohdMovement.UnitsPerTile);
+                }
+            }
+            else if ((oldDirection & Direction.Mask) == (direction & Direction.Mask))
             {
                 Direction newDir = direction;
                 int newX = x;
@@ -618,7 +672,7 @@ namespace GUO.Game.GameObjects
             // Adaptive coalescing: only suppress direction-only packets when the server
             // is falling behind (3+ unconfirmed packets). This allows full-speed spinning
             // when the connection is healthy and automatically backs off under congestion.
-            if (walkTime == (ushort)MovementSpeed.TurnDelay && Walker.UnacceptedPacketsCount >= 3)
+            if (!UsesSubTileMovement && walkTime == (ushort)MovementSpeed.TurnDelay && Walker.UnacceptedPacketsCount >= 3)
             {
                 Direction = direction;
                 Walker.LastStepRequestTime = Time.Ticks + walkTime;
@@ -648,6 +702,8 @@ namespace GUO.Game.GameObjects
             step.X = (ushort) x;
             step.Y = (ushort) y;
             step.Z = z;
+            step.SubTileX = subX;
+            step.SubTileY = subY;
             step.NoRotation = step.OldDirection == (byte) direction && oldZ - z >= 11;
 
             Walker.StepsCount++;
@@ -660,14 +716,18 @@ namespace GUO.Game.GameObjects
                     Y = y,
                     Z = z,
                     Direction = (byte) direction,
-                    Run = run
+                    Run = run,
+                    SubTileDuration = subTileDuration,
+                    SubTileX = subX,
+                    SubTileY = subY
                 }
             );
 
 
-            NetClient.Socket.Send_WalkRequest(direction, Walker.WalkSequence, run, Walker.FastWalkStack.GetValue());
+            NetClient.Socket.Send_WalkRequest(direction, Walker.WalkSequence, run, Walker.FastWalkStack.GetValue(), fineStep);
 
             _serverDirection = direction;
+            NeedsUohdTurn = false;
 
 
             if (Walker.WalkSequence == 0xFF)
