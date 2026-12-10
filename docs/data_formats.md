@@ -4034,11 +4034,9 @@ stays after a disconnect so the failure text can use it.
 | `CharacterListFlags` | uint or null | the character list (0xA9) | The server's character list flags (upstream `CharacterListFlags`) |
 | `Backend` | string or null | the login connection starts | The server software, from the `servers.json` entry or the community catalogue (`emulator`, section 17), when known |
 
-**Version refused.** When the connection drops and the server's last words in the journal say the client version is
-refused (ModernUO "doesn't support clients older than" or "newer than", RunUO and ServUO "requires your client
-version"), or the server closes the connection during the login before any server list, the disconnect message adds
-a plain sentence: the version GUO reported and, for a refusal, the server's own words. Nothing is retried and no
-version is changed for the player.
+**Version refused.** When a connection error occurs before the server list arrives, the disconnect message adds
+the version GUO reported. If the journal records a version refusal, the message includes the server's own words.
+A clean socket close while verifying the account or logging into the shard shows a connection-lost message.
 
 **Persisted.** On each entry into the world the record goes into the server's `servers.json` entry as `last_seen`
 (section 17).

@@ -30,6 +30,11 @@ Run `launchers/dev/smoke.sh` for the broader health check. On macOS, the build
 launcher compiles with `dotnet build` before starting Godot's headless import.
 Godot 4.7.2 can crash when `--build-solutions` combines both steps on a fresh clone.
 
+GUO automatically selects the UOHD packet format when the shard advertises
+it during login. For an older UOHD shard, set `GUO_UOHD_ENDPOINT` in
+`config.local.sh` to the shard's `host:port` (for example `127.0.0.1:2593`).
+Movement still uses whole tiles.
+
 ## What differs from Linux
 
 - **`cuoapi.dll` on arm64.** Upstream ships the plugin ABI assembly IL-only

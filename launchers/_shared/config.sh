@@ -70,6 +70,8 @@ unset _guo_shared_dir
 # --- Shard to connect to -----------------------------------------------------
 : "${UO_SHARD_HOST:=127.0.0.1}"
 : "${UO_SHARD_PORT:=2593}"
+# Optional host:port for the extended UOHD wire protocol.
+: "${GUO_UOHD_ENDPOINT:=}"
 
 # --- Local dev shard (ModernUO) ----------------------------------------------
 : "${UO_SHARD_NAME:=GUO Dev}"

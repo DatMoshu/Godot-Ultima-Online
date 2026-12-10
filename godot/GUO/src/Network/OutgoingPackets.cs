@@ -3739,7 +3739,8 @@ namespace GUO.Network
         {
             const byte ID = 0x22;
 
-            int length = socket.PacketsTable.GetPacketLength(ID);
+            // PORT DEVIATION (GUO): UOHD extends the server's acknowledgement only.
+            int length = socket.PacketsTable.UsesUohdProtocol ? 3 : socket.PacketsTable.GetPacketLength(ID);
 
             var writer = new StackDataWriter(length < 0 ? 64 : length);
 
@@ -3789,6 +3790,13 @@ namespace GUO.Network
             writer.WriteUInt8((byte) direction);
             writer.WriteUInt8(seq);
             writer.WriteUInt32BE(fastWalk);
+
+            if (socket.PacketsTable.UsesUohdProtocol)
+            {
+                // PORT DEVIATION (GUO): the tile-based client takes a full step in its eight-way direction.
+                writer.WriteUInt8(22);
+                writer.WriteUInt8((byte)(((byte)direction & (byte)Direction.Mask) * 2));
+            }
 
             if (length < 0)
             {

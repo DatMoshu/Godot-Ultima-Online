@@ -601,24 +601,38 @@ namespace GUO.Game.Scenes
                 return;
             }
 
-            if (e != 0)
+            // PORT DEVIATION (GUO): a peer can close the socket cleanly before replying to login.
+            // Keep a server-supplied rejection if one already moved us to a popup.
+            bool closedDuringLogin = CurrentLoginStep is LoginSteps.VerifyingAccount or LoginSteps.LoginInToServer;
+            if (e != SocketError.Success || closedDuringLogin)
             {
                 Characters = null;
                 DisposeAllServerEntries();
+                string reason = e == SocketError.Success
+                    ? "The server closed the connection."
+                    : StringHelper.AddSpaceBeforeCapital(e.ToString());
 
-                if (Settings.GlobalSettings.Reconnect)
+                if (e == SocketError.ProtocolNotSupported)
+                {
+                    Reconnect = false;
+                    PopupMessage = "This server uses an unsupported UOHD movement protocol.";
+                }
+                else if (Settings.GlobalSettings.Reconnect)
                 {
                     Reconnect = true;
 
-                    PopupMessage = string.Format(ResGeneral.ReconnectPleaseWait01, _reconnectTryCounter, StringHelper.AddSpaceBeforeCapital(e.ToString()));
+                    PopupMessage = string.Format(ResGeneral.ReconnectPleaseWait01, _reconnectTryCounter, reason);
 
                     UIManager.GetGump<LoadingGump>()?.SetText(PopupMessage);
                 }
                 else
                 {
-                    PopupMessage = string.Format(ResGeneral.ConnectionLost0, StringHelper.AddSpaceBeforeCapital(e.ToString()));
+                    PopupMessage = string.Format(ResGeneral.ConnectionLost0, reason);
                     // PORT DEVIATION (GUO): say so in plain words when the drop looks like a client version refusal.
-                    PopupMessage = ServerIdentity.OnDisconnect(PopupMessage);
+                    if (e != SocketError.Success)
+                    {
+                        PopupMessage = ServerIdentity.OnDisconnect(PopupMessage);
+                    }
                 }
 
                 CurrentLoginStep = LoginSteps.PopUpMessage;

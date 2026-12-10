@@ -121,6 +121,21 @@ namespace GUO.Network
 
                     PacketLogger.Default?.Log(packetBuffer.AsSpan(0, packetlength), false);
 
+                    // PORT DEVIATION (GUO): select framing before reading the next packet.
+                    if (allowPlugins)
+                    {
+                        switch (socket.ReadUohdOffer(packetBuffer.AsSpan(0, packetlength)))
+                        {
+                            case NetClient.UohdOfferResult.Accepted:
+                                ++packetsCount;
+                                continue;
+                            case NetClient.UohdOfferResult.Unsupported:
+                                stream.Clear();
+                                _pluginsBuffer.Clear();
+                                return packetsCount;
+                        }
+                    }
+
                     // TODO: the pluging function should allow Span<byte> or unsafe type only.
                     // The current one is a bad style decision.
                     // It will be fixed once the new plugin system is done.
@@ -2943,6 +2958,11 @@ namespace GUO.Network
             if (p[0] != 0x78)
             {
                 p.Skip(6);
+            }
+            else if (NetClient.Socket.PacketsTable.UsesUohdProtocol)
+            {
+                // PORT DEVIATION (GUO): ignore sub-position and fine facing before the equipment list.
+                p.Skip(3);
             }
 
             uint itemSerial = p.ReadUInt32BE();

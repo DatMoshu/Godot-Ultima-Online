@@ -11,6 +11,7 @@ using Godot;
 using GUO.Network;
 using GUO.Renderer;
 using GUO.Utility;
+using Environment = System.Environment;
 
 namespace GUO.Editor;
 
@@ -33,6 +34,7 @@ public partial class DiagnosticsFunctionalProbe : Node
             string off = Exercise(false);
             string on = Exercise(true);
             Require(off == on, "counter enablement preserves packet bytes, callback order and dispatch counts");
+            CheckUohdFraming();
             GD.Print($"[diagnostics functional] PASS: {_checks} checks; fragmented/compressed loopback, plugin mutation/veto/injection, queued send, reconnect, scope reset; no FPS sampling");
             GetTree().Quit();
         }
@@ -118,6 +120,64 @@ public partial class DiagnosticsFunctionalProbe : Node
             if (socket.IsConnected) socket.Disconnect();
             listener.Stop();
             Plugin.Plugins.Clear();
+        }
+    }
+
+    private static void CheckUohdFraming()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        ushort port = (ushort)((IPEndPoint)listener.LocalEndpoint).Port;
+        var socket = new NetClient();
+        socket.Load(ClientVersion.CV_7090, 0);
+        string previousEndpoint = Environment.GetEnvironmentVariable("GUO_UOHD_ENDPOINT");
+        try
+        {
+            Environment.SetEnvironmentVariable("GUO_UOHD_ENDPOINT", $"127.0.0.1:{port}");
+            socket.Connect("127.0.0.1", port);
+            using var peer = listener.AcceptTcpClient();
+            peer.ReceiveTimeout = 3000;
+            Require(socket.PacketsTable.GetPacketLength(0xF3) == 31, "UOHD standalone world item framing");
+            Require(socket.PacketsTable.GetPacketLength(0x22) == 5, "UOHD movement acknowledgement framing");
+            socket.Send_WalkRequest(GUO.Game.Data.Direction.East, 1, false, 0);
+            socket.Send_Resync();
+            socket.Flush();
+            var sent = new byte[12];
+            peer.GetStream().ReadExactly(sent);
+            Require(sent.SequenceEqual(new byte[] { 2, 2, 1, 0, 0, 0, 0, 22, 4, 0x22, 0, 0 }),
+                "UOHD full-tile walk followed by the standard resync request");
+
+            socket.Disconnect();
+            Environment.SetEnvironmentVariable("GUO_UOHD_ENDPOINT", null);
+            socket.Connect("127.0.0.1", port);
+            using var standardPeer = listener.AcceptTcpClient();
+            Require(socket.PacketsTable.GetPacketLength(0xF3) == 26 && socket.PacketsTable.GetPacketLength(0x22) == 3,
+                "standard packet framing after reconnect without a matching endpoint");
+
+            socket.EnableCompression();
+            var parser = new PacketHandlers();
+            var announcement = new byte[] { 0xBF, 0, 6, 0, 0x85, 1 };
+            var worldItem = new byte[31];
+            worldItem[0] = 0xF3;
+            var frames = announcement.Concat(worldItem).ToArray();
+            Require(parser.ParsePackets(socket, null, frames) == 2 && socket.PacketsTable.UsesUohdProtocol,
+                "server announcement selects framing before parsing the next packet");
+
+            socket.Disconnect();
+            socket.Connect("127.0.0.1", port);
+            using var incompatiblePeer = listener.AcceptTcpClient();
+            socket.EnableCompression();
+            SocketError failure = SocketError.Success;
+            socket.Disconnected += (_, error) => failure = error;
+            frames[5] = 2;
+            Require(parser.ParsePackets(socket, null, frames) == 0 && failure == SocketError.ProtocolNotSupported
+                && !socket.IsConnected && !socket.PacketsTable.UsesUohdProtocol,
+                "unsupported announcement disconnects before dispatching any trailing world data");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GUO_UOHD_ENDPOINT", previousEndpoint);
+            if (socket.IsConnected) socket.Disconnect();
         }
     }
 
