@@ -10,4 +10,4 @@ echo "[00] Fetching upstream ClassicUO at the reviewed pin..."
 echo "[00] Verifying client data..."
 "$here/01_verify_client_data.sh"
 echo
-echo "[00] Bootstrap complete. Next: launchers/game/play.sh"
+echo "[00] Bootstrap complete. Run launchers/dev/build.sh, then launchers/game/play.sh."

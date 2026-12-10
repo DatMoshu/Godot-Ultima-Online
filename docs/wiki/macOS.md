@@ -22,9 +22,13 @@ macOS ships bash 3.2 as `/bin/bash`; the launchers keep to it.
 cp launchers/_shared/config.local.sh.example launchers/_shared/config.local.sh
 # set UO_CLIENT_DATA and UO_CLIENT_VERSION in it; an external UO_BUILD_DIR is recommended
 launchers/pipeline/00_bootstrap.sh       # engine, upstream reference, data check
-launchers/dev/smoke.sh                   # the seven-step health check
+launchers/dev/build.sh                   # compile C# and import project resources
 launchers/game/play.sh                   # run it
 ```
+
+Run `launchers/dev/smoke.sh` for the broader health check. On macOS, the build
+launcher compiles with `dotnet build` before starting Godot's headless import.
+Godot 4.7.2 can crash when `--build-solutions` combines both steps on a fresh clone.
 
 ## What differs from Linux
 
