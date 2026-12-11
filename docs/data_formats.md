@@ -4888,10 +4888,16 @@ and a role (`main_screen`, `dock`, `bottom_panel`, `dialog`, or
 `toolbar`). `controls` records class, text, tooltip, state and rectangle.
 Rectangles use `{x,y,w,h}` in PNG pixels, clipped to the viewport and any
 clipping ancestors. Each control `path` is relative to its named `region`
-(`.` identifies the root). Displayed values redact local paths and configured
-account names, and omit secret edit fields.
+(`.` identifies the root). Each control also has a stable `key` scoped to
+its region (for example, `assets/HBoxContainer[0]/Search`). A node name
+without a leading `@` is used as-is. Each auto-named node contributes
+`Class[i]`, where `i` is its zero-based position among all siblings of
+that class, including named and internal siblings. The root key ends in
+`/.`. Keys stay stable across captures of the same node structure.
+Displayed values redact local paths and configured account names, and omit
+secret edit fields.
 
-`layout` records each visible Container's type, separation, margins,
+`layout` records each visible Container's matching `key`, type, separation, margins,
 alignment, size flags and custom minimum size. `colours` groups effective
 theme colours, flat StyleBox fills and borders, and swatches by `hex`
 (RGBA) and `role`. `fonts` groups theme fonts by family or resource name
@@ -4899,3 +4905,23 @@ and size. Both list their users by region and path. The completed
 `screens.measured.index.json` lists the name and both filenames for each
 capture. It and every measured file include the same `not_captured` array
 of skipped names and reasons.
+
+## 60. Editor screen review (guo/editor-screen@1)
+
+`tools/editor_screens/run.py` validates a measured capture and joins it to
+`tools/editor_screens/screens.json` by screen name, then by stable control
+key. Each resulting `<name>.json` retains the measurements and changes the
+schema ID to `guo/editor-screen@1`. It adds these fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `reach` | string or null | Authored steps to reach the screen. |
+| `controls[].purpose` | string or null | Authored description of the control. A missing entry is null. |
+| `known_problems` | array of strings | Authored observations about the screen. |
+| `states_shown` | array of strings | Authored labels for states visible in the screenshot. |
+
+Opening `index.html` from the same directory shows the capture inventory
+and the reasons for skipped screens. The page embeds its scripts, styles
+and review data and opens the neighboring PNGs and JSON files using local
+relative links. See [the runner](../tools/editor_screens/README.md) for the
+capture and merge commands.

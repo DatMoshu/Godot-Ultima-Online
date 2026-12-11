@@ -64,6 +64,7 @@ public partial class EditorScreens
             {
                 if (VisibleRect(control, editor, bounds) is not { } visible) continue;
                 var reference = new ControlRef(region.Name, Clean(region.Root.GetPathTo(control).ToString()));
+                string key = Clean(StableKey(region, control));
                 var state = new Dictionary<string, bool> { ["visible"] = true, ["focused"] = control.HasFocus() };
                 if (control is BaseButton button)
                 {
@@ -72,10 +73,10 @@ public partial class EditorScreens
                 }
                 controls.Add(new
                 {
-                    reference.region, reference.path, @class = control.GetType().Name,
+                    reference.region, reference.path, key, @class = control.GetType().Name,
                     text = Clean(ControlText(control)), tooltip = Clean(control.TooltipText), rect = visible, state,
                 });
-                if (control is Container container) layout.Add(MeasureLayout(container, reference));
+                if (control is Container container) layout.Add(MeasureLayout(container, reference, key));
                 MeasureTheme(control, reference, colours, fonts);
             }
         }
@@ -95,6 +96,28 @@ public partial class EditorScreens
     }
 
     private void SkipReserved(string name, string reason) => _skipped.Add(new(name, reason));
+
+    private static string StableKey(Region region, Control control)
+    {
+        var segments = new Stack<string>();
+        for (Node node = control; node != region.Root; node = node.GetParent())
+        {
+            string name = node.Name;
+            if (name.StartsWith('@'))
+            {
+                Type type = node.GetType();
+                int index = 0;
+                foreach (Node sibling in node.GetParent().GetChildren(includeInternal: true))
+                {
+                    if (sibling == node) break;
+                    if (sibling.GetType() == type) index++;
+                }
+                name = $"{type.Name}[{index}]";
+            }
+            segments.Push(name);
+        }
+        return region.Name + "/" + (segments.Count == 0 ? "." : string.Join("/", segments));
+    }
 
     private static IEnumerable<Control> VisibleControls(Node node)
     {
@@ -151,7 +174,7 @@ public partial class EditorScreens
         return new PixelRect((int)pos.X, (int)pos.Y, (int)(end.X - pos.X), (int)(end.Y - pos.Y));
     }
 
-    private static object MeasureLayout(Container container, ControlRef reference)
+    private static object MeasureLayout(Container container, ControlRef reference, string key)
     {
         var margins = new Dictionary<string, float>();
         if (container is MarginContainer)
@@ -169,7 +192,7 @@ public partial class EditorScreens
         }
         return new
         {
-            reference.region, reference.path, type = container.GetType().Name,
+            reference.region, reference.path, key, type = container.GetType().Name,
             separation = container.HasThemeConstant("separation") ? (int?)container.GetThemeConstant("separation") : null,
             margins, alignment = container is BoxContainer box ? box.Alignment.ToString() : null,
             size_flags = new { horizontal = container.SizeFlagsHorizontal.ToString(), vertical = container.SizeFlagsVertical.ToString() },
