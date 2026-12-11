@@ -8,6 +8,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using GUO.Network.Socket;
+using Uohd.Movement;
 
 namespace GUO.Network
 {
@@ -96,6 +97,7 @@ namespace GUO.Network
 
         public event EventHandler Connected;
         public event EventHandler<SocketError> Disconnected;
+        internal bool ServerAllowsSubTileMovement { get; private set; } = true;
 
         private void SetupSocket(SocketWrapperType wrapperType)
         {
@@ -126,6 +128,7 @@ namespace GUO.Network
         public void Connect(string ip, ushort port)
         {
             _awaitingCharacterList = false;
+            ServerAllowsSubTileMovement = true;
             _sendStream.Clear();
             _huffman.Reset();
             Statistics.Reset();
@@ -155,6 +158,8 @@ namespace GUO.Network
         public void Disconnect()
         {
             _isCompressionEnabled = false;
+            _awaitingCharacterList = false;
+            ServerAllowsSubTileMovement = true;
             Statistics.Reset();
             _socket.Disconnect();
         }
@@ -171,7 +176,7 @@ namespace GUO.Network
 
         internal UohdOfferResult ReadUohdOffer(ReadOnlySpan<byte> packet)
         {
-            if (!_awaitingCharacterList)
+            if (!_awaitingCharacterList || packet.IsEmpty)
                 return UohdOfferResult.OtherPacket;
 
             if (packet[0] == 0xA9)
@@ -179,12 +184,20 @@ namespace GUO.Network
 
             // PORT DEVIATION (GUO): the game server can advertise UOHD framing
             // using a standard extended-command header before character selection.
-            if (packet.Length < 5 || packet[0] != 0xBF || packet[3] != 0 || packet[4] != 0x85)
+            if (packet.Length < 5 || packet[0] != MovementPolicyWire.PacketId || packet[3] != 0)
                 return UohdOfferResult.OtherPacket;
 
-            _awaitingCharacterList = false;
+            if (packet[4] == MovementPolicyWire.PolicyCommand &&
+                packet.Length == MovementPolicyWire.PacketLength && PacketsTable.UsesUohdProtocol)
+            {
+                ServerAllowsSubTileMovement = MovementPolicyWire.AllowsSubTileMovement(packet[5]);
+                return UohdOfferResult.Accepted;
+            }
 
-            if (packet.Length != 6 || packet[5] != 1)
+            if (packet[4] != MovementPolicyWire.FramingCommand)
+                return UohdOfferResult.OtherPacket;
+
+            if (packet.Length != MovementPolicyWire.PacketLength || packet[5] != MovementPolicyWire.FramingVersion)
             {
                 Log.Warn("Unsupported UOHD movement protocol announcement.");
                 Disconnect();
@@ -193,7 +206,7 @@ namespace GUO.Network
             }
 
             PacketsTable.UsesUohdProtocol = true;
-            Log.Info("Server advertised UOHD movement protocol v1. Using whole-tile movement.");
+            Log.Info("Server advertised UOHD movement protocol v1.");
             return UohdOfferResult.Accepted;
         }
 

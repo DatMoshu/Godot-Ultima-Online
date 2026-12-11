@@ -174,10 +174,32 @@ public partial class DiagnosticsFunctionalProbe : Node
             var frames = announcement.Concat(worldItem).ToArray();
             Require(parser.ParsePackets(socket, null, frames) == 2 && socket.PacketsTable.UsesUohdProtocol,
                 "server announcement selects framing before parsing the next packet");
+            Require(socket.ServerAllowsSubTileMovement, "older offers retain fractional movement capability");
+
+            foreach (byte flags in new byte[] { 1, 0 })
+            {
+                socket.Disconnect();
+                socket.Connect("127.0.0.1", port);
+                using var policyPeer = listener.AcceptTcpClient();
+                policyPeer.ReceiveTimeout = 3000;
+                socket.EnableCompression();
+                var policy = new byte[] { 0xBF, 0, 6, 0, 0x86, flags };
+                Require(parser.ParsePackets(socket, null, announcement.Concat(policy).Concat(worldItem).ToArray()) == 3
+                    && socket.PacketsTable.UsesUohdProtocol && socket.ServerAllowsSubTileMovement == (flags == 1),
+                    $"movement policy {flags} preserves UOHD framing");
+                socket.Send_WalkRequest(GUO.Game.Data.Direction.East, 1, false, 0, GUO.Game.Data.UohdMovement.HalfTile);
+                socket.Flush();
+                var step = new byte[9];
+                policyPeer.GetStream().ReadExactly(step);
+                Require(step.SequenceEqual(new byte[] { 2, 2, 1, 0, 0, 0, 0, flags == 1 ? (byte)11 : (byte)22, 4 }),
+                    $"movement policy {flags} controls the step in the nine-byte UOHD request");
+            }
 
             socket.Disconnect();
             socket.Connect("127.0.0.1", port);
             using var incompatiblePeer = listener.AcceptTcpClient();
+            Require(socket.ServerAllowsSubTileMovement && !socket.PacketsTable.UsesUohdProtocol,
+                "reconnect clears the previous shard's movement policy");
             socket.EnableCompression();
             SocketError failure = SocketError.Success;
             socket.Disconnected += (_, error) => failure = error;

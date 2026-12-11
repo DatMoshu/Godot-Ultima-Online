@@ -3795,7 +3795,7 @@ namespace GUO.Network
             if (socket.PacketsTable.UsesUohdProtocol)
             {
                 // PORT DEVIATION (GUO): encode the step using the existing eight-way input direction.
-                writer.WriteUInt8(fineStep);
+                writer.WriteUInt8(socket.ServerAllowsSubTileMovement ? fineStep : UohdMovement.UnitsPerTile);
                 writer.WriteUInt8(UohdMovement.FineDirection(direction));
             }
 

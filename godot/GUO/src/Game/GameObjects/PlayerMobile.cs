@@ -29,7 +29,9 @@ namespace GUO.Game.GameObjects
 
             Walker = new WalkerManager(this);
             Pathfinder = new Pathfinder(world);
+            // PORT DEVIATION (GUO): use fractional steps only on a UOHD connection that the player opts into.
             UsesSubTileMovement = NetClient.Socket.PacketsTable?.UsesUohdProtocol == true
+                && NetClient.Socket.ServerAllowsSubTileMovement
                 && ProfileManager.CurrentProfile?.UohdSubTileMovement == true;
             if (UsesSubTileMovement)
             {
