@@ -23,6 +23,7 @@ concurrency:
 
 jobs:
   publish:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.has_wiki
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
