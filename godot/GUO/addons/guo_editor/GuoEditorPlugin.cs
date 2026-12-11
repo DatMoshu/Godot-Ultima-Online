@@ -33,6 +33,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
     private InspectorDock _inspector;
     private EditorSmoke _smoke;
     private EditorTour _tour;
+    private EditorScreens _screens;
     private WorldView _world;
     private ShardDock _shard;
     private RunBar _run;
@@ -371,18 +372,40 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
 
         string smokeOut = EditorSmoke.OutDirFromArgs();
         string tourOut = EditorTour.OutDirFromArgs();
+        string screensOut = EditorSmoke.ArgValue(EditorScreens.Flag);
 
         // A tool started this editor (the smoke flag): its window must not
         // take the keyboard or the foreground from whoever is working, as a
         // scripted game run's does not (Bootstrap/Main.cs NoFocus).
-        if ((smokeOut != null || tourOut != null || System.Environment.GetEnvironmentVariable("GUO_EDITOR_SCRIPTED") == "1") && DisplayServer.GetName() != "headless")
+        if ((smokeOut != null || tourOut != null || screensOut != null || System.Environment.GetEnvironmentVariable("GUO_EDITOR_SCRIPTED") == "1") && DisplayServer.GetName() != "headless")
         {
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.NoFocus, true);
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.AlwaysOnTop, false);
             GD.Print("[GUO editor] window: no focus (started by a tool)");
         }
 
-        if (smokeOut != null)
+        if (screensOut != null)
+        {
+            _screens = new EditorScreens(screensOut, _data, _run, _search, _ai);
+            _screens.AddRegion("assets", "main_screen", _assets);
+            _screens.AddRegion("world", "main_screen", _world);
+            _screens.AddRegion("mapgen", "main_screen", _uoShells[MapGenView.TabName].Shell);
+            _screens.AddRegion("store", "main_screen", _uoShells[StoreView.TabName].Shell);
+            _screens.AddRegion("admin", "main_screen", _admin);
+            _screens.AddRegion("multi_editor", "main_screen", _uoShells[MultiEditView.TabName].Shell);
+            _screens.AddRegion("gumps_view", "main_screen", _uoShells["Gumps"].Shell);
+            _screens.AddRegion("inspector", "dock", _uoShells[AssetsView.TabName].Inspector);
+            _screens.AddRegion("shard", "bottom_panel", _shard);
+            _screens.AddRegion("logs", "bottom_panel", _logs);
+            _screens.AddRegion("layers", "bottom_panel", _layers);
+            _screens.AddRegion("regions", "bottom_panel", _zones);
+            _screens.AddRegion("static_studio", "bottom_panel", _studio);
+            _screens.AddRegion("run_bar", "toolbar", _run);
+            if (_art != null) _screens.AddRegion("art_dock", "bottom_panel", _art);
+            if (_spriteMotion != null) _screens.AddRegion("sprite_motion", "bottom_panel", _spriteMotion);
+            AddChild(_screens);
+        }
+        else if (smokeOut != null)
         {
             _smoke = new EditorSmoke(smokeOut, _data, _assets, _inspector, _world, _shard);
             _smoke.Search = _search;
@@ -397,7 +420,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
             AddChild(_smoke);
         }
 
-        if (tourOut != null)
+        if (screensOut == null && tourOut != null)
         {
             _tour = new EditorTour(tourOut, _data, _assets, _inspector, _world, _shard, _run);
             _tour.Search = _search;
@@ -405,7 +428,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
             _tour.Store = _store;
             AddChild(_tour);
         }
-        else if (!string.IsNullOrWhiteSpace(EditorData.Setting("GUO_EDITOR_MCP_PORT", "")) && System.Environment.GetEnvironmentVariable("GUO_EDITOR_SCRIPTED") == "1")
+        else if (screensOut == null && !string.IsNullOrWhiteSpace(EditorData.Setting("GUO_EDITOR_MCP_PORT", "")) && System.Environment.GetEnvironmentVariable("GUO_EDITOR_SCRIPTED") == "1")
         {
             // An editor a runner started (GUO_EDITOR_SCRIPTED=1) and drives over the editor MCP can run one tour segment at a time
             // (tour_segment); it runs nothing by itself. An editor that merely has the MCP on never resizes or moves its window.
@@ -419,7 +442,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         // The headless editor is used to import and to build solutions
         // (launchers\dev\smoke.bat, build.bat); opening the install there is
         // time spent for nobody. The smoke check asks for it explicitly.
-        if (smokeOut != null || tourOut != null || DisplayServer.GetName() != "headless")
+        if (smokeOut != null || tourOut != null || screensOut != null || DisplayServer.GetName() != "headless")
         {
             _data.LoadAsync();
         }
@@ -460,6 +483,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         ConnectAi();
         if (_smoke != null) { _smoke.Ai = _ai; _smoke.Search = _search; }
         if (_tour != null) { _tour.Ai = _ai; _tour.Search = _search; }
+        if (_screens != null) { _screens.Ai = _ai; _screens.Search = _search; }
     }
 
     private void ConnectAi()
@@ -817,6 +841,13 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
             RemoveDock(_inspector);
             _inspector.QueueFree();
             _inspector = null;
+        }
+
+        if (_screens != null)
+        {
+            RemoveChild(_screens);
+            _screens.QueueFree();
+            _screens = null;
         }
 
         if (_tour != null)
