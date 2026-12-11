@@ -4909,15 +4909,18 @@ of skipped names and reasons.
 ## 60. Editor screen review (guo/editor-screen@1)
 
 `tools/editor_screens/run.py` validates a measured capture and joins it to
-`tools/editor_screens/screens.json` by screen name, then by stable control
-key. Each resulting `<name>.json` retains the measurements and changes the
+`tools/editor_screens/screens.json`. Shared purposes match exact control
+class and text, with an exact tooltip when specified. A screen-specific
+purpose matches the stable control key and takes precedence. Each resulting
+`<name>.json` retains the measurements and changes the
 schema ID to `guo/editor-screen@1`. It adds these fields:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `reach` | string or null | Authored steps to reach the screen. |
+| `reach` | string or null | Ordered steps to reach the screen, separated by arrows. |
 | `controls[].purpose` | string or null | Authored description of the control. A missing entry is null. |
-| `known_problems` | array of strings | Authored observations about the screen. |
+| `controls[].origin` | string | `godot` or `guo` from the shared match, defaulting to `guo` for measured GUO controls. |
+| `known_problems` | array of strings | Visible observations, each formatted as `<control key> — <observation>` with a key present in the screen. |
 | `states_shown` | array of strings | Authored labels for states visible in the screenshot. |
 
 Opening `index.html` from the same directory shows the capture inventory

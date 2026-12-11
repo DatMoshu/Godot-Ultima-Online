@@ -11,7 +11,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from guo.config import load_config
 from review_page import write_page
-from validation import merge_capture
+from validation import INTERACTIVE_CLASSES, merge_capture
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = Path(__file__).with_name("screens.json")
@@ -80,10 +80,15 @@ def main(argv=None):
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"editor screens: {error}\n")
 
-    missing_purpose = sum(control["purpose"] is None for screen in screens for control in screen["controls"])
+    controls = [control for screen in screens for control in screen["controls"]]
+    interactive = [control for control in controls if control["class"] in INTERACTIVE_CLASSES]
+    missing_interactive = sum(control["purpose"] is None for control in interactive)
+    missing_noninteractive = sum(control["purpose"] is None for control in controls
+                                 if control["class"] not in INTERACTIVE_CLASSES)
     missing_reach = sum(not screen["reach"] for screen in screens)
-    print(f"{len(screens)} screens, {len(skipped)} skipped, {missing_purpose} controls with purpose: null, "
-          f"{missing_reach} captured screens without reach")
+    print(f"{len(screens)} screens, {len(skipped)} skipped, {missing_reach} captured screens without reach")
+    print(f"{missing_interactive}/{len(interactive)} interactive controls with purpose: null")
+    print(f"{missing_noninteractive}/{len(controls) - len(interactive)} non-interactive controls with purpose: null")
     print(folder / "index.html")
 
 

@@ -21,11 +21,24 @@ the left, hover or focus a control row to locate it in the image, and click
 the image for the full-size PNG. Keep the page with its capture files.
 The output contains private client art and belongs outside source control.
 
-`screens.json` holds the authored notes. Each screen ID maps to `reach` (steps
-as a string or null), `purpose` (stable control keys mapped to strings),
-`known_problems` and `states_shown` (arrays of strings). Inspect the `key`
-field in the screen's merged JSON or in a control row. A key includes the
-region and relative node segments, for example `assets/HBoxContainer[0]/Search`.
+`screens.json` holds the authored notes. Its `shared` array defines a
+`purpose` and an `origin` (`guo` or `godot`) for each exact `class` and
+`text` match. Include `tooltip` for blank text or when the tooltip
+distinguishes controls with the same class and text. A class/text pair
+can have one rule without a tooltip or several rules with distinct
+tooltips. If those fields still identify controls with different meanings,
+assign their purposes using the per-screen keys.
+
+Each screen ID maps to `reach` (an ordered path written with arrows),
+`purpose` (stable keys mapped to screen-specific descriptions),
+`known_problems` and `states_shown`. A screen-specific purpose wins over
+a shared purpose. Copy the `key` from the screen's merged JSON or control
+row. Each problem uses `<control key> — <visible observation>` and must
+reference a control in that screen. Record only states visible in the capture.
+
+The merge reports missing reach and counts missing purposes for interactive
+controls separately from the other measured controls. The Godot toolbar is
+visible in the PNGs, but the capture currently measures GUO regions only.
 The measured PNGs and JSON stay in place when you merge. See
 [the data format](../../docs/data_formats.md#60-editor-screen-review-guoeditor-screen1).
 

@@ -47,8 +47,11 @@ def capture(tmp_path):
     write_json(folder / "screens.measured.index.json", index)
     write_json(folder / "art.measured.json", measured)
     manifest = tmp_path / "screens.json"
-    write_json(manifest, {"art": {"reach": "Open Assets.", "purpose": {"assets/Button[0]": "Open selected art."},
-                                  "known_problems": ["Waiting for review."], "states_shown": ["Loaded"]}})
+    write_json(manifest, {
+        "shared": [{"class": "Button", "text": "Open", "purpose": "Open the selected item.", "origin": "guo"}],
+        "art": {"reach": "Open Assets.", "purpose": {"assets/Button[0]": "Open selected art."},
+                "known_problems": ["assets/Button[0] — The label is clipped."], "states_shown": ["Loaded"]},
+    })
     return folder, manifest, measured, index
 
 
@@ -68,14 +71,61 @@ def test_merge_only_writes_review(capture, monkeypatch, capsys):
     assert merged["layout"][0]["key"] == merged["controls"][0]["key"]
     assert merged["reach"] == "Open Assets."
     assert merged["states_shown"] == ["Loaded"]
-    assert merged["known_problems"] == ["Waiting for review."]
-    assert "1 controls with purpose: null, 0 captured screens without reach" in capsys.readouterr().out
+    assert merged["known_problems"] == ["assets/Button[0] — The label is clipped."]
+    summary = capsys.readouterr().out
+    assert "0 captured screens without reach" in summary
+    assert "0/1 interactive controls with purpose: null" in summary
+    assert "1/1 non-interactive controls with purpose: null" in summary
     page = (folder / "index.html").read_text(encoding="utf-8")
     assert '"Assets panels":["art"]' in page
     assert '"reason":"AI is disabled."' in page
     assert 'id="data-art"' in page
     assert "pointerenter" in page
     assert "http://" not in page and "https://" not in page
+
+
+def test_shared_class_text_and_tooltip_matching(capture):
+    folder, manifest, measured, _ = capture
+    doc = json.loads(manifest.read_text(encoding="utf-8"))
+    doc["art"]["purpose"].clear()
+    doc["shared"] = [
+        {"class": "Button", "text": "Open", "tooltip": "", "origin": "godot", "purpose": "Open the scene."},
+        {"class": "Button", "text": "Open", "tooltip": "Art", "origin": "guo", "purpose": "Open the art."},
+        {"class": "Button", "text": "", "tooltip": "Open log", "origin": "guo", "purpose": "Open the log."},
+    ]
+    write_json(manifest, doc)
+    button = measured["controls"][1]
+    for i, fields in enumerate([
+        {"tooltip": "Art"}, {"tooltip": "Other"}, {"class": "MenuButton"},
+        {"text": "", "tooltip": "Open log"}, {"text": "Close"},
+    ], start=1):
+        measured["controls"].append(dict(button, key=f"assets/Match{i}", path=f"Match{i}", **fields))
+    write_json(folder / "art.measured.json", measured)
+    screens, _ = merge_capture(folder, manifest, folder.parent, required={"art", "ai"})
+    assert [(c["purpose"], c["origin"]) for c in screens[0]["controls"]] == [
+        (None, "guo"), ("Open the scene.", "godot"), ("Open the art.", "guo"),
+        (None, "guo"), (None, "guo"), ("Open the log.", "guo"), (None, "guo"),
+    ]
+
+
+@pytest.mark.parametrize("first_tooltip", [{}, {"tooltip": "Art"}])
+def test_ambiguous_shared_match_is_rejected(capture, first_tooltip):
+    folder, manifest, _, _ = capture
+    doc = json.loads(manifest.read_text(encoding="utf-8"))
+    rule = doc["shared"][0]
+    doc["shared"] = [dict(rule, **first_tooltip), dict(rule, tooltip="Art")]
+    write_json(manifest, doc)
+    with pytest.raises(ValueError, match="ambiguous shared control match"):
+        merge_capture(folder, manifest, folder.parent, required={"art", "ai"})
+
+
+def test_problem_must_reference_measured_control(capture):
+    folder, manifest, _, _ = capture
+    doc = json.loads(manifest.read_text(encoding="utf-8"))
+    doc["art"]["known_problems"] = ["assets/Unknown — The label is clipped."]
+    write_json(manifest, doc)
+    with pytest.raises(ValueError, match="problem must identify a measured control key"):
+        merge_capture(folder, manifest, folder.parent, required={"art", "ai"})
 
 
 @pytest.mark.parametrize("problem,message", [
