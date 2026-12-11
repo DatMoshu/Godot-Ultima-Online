@@ -275,7 +275,7 @@ def test_guo_dev_pin_is_the_shared_pin():
 DEV_ONLY_PATCHES = {
     "0006-loopback-ban-exemption.patch",
     "0026-dev-photo-tour.patch",
-    "0027-dev-shard-seed.patch",
+    "0028-dev-shard-seed.patch",
 } | {
     p.name for p in (REPO / "tools" / "modernuo" / "patches").glob("*-dfi-*.patch")
 }

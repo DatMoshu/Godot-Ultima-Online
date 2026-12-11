@@ -31,7 +31,7 @@
                 "tools/modernuo/patches/0023-dfi-bomberman.patch",
                 "tools/modernuo/patches/0024-dfi-conpvp-arena.patch",
                 "tools/modernuo/patches/0026-dev-photo-tour.patch",
-                "tools/modernuo/patches/0027-dev-shard-seed.patch"]
+                "tools/modernuo/patches/0028-dev-shard-seed.patch"]
   },
   "config_overlay": "tools/modernuo/config",
   "listen": {"port": 2593},

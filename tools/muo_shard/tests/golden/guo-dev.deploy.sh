@@ -98611,8 +98611,8 @@ index 000000000..e69f30692
 +}
 MUO_EOF_0
 chmod 0644 $BASE/patches/0026-dev-photo-tour.patch
-install -d "$(dirname $BASE/patches/0027-dev-shard-seed.patch)"
-cat > $BASE/patches/0027-dev-shard-seed.patch <<'MUO_EOF_0'
+install -d "$(dirname $BASE/patches/0028-dev-shard-seed.patch)"
+cat > $BASE/patches/0028-dev-shard-seed.patch <<'MUO_EOF_0'
 Seed private GUO dev accounts and their characters through AccountPrompt.
 Reject invalid seed configuration before starting listeners.
 
@@ -98911,7 +98911,7 @@ index 000000000..c01fc76c1
 +    }
 +}
 MUO_EOF_0
-chmod 0644 $BASE/patches/0027-dev-shard-seed.patch
+chmod 0644 $BASE/patches/0028-dev-shard-seed.patch
 
 # checkout at the pin; the patch stack comes off (last first) on every deploy and goes back on,
 # since a patch under a later one that edits the same lines does not come off alone
@@ -98921,7 +98921,7 @@ as_user git -C "$SRC" cat-file -e "$PIN^{commit}" 2>/dev/null || as_user git -C 
 as_user git -C "$SRC" update-index --no-skip-worktree global.json 2>/dev/null || true
 as_user git -C "$SRC" checkout -q -- global.json 2>/dev/null || true
 head="$(as_user git -C "$SRC" rev-parse -q --verify HEAD 2>/dev/null || true)"
-if as_user git -C "$SRC" apply -R --check "$BASE/patches/0027-dev-shard-seed.patch" >/dev/null 2>&1; then as_user git -C "$SRC" apply -R "$BASE/patches/0027-dev-shard-seed.patch"; fi
+if as_user git -C "$SRC" apply -R --check "$BASE/patches/0028-dev-shard-seed.patch" >/dev/null 2>&1; then as_user git -C "$SRC" apply -R "$BASE/patches/0028-dev-shard-seed.patch"; fi
 if as_user git -C "$SRC" apply -R --check "$BASE/patches/0026-dev-photo-tour.patch" >/dev/null 2>&1; then as_user git -C "$SRC" apply -R "$BASE/patches/0026-dev-photo-tour.patch"; fi
 if as_user git -C "$SRC" apply -R --check "$BASE/patches/0024-dfi-conpvp-arena.patch" >/dev/null 2>&1; then as_user git -C "$SRC" apply -R "$BASE/patches/0024-dfi-conpvp-arena.patch"; fi
 if as_user git -C "$SRC" apply -R --check "$BASE/patches/0023-dfi-bomberman.patch" >/dev/null 2>&1; then as_user git -C "$SRC" apply -R "$BASE/patches/0023-dfi-bomberman.patch"; fi
@@ -99157,13 +99157,13 @@ else
     as_user git -C "$SRC" apply --check "$BASE/patches/0026-dev-photo-tour.patch" || true
     die "0026-dev-photo-tour.patch does not apply to the checkout at $PIN; stopping"
 fi
-if as_user git -C "$SRC" apply --check "$BASE/patches/0027-dev-shard-seed.patch" >/dev/null 2>&1; then
-    as_user git -C "$SRC" apply "$BASE/patches/0027-dev-shard-seed.patch"
-elif as_user git -C "$SRC" apply -R --check "$BASE/patches/0027-dev-shard-seed.patch" >/dev/null 2>&1; then
-    echo "muo_shard: 0027-dev-shard-seed.patch already applied, skipping"
+if as_user git -C "$SRC" apply --check "$BASE/patches/0028-dev-shard-seed.patch" >/dev/null 2>&1; then
+    as_user git -C "$SRC" apply "$BASE/patches/0028-dev-shard-seed.patch"
+elif as_user git -C "$SRC" apply -R --check "$BASE/patches/0028-dev-shard-seed.patch" >/dev/null 2>&1; then
+    echo "muo_shard: 0028-dev-shard-seed.patch already applied, skipping"
 else
-    as_user git -C "$SRC" apply --check "$BASE/patches/0027-dev-shard-seed.patch" || true
-    die "0027-dev-shard-seed.patch does not apply to the checkout at $PIN; stopping"
+    as_user git -C "$SRC" apply --check "$BASE/patches/0028-dev-shard-seed.patch" || true
+    die "0028-dev-shard-seed.patch does not apply to the checkout at $PIN; stopping"
 fi
 
 # the archive's SDK can trail the SDK version the pin's global.json names; build with the installed one
