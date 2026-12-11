@@ -28,11 +28,7 @@ public partial class EditorTour
 
         foreach (string mode in _world.Modes.ModeNames)
         {
-            if (mode == "Reachability")
-            {
-                _world.Modes.SetOrigin(1496, 1628, _world.Modes.Data.LandZ(1496, 1628));
-            }
-
+            PrepareViewMode(_world, mode);
             Say(_world.Modes.ModeNamed(mode).Summary + ".");
             Check(_world.SetViewMode(mode), $"View: {mode}");
             await Frames(mode == "Walkability" || mode == "Reachability" ? 40 : 20);
@@ -48,6 +44,14 @@ public partial class EditorTour
         await Shot(3);
         _world.SetViewMode("Off");
         _overlay.ClearMarks();
+    }
+
+    internal static void PrepareViewMode(WorldView world, string mode)
+    {
+        if (mode == "Reachability")
+        {
+            world.Modes.SetOrigin(1496, 1628, world.Modes.Data.LandZ(1496, 1628));
+        }
     }
 
     private async Task MapLayersSeg()
