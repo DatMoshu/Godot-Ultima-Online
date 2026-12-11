@@ -3,8 +3,7 @@
 ## Status
 
 Proposed, 2026-12-10. Layer L3 (editor package, `#if TOOLS`, never in an export). Decision by the owner before any
-code. The database schema is to be agreed with the UO-Maps art database work before this ADR is accepted; the
-fields named below are the minimum this design needs from it.
+code. The database schema was agreed with the UO-Maps art database work on 2026-12-10 (below).
 
 ## Problem and scope
 
@@ -45,6 +44,13 @@ hosting a database, writing into the client data, and anything in the exported c
 
 Per item: stable id, title, type (maps to a Store component kind), image file(s) and their pixel size, origin,
 artist, licence id, redistributable yes/no, tags, revision. Per database: name, revision, schema version.
+
+Agreed 2026-12-10 with the UO-Maps external art database (`uo-maps-external-art`, schema_version 1, its
+`docs/data_formats.md`): `items.id`, `items.title`, `items.kind` (land, static, gump, animation, hd-art, multi, map,
+other), image path with `blobs.width`/`height`, `items.origin`, `artists.name`, `licences.id` (family mapped to SPDX),
+`items.ship_allowed` as redistributable, `items.tags`; item revision is the database `revision`. Rows indexing retail
+art carry `ship_allowed = 0`: the browser may show and pull them for local use only (never publishable), and the
+example database never contains them. GUO's example is 3 to 6 CC0 community rows in that schema.
 
 ## Slices after acceptance
 
