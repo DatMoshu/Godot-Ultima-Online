@@ -19,6 +19,11 @@ static_studio multi_editor gumps_view""".split())
 SCREEN_ID = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 PRIVATE_SETTING = re.compile(r"(?im)\b(UO_EDITOR_NAME|UO_\w*ACCOUNT\w*)=([^\"\r\n]*)")
 LOCAL_PATH = re.compile(r"[a-z]:[/\\]|\\\\|(?:^|[\s\"'])(?:/home/|/Users/)", re.I)
+INTERACTIVE_CLASSES = set("""AssetField Button CheckBox CheckButton ColorPickerButton
+GumpCanvas HScrollBar HSlider ItemList LineEdit MenuButton MiniMap MultiCanvas
+MultiPalette OptionButton PathField RadarView SegmentedChoice SpinBox TabBar
+TextEdit Tree VScrollBar WaterPreview WorldViewOverlay""".split())
+PROBLEM_SEPARATOR = " — "
 
 
 def require(condition, message):
@@ -113,7 +118,9 @@ def check_screen(screen, name, size, skipped, forbidden):
     keys = set()
     for control in screen["controls"]:
         fields(control, f"{name} control", region=str, path=str, key=str,
-               **{"class": str}, text=str, tooltip=str, rect=dict, state=dict, purpose=(str, type(None)))
+               **{"class": str}, text=str, tooltip=str, rect=dict, state=dict,
+               purpose=(str, type(None)), origin=str)
+        require(control["origin"] in {"godot", "guo"}, f"{name} has an invalid control origin")
         region, path, key = (control[field] for field in ("region", "path", "key"))
         require(region in regions and path and not path.startswith("/"), f"{name} has an invalid control path")
         require(key.startswith(region + "/") and all(part and not part.startswith("@") for part in key.split("/")),
@@ -123,6 +130,10 @@ def check_screen(screen, name, size, skipped, forbidden):
         refs[region, path] = key
         keys.add(key)
         check_rect(control["rect"], f"{name} control", *size)
+    for problem in screen["known_problems"]:
+        key, separator, observation = problem.partition(PROBLEM_SEPARATOR)
+        require(separator and key in keys and observation.strip(),
+                f"{name} problem must identify a measured control key and an observation: {key}")
     layout_refs = set()
     for item in screen["layout"]:
         fields(item, f"{name} layout", region=str, path=str, key=str, type=str, margins=dict,
@@ -146,6 +157,8 @@ def check_notes(notes, manifest, forbidden):
     fields(notes, manifest.name)
     check_private(notes, manifest.name, forbidden)
     for name, entry in notes.items():
+        if name == "shared":
+            continue
         require(SCREEN_ID.fullmatch(name), "invalid authored screen ID")
         fields(entry, f"authored {name}", reach=(str, type(None)), purpose=dict,
                known_problems=list, states_shown=list)
@@ -154,6 +167,26 @@ def check_notes(notes, manifest, forbidden):
         for key in ("known_problems", "states_shown"):
             require(all(isinstance(value, str) and value.strip() for value in entry[key]),
                     f"authored {name}.{key} must contain nonempty strings")
+
+
+def shared_purposes(entries):
+    require(isinstance(entries, list), "authored shared must be an array")
+    purposes = {}
+    for entry in entries:
+        fields(entry, "shared control", **{"class": str}, text=str, purpose=str, origin=str)
+        tooltip = entry.get("tooltip")
+        require("tooltip" not in entry or isinstance(tooltip, str),
+                "shared control tooltip must be a string")
+        require(entry["text"].strip() or tooltip is not None,
+                "shared control with empty text must specify its tooltip")
+        require(entry["purpose"].strip() and entry["origin"] in {"godot", "guo"},
+                "shared control needs a purpose and an origin of godot or guo")
+        identity = (entry["class"], entry["text"])
+        variants = purposes.setdefault(identity, {})
+        require(tooltip not in variants and (not variants or tooltip is not None and None not in variants),
+                f"ambiguous shared control match for {identity}; use distinct tooltips")
+        variants[tooltip] = entry
+    return purposes
 
 
 def merge_capture(folder, manifest, root, required=REQUIRED):
@@ -179,6 +212,7 @@ def merge_capture(folder, manifest, root, required=REQUIRED):
 
     notes = read_json(manifest)
     check_notes(notes, manifest, forbidden)
+    shared = shared_purposes(notes.get("shared", []))
     screens = []
     for entry in index["screens"]:
         name = entry["name"]
@@ -189,9 +223,13 @@ def merge_capture(folder, manifest, root, required=REQUIRED):
         fields(screen, name, schema=str, controls=list)
         require(screen["schema"] == MEASURED, f"{name} has an incorrect measured schema")
         authored = notes.get(name, {})
+        overrides = authored.get("purpose", {})
         for control in screen["controls"]:
-            fields(control, f"{name} control", key=str)
-            control["purpose"] = authored.get("purpose", {}).get(control["key"])
+            fields(control, f"{name} control", key=str, **{"class": str}, text=str, tooltip=str)
+            variants = shared.get((control["class"], control["text"]), {})
+            match = variants.get(control["tooltip"], variants.get(None, {}))
+            control["purpose"] = overrides.get(control["key"], match.get("purpose"))
+            control["origin"] = match.get("origin", "guo")
         screen.update(schema=MERGED, reach=authored.get("reach"),
                       known_problems=authored.get("known_problems", []),
                       states_shown=authored.get("states_shown", []))
