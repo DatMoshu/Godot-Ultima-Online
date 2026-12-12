@@ -49,6 +49,12 @@ editing JSON while a client is running.
 
 ## Optional enhancements and their limits
 
+In **Options → UOHD compatibility**, **Current shard** shows whether the
+connected shard supports sub-tile walking. **Prefer sub-tile walking (next
+login)** is off by default. Enable it and sign in again to walk in half-steps
+on shards that allow them. Pathfinding uses whole tiles. You can play with
+classic art and animations in either mode.
+
 `EnhancedHD`, `ContentAudioEnabled`, `RealtimeLights`, `SpellLighting`,
 `AmbientFog`, `AmbientLeaves` and `AmbientDust` start off in the profile.
 `WaterStyle` starts as `classic`. Spell lighting requires lighting speed mode (the old CPU realtime lights option was retired).

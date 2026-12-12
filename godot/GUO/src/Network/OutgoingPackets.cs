@@ -3739,7 +3739,8 @@ namespace GUO.Network
         {
             const byte ID = 0x22;
 
-            int length = socket.PacketsTable.GetPacketLength(ID);
+            // PORT DEVIATION (GUO): UOHD extends the server's acknowledgement only.
+            int length = socket.PacketsTable.UsesUohdProtocol ? 3 : socket.PacketsTable.GetPacketLength(ID);
 
             var writer = new StackDataWriter(length < 0 ? 64 : length);
 
@@ -3766,7 +3767,8 @@ namespace GUO.Network
             writer.Dispose();
         }
 
-        public static void Send_WalkRequest(this NetClient socket, Direction direction, byte seq, bool run, uint fastWalk)
+        public static void Send_WalkRequest(this NetClient socket, Direction direction, byte seq, bool run, uint fastWalk,
+            byte fineStep = UohdMovement.UnitsPerTile)
         {
             const byte ID = 0x02;
 
@@ -3789,6 +3791,13 @@ namespace GUO.Network
             writer.WriteUInt8((byte) direction);
             writer.WriteUInt8(seq);
             writer.WriteUInt32BE(fastWalk);
+
+            if (socket.PacketsTable.UsesUohdProtocol)
+            {
+                // PORT DEVIATION (GUO): encode the step using the existing eight-way input direction.
+                writer.WriteUInt8(socket.ServerAllowsSubTileMovement ? fineStep : UohdMovement.UnitsPerTile);
+                writer.WriteUInt8(UohdMovement.FineDirection(direction));
+            }
 
             if (length < 0)
             {

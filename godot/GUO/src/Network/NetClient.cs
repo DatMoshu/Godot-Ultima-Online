@@ -8,6 +8,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using GUO.Network.Socket;
+using Uohd.Movement;
 
 namespace GUO.Network
 {
@@ -20,6 +21,7 @@ namespace GUO.Network
         private readonly byte[] _sendingBuffer = new byte[4096];
         private readonly Huffman _huffman = new Huffman();
         private bool _isCompressionEnabled;
+        private bool _awaitingCharacterList;
         private uint? _localIP;
         private readonly CircularBuffer _sendStream;
         private SocketWrapper _socket = null;
@@ -95,6 +97,10 @@ namespace GUO.Network
 
         public event EventHandler Connected;
         public event EventHandler<SocketError> Disconnected;
+        internal bool ServerAllowsSubTileMovement { get; private set; } = true;
+
+        internal bool UseSubTileMovement(bool playerPreference) =>
+            playerPreference && PacketsTable?.UsesUohdProtocol == true && ServerAllowsSubTileMovement;
 
         private void SetupSocket(SocketWrapperType wrapperType)
         {
@@ -124,12 +130,19 @@ namespace GUO.Network
 
         public void Connect(string ip, ushort port)
         {
+            _awaitingCharacterList = false;
+            ServerAllowsSubTileMovement = true;
             _sendStream.Clear();
             _huffman.Reset();
             Statistics.Reset();
 
             if (string.IsNullOrEmpty(ip))
                 throw new ArgumentNullException(nameof(ip));
+
+            // PORT DEVIATION (GUO): select the UOHD framing only for the configured endpoint.
+            PacketsTable.UsesUohdProtocol = string.Equals(
+                Environment.GetEnvironmentVariable("GUO_UOHD_ENDPOINT"), $"{ip}:{port}", StringComparison.OrdinalIgnoreCase
+            );
 
             var isWebsocketAddress = ip.ToLowerInvariant().Substring(0, 2) is "ws" or "wss";
             var addr = $"{(isWebsocketAddress ? "" : "tcp://")}{ip}:{port}";
@@ -148,6 +161,8 @@ namespace GUO.Network
         public void Disconnect()
         {
             _isCompressionEnabled = false;
+            _awaitingCharacterList = false;
+            ServerAllowsSubTileMovement = true;
             Statistics.Reset();
             _socket.Disconnect();
         }
@@ -155,8 +170,47 @@ namespace GUO.Network
         public void EnableCompression()
         {
             _isCompressionEnabled = true;
+            _awaitingCharacterList = true;
             _huffman.Reset();
             _sendStream.Clear();
+        }
+
+        internal enum UohdOfferResult { OtherPacket, Accepted, Unsupported }
+
+        internal UohdOfferResult ReadUohdOffer(ReadOnlySpan<byte> packet)
+        {
+            if (!_awaitingCharacterList || packet.IsEmpty)
+                return UohdOfferResult.OtherPacket;
+
+            if (packet[0] == 0xA9)
+                _awaitingCharacterList = false;
+
+            // PORT DEVIATION (GUO): the game server can advertise UOHD framing
+            // using a standard extended-command header before character selection.
+            if (packet.Length < 5 || packet[0] != MovementPolicyWire.PacketId || packet[3] != 0)
+                return UohdOfferResult.OtherPacket;
+
+            if (packet[4] == MovementPolicyWire.PolicyCommand &&
+                packet.Length == MovementPolicyWire.PacketLength && PacketsTable.UsesUohdProtocol)
+            {
+                ServerAllowsSubTileMovement = MovementPolicyWire.AllowsSubTileMovement(packet[5]);
+                return UohdOfferResult.Accepted;
+            }
+
+            if (packet[4] != MovementPolicyWire.FramingCommand)
+                return UohdOfferResult.OtherPacket;
+
+            if (packet.Length != MovementPolicyWire.PacketLength || packet[5] != MovementPolicyWire.FramingVersion)
+            {
+                Log.Warn("Unsupported UOHD movement protocol announcement.");
+                Disconnect();
+                Disconnected?.Invoke(this, SocketError.ProtocolNotSupported);
+                return UohdOfferResult.Unsupported;
+            }
+
+            PacketsTable.UsesUohdProtocol = true;
+            Log.Info("Server advertised UOHD movement protocol v1.");
+            return UohdOfferResult.Accepted;
         }
 
 
