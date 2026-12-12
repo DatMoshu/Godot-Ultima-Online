@@ -98,6 +98,7 @@ namespace GUO.Game.Scenes
             base.Load();
 
             Client.Game.Window.AllowUserResizing = true;
+            Client.Game.LogWindowTitle("world"); // PORT DEVIATION (GUO): title evidence at world entry for the native probe.
 
             // PORT DEVIATION (GUO): --zoom-max=N lets the camera zoom out past
             // upstream's 2.5 (DepthWorldProbe.ZoomMax); off unless given.
@@ -953,6 +954,10 @@ namespace GUO.Game.Scenes
             }
 
             _world.Update();
+#if GUO_LABS
+            // Labs live toggles (labs fog / labs sparks): steps only while a lab is Active.
+            GUO.Labs.LiveToggles.LiveToggles.Step(_world, Time.Delta, RealtimeAmbientLevel());
+#endif
             // PORT DEVIATION (GUO): generated ambient music zones tick here.
             IO.Audio.MusicZones.Update(_world);
             IO.Audio.SfxZones.Update(_world);

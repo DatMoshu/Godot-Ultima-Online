@@ -9,6 +9,8 @@ Before you log in, GUO's pre-game screen has a **Servers** tab. It replaces
 ClassicUO's single address field and single remembered account with a server
 list and saved accounts for each server.
 
+Start the client with `--manage-servers` to use the Servers tab. In a normal session, Play connects to the configured shard.
+
 ## The Servers tab
 
 | Group | What it holds |
@@ -35,6 +37,10 @@ request that adds one entry to `servers/catalogue.json`:
 - The project owner approves every addition.
 - `servers/catalogue.sample.json` shows every field filled in, and
   `servers/README.md` lists which fields are required.
+
+## Shard content offers
+
+When you play a shard through the Servers tab and it advertises a content pack, GUO can offer **Install and restart** or **Not now**. Water policy has its own consent. See [Content Packs](Content-Packs.md) and [Water](Water.md).
 
 ## Saved accounts and passwords
 

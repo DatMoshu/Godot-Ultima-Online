@@ -151,6 +151,78 @@ public partial class PhysicalWorldProbe : Godot.Node
             "sun direction preserves native shadow travel sign");
         Check(Math.Abs(nativeHeight * PhysicalSunProjection.ZScale * 2 * 22 * MathF.Sqrt(2) - nativeHeight * 4 * 2) < .0001f,
             "native Z casts legacy four-pixel-per-Z shadow length");
+        // Producer-level EmitChimney regression: art variants, supporting vs unrelated adjacent roof, and no supporting roof.
+        static (float MinZ, float MaxZ) TriZRange(PhysicalWorldSnapshot snap)
+        {
+            float lo = float.PositiveInfinity, hi = float.NegativeInfinity;
+            foreach (ref readonly var t in snap.Triangles.Span)
+            {
+                lo = Math.Min(lo, Math.Min(t.A.Z, Math.Min(t.B.Z, t.C.Z)));
+                hi = Math.Max(hi, Math.Max(t.A.Z, Math.Max(t.B.Z, t.C.Z)));
+            }
+            return (lo, hi);
+        }
+        var chimKey = new PhysicalSnapshotKey(0, 1, 0);
+        var chimBounds = new PhysicalRect(0, 0, 4, 4);
+        var roofTile = new StaticTiles { Flags = TileFlag.Roof, Height = 0, Name = "wooden shingles" };
+        var chimWallTile = new StaticTiles { Flags = TileFlag.Wall | TileFlag.Impassable, Height = 16, Name = "stone chimney" };
+        var chimNoWallTile = new StaticTiles { Flags = TileFlag.Impassable, Height = 16, Name = "chimney" };
+        var pillarTile = new StaticTiles { Flags = TileFlag.Impassable, Height = 16, Name = "pillar" };
+
+        // 1. Same-tile supporting roof (Z=40) preferred over higher cardinal neighbor (Z=46) and overhead roof (Z=55).
+        var chimSameTile = NativePhysicalWorldProducer.BuildSyntheticForTesting(chimKey, chimBounds, new[]
+        {
+            new NativePhysicalWorldProducer.SyntheticStatic(1, 1, 40, 0x05C4, roofTile),
+            new NativePhysicalWorldProducer.SyntheticStatic(1, 1, 55, 0x05C4, roofTile),
+            new NativePhysicalWorldProducer.SyntheticStatic(2, 1, 46, 0x05C4, roofTile),
+            new NativePhysicalWorldProducer.SyntheticStatic(1, 1, 49, 0x08D8, chimWallTile),
+        });
+        var zSame = TriZRange(chimSameTile);
+        Check(chimSameTile.IsComplete && chimSameTile.Triangles.Length == 8
+            && Math.Abs(zSame.MinZ - 40f) < .001f && Math.Abs(zSame.MaxZ - 65f) < .001f,
+            "producer anchors 0x08D8 stone chimney to same-tile supporting roof Z=40..65");
+        var sunEast = PhysicalSunProjection.Create(chimSameTile, new(0, 0), new(1, 0), 2, .55f, 2048);
+        var sunNorth = PhysicalSunProjection.Create(chimSameTile, new(0, 0), new(0, 1), 2, .55f, 2048);
+        N3 roofContactE = new(2.0f, 1.5f, 42f);
+        N3 roofContactS = new(1.5f, 2.0f, 42f);
+        Check(PhysicalWorldOracle.Trace(chimSameTile, roofContactE, roofContactE + sunEast.SourceToSun * 10f).Blocked,
+            "producer-emitted chimney blocks eastbound sun ray right at roof contact");
+        Check(PhysicalWorldOracle.Trace(chimSameTile, roofContactS, roofContactS + sunNorth.SourceToSun * 10f).Blocked,
+            "producer-emitted chimney blocks southbound sun ray right at roof contact");
+
+        // 2. Chimney art variant without Wall flag (0x08D9) + cardinal-neighbor support (Z=42) ignoring far-below adjacent roof (Z=20).
+        var chimNeighbor = NativePhysicalWorldProducer.BuildSyntheticForTesting(chimKey, chimBounds, new[]
+        {
+            new NativePhysicalWorldProducer.SyntheticStatic(2, 1, 20, 0x05C4, roofTile),
+            new NativePhysicalWorldProducer.SyntheticStatic(1, 2, 42, 0x05C4, roofTile),
+            new NativePhysicalWorldProducer.SyntheticStatic(1, 1, 49, 0x08D9, chimNoWallTile),
+        });
+        var zNbr = TriZRange(chimNeighbor);
+        Check(chimNeighbor.IsComplete && chimNeighbor.Triangles.Length == 8
+            && Math.Abs(zNbr.MinZ - 42f) < .001f && Math.Abs(zNbr.MaxZ - 65f) < .001f,
+            "producer emits 0x08D9 non-Wall chimney anchored to cardinal supporting roof Z=42 while ignoring Z=20 neighbor");
+
+        // 3. No supporting roof (far-below Z=10 > 16 gap and diagonal Z=44 ignored) + non-chimney static excluded.
+        var chimNoSupport = NativePhysicalWorldProducer.BuildSyntheticForTesting(chimKey, chimBounds, new[]
+        {
+            new NativePhysicalWorldProducer.SyntheticStatic(1, 1, 10, 0x05C4, roofTile),
+            new NativePhysicalWorldProducer.SyntheticStatic(2, 2, 44, 0x05C4, roofTile),
+            new NativePhysicalWorldProducer.SyntheticStatic(1, 1, 49, 0x08D9, chimNoWallTile),
+        });
+        var zNone = TriZRange(chimNoSupport);
+        Check(chimNoSupport.IsComplete && chimNoSupport.Triangles.Length == 8
+            && Math.Abs(zNone.MinZ - 49f) < .001f && Math.Abs(zNone.MaxZ - 65f) < .001f,
+            "producer keeps chimney at source Z=49 when no supporting roof exists within 16 Z");
+        Check(!PhysicalWorldOracle.Trace(chimNoSupport, roofContactE, roofContactE + sunEast.SourceToSun * 10f).Blocked,
+            "unsupported chimney does not project below its source Z=49");
+
+        var nonChimney = NativePhysicalWorldProducer.BuildSyntheticForTesting(chimKey, chimBounds, new[]
+        {
+            new NativePhysicalWorldProducer.SyntheticStatic(1, 1, 40, 0x05C4, roofTile),
+            new NativePhysicalWorldProducer.SyntheticStatic(1, 1, 49, 0x08D9, pillarTile),
+        });
+        Check(nonChimney.Triangles.IsEmpty && !nonChimney.IsComplete,
+            "non-chimney static does not enter EmitChimney path");
         var movedOrigin = PhysicalSunProjection.Create(wall, new(1417, 1734), new(1, 0), 2, .55f, 2048);
         Check(N3.Distance(projection.UvDepth(sample), movedOrigin.UvDepth(sample)) < .0001f,
             "floating surface origin does not move world shadows");

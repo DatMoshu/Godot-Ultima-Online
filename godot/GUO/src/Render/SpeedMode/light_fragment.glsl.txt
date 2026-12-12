@@ -105,6 +105,7 @@ void main() {
             else if(kind==4) ndotl=clamp(dot(normalize(vec3(0.5,0.5,0.707)),sdir)*0.45+0.55,0.35,1.0);
             if(kind==2||kind==3) direct_vis=mix(direct_vis,max(direct_vis,0.55),high_sun*0.65);
             float ao=contact_ao(ivec2(gl_FragCoord.xy),surface.xyz,kind);
+            // LABS_AMBIENT_VIEW
             light=vec4((pc.reach_bounds.rgb*ao+pc.colour_energy.rgb*(direct_vis*ndotl*mix(1.0,ao,0.35)))*roof,1.0); return;
         }
         // AMBIENT_LIGHT_OUTPUT
@@ -164,5 +165,6 @@ void main() {
     float shadow=lamp_shadow(surface.xyz-pc.world_radius.xyz,normal_xy);
     if(structural>=0) shadow=structural==1 ? 0.0 : 1.0;
     if(pc.screen_mode.w>0.5 && kind==1) shadow=min(shadow,1.0-clamp(texelFetch(mobile_mask,ivec2(gl_FragCoord.xy),0).r,0.0,1.0));
+    // LABS_LAMP_VIEW
     light=vec4(pc.colour_energy.rgb*(pc.colour_energy.w*falloff*facing*visibility*shadow),0);
 }

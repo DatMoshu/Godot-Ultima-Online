@@ -67,6 +67,8 @@ namespace GUO.Host;
 /// <item>hide -- hide every gump but the game window, for this run only (nothing is closed or saved)</item>
 /// <item>walk:DIRECTION[:run] -- one step (North, Right, East, Down, South, Left, West, Up); the
 /// next step follows 120 ms on, so a shot right after it lands mid-step</item>
+/// <item>mark[:fixture], surface:NAME[:ARG], surfaces:NAME, give:TYPE, use, place:TYPE,X,Y,Z, sweep, note:TEXT -- GUO Debug builds only: the content
+/// review's fixtures (ReviewFixtures; tools/content_review/README.md)</item>
 /// <item>goto:X,Y,Z -- the client's pathfinder walks the player to within a tile of X,Y,Z; the
 /// next step follows once it stops (60 s at most). A player without [go reaches a place this way</item>
 /// </list>
@@ -219,6 +221,14 @@ internal static class ShotDump
                     Note($"said {arg}");
                     delay = 1500;
                     break;
+                case "cmd":
+                    {
+                        // A client command exactly as chat runs it ("-labs fog on": Execute(tt[0], tt)).
+                        string[] tt = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                        if (tt.Length != 0) World.CommandManager.Execute(tt[0], tt);
+                        Note($"command {arg}");
+                    }
+                    break;
                 case "set":
                     Set(arg);
                     break;
@@ -300,6 +310,40 @@ internal static class ShotDump
                     RunMovieVolumetrics(int.Parse(arg, CultureInfo.InvariantCulture));
                     return;
 #endif
+                // The content review's fixtures (tools/content_review; ReviewFixtures). Debug builds only.
+#if DEBUG
+                case "mark":
+                    Note(ReviewFixtures.Mark(World));
+                    if (arg == "fixture")
+                    {
+                        ReviewFixtures.Begin(World, QueueReviewAction, response => FinishReviewStep("mark", response, 300));
+                        return;
+                    }
+                    break;
+                case "note":
+                    Note(arg);
+                    delay = 1;
+                    break;
+                case "surface":
+                    Note(ReviewFixtures.Open(World, arg));
+                    delay = 900;
+                    break;
+                case "surfaces":
+                    Note(ReviewFixtures.Dump(World, Path.Combine(_dir, $"{_variant}_{arg}.surfaces.json")));
+                    break;
+                case "give":
+                case "place":
+                    ReviewFixtures.Create(World, verb, Placeholders(arg), QueueReviewAction,
+                        response => FinishReviewStep(verb, response, 500));
+                    return;
+                case "use":
+                    Note(ReviewFixtures.Use(World));
+                    delay = 1500;
+                    break;
+                case "sweep":
+                    ReviewFixtures.Sweep(World, QueueReviewAction, response => FinishReviewStep("sweep", response, 500));
+                    return;
+#endif
 #endif
                 case "goto":
                     {
@@ -341,6 +385,16 @@ internal static class ShotDump
         ClientRoot.Game.EnqueueAction(delay, Next);
     }
 
+#if DEBUG && !PERF_DUMP_CUO
+    private static void QueueReviewAction(uint delay, Action action) => ClientRoot.Game.EnqueueAction(delay, action);
+
+    private static void FinishReviewStep(string verb, string response, uint delay)
+    {
+        Note($"{verb}: {response}");
+        QueueReviewAction(delay, Next);
+    }
+#endif
+
     private static void Shot(string name)
     {
         string folder = Path.Combine(Env.ExecutablePath, "Data", "Client", "Screenshots");
@@ -369,7 +423,11 @@ internal static class ShotDump
         string value = assignment.Substring(eq + 1);
         PropertyInfo prop = typeof(Profile).GetProperty(name, BindingFlags.Instance | BindingFlags.Public);
         _restore.Add((prop, prop!.GetValue(ProfileManager.CurrentProfile)));
-        prop.SetValue(ProfileManager.CurrentProfile, Convert.ChangeType(value, prop.PropertyType, CultureInfo.InvariantCulture));
+        // Enum fields (UoPlusFlags) take names, comma lists or integers; Enum.Parse reads all three.
+        object parsed = prop.PropertyType.IsEnum
+            ? Enum.Parse(prop.PropertyType, value, ignoreCase: true)
+            : Convert.ChangeType(value, prop.PropertyType, CultureInfo.InvariantCulture);
+        prop.SetValue(ProfileManager.CurrentProfile, parsed);
         Note($"profile {name} = {value}");
     }
 

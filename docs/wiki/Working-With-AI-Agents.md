@@ -24,7 +24,7 @@ the commands and the roles. Change rules there, not in a tool-specific file.
 
 A skill is a folder with a `SKILL.md`: a name, a description that says when to
 use it, and the steps to follow. It's the open Agent Skills format, so one
-copy serves every tool. Some you'll use most:
+copy serves every tool. The source contains 17 skill folders. Some you'll use most:
 
 | Skill | Does |
 |---|---|
@@ -55,7 +55,7 @@ skill's name and description.
 
 ## Roles
 
-`.claude/agents/<name>.md` each define one specialist. In Claude Code they run
+The 13 files under `.claude/agents/` each define one specialist. In Claude Code they run
 as subagents. In other tools, read the role's file when the work falls in its
 area. The port-specific roles:
 

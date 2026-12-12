@@ -82,6 +82,15 @@ internal static class NativePhysicalWorldProducer
         => (flags & (TileFlag.Roof | TileFlag.Wall | TileFlag.Door | TileFlag.Window
             | TileFlag.Surface | TileFlag.Impassable | TileFlag.Bridge | TileFlag.NoShoot)) != 0;
 
+    internal readonly record struct SyntheticStatic(int X, int Y, int Z, ushort Graphic, StaticTiles Tile);
+
+    internal static PhysicalWorldSnapshot BuildSyntheticForTesting(
+        PhysicalSnapshotKey key, PhysicalRect bounds, ReadOnlySpan<SyntheticStatic> statics)
+    {
+        var capture = new IncrementalCapture(null, key, bounds, enumerationIncomplete: false);
+        return capture.SealSynthetic(statics);
+    }
+
     private readonly record struct Source(int X, int Y, int Z, ushort Graphic,
         PhysicalOwnerKey Owner, StaticTiles Tile, bool Moving = false);
     private readonly record struct Ground(ushort Graphic, int Z);
@@ -469,6 +478,11 @@ internal static class NativePhysicalWorldProducer
                     source.Owner, PhysicalMaterial.OpaqueStructure, PhysicalProvenance.NeighbourRoof, source.Graphic);
                 return;
             }
+            if (IsChimney(in tile))
+            {
+                EmitChimney(source);
+                return;
+            }
             if (tile.IsWall || tile.IsDoor)
             {
                 PhysicalArtRecipe art = Recipe(source.Graphic);
@@ -512,6 +526,52 @@ internal static class NativePhysicalWorldProducer
                 matches++;
             }
             return matches > 0;
+        }
+
+        private static bool IsChimney(in StaticTiles tile)
+            => tile.Height > 0 && tile.Name != null && tile.Name.Contains("chimney", StringComparison.OrdinalIgnoreCase);
+
+        private void EmitChimney(Source source)
+        {
+            // Anchor the chimney caster down to the supporting sloped roof beneath it
+            // so rays passing under elevated hearth-top Z values do not leave a gap.
+            // Prefer an exact same-tile supporting roof before checking cardinal neighbors.
+            int? bestRoofZ = null;
+            if (_roofs.TryGetValue((source.X, source.Y), out List<Source> sameTileRoofs))
+            {
+                foreach (Source r in sameTileRoofs)
+                {
+                    if (r.Z <= source.Z && source.Z - r.Z <= 16 && (!bestRoofZ.HasValue || r.Z > bestRoofZ.Value))
+                        bestRoofZ = r.Z;
+                }
+            }
+            if (!bestRoofZ.HasValue)
+            {
+                for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if ((dx == 0 && dy == 0) || (dx != 0 && dy != 0)) continue;
+                    if (!_roofs.TryGetValue((source.X + dx, source.Y + dy), out List<Source> list)) continue;
+                    foreach (Source r in list)
+                    {
+                        if (r.Z <= source.Z && source.Z - r.Z <= 16 && (!bestRoofZ.HasValue || r.Z > bestRoofZ.Value))
+                            bestRoofZ = r.Z;
+                    }
+                }
+            }
+
+            float baseZ = bestRoofZ ?? source.Z;
+            float topZ = source.Z + source.Tile.Height;
+            const float lo = 0.15f, hi = 0.85f;
+            N3 p00 = new(source.X + lo, source.Y + lo, baseZ);
+            N3 p10 = new(source.X + hi, source.Y + lo, baseZ);
+            N3 p11 = new(source.X + hi, source.Y + hi, baseZ);
+            N3 p01 = new(source.X + lo, source.Y + hi, baseZ);
+            N3 dz = new(0, 0, topZ - baseZ);
+            Quad(p00, p10, p10 + dz, p00 + dz, source.Owner, PhysicalMaterial.OpaqueStructure, PhysicalProvenance.ArtQualifiedWall, source.Graphic);
+            Quad(p10, p11, p11 + dz, p10 + dz, source.Owner, PhysicalMaterial.OpaqueStructure, PhysicalProvenance.ArtQualifiedWall, source.Graphic);
+            Quad(p11, p01, p01 + dz, p11 + dz, source.Owner, PhysicalMaterial.OpaqueStructure, PhysicalProvenance.ArtQualifiedWall, source.Graphic);
+            Quad(p01, p00, p00 + dz, p01 + dz, source.Owner, PhysicalMaterial.OpaqueStructure, PhysicalProvenance.ArtQualifiedWall, source.Graphic);
         }
 
         private bool EmitWallFace(Source source, PhysicalArtRecipe art, WallFaces.Face face)
@@ -566,6 +626,30 @@ internal static class NativePhysicalWorldProducer
         {
             // Deterministic effective-record receipt; never a path-based installation identity.
             for (int i = 0; i < 8; i++) { _fingerprint ^= (byte)value; _fingerprint *= 1099511628211UL; value >>= 8; }
+        }
+
+        internal PhysicalWorldSnapshot SealSynthetic(ReadOnlySpan<SyntheticStatic> statics)
+        {
+            ForCells((x, y) => _builder.MarkComplete(x, y));
+            ulong ownerId = 1;
+            foreach (ref readonly var s in statics)
+            {
+                var src = new Source(s.X, s.Y, s.Z, s.Graphic,
+                    new PhysicalOwnerKey(PhysicalSourceKind.MapStatic, ownerId++), s.Tile);
+                if (s.Tile.IsRoof)
+                {
+                    if (!_roofs.TryGetValue((s.X, s.Y), out var list))
+                        _roofs[(s.X, s.Y)] = list = new();
+                    list.Add(src);
+                }
+                else
+                {
+                    _sources.Add(src);
+                }
+            }
+            foreach (Source src in _sources)
+                EmitStructure(src);
+            return _builder.Seal();
         }
     }
 

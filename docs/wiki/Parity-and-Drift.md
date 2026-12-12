@@ -20,6 +20,8 @@ ported are listed with their reason in `docs\port_waivers.toml`; a waiver
 needs an ADR, a `PORT GAP` comment or a AGENTS.md rule behind it and does not
 improve the number.
 
+At `6e58e2d1` the filename and line audit counted 396 of 396 files and 151,704 of 151,704 lines. Use [Visual Parity](../../tools/visual_parity/README.md) for capture comparisons.
+
 ## The PORT DEVIATION rule
 
 Ported files are copied faithfully: no reformatting, renaming, modernising or

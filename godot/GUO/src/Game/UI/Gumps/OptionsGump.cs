@@ -3863,6 +3863,11 @@ namespace GUO.Game.UI.Gumps
                 Client.Game.UO.Gumps.Reload();
                 Client.Game.UO.Sounds.Reload();
                 Client.Game.UO.FileManager.Clilocs.Reload();
+                // PORT DEVIATION (GUO): the world is drawn from baked chunk
+                // meshes, not from the sprite arrays every frame; re-bake
+                // them, as the Enhanced HD toggle does.
+                ThemeManager.Reapply(World);
+                // END PORT DEVIATION (GUO)
                 GameActions.Print(World, ResGumps.OurAssetsReloaded);
             };
 

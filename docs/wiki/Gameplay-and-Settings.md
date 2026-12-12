@@ -47,11 +47,32 @@ The [Profile Reference](Profile-Reference.md) lists scalar property initializers
 the platform migrations can change the effective value. Prefer the UI to
 editing JSON while a client is running.
 
+Use **Search** in Options to find a setting by name or keyword, including
+settings in GUO panels. [Options search](../ui/options_search.md) describes the index.
+
+## Shortcuts and chat commands
+
+| Entry | Opens or controls |
+|---|---|
+| **Ctrl+Shift+E** or `-postfx` | Screen effects |
+| `-water` | Live Water panel |
+| `-speedmode` | Experimental Enhanced lighting |
+| `-relayers` | Terrain layer controls |
+| `-splat` | Splat status and controls; world activation is unavailable |
+| `-voice`, `-audiozones` | Voice and regional audio tools |
+| `-musiczone`, `-sfxzone` | Music and sound-effect zone tools |
+| `-translate` | Experimental journal translation; requires a local model service |
+
+See [Scripts and Languages](Scripting-and-Languages.md#optional-journal-translation)
+for setup and translation limits.
+
 ## Optional enhancements and their limits
 
-`EnhancedHD`, `ContentAudioEnabled`, `RealtimeLights`, `SpellLighting`,
-`AmbientFog`, `AmbientLeaves` and `AmbientDust` start off in the profile.
-`WaterStyle` starts as `classic`. Spell lighting requires lighting speed mode (the old CPU realtime lights option was retired).
+`EnhancedHD`, `ContentAudioEnabled`, `SpellLighting`, `AmbientFog`,
+`AmbientLeaves` and `AmbientDust` start off. Spell lighting requires
+experimental **Enhanced lighting**. Fresh profiles without a saved default
+template start with **Lighting** water and use the settings described in
+[Water](Water.md). Saved profiles can keep or migrate their own tuning.
 HD needs matching verified art; regional audio needs installed content.
 Enabling a setting does not generate or download missing content.
 The original-art path uses nearest sampling. See the

@@ -4873,3 +4873,58 @@ style in use, named "... (set by this map)".
 `python tools/seabed/run.py generate [--facet 0] [--seed 1] [--out DIR] [--seams shader|art]` reads the install read only and writes `staidx<N>.mul`, `statics<N>.mul`, a `tiledata.mul` whose water statics 0x1796-0x17B2 carry the Translucent flag (omit with `--opaque-water`; opaque water hides the seabed), `files_override.txt` and `seabed.json` into `<UO_BUILD_DIR>/seabed/map<N>`. Play it with `--files-override <out>/files_override.txt`; the default client without it is unchanged. `seabed.json` holds `water_chunks` (8x8 blocks with any wet land or wet static), `eligible_chunks` (a dug bed cell within `shallow_max` cells of dry land), `covered_chunks` (at least one object placed), cell counts and `objects`. Same seed, same bytes. The id tables and the shallow rule are in `tools/seabed/README.md`. The floor hue ramp is measured, not computed: `tools/seabed/calibrate.py` photographs 64 hues in the client and fits them (README); the stage's art copy adds four edge-strip statics 0xFFFA-0xFFFD and the tiledata copy names them "water edge" (translucent), both stage-only. That describes `--seams art`, the stage for Classic tiles. The default, `--seams shader`, is for a water style: one floor hue (`PLAIN_FLOOR_HUE`), every cell of the band a bed, no trimmed art, no strips and no art file in the stage; the client fades the surface with depth and blends each water pixel once (section 44, `water_depth_fade` and `water_seams`). `seabed.json` records which as `seams`.
 
 `python tools/seabed/run.py measure [--data DIR] [--facet N] [--override FILE] [--band 24] [--out FILE]` reads any client data folder (or a stage, through its `files_override.txt`) and reports, per shore distance, how the water is made (opaque wet land or a dug bed under a water static), the bed's depth and land ids, and the share of cells holding a submerged object; over the band, the kinds by distance, group sizes, ids per group and how far an empty cell is from the nearest object. The JSON holds aggregate numbers only, never a cell of the map.
+
+## 59. Editor screen capture (guo/editor-screen-measured@1)
+
+Start the windowed editor with `-- --guo-editor-screens <out>`. The optional
+`--guo-editor-tour-size WIDTHxHEIGHT` controls the capture window (default
+3840 × 2160). Use an output directory outside the checkout. The PNGs contain
+local client art and stay in the private run folder.
+
+Each `<name>.png` has a `<name>.measured.json` with `schema`, a stable
+snake_case `name`, `window_size` as [width, height], `captured_utc`, and
+`godot_version`. `regions` gives each visible GUO area a name, a rectangle
+and a role (`main_screen`, `dock`, `bottom_panel`, `dialog`, or
+`toolbar`). `controls` records class, text, tooltip, state and rectangle.
+Rectangles use `{x,y,w,h}` in PNG pixels, clipped to the viewport and any
+clipping ancestors. Each control `path` is relative to its named `region`
+(`.` identifies the root). Each control also has a stable `key` scoped to
+its region (for example, `assets/HBoxContainer[0]/Search`). A node name
+without a leading `@` is used as-is. Each auto-named node contributes
+`Class[i]`, where `i` is its zero-based position among all siblings of
+that class, including named and internal siblings. The root key ends in
+`/.`. Keys stay stable across captures of the same node structure.
+Displayed values redact local paths and configured account names, and omit
+secret edit fields.
+
+`layout` records each visible Container's matching `key`, type, separation, margins,
+alignment, size flags and custom minimum size. `colours` groups effective
+theme colours, flat StyleBox fills and borders, and swatches by `hex`
+(RGBA) and `role`. `fonts` groups theme fonts by family or resource name
+and size. Both list their users by region and path. The completed
+`screens.measured.index.json` lists the name and both filenames for each
+capture. It and every measured file include the same `not_captured` array
+of skipped names and reasons.
+
+## 60. Editor screen review (guo/editor-screen@1)
+
+`tools/editor_screens/run.py` validates a measured capture and joins it to
+`tools/editor_screens/screens.json`. Shared purposes match exact control
+class and text, with an exact tooltip when specified. A screen-specific
+purpose matches the stable control key and takes precedence. Each resulting
+`<name>.json` retains the measurements and changes the
+schema ID to `guo/editor-screen@1`. It adds these fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `reach` | string or null | Ordered steps to reach the screen, separated by arrows. |
+| `controls[].purpose` | string or null | Authored description of the control. A missing entry is null. |
+| `controls[].origin` | string | `godot` or `guo` from the shared match, defaulting to `guo` for measured GUO controls. |
+| `known_problems` | array of strings | Visible observations, each formatted as `<control key> — <observation>` with a key present in the screen. |
+| `states_shown` | array of strings | Authored labels for states visible in the screenshot. |
+
+Opening `index.html` from the same directory shows the capture inventory
+and the reasons for skipped screens. The page embeds its scripts, styles
+and review data and opens the neighboring PNGs and JSON files using local
+relative links. See [the runner](../tools/editor_screens/README.md) for the
+capture and merge commands.

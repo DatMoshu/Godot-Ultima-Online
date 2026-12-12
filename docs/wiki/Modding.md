@@ -122,6 +122,13 @@ this file`), the mod's name and version, and its `mod.json`. They carry no
 paths or names. Post it where you report other GUO problems
 ([Community and Support](Community-and-Support.md)).
 
+## Assistant plugins
+
+The Windows assistant plugin host has historical coverage with test plugins.
+Plugin overlay drawing and window-event forwarding remain unavailable. Use
+the [plugin probe](../../tools/plugin_probe/README.md) to check the host with
+test plugins.
+
 ## See also
 
 - [Asset Store](Asset-Store.md): installing and approving packs.

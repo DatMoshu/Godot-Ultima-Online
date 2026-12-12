@@ -5,31 +5,25 @@
 Water controls and Britain docks. The left test preview is explicitly synthetic; the right view uses installed art. No shard is needed for the preview. [Capture conditions and limits](Visual-Guide.md#water-authoring).
 
 
-GUO can draw the sea, rivers and lakes as moving water instead of the still
-tiles of the original client. It is off by default: **Classic tiles** draws the
-water exactly as ClassicUO does.
+## Defaults and controls
 
-## Turn it on
+A new character profile without a saved default template starts with **Lighting**. The factory sets speed to 60, wave height to 60, foam to 25 and glints to 15. Ripples and wakes start on at 65, and shallow shores start on at 20. A new character inherits the saved default template when one exists. Existing profiles keep or migrate their saved choices. The base initializer is Classic for profiles without a stored style.
 
-- In game, type `-water` or open **Options > GUO > Water (live)...**.
-  **World map and water** shows the active style and has a **Water settings...** button.
-- In modern Options, open **GUO > World map and water > Water settings...**.
-- In the editor's UO World tab, use **Layers > Realtime water**.
+Type `-water` in game, or open **Options > GUO > World map and water > Water settings**. In the editor, use **World > Layers > Realtime water**. Changes apply live and save on close.
 
-The Water panel applies changes while you play and saves them on close.
-Choose **Realtime (UO colours)** for the native tile palette or **Lighting**
-for depth colour and caustics driven by the map's coastline and seabed.
+| Style | What it draws |
+|---|---|
+| **Classic tiles** (classic) | ClassicUO water art |
+| **Realtime (UO colours)** (uo) | Moving water based on the native palette |
+| **Lighting** (lighting) | Styled water with depth colour and caustics |
+| **Installed pack style** (pack:style) | A named look supplied by a water pack |
 
-- **Surface** holds wave speed and height, sun glints, wind, ripples and wakes.
-  Wind is also available under **Weather and ambience**.
-- **Shore** holds surf and foam, and shore waves for Lighting.
-- **Depth and sea floor** describes what the current map supplies. Lighting has
-  depth colour and caustics. Other styled waters offer shallow shores and their
-  strength. Switching styles keeps the saved values.
+**Presets** offers **Calm Harbor**, **Clear Coast**, **Choppy Sea** and **Classic**.
 
-**Storm (preview)** temporarily previews the storm look in Lighting. **Reset
-tuning** restores the new-player Lighting tuning or 100% for other styles and
-clears the preview.
+- **Surface** controls wave speed (0 to 160), wave height and sun glints (0 to 150), wind (0 to 100), ripples and wakes with density, and the **Boats ride the swell, harbour floor** option.
+- **Shore** controls surf and foam and shore waves (0 to 150).
+- **Depth and sea floor** shows what the map supplies. It includes depth colour (0 to 160), caustics (0 to 150) and shallow shores with strength, depending on the style.
+- **Storm (preview)** previews Lighting's storm look. **Reset** restores the style's tuning defaults and clears the preview. **Revert** restores the saved values from when the panel opened. Sliders show values within their current ranges, even when a restored value falls outside those ranges. **Close** saves and closes.
 
 ## What it does
 
@@ -48,7 +42,7 @@ tiles. A water style replaces it while the style is on.
 ## Maps built for one kind of water
 
 A custom map with a see-through sea and a seabed is built either for a water style or for Classic
-tiles, and looks wrong with the other. Such a map says which it wants, and GUO draws that water
+tiles, and looks wrong with the other. The stage manifest selects art or shader, and GUO draws that water
 while you play it. The Water list then shows one entry, marked "set by this map". Your own choice
 is kept and comes back on a stock map.
 
@@ -76,10 +70,9 @@ the **Water** panel. A pack style is only numbers for one of the
 looks built into GUO: it carries no code. If its pack is removed, the water
 goes back to Classic tiles.
 
-## Coming next
+## Shard water policy
 
-A setting a shard owner can use to choose which styles their players may use.
-The decision behind all of it is ADR-0037 in `docs/architecture/`.
+A shard content descriptor can supply a default, allowed styles and a lock. The offer is reached through the opt-in [Servers tab](Servers-and-Accounts.md). Water policy has separate consent. Declining it restores your personal choice, and changing the policy invalidates previous consent. Allowed values are Classic, Realtime (UO colours), and qualified pack styles. Lighting is currently unavailable to shard policy.
 
 ## For testers
 
@@ -107,3 +100,5 @@ the hue core's debug branch. These checks use
 rendered pixels; run it using `godot-console --path godot/GUO
 --rendering-method forward_plus res://src/Render/Water/WaterShoreProbe.tscn`
 and again with `gl_compatibility`. It needs a real renderer, without `--headless`.
+
+At source pin `6e58e2d1`, Windows Classic-mode render-data parity matched ClassicUO at two water sites. Styled water has synthetic contract coverage. A live shard policy check and frame-time measurements are pending.

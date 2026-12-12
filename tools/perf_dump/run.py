@@ -8,9 +8,10 @@ godot/GUO/src/Bootstrap/PerfDump.cs, compiled into both). Once in the world,
 an action queued on its game loop turns its own profiler on, sets the zoom
 and says "[go X Y Z"; SECONDS later it writes the averages of its last 60
 frames to build\perf_dump\<scene>\<client>.json, and this script ends it.
-No keystrokes and no focus: ClassicUO logs in with -autologin, GUO with
---play, both as the shard owner (a GM) and the same character, with the same
-profile (tools\ab_compare copies GUO's for ClassicUO).
+No keystrokes and no focus: both clients log in through their own autologin
+switches (ClassicUO's -autologin, GUO's --autologin), as the shard owner
+(a GM) and the same character, with the same profile (tools\ab_compare
+copies GUO's for ClassicUO).
 
 The numbers compare only on one machine, at one window size and zoom. The
 ClassicUO build is ab_compare's: out of tree, with tools\render_dump's
@@ -92,8 +93,19 @@ def run_guo(cfg: Config, out: Path, scene: tuple, size: str, spec: str, timeout:
     engine = [str(executable)] if executable else [str(cfg.godot_console_exe), "--path", str(cfg.godot_project)]
     proc = subprocess.Popen(
         # --play logs in only with something scripted to do: one shard
-        # command (the daylight ab_compare pins too), then --stay.
-        [*engine, "--", "--play", "--silent",
+        # command (the daylight ab_compare pins too), then --stay: the client
+        # must outlive the commands for PerfDump to write its receipt.
+        # --stay also makes Main treat the run as a person's: the boot splash
+        # plays over the login screen and the window would be focusable in
+        # the foreground. The probe's typed login cannot take either (its
+        # account-field press lands under the fading splash, the name goes
+        # into the password box, and the shard is handed the profile's saved
+        # account with the runner's password -- dropped right after
+        # "Connected!", before any server list). --autologin drives the
+        # login through upstream's own -username/-password route, which
+        # types nothing; --no-focus keeps the measuring window out of the
+        # desktop's way, as every scripted run is by its own scriptedness.
+        [*engine, "--", "--play", "--silent", "--no-focus", "--autologin",
          "--window-size", size, "--account", cfg.shard_owner, "--password", cfg.shard_owner_password,
          "--postfx", "off",  # the Classic look, whatever look is saved
          "--shard-command", f"[globallight {ab.DAYLIGHT}", "--stay"],

@@ -57,10 +57,15 @@ NPC speak through one is **written, not verified**.
 - Generating content (HD upscales, voices) belongs in the editor or Labs,
   never in the game client.
 
-## Not yet
+## Shard content offers
 
-- A server telling your client which packs it needs (shard content
-  negotiation) is on the [Roadmap](Roadmap.md); nothing downloads or
-  switches on by itself.
-- Showing 3D splats in the world.
-- A public hosted catalogue; today a store is a folder you serve yourself.
+Launch with `--manage-servers` and play from the [Servers tab](Servers-and-Accounts.md)
+to see a participating shard's offer. Choose **Install and restart** or **Not now**.
+Shard water policy has separate consent.
+
+A `water` component provides a named look you can select in [Water](Water.md)
+after deploying the pack and restarting. Store distribution for `mod`
+components remains unavailable.
+
+World splat rendering and the public hosted catalogue are still pending.
+You can serve a local catalogue from a folder using [Asset Store](Asset-Store.md).
