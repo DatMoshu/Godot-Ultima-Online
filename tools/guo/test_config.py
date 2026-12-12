@@ -170,10 +170,12 @@ class ConfigTests(unittest.TestCase):
 
     def test_repository_config_sh_agrees_with_config_bat(self):
         root = Path(__file__).resolve().parents[2]
-        if not (root / "launchers" / "_shared" / "config.sh").is_file():
+        shared = root / "launchers" / "_shared"
+        if not (shared / "config.sh").is_file():
             self.skipTest("no config.sh")
-        bat = launcher_settings(root, windows=True)
-        sh = launcher_settings(root, windows=False)
+        initial = {"UO_ROOT": str(root), "UO_CHECKOUT": root.name}
+        bat = parse_config_bat(shared / "config.bat", initial)
+        sh = parse_config_sh(shared / "config.sh", initial)
         # Values that name no OS folder must be the same on both sides.
         for key in ("GODOT_VERSION", "UO_CLIENT_VERSION", "UO_SHARD_HOST", "UO_SHARD_PORT", "UO_SHARD_REF",
                     "UO_SHARD_REPO", "UO_SHARD_OWNER", "UO_SHARD_GM_ACCOUNTS", "UO_SHARD_UPDATE_RANGE",
