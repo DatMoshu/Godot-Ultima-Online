@@ -4038,16 +4038,34 @@ stays after a disconnect so the failure text can use it.
 the version GUO reported. If the journal records a version refusal, the message includes the server's own words.
 A clean socket close while verifying the account or logging into the shard shows a connection-lost message.
 
-The character profile's `uohd_sub_tile_movement` Boolean defaults to false.
-At world entry GUO enables it only if the connection selected UOHD framing.
-Direct movement sends 11 of 22 fine units per step, and pathfinding sends 22.
-The player interpolates the sub-position on the existing isometric grid and
-resyncs if the server acknowledges a different sub-position. Fine facing is
-mapped to the matching classic direction. The renderer uses its existing
-animations and directional art.
-
 **Persisted.** On each entry into the world the record goes into the server's `servers.json` entry as `last_seen`
 (section 17).
+
+### UOHD movement negotiation
+
+| Game connection | Framing before character selection |
+|---|---|
+| Stock shard | Starts with standard UO lengths and keeps them through world entry. Walk requests are seven bytes. |
+| Configured UOHD endpoint | A matching `GUO_UOHD_ENDPOINT=host:port` selects v1 lengths on connect. Use this for older UOHD shards that omit the announcement. |
+| Shard announcing UOHD | Before the character list (`0xA9`), extended command `0xBF/0x0085` with version 1 switches the packet table before the next packet is parsed. An unsupported announcement disconnects to avoid decoding world data with the wrong lengths. |
+
+UOHD v1 uses nine-byte walk requests. A separate six-byte `0xBF/0x0086`
+packet before character selection sets shard policy (flags byte, bit 0).
+Earlier UOHD shards that omit the policy retain their original support for
+fractional steps. GUO evaluates framing and policy afresh on each connection.
+
+| Shard policy | Profile preference at world entry | Direct walk |
+|---|---|---|
+| Allows half-steps | Off | 22 units (one tile) |
+| Allows half-steps | On | 11 units (half a tile) |
+| Whole tiles only | Either | 22 units |
+
+The character profile stores the preference in `uohd_sub_tile_movement`
+(default false). Pathfinding requests a whole tile in every mode. Classic
+art, eight-way input and the player's choice of rendering work in every row.
+The server confirms signed offsets in its UOHD acknowledgement. A denial
+restores the authoritative position and clears queued movement. An
+acknowledgement that disagrees with the predicted offset triggers a resync.
 
 ## 47. UO+ ambient biome particles (ADR-0042)
 

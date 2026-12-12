@@ -99,6 +99,9 @@ namespace GUO.Network
         public event EventHandler<SocketError> Disconnected;
         internal bool ServerAllowsSubTileMovement { get; private set; } = true;
 
+        internal bool UseSubTileMovement(bool playerPreference) =>
+            playerPreference && PacketsTable?.UsesUohdProtocol == true && ServerAllowsSubTileMovement;
+
         private void SetupSocket(SocketWrapperType wrapperType)
         {
             _socket?.Dispose();

@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Threading;
 using Godot;
+using GUO.Game.Data;
 using GUO.Network;
 using GUO.Renderer;
 using GUO.Utility;
@@ -163,6 +164,15 @@ public partial class DiagnosticsFunctionalProbe : Node
             Environment.SetEnvironmentVariable("GUO_UOHD_ENDPOINT", null);
             socket.Connect("127.0.0.1", port);
             using var standardPeer = listener.AcceptTcpClient();
+            Require(!socket.UseSubTileMovement(true) && UohdMovement.ShardStatus(socket).Contains("standard"),
+                "a stock shard stays whole-tile even when the player prefers half-steps");
+            socket.Send_WalkRequest(Direction.East, 1, false, 0);
+            socket.Flush();
+            standardPeer.ReceiveTimeout = 3000;
+            var classicStep = new byte[7];
+            standardPeer.GetStream().ReadExactly(classicStep);
+            Require(classicStep.SequenceEqual(new byte[] { 2, 2, 1, 0, 0, 0, 0 }) && socket.PacketsTable.GetPacketLength(2) == 7,
+                "stock walk uses the classic seven-byte request");
             Require(socket.PacketsTable.GetPacketLength(0xF3) == 26 && socket.PacketsTable.GetPacketLength(0x22) == 3,
                 "standard packet framing after reconnect without a matching endpoint");
 
@@ -176,7 +186,8 @@ public partial class DiagnosticsFunctionalProbe : Node
                 "server announcement selects framing before parsing the next packet");
             Require(socket.ServerAllowsSubTileMovement, "older offers retain fractional movement capability");
 
-            foreach (byte flags in new byte[] { 1, 0 })
+            foreach (var (flags, preference, expectedSize) in new (byte, bool, byte)[]
+                     { (1, false, 22), (1, true, 11), (0, true, 22), (0, false, 22) })
             {
                 socket.Disconnect();
                 socket.Connect("127.0.0.1", port);
@@ -187,12 +198,25 @@ public partial class DiagnosticsFunctionalProbe : Node
                 Require(parser.ParsePackets(socket, null, announcement.Concat(policy).Concat(worldItem).ToArray()) == 3
                     && socket.PacketsTable.UsesUohdProtocol && socket.ServerAllowsSubTileMovement == (flags == 1),
                     $"movement policy {flags} preserves UOHD framing");
-                socket.Send_WalkRequest(GUO.Game.Data.Direction.East, 1, false, 0, GUO.Game.Data.UohdMovement.HalfTile);
+                bool useHalfSteps = socket.UseSubTileMovement(preference);
+                Require(useHalfSteps == (expectedSize == 11) && UohdMovement.StepSize(useHalfSteps, wholeTile: true) == 22,
+                    $"policy {flags}, preference {preference}: world-entry mode and whole-tile pathfinding");
+                Require(UohdMovement.ShardStatus(socket) == (flags == 1
+                    ? "Current shard: UOHD, sub-tile walking allowed" : "Current shard: UOHD, whole tiles only"),
+                    "shard readout is independent of the player preference");
+                socket.Send_WalkRequest(Direction.East, 1, false, 0, UohdMovement.StepSize(useHalfSteps, wholeTile: false));
                 socket.Flush();
                 var step = new byte[9];
                 policyPeer.GetStream().ReadExactly(step);
-                Require(step.SequenceEqual(new byte[] { 2, 2, 1, 0, 0, 0, 0, flags == 1 ? (byte)11 : (byte)22, 4 }),
-                    $"movement policy {flags} controls the step in the nine-byte UOHD request");
+                Require(step.SequenceEqual(new byte[] { 2, 2, 1, 0, 0, 0, 0, expectedSize, 4 }),
+                    $"policy {flags}, preference {preference}: nine-byte request with step {expectedSize}");
+                if (flags == 0 && preference)
+                {
+                    socket.Send_WalkRequest(Direction.East, 2, false, 0, UohdMovement.HalfTile);
+                    socket.Flush();
+                    policyPeer.GetStream().ReadExactly(step);
+                    Require(step[7] == 22, "sender enforces shard policy even for an explicit half-step request");
+                }
             }
 
             socket.Disconnect();

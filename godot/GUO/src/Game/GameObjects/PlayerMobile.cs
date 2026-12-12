@@ -30,9 +30,7 @@ namespace GUO.Game.GameObjects
             Walker = new WalkerManager(this);
             Pathfinder = new Pathfinder(world);
             // PORT DEVIATION (GUO): use fractional steps only on a UOHD connection that the player opts into.
-            UsesSubTileMovement = NetClient.Socket.PacketsTable?.UsesUohdProtocol == true
-                && NetClient.Socket.ServerAllowsSubTileMovement
-                && ProfileManager.CurrentProfile?.UohdSubTileMovement == true;
+            UsesSubTileMovement = NetClient.Socket.UseSubTileMovement(ProfileManager.CurrentProfile?.UohdSubTileMovement == true);
             if (UsesSubTileMovement)
             {
                 Log.Info("UOHD sub-tile movement enabled for this character.");
@@ -581,13 +579,12 @@ namespace GUO.Game.GameObjects
 
             sbyte oldZ = z;
             ushort walkTime = (ushort)MovementSpeed.TurnDelay;
-            byte fineStep = UohdMovement.UnitsPerTile;
+            byte fineStep = UohdMovement.StepSize(UsesSubTileMovement, wholeTile);
             ushort subTileDuration = 0;
 
             if (UsesSubTileMovement)
             {
                 direction &= Direction.Mask;
-                fineStep = wholeTile ? UohdMovement.UnitsPerTile : UohdMovement.HalfTile;
 
                 if ((oldDirection & Direction.Mask) == direction && !NeedsUohdTurn)
                 {

@@ -49,11 +49,11 @@ editing JSON while a client is running.
 
 ## Optional enhancements and their limits
 
-**UOHD sub-tile movement** is off by default. In Options, find **Sub-tile
-movement on UOHD shards (next login)** under UOHD. After logging in again,
-direct movement uses half-tile steps on a UOHD shard. Pathfinding still uses
-whole tiles. The client uses its eight input directions and existing art and
-animations. Standard shards continue to use classic movement.
+In **Options → UOHD compatibility**, **Current shard** shows whether the
+connected shard supports sub-tile walking. **Prefer sub-tile walking (next
+login)** is off by default. Enable it and sign in again to walk in half-steps
+on shards that allow them. Pathfinding uses whole tiles. You can play with
+classic art and animations in either mode.
 
 `EnhancedHD`, `ContentAudioEnabled`, `RealtimeLights`, `SpellLighting`,
 `AmbientFog`, `AmbientLeaves` and `AmbientDust` start off in the profile.

@@ -1067,8 +1067,9 @@ namespace GUO.Game.UI.Gumps
             rightArea.Add(box);
 
 
-            SettingsSection uohd = AddSettingsSection(box, "UOHD");
-            uohd.Add(_uohdSubTileMovement = AddCheckBox(null, "Sub-tile movement on UOHD shards (next login)",
+            SettingsSection uohd = AddSettingsSection(box, UohdMovement.OptionsSection);
+            uohd.Add(AddLabel(null, UohdMovement.ShardStatus(NetClient.Socket), startX, startY));
+            uohd.Add(_uohdSubTileMovement = AddCheckBox(null, UohdMovement.PreferenceLabel,
                 _currentProfile.UohdSubTileMovement, startX, startY));
 
             SettingsSection section = AddSettingsSection(box, "General");
