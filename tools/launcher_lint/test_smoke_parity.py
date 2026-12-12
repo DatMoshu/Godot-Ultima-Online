@@ -156,7 +156,6 @@ def _run(fail_substr="", labs=False, need_godot=False):
         if need_godot:
             env.pop("GODOT_EXE", None)
             env.pop("GODOT_CONSOLE", None)
-            env["UO_GODOT_HOME"] = str(root / "missing-engine")
         else:
             env["GODOT_CONSOLE"] = str(bin_dir / "godot-console")
             env["GODOT_EXE"] = str(bin_dir / "godot-console")
