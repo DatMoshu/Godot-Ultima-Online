@@ -396,8 +396,27 @@ namespace GUO.Network
             }
         }
 
+        // PORT DEVIATION (GUO): framing for the configured UOHD shard. Bundled
+        // 0xF3 records keep their standard size and bypass this table.
+        public bool UsesUohdProtocol { get; internal set; }
+
         public short GetPacketLength(int id)
         {
+            if (UsesUohdProtocol)
+            {
+                switch (id)
+                {
+                    case 0x02: return 9;
+                    case 0x08 when _packetsTable[id] == 15: return 17;
+                    case 0x20: return 22;
+                    case 0x21: return 11;
+                    case 0x22: return 5;
+                    case 0x77: return 20;
+                    case 0xF3 when _packetsTable[id] == 26: return 31;
+                    case 0xFE: return 35;
+                }
+            }
+
             // PORT DEVIATION (GUO): an installed mod's length for a packet it
             // declared, only while "Load mods" is on (ADR-0038).
             if (id >= 0 && id < 0xFF && Mods.PacketModRegistry.Current is { } mods && mods.TryGetLength((byte) id, out short modLength))

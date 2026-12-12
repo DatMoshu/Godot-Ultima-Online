@@ -21,17 +21,16 @@ export UO_ROOT
 UO_CHECKOUT="$(basename "$UO_ROOT")"
 export UO_CHECKOUT
 
-if [ -z "${UO_PYTHON:-}" ]; then
-    if command -v python3 >/dev/null 2>&1; then UO_PYTHON=python3; else UO_PYTHON=python; fi
-fi
-export UO_PYTHON
-
-# The central shared config (UO_COMMON_CONFIG) is a .bat; on this side it is a
-# .sh of exports, sourced first so the project config and the environment win.
+# A shared file can export UO_PYTHON directly. Keep it as a fallback until
+# config.sh has applied the checkout's guarded config.local.sh settings.
 if [ -n "${UO_COMMON_CONFIG:-}" ]; then
     if [ -f "$UO_COMMON_CONFIG" ]; then
+        _guo_env_python=${UO_PYTHON:-}
         # shellcheck disable=SC1090
         . "$UO_COMMON_CONFIG"
+        _guo_shared_python=${UO_PYTHON:-}
+        UO_PYTHON=$_guo_env_python
+        unset _guo_env_python
     else
         echo "[common] WARNING: UO_COMMON_CONFIG set but not found: \"$UO_COMMON_CONFIG\""
     fi
@@ -41,6 +40,12 @@ fi
 # environment wins over both.
 # shellcheck disable=SC1091
 . "$UO_ROOT/launchers/_shared/config.sh"
+unset _guo_shared_python
+
+# Honor the configured interpreter before falling back to the other command name.
+if [ "$UO_PYTHON" = python3 ] && ! command -v python3 >/dev/null 2>&1; then
+    export UO_PYTHON=python
+fi
 
 _guo_env_args=()
 if [ "${1:-}" = "--defer-shard-secrets" ]; then _guo_env_args+=(--without-shard-secrets); fi

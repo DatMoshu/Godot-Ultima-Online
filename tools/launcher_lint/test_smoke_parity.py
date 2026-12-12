@@ -6,6 +6,7 @@ and is not claimed here.
 """
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import sys
@@ -69,6 +70,41 @@ def _markers(path: Path):
 
 
 class SmokeParityTests(unittest.TestCase):
+    @unittest.skipIf(sys.platform == "win32", "requires a POSIX shell")
+    def test_bootstrap_python_precedence(self):
+        with tempfile.TemporaryDirectory(prefix="guo bootstrap ") as directory:
+            root = Path(directory)
+            shared = root / "launchers" / "_shared"
+            shared.mkdir(parents=True)
+            for script in ("common.sh", "config.sh"):
+                shutil.copyfile(ROOT / "launchers" / "_shared" / script, shared / script)
+            central = root / "central.sh"
+            central.write_text('export UO_PYTHON="$UO_ROOT/shared python"\n', encoding="utf-8")
+            local = shared / "config.local.sh"
+            local.write_text(': "${UO_PYTHON:=$UO_ROOT/local python}"\n', encoding="utf-8")
+            for name in ("env python", "local python", "shared python", "python"):
+                _write_stub(root / name, '#!/bin/sh\necho "$0" > "$UO_ROOT/selected"\n')
+            # A minimal PATH also exercises the python fallback without python3.
+            for command in ("dirname", "basename", "mkdir"):
+                (root / command).symlink_to(shutil.which(command))
+            bash = shutil.which("bash")
+            env = dict(HOME=directory, PATH=directory, GUO_NEEDS_GODOT="0",
+                       UO_COMMON_CONFIG=str(central), UO_PYTHON=str(root / "env python"),
+                       UO_CACHE_DIR=str(root / "cache"), UO_GODOT_PROJECT=str(root / "project"))
+
+            def check(expected):
+                subprocess.run([bash, "-eu", "-c", '. "$1"', "bootstrap", str(shared / "common.sh")],
+                               env=env, check=True)
+                self.assertEqual((root / "selected").read_text().strip(), str(root / expected))
+
+            check("env python")
+            del env["UO_PYTHON"]
+            check("local python")
+            local.unlink()
+            check("shared python")
+            del env["UO_COMMON_CONFIG"]
+            check("python")
+
     def test_shared_steps_and_labels_match(self):
         bat = _commands(BAT)
         sh = _commands(SH)
@@ -156,6 +192,7 @@ def _run(fail_substr="", labs=False, need_godot=False):
         if need_godot:
             env.pop("GODOT_EXE", None)
             env.pop("GODOT_CONSOLE", None)
+            env["UO_GODOT_HOME"] = str(root / "missing-engine")
         else:
             env["GODOT_CONSOLE"] = str(bin_dir / "godot-console")
             env["GODOT_EXE"] = str(bin_dir / "godot-console")

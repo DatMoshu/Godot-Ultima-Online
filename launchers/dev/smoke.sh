@@ -9,11 +9,11 @@ FAIL=0
 echo "[smoke] 1/7 engine"
 "$GODOT_CONSOLE" --version || FAIL=1
 
-echo "[smoke] 2/7 project imports"
-"$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" --quit || FAIL=1
+echo "[smoke] 2/7 C# builds and project imports"
+"$(dirname "$0")/build.sh" || FAIL=1
 
-echo "[smoke] 3/7 C# builds"
-"$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" --build-solutions --quit || FAIL=1
+echo "[smoke] 3/7 main scene starts"
+"$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" --quit || FAIL=1
 
 echo "[smoke] 4/7 client data"
 "$UO_PYTHON" "$UO_TOOLS/uodata/run.py" verify --data-dir "${UO_CLIENT_DATA:-}" --client-version "$UO_CLIENT_VERSION" --quiet || FAIL=1

@@ -68,6 +68,12 @@ for setup and translation limits.
 
 ## Optional enhancements and their limits
 
+In **Options → UOHD compatibility**, **Current shard** shows whether the
+connected shard supports sub-tile walking. **Prefer sub-tile walking (next
+login)** is off by default. Enable it and sign in again to walk in half-steps
+on shards that allow them. Pathfinding uses whole tiles. You can play with
+classic art and animations in either mode.
+
 `EnhancedHD`, `ContentAudioEnabled`, `SpellLighting`, `AmbientFog`,
 `AmbientLeaves` and `AmbientDust` start off. Spell lighting requires
 experimental **Enhanced lighting**. Fresh profiles without a saved default

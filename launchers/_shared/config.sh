@@ -70,6 +70,8 @@ unset _guo_shared_dir
 # --- Shard to connect to -----------------------------------------------------
 : "${UO_SHARD_HOST:=127.0.0.1}"
 : "${UO_SHARD_PORT:=2593}"
+# Optional host:port for the extended UOHD wire protocol.
+: "${GUO_UOHD_ENDPOINT:=}"
 
 # --- Local dev shard (ModernUO) ----------------------------------------------
 : "${UO_SHARD_NAME:=GUO Dev}"
@@ -132,7 +134,7 @@ unset _guo_shared_dir
 : "${UO_LAYOUT_ZOMBOID_DIR:=}"
 
 # --- Python ------------------------------------------------------------------
-: "${UO_PYTHON:=python3}"
+: "${UO_PYTHON:=${_guo_shared_python:-python3}}"
 
 # --- Headless build guard: integer seconds, 1-86400; timeout exit 124 ---------
 : "${UO_BUILD_TIMEOUT:=180}"

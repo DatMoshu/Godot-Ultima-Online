@@ -968,12 +968,12 @@ namespace GUO.Game
 
                     _world.Player.GetEndPosition(out int x, out int y, out sbyte z, out Direction dir);
 
-                    if (dir == (Direction) p.Direction)
+                    if (dir == (Direction) p.Direction && !_world.Player.NeedsUohdTurn)
                     {
                         _pointIndex++;
                     }
 
-                    if (!_world.Player.Walk((Direction) p.Direction, _run))
+                    if (!_world.Player.Walk((Direction) p.Direction, _run, wholeTile: true))
                     {
                         StopAutoWalk();
                     }

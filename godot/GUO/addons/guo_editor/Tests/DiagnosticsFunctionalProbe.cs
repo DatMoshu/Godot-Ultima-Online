@@ -8,9 +8,11 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Threading;
 using Godot;
+using GUO.Game.Data;
 using GUO.Network;
 using GUO.Renderer;
 using GUO.Utility;
+using Environment = System.Environment;
 
 namespace GUO.Editor;
 
@@ -33,6 +35,7 @@ public partial class DiagnosticsFunctionalProbe : Node
             string off = Exercise(false);
             string on = Exercise(true);
             Require(off == on, "counter enablement preserves packet bytes, callback order and dispatch counts");
+            CheckUohdFraming();
             GD.Print($"[diagnostics functional] PASS: {_checks} checks; fragmented/compressed loopback, plugin mutation/veto/injection, queued send, reconnect, scope reset; no FPS sampling");
             GetTree().Quit();
         }
@@ -118,6 +121,121 @@ public partial class DiagnosticsFunctionalProbe : Node
             if (socket.IsConnected) socket.Disconnect();
             listener.Stop();
             Plugin.Plugins.Clear();
+        }
+    }
+
+    private static void CheckUohdFraming()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        ushort port = (ushort)((IPEndPoint)listener.LocalEndpoint).Port;
+        var socket = new NetClient();
+        socket.Load(ClientVersion.CV_7090, 0);
+        string previousEndpoint = Environment.GetEnvironmentVariable("GUO_UOHD_ENDPOINT");
+        try
+        {
+            Environment.SetEnvironmentVariable("GUO_UOHD_ENDPOINT", $"127.0.0.1:{port}");
+            socket.Connect("127.0.0.1", port);
+            using var peer = listener.AcceptTcpClient();
+            peer.ReceiveTimeout = 3000;
+            Require(socket.PacketsTable.GetPacketLength(0xF3) == 31, "UOHD standalone world item framing");
+            Require(socket.PacketsTable.GetPacketLength(0x22) == 5, "UOHD movement acknowledgement framing");
+            socket.Send_WalkRequest(GUO.Game.Data.Direction.East, 1, false, 0);
+            socket.Send_Resync();
+            socket.Flush();
+            var sent = new byte[12];
+            peer.GetStream().ReadExactly(sent);
+            Require(sent.SequenceEqual(new byte[] { 2, 2, 1, 0, 0, 0, 0, 22, 4, 0x22, 0, 0 }),
+                "UOHD full-tile walk followed by the standard resync request");
+            socket.Send_WalkRequest(GUO.Game.Data.Direction.East, 2, true, 0, GUO.Game.Data.UohdMovement.HalfTile);
+            socket.Flush();
+            var halfStep = new byte[9];
+            peer.GetStream().ReadExactly(halfStep);
+            Require(halfStep.SequenceEqual(new byte[] { 2, 0x82, 2, 0, 0, 0, 0, 11, 4 }),
+                "UOHD half-tile move preserves the eight-way direction and running bit");
+
+            int tile = 100;
+            sbyte subTile = GUO.Game.Data.UohdMovement.AdvanceAxis(ref tile, 0, 11);
+            Require(tile == 101 && subTile == -11, "positive half-step wraps at +11");
+            subTile = GUO.Game.Data.UohdMovement.AdvanceAxis(ref tile, subTile, -11);
+            Require(tile == 100 && subTile == 0, "reverse half-step returns to the original center");
+
+            socket.Disconnect();
+            Environment.SetEnvironmentVariable("GUO_UOHD_ENDPOINT", null);
+            socket.Connect("127.0.0.1", port);
+            using var standardPeer = listener.AcceptTcpClient();
+            Require(!socket.UseSubTileMovement(true) && UohdMovement.ShardStatus(socket).Contains("standard"),
+                "a stock shard stays whole-tile even when the player prefers half-steps");
+            socket.Send_WalkRequest(Direction.East, 1, false, 0);
+            socket.Flush();
+            standardPeer.ReceiveTimeout = 3000;
+            var classicStep = new byte[7];
+            standardPeer.GetStream().ReadExactly(classicStep);
+            Require(classicStep.SequenceEqual(new byte[] { 2, 2, 1, 0, 0, 0, 0 }) && socket.PacketsTable.GetPacketLength(2) == 7,
+                "stock walk uses the classic seven-byte request");
+            Require(socket.PacketsTable.GetPacketLength(0xF3) == 26 && socket.PacketsTable.GetPacketLength(0x22) == 3,
+                "standard packet framing after reconnect without a matching endpoint");
+
+            socket.EnableCompression();
+            var parser = new PacketHandlers();
+            var announcement = new byte[] { 0xBF, 0, 6, 0, 0x85, 1 };
+            var worldItem = new byte[31];
+            worldItem[0] = 0xF3;
+            var frames = announcement.Concat(worldItem).ToArray();
+            Require(parser.ParsePackets(socket, null, frames) == 2 && socket.PacketsTable.UsesUohdProtocol,
+                "server announcement selects framing before parsing the next packet");
+            Require(socket.ServerAllowsSubTileMovement, "older offers retain fractional movement capability");
+
+            foreach (var (flags, preference, expectedSize) in new (byte, bool, byte)[]
+                     { (1, false, 22), (1, true, 11), (0, true, 22), (0, false, 22) })
+            {
+                socket.Disconnect();
+                socket.Connect("127.0.0.1", port);
+                using var policyPeer = listener.AcceptTcpClient();
+                policyPeer.ReceiveTimeout = 3000;
+                socket.EnableCompression();
+                var policy = new byte[] { 0xBF, 0, 6, 0, 0x86, flags };
+                Require(parser.ParsePackets(socket, null, announcement.Concat(policy).Concat(worldItem).ToArray()) == 3
+                    && socket.PacketsTable.UsesUohdProtocol && socket.ServerAllowsSubTileMovement == (flags == 1),
+                    $"movement policy {flags} preserves UOHD framing");
+                bool useHalfSteps = socket.UseSubTileMovement(preference);
+                Require(useHalfSteps == (expectedSize == 11) && UohdMovement.StepSize(useHalfSteps, wholeTile: true) == 22,
+                    $"policy {flags}, preference {preference}: world-entry mode and whole-tile pathfinding");
+                Require(UohdMovement.ShardStatus(socket) == (flags == 1
+                    ? "Current shard: UOHD, sub-tile walking allowed" : "Current shard: UOHD, whole tiles only"),
+                    "shard readout is independent of the player preference");
+                socket.Send_WalkRequest(Direction.East, 1, false, 0, UohdMovement.StepSize(useHalfSteps, wholeTile: false));
+                socket.Flush();
+                var step = new byte[9];
+                policyPeer.GetStream().ReadExactly(step);
+                Require(step.SequenceEqual(new byte[] { 2, 2, 1, 0, 0, 0, 0, expectedSize, 4 }),
+                    $"policy {flags}, preference {preference}: nine-byte request with step {expectedSize}");
+                if (flags == 0 && preference)
+                {
+                    socket.Send_WalkRequest(Direction.East, 2, false, 0, UohdMovement.HalfTile);
+                    socket.Flush();
+                    policyPeer.GetStream().ReadExactly(step);
+                    Require(step[7] == 22, "sender enforces shard policy even for an explicit half-step request");
+                }
+            }
+
+            socket.Disconnect();
+            socket.Connect("127.0.0.1", port);
+            using var incompatiblePeer = listener.AcceptTcpClient();
+            Require(socket.ServerAllowsSubTileMovement && !socket.PacketsTable.UsesUohdProtocol,
+                "reconnect clears the previous shard's movement policy");
+            socket.EnableCompression();
+            SocketError failure = SocketError.Success;
+            socket.Disconnected += (_, error) => failure = error;
+            frames[5] = 2;
+            Require(parser.ParsePackets(socket, null, frames) == 0 && failure == SocketError.ProtocolNotSupported
+                && !socket.IsConnected && !socket.PacketsTable.UsesUohdProtocol,
+                "unsupported announcement disconnects before dispatching any trailing world data");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GUO_UOHD_ENDPOINT", previousEndpoint);
+            if (socket.IsConnected) socket.Disconnect();
         }
     }
 

@@ -157,6 +157,7 @@ namespace GUO.Configuration
 
         // movements
         public bool EnablePathfind { get; set; }
+        public bool UohdSubTileMovement { get; set; }
         public bool UseShiftToPathfind { get; set; }
         public bool AlwaysRun { get; set; }
         public bool AlwaysRunUnlessHidden { get; set; }
