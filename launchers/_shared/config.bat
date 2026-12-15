@@ -296,6 +296,18 @@ if not defined UO_STORE_CATALOGUE_ID set "UO_STORE_CATALOGUE_ID=local"
 if not defined UO_STORE_CATALOGUE_TITLE set "UO_STORE_CATALOGUE_TITLE=Local GUO packs"
 if not defined UO_STORE_BASE_URL    set "UO_STORE_BASE_URL="
 
+REM --- Feedback reports (ADR-0061) ------------------------------------------
+REM  GUO_FEEDBACK_DIR is the folder the client's report gump writes one
+REM  org.feedback.v1 folder per report into (shot.png + report.json); empty
+REM  means <client>\Data\Client\Reports. Point it at a shared feedback inbox
+REM  for your project in config.local.bat. PROJECT and SOURCE fill the
+REM  report's project and source fields; GUO_SETTINGS_PROFILE names the
+REM  settings the tester plays on (default "player").
+if not defined GUO_FEEDBACK_DIR      set "GUO_FEEDBACK_DIR="
+if not defined GUO_FEEDBACK_PROJECT  set "GUO_FEEDBACK_PROJECT=guo"
+if not defined GUO_FEEDBACK_SOURCE   set "GUO_FEEDBACK_SOURCE=guo-client"
+if not defined GUO_SETTINGS_PROFILE  set "GUO_SETTINGS_PROFILE=player"
+
 REM --- Art pipeline (ADR-0029) ---------------------------------------------
 REM  The folder the editor and the pixel/photo editors trade images in: PNG +
 REM  sidecar out, saved results in, hues.json for the Pixelorama extension.

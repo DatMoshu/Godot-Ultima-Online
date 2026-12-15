@@ -17,11 +17,14 @@ the current frame and the game state. It then opens a small gump, built from
 stock UO gump art, with a notes box and a choice of bug, art or idea. Plain
 PrintScreen stays upstream's screenshot.
 
-Saving writes one folder holding `screenshot.png` and `report.json`, described
-in [data_formats section 61](../data_formats.md#61-feedback-reports-guofeedback-report1).
-The folder is built under a `.partial` name and renamed when complete.
-Nothing goes over the network. The client starts no processes and calls no
-services. The build stamps its git revision into the assembly
+Saving writes one folder holding `shot.png` and `report.json`. It uses the
+fleet's shared feedback format, `org.feedback.v1`, so the client's reports
+land in the same inbox as desktop captures (owner, 2026-12-15). The format is
+described in [data_formats section 61](../data_formats.md#61-feedback-reports-orgfeedbackv1).
+`GUO_FEEDBACK_DIR` chooses the inbox folder. The client builds the folder
+under a `.partial` name and renames it when complete. Nothing goes over the
+network. The client starts no processes and calls no services, so it does not
+mail anyone. Whoever reads the inbox finds the report on disk. The build stamps its git revision into the assembly
 (`tools/msbuild/GitRevision.targets`) so each report names its exact build.
 
 `tools/feedback_reports` lists reports. Its `triage` command turns each new

@@ -54,6 +54,12 @@ unset _guo_shared_dir
 # GUO_EDITOR_MCP_TOKEN is environment-only; never put it here.
 : "${GUO_EDITOR_MCP_PORT:=}"
 : "${GUO_EDITOR_MCP_PYTHON:=}"
+# Feedback reports (ADR-0061): see config.bat for what each one does.
+: "${GUO_FEEDBACK_DIR:=}"
+: "${GUO_FEEDBACK_PROJECT:=guo}"
+: "${GUO_FEEDBACK_SOURCE:=guo-client}"
+: "${GUO_SETTINGS_PROFILE:=player}"
+export GUO_FEEDBACK_DIR GUO_FEEDBACK_PROJECT GUO_FEEDBACK_SOURCE GUO_SETTINGS_PROFILE
 # Empty = $XDG_CONFIG_HOME/guo/agent_queue.db.
 : "${UO_AGENT_QUEUE:=}"
 

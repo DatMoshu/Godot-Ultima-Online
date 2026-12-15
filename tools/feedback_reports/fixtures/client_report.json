@@ -1,0 +1,112 @@
+{
+  "schema": "org.feedback.v1",
+  "project": "guo",
+  "category": "art",
+  "notes": "probe: roof edge flickers here",
+  "created": "2026-12-15T00:30:11-06:00",
+  "source": "guo-client",
+  "image": "shot.png",
+  "context": {
+    "window_title": "Godot Ultima Online",
+    "screen_size": [
+      3840,
+      2160
+    ],
+    "client": {
+      "build": "GUO 1.0.0.0 debug",
+      "guo_version": "1.0.0.0",
+      "commit": "v0.1.1-342-g529a070e-dirty",
+      "branch": "int",
+      "godot": "4.7.2-stable",
+      "client_version": "117467980",
+      "os": "Windows",
+      "renderer": "vulkan",
+      "debug_build": true,
+      "labs_build": false
+    },
+    "world": {
+      "serial": 179874,
+      "map": 0,
+      "x": 5451,
+      "y": 1154,
+      "z": 0,
+      "heading": "SE",
+      "heading_index": 3,
+      "ship_serial": null,
+      "region": null,
+      "running": false,
+      "graphic": 400,
+      "dead": false,
+      "hidden": false,
+      "war_mode": false,
+      "ship": null
+    },
+    "view": {
+      "zoom": 0.7,
+      "lighting": "classic",
+      "settings_profile": "player",
+      "window": [
+        3840,
+        2054
+      ],
+      "game_window": [
+        640,
+        480
+      ],
+      "world_overview": false,
+      "enhanced_hd": false,
+      "hd_filter": "Auto"
+    },
+    "lighting": {
+      "overall": 0,
+      "personal": 0,
+      "season": "Spring",
+      "speed_mode": false,
+      "sun_shadows": true,
+      "lamp_shadows": 6,
+      "weather": true,
+      "fog": true,
+      "water_style": "lighting",
+      "use_custom_light_level": false,
+      "light_level": 0
+    },
+    "nearby": [
+      {
+        "serial": "0x0004400C",
+        "graphic": "0x00C8",
+        "x": 5450,
+        "y": 1153,
+        "z": 0,
+        "kind": "mobile",
+        "distance": 1,
+        "name": "a horse"
+      }
+    ],
+    "nearby_tiles": [
+      {
+        "kind": "land",
+        "graphic": "0x0003",
+        "x": 5449,
+        "y": 1152,
+        "z": 0
+      }
+    ],
+    "open_gumps": [
+      "TopBarGump",
+      "Gump",
+      "PaperDollGump",
+      "WorldViewportGump"
+    ],
+    "log_tail": [
+      "[GUO] probe click at 250,120: focus is StbTextBox, mouse over ResizePic in Gump"
+    ]
+  },
+  "status": "new",
+  "history": [
+    {
+      "at": "2026-12-15T00:30:11-06:00",
+      "by": "guo-client",
+      "status": "new"
+    }
+  ]
+}

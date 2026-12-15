@@ -23,24 +23,37 @@ namespace GUO.UI.Feedback;
 /// <summary>
 /// One feedback report: the frame as it was when the player pressed the key,
 /// the game state that explains it, and the player's note and category.
-/// Written as one folder (screenshot.png + report.json), data_formats section 61.
+/// Written as one folder (shot.png + report.json) in the fleet feedback format org.feedback.v1, data_formats section 61.
 /// </summary>
 internal sealed class FeedbackReport
 {
-    internal const string Schema = "guo/feedback-report@1";
+    internal const string Schema = "org.feedback.v1";
+    internal const string ImageName = "shot.png";
     internal static readonly string[] Categories = { "bug", "art", "idea" };
     internal const int NearbyRadius = 6;
     internal const int StaticRadius = 2;
     internal const int MaxNearby = 64;
     internal const int LogLines = 40;
 
-    internal DateTime CreatedUtc { get; private set; }
+    internal DateTimeOffset Created { get; private set; }
     internal Image Frame { get; private set; }
     internal string Category { get; set; } = "bug";
     internal string Notes { get; set; } = "";
     private byte[] _context;
 
-    /// <summary>The folder reports go to: GUO_FEEDBACK_DIR, else Data/Client/Reports beside Screenshots.</summary>
+    /// <summary>The project key written into each report: GUO_FEEDBACK_PROJECT, else "guo".</summary>
+    internal static string Project => Env("GUO_FEEDBACK_PROJECT", "guo");
+
+    /// <summary>Who filed it: GUO_FEEDBACK_SOURCE, else "guo-client" (a fork sets e.g. "eras-client").</summary>
+    internal static string Source => Env("GUO_FEEDBACK_SOURCE", "guo-client");
+
+    private static string Env(string name, string fallback)
+    {
+        string v = System.Environment.GetEnvironmentVariable(name);
+        return string.IsNullOrWhiteSpace(v) ? fallback : v.Trim();
+    }
+
+    /// <summary>The folder reports go to: GUO_FEEDBACK_DIR (one project's inbox folder), else Data/Client/Reports beside Screenshots.</summary>
     internal static string RootDirectory
     {
         get
@@ -66,10 +79,10 @@ internal sealed class FeedbackReport
     /// <summary>Freezes the frame and the context now, before the report gump draws over it.</summary>
     internal static FeedbackReport Capture(World world)
     {
-        var report = new FeedbackReport { CreatedUtc = DateTime.UtcNow };
+        var report = new FeedbackReport { Created = DateTimeOffset.Now };
         try { report.Frame = Client.Game.GetViewport().GetTexture().GetImage(); }
         catch (Exception ex) { Log.Warn("feedback report: no frame: " + ex.Message); }
-        report._context = BuildContext(world, report.CreatedUtc);
+        report._context = BuildContext(world);
         return report;
     }
 
@@ -79,49 +92,78 @@ internal sealed class FeedbackReport
         string category = Array.IndexOf(Categories, Category) >= 0 ? Category : "bug";
         string root = RootDirectory;
         Directory.CreateDirectory(root);
-        string name = $"{CreatedUtc:yyyyMMdd-HHmmss}_{category}";
+        string first = (Notes ?? "").Replace("\r", "").Split('\n')[0];
+        string name = $"{Created:yyyyMMdd-HHmmss}-{Slug(first.Trim().Length > 0 ? first : category)}";
         string folder = Path.Combine(root, name);
-        for (int n = 2; Directory.Exists(folder); n++) folder = Path.Combine(root, $"{name}_{n}");
+        for (int n = 2; Directory.Exists(folder); n++) folder = Path.Combine(root, $"{name}-{n}");
         string staging = folder + ".partial";
         Directory.CreateDirectory(staging);
         bool shot = false;
         if (Frame != null && !Frame.IsEmpty())
-            shot = Frame.SavePng(Path.Combine(staging, "screenshot.png")) == Error.Ok;
-        File.WriteAllBytes(Path.Combine(staging, "report.json"), Compose(category, shot ? "screenshot.png" : null));
+            shot = Frame.SavePng(Path.Combine(staging, ImageName)) == Error.Ok;
+        File.WriteAllBytes(Path.Combine(staging, "report.json"), Compose(category, shot ? ImageName : null));
         Directory.Move(staging, folder);
         return folder;
     }
 
-    private byte[] Compose(string category, string screenshot)
+    /// <summary>The fleet tool's slug: lower case, runs of anything but a-z0-9 become "-", at most 40 characters.</summary>
+    internal static string Slug(string text)
+    {
+        var sb = new StringBuilder();
+        bool dash = false;
+        foreach (char ch in (text ?? "").ToLowerInvariant())
+        {
+            if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) { sb.Append(ch); dash = false; }
+            else if (!dash) { sb.Append('-'); dash = true; }
+        }
+        string s = sb.ToString().Trim('-');
+        if (s.Length > 40) s = s[..40];
+        s = s.TrimEnd('-');
+        return s.Length == 0 ? "capture" : s;
+    }
+
+    private byte[] Compose(string category, string image)
     {
         using var buffer = new MemoryStream();
         using (var w = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true }))
         {
             w.WriteStartObject();
+            string created = Created.ToString("yyyy-MM-ddTHH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture);
             w.WriteString("schema", Schema);
-            w.WriteString("created_utc", CreatedUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"));
+            w.WriteString("project", Project);
             w.WriteString("category", category);
             w.WriteString("notes", Notes ?? "");
-            if (screenshot != null) w.WriteString("screenshot", screenshot); else w.WriteNull("screenshot");
+            w.WriteString("created", created);
+            w.WriteString("source", Source);
+            if (image != null) w.WriteString("image", image); else w.WriteNull("image");
+            w.WritePropertyName("context");
+            w.WriteRawValue(_context ?? Encoding.UTF8.GetBytes("{}"), skipInputValidation: false);
             w.WriteString("status", "new");
-            using (var context = JsonDocument.Parse(_context ?? Encoding.UTF8.GetBytes("{}")))
-                foreach (var property in context.RootElement.EnumerateObject()) property.WriteTo(w);
+            w.WriteStartArray("history");
+            w.WriteStartObject();
+            w.WriteString("at", created); w.WriteString("by", Source); w.WriteString("status", "new");
+            w.WriteEndObject();
+            w.WriteEndArray();
             w.WriteEndObject();
         }
         return buffer.ToArray();
     }
 
-    private static byte[] BuildContext(World world, DateTime created)
+    private static byte[] BuildContext(World world)
     {
         using var buffer = new MemoryStream();
         using (var w = new Utf8JsonWriter(buffer))
         {
             w.WriteStartObject();
-            Safe(w, "build", s => WriteBuild(s));
-            Safe(w, "player", s => WritePlayer(world, s));
+            w.WriteString("window_title", Client.Game.GetWindow()?.Title ?? "");
+            var screen = DisplayServer.ScreenGetSize(DisplayServer.WindowGetCurrentScreen());
+            w.WriteStartArray("screen_size"); w.WriteNumberValue(screen.X); w.WriteNumberValue(screen.Y); w.WriteEndArray();
+            Safe(w, "client", s => WriteBuild(s));
+            Safe(w, "world", s => WritePlayer(world, s));
             Safe(w, "view", s => WriteView(s));
             Safe(w, "lighting", s => WriteLighting(world, s));
-            Safe(w, "nearby", s => WriteNearby(world, s));
+            Safe(w, "nearby", s => WriteNearby(world, s, objects: true));
+            Safe(w, "nearby_tiles", s => WriteNearby(world, s, objects: false));
             Safe(w, "open_gumps", s => WriteGumps(s));
             Safe(w, "log_tail", s => WriteLogTail(s));
             w.WriteEndObject();
@@ -155,6 +197,7 @@ internal sealed class FeedbackReport
         string clientVersion = Client.Game?.UO?.Version.ToString() ?? "";
         var godot = Engine.GetVersionInfo();
         w.WriteStartObject();
+        w.WriteString("build", $"GUO {CUOEnviroment.Version} {(OS.IsDebugBuild() ? "debug" : "release")}");
         w.WriteString("guo_version", CUOEnviroment.Version);
         w.WriteString("commit", commit);
         w.WriteString("branch", branch);
@@ -179,8 +222,11 @@ internal sealed class FeedbackReport
         w.WriteNumber("serial", p.Serial);
         w.WriteNumber("map", world.MapIndex);
         w.WriteNumber("x", p.X); w.WriteNumber("y", p.Y); w.WriteNumber("z", p.Z);
-        w.WriteNumber("heading", (int)p.Direction & 7);
-        w.WriteString("heading_name", ((Direction)((int)p.Direction & 7)).ToString());
+        int facing = (int)p.Direction & 7;
+        w.WriteString("heading", Compass[facing]);
+        w.WriteNumber("heading_index", facing);
+        if (hull == null) w.WriteNull("ship_serial"); else w.WriteString("ship_serial", Hex(hull.Serial, 8));
+        w.WriteNull("region");
         w.WriteBoolean("running", (p.Direction & Direction.Running) != 0);
         w.WriteNumber("graphic", p.Graphic);
         w.WriteBoolean("dead", p.IsDead);
@@ -205,6 +251,11 @@ internal sealed class FeedbackReport
         w.WriteEndObject();
     }
 
+    /// <summary>UO's Direction 0-7 (North, Right, East, Down, South, Left, West, Up) as compass points.</summary>
+    internal static readonly string[] Compass = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+
+    internal static string Hex(uint value, int digits) => "0x" + value.ToString("X" + digits);
+
     /// <summary>The boat hull the player is a member of, if any: the hull's own member list says so.</summary>
     private static (Item hull, (int X, int Y, int Z)? deck) Ship(World world)
     {
@@ -225,6 +276,8 @@ internal sealed class FeedbackReport
         var profile = ProfileManager.CurrentProfile;
         w.WriteStartObject();
         if (scene != null) w.WriteNumber("zoom", Math.Round(scene.Camera.Zoom, 3)); else w.WriteNull("zoom");
+        w.WriteString("lighting", profile == null ? "unknown" : profile.LightingSpeedMode ? "enhanced" : "classic");
+        w.WriteString("settings_profile", Env("GUO_SETTINGS_PROFILE", "player"));
         w.WriteStartArray("window"); w.WriteNumberValue(window.X); w.WriteNumberValue(window.Y); w.WriteEndArray();
         if (profile != null)
         {
@@ -259,19 +312,37 @@ internal sealed class FeedbackReport
         w.WriteEndObject();
     }
 
-    private static void WriteNearby(World world, Utf8JsonWriter w)
+    /// <summary>
+    /// objects: mobiles and ground items within NearbyRadius tiles, closest first, at most MaxNearby.
+    /// Otherwise: land, statics and multi pieces within StaticRadius tiles. Ids are hex strings, as in the fleet format.
+    /// </summary>
+    private static void WriteNearby(World world, Utf8JsonWriter w, bool objects)
     {
         var p = world.Player;
-        var entities = new List<(Entity e, bool mobile)>();
-        foreach (var m in world.Mobiles.Values)
-            if (m != null && !m.IsDestroyed && m.Serial != p.Serial && m.Distance <= NearbyRadius) entities.Add((m, true));
-        foreach (var i in world.Items.Values)
-            if (i != null && !i.IsDestroyed && i.OnGround && i.Distance <= NearbyRadius) entities.Add((i, false));
-        entities.Sort((a, b) => a.e.Distance.CompareTo(b.e.Distance));
-
-        var tiles = new List<(string kind, ushort graphic, ushort hue, int x, int y, int z)>();
-        var map = world.Map;
-        if (map != null)
+        w.WriteStartArray();
+        if (objects)
+        {
+            var entities = new List<(Entity e, bool mobile)>();
+            foreach (var m in world.Mobiles.Values)
+                if (m != null && !m.IsDestroyed && m.Serial != p.Serial && m.Distance <= NearbyRadius) entities.Add((m, true));
+            foreach (var i in world.Items.Values)
+                if (i != null && !i.IsDestroyed && i.OnGround && i.Distance <= NearbyRadius) entities.Add((i, false));
+            entities.Sort((x, y) => x.e.Distance.CompareTo(y.e.Distance));
+            foreach (var (e, mobile) in entities.Take(MaxNearby))
+            {
+                w.WriteStartObject();
+                w.WriteString("serial", Hex(e.Serial, 8));
+                w.WriteString("graphic", Hex(e.Graphic, 4));
+                w.WriteNumber("x", e.X); w.WriteNumber("y", e.Y); w.WriteNumber("z", e.Z);
+                w.WriteString("kind", mobile ? "mobile" : "item");
+                if (e.Hue != 0) w.WriteString("hue", Hex(e.Hue, 4));
+                w.WriteNumber("distance", e.Distance);
+                if (!string.IsNullOrEmpty(e.Name)) w.WriteString("name", e.Name);
+                w.WriteEndObject();
+            }
+        }
+        else if (world.Map is { } map)
+        {
             for (int dy = -StaticRadius; dy <= StaticRadius; dy++)
             for (int dx = -StaticRadius; dx <= StaticRadius; dx++)
             {
@@ -280,40 +351,17 @@ internal sealed class FeedbackReport
                 for (var o = map.GetTile(x, y, false); o != null; o = o.TNext)
                 {
                     string kind = o switch { Land => "land", Static => "static", Multi => "multi", _ => null };
-                    if (kind != null) tiles.Add((kind, o.Graphic, o.Hue, o.X, o.Y, o.Z));
+                    if (kind == null) continue;
+                    w.WriteStartObject();
+                    w.WriteString("kind", kind);
+                    w.WriteString("graphic", Hex(o.Graphic, 4));
+                    if (o.Hue != 0) w.WriteString("hue", Hex(o.Hue, 4));
+                    w.WriteNumber("x", o.X); w.WriteNumber("y", o.Y); w.WriteNumber("z", o.Z);
+                    w.WriteEndObject();
                 }
             }
-
-        w.WriteStartObject();
-        w.WriteNumber("radius", NearbyRadius);
-        w.WriteStartArray("entities");
-        foreach (var (e, mobile) in entities.Take(MaxNearby))
-        {
-            w.WriteStartObject();
-            w.WriteString("kind", mobile ? "mobile" : "item");
-            w.WriteNumber("serial", e.Serial);
-            w.WriteNumber("graphic", e.Graphic);
-            w.WriteNumber("hue", e.Hue);
-            w.WriteNumber("x", e.X); w.WriteNumber("y", e.Y); w.WriteNumber("z", e.Z);
-            w.WriteNumber("distance", e.Distance);
-            if (!string.IsNullOrEmpty(e.Name)) w.WriteString("name", e.Name);
-            w.WriteEndObject();
         }
         w.WriteEndArray();
-        w.WriteNumber("entities_total", entities.Count);
-        w.WriteNumber("tile_radius", StaticRadius);
-        w.WriteStartArray("tiles");
-        foreach (var t in tiles)
-        {
-            w.WriteStartObject();
-            w.WriteString("kind", t.kind);
-            w.WriteNumber("graphic", t.graphic);
-            if (t.hue != 0) w.WriteNumber("hue", t.hue);
-            w.WriteNumber("x", t.x); w.WriteNumber("y", t.y); w.WriteNumber("z", t.z);
-            w.WriteEndObject();
-        }
-        w.WriteEndArray();
-        w.WriteEndObject();
     }
 
     private static void WriteGumps(Utf8JsonWriter w)
