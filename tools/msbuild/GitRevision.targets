@@ -1,0 +1,42 @@
+<Project>
+  <!--
+    Stamps the source revision into GUO.dll as two AssemblyMetadata entries,
+    GuoCommit (git describe: short hash, "-dirty" when the tree has edits) and
+    GuoBranch, so a feedback report (ADR-0061, data_formats section 61) names
+    the exact build it came from. No git, or no checkout: the entries hold
+    "unknown" and the build carries on. Override with -p:GuoCommit=... in CI.
+  -->
+  <Target Name="GuoStampRevision" BeforeTargets="GetAssemblyAttributes;CoreGenerateAssemblyInfo"
+          Condition="'$(GuoCommit)' == ''">
+    <Exec Command="git describe --always --dirty --abbrev=8" WorkingDirectory="$(MSBuildProjectDirectory)"
+          ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low"
+          EchoOff="true" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_GuoDescribe" />
+      <Output TaskParameter="ExitCode" PropertyName="_GuoDescribeExit" />
+    </Exec>
+    <Exec Command="git rev-parse --abbrev-ref HEAD" WorkingDirectory="$(MSBuildProjectDirectory)"
+          ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low"
+          EchoOff="true" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_GuoBranchOut" />
+      <Output TaskParameter="ExitCode" PropertyName="_GuoBranchExit" />
+    </Exec>
+    <PropertyGroup>
+      <GuoCommit Condition="'$(_GuoDescribeExit)' == '0'">$(_GuoDescribe)</GuoCommit>
+      <GuoCommit Condition="'$(GuoCommit)' == ''">unknown</GuoCommit>
+      <GuoBranch Condition="'$(GuoBranch)' == '' and '$(_GuoBranchExit)' == '0'">$(_GuoBranchOut)</GuoBranch>
+      <GuoBranch Condition="'$(GuoBranch)' == ''">unknown</GuoBranch>
+    </PropertyGroup>
+  </Target>
+  <Target Name="GuoRevisionAttributes" AfterTargets="GuoStampRevision" BeforeTargets="GetAssemblyAttributes;CoreGenerateAssemblyInfo">
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>GuoCommit</_Parameter1>
+        <_Parameter2>$(GuoCommit)</_Parameter2>
+      </AssemblyAttribute>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>GuoBranch</_Parameter1>
+        <_Parameter2>$(GuoBranch)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+</Project>

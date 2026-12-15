@@ -189,7 +189,12 @@ namespace GUO.Input
 
             if ((SDL.SDL_Keycode)ev.key == SDL.SDL_Keycode.SDLK_PRINTSCREEN)
             {
-                Client.Game.TakeScreenshot();
+                // PORT DEVIATION (GUO): ADR-0061. Ctrl+PrintScreen files a
+                // feedback report when the player turned reports on; plain
+                // PrintScreen, and every key with reports off, is upstream's.
+                if ((ev.mod & SDL.SDL_Keymod.SDL_KMOD_CTRL) == 0
+                    || !GUO.UI.Feedback.FeedbackReport.TryBegin(Client.Game.UO.World))
+                    Client.Game.TakeScreenshot();
             }
         }
 

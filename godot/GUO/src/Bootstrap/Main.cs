@@ -331,6 +331,10 @@ public partial class Main : Node
                 {
                     UiProbeThenQuit();
                 }
+                else if (_options.FeedbackReportProbe)
+                {
+                    FeedbackReportProbeThenQuit();
+                }
                 else if (_options.TouchProbe)
                 {
                     TouchProbeThenQuit();
@@ -1214,6 +1218,13 @@ public partial class Main : Node
         }
     }
 
+    /// <summary>ADR-0061: log in, file one feedback report through the key, check it, quit.</summary>
+    private async void FeedbackReportProbeThenQuit()
+    {
+        await FeedbackReportProbe.Run(this);
+        Quit(FeedbackReportProbe.Passed ? 0 : 1);
+    }
+
     private async void TranslationProbeThenQuit()
     {
         bool passed = await JournalTranslationProbe.Run(this, _options.ScreenshotDir);
@@ -1789,6 +1800,7 @@ public partial class Main : Node
                 || LoginProbe
                 || TranslationProbe
                 || UiProbe
+                || FeedbackReportProbe
                 || DualProbe
                 || PregameProbe
                 || ShardCommands.Count > 0
@@ -2055,6 +2067,7 @@ public partial class Main : Node
         public bool LoginProbe { get; private set; }
         public bool TranslationProbe { get; private set; }
         public bool UiProbe { get; private set; }
+        public bool FeedbackReportProbe { get; private set; }
 
         /// <summary>Whether the login probe quits once it has reported. Default true.</summary>
         public bool LoginProbeQuits { get; private set; } = true;
@@ -2548,6 +2561,10 @@ public partial class Main : Node
                         break;
                     case "--ui-probe":
                         o.UiProbe = true;
+                        break;
+                    case "--feedback-report-probe":
+                        // ADR-0061: file one report through Ctrl+PrintScreen and check it.
+                        o.FeedbackReportProbe = true;
                         break;
                     case "--translation-probe":
                         o.TranslationProbe = true;

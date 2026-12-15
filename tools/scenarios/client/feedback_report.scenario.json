@@ -1,0 +1,13 @@
+{
+  "id": "client.feedback.report",
+  "title": "Feedback reports: off keeps upstream PrintScreen, on files a report folder through Ctrl+PrintScreen",
+  "surface": "client",
+  "requires": {"shard": "dev", "account": "$account", "build": "debug"},
+  "timeouts": {"step_s": 300, "run_s": 420},
+  "steps": [
+    {"id": "launch", "do": {"kind": "launch", "args": ["--feedback-report-probe", "--scratch-profile"], "settings": {"autologin": false}},
+     "say": "Log in, press Ctrl+PrintScreen with reports off and on, save one art report and check its folder.",
+     "expect": {"log.contains": "[feedback report] PASS", "within_s": 300}},
+    {"id": "summary", "do": {"kind": "note", "text": "ADR-0061. Off: no gump, upstream screenshot. On: gump opens once, report.json and screenshot.png are written, the position matches, the build commit is stamped and no .partial folder is left."}}
+  ]
+}

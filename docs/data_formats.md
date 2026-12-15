@@ -4952,3 +4952,39 @@ and the reasons for skipped screens. The page embeds its scripts, styles
 and review data and opens the neighboring PNGs and JSON files using local
 relative links. See [the runner](../tools/editor_screens/README.md) for the
 capture and merge commands.
+
+## 61. Feedback reports (guo/feedback-report@1)
+
+ADR-0061 describes when a report is made: Ctrl+PrintScreen or `-report`
+with the `FeedbackReports` profile option on. The client writes one folder
+per report to `GUO_FEEDBACK_DIR` if that variable is set. Otherwise it writes
+to `<client>/Data/Client/Reports/`, next to upstream's `Screenshots/`. The
+folder name is `<yyyyMMdd-HHmmss UTC>_<category>`, with `_2`, `_3` and so on
+added when a name already exists. The client builds it as `<name>.partial`
+and renames it when complete, so readers ignore `*.partial`.
+
+| File | Content |
+|---|---|
+| `screenshot.png` | The frame from the moment the key was pressed, without the report gump. |
+| `report.json` | The fields below, as UTF-8 JSON. |
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | string | `guo/feedback-report@1` |
+| `created_utc` | string | ISO 8601 time of the capture. |
+| `category` | string | `bug`, `art` or `idea`. |
+| `notes` | string | What the player typed. May be empty or span several lines. |
+| `screenshot` | string or null | `screenshot.png`, or null if no frame could be read. |
+| `status` | string | `new` when written. `tools/feedback_reports triage` sets `triaged` and adds `review_dir`. |
+| `build` | object | `guo_version`, `commit` (`git describe --always --dirty`, or `unknown`), `branch`, `godot`, `client_version`, `os`, `renderer`, `debug_build`, `labs_build`. |
+| `player` | object | `serial`, `map`, `x`, `y`, `z`, `heading` (0-7), `heading_name`, `running`, `graphic`, `dead`, `hidden`, `war_mode`, `ship`. |
+| `player.ship` | object or null | When the player is a member of a boat: the hull's `serial`, `graphic`, `x`, `y`, `z`, `facing` and the player's `deck_offset` [x, y, z]. |
+| `view` | object | `zoom` (camera zoom; larger means further out), `window` [w, h], `game_window` [w, h], `world_overview`, `enhanced_hd`, `hd_filter`. |
+| `lighting` | object | `overall` and `personal` light levels, `season`, `speed_mode`, `sun_shadows`, `lamp_shadows`, `weather`, `fog`, `water_style`, `use_custom_light_level`, `light_level`. |
+| `nearby` | object | `entities`: up to 64 mobiles and ground items within `radius` (6) tiles, closest first (`kind`, `serial`, `graphic`, `hue`, `x`, `y`, `z`, `distance`, `name`). `entities_total` counts them before the cap. `tiles`: land, statics and multi pieces within `tile_radius` (2) (`kind`, `graphic`, `hue` if not 0, `x`, `y`, `z`). |
+| `open_gumps` | array of strings | Class names of the visible gumps, excluding the report gump. |
+| `log_tail` | array of strings | Up to the last 40 lines of Godot's log file (`debug/file_logging/log_path`), each capped at 400 characters. |
+
+A section that throws while it is captured becomes `{"error": "..."}`, and
+the other sections are still written. Readers must accept fields they do not
+know.
