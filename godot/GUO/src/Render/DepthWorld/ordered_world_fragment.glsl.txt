@@ -59,14 +59,30 @@ float get_light() {
 
 void main() {
     // Literal bindings require no nonuniform descriptor-indexing feature.
-    // LOD 0 matches the original nearest sampler's fixed MinLod/MaxLod=0,
-    // and does not rely on implicit derivatives through the selection branch.
+    // Explicit gradients, taken here in uniform control
+    // flow, never through the selection branch. A slot's sampler decides what
+    // they do: the nearest sampler's MinLod/MaxLod=0 still reads level 0 (native
+    // art samples exactly as before); an HD slot's mipmapped sampler picks the
+    // level the canvas would.
+    vec2 uv_dx = dFdx(uv);
+    vec2 uv_dy = dFdy(uv);
+    // Bits 0-1 select the slot; bit 2 marks a filtered (non-nearest) slot.
+    uint slot = art_slot & 3u;
     vec4 color;
-    if (art_slot == 0u) color = textureLod(art_texture0, uv, 0.0);
-    else if (art_slot == 1u) color = textureLod(art_texture1, uv, 0.0);
-    else if (art_slot == 2u) color = textureLod(art_texture2, uv, 0.0);
-    else color = textureLod(art_texture3, uv, 0.0);
+    if (slot == 0u) color = textureGrad(art_texture0, uv, uv_dx, uv_dy);
+    else if (slot == 1u) color = textureGrad(art_texture1, uv, uv_dx, uv_dy);
+    else if (slot == 2u) color = textureGrad(art_texture2, uv, uv_dx, uv_dy);
+    else color = textureGrad(art_texture3, uv, uv_dx, uv_dy);
     if (color.a == 0.0) discard;
+    // ADR-0044 item 5, filtered slots: every drawn texel writes depth, so a
+    // filtered texture's soft edge would block the neighbour drawn after it
+    // (seams along HD land). Alpha-test instead: under half coverage is
+    // discarded, the rest is opaque, as native art's one-bit alpha always is.
+    // Nearest slots never set the bit and sample exactly as before.
+    if ((art_slot & 4u) != 0u) {
+        if (color.a < 0.5) discard;
+        color.a = 1.0;
+    }
     float hue = floor(packed_hue.r * 255.0 + 0.5) * 256.0
         + floor(packed_hue.g * 255.0 + 0.5);
     int raw_mode = int(floor(packed_hue.b * 255.0 + 0.5));

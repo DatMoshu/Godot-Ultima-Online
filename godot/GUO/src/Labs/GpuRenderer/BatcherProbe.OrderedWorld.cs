@@ -120,7 +120,7 @@ public partial class BatcherProbe
                 int differences = 0;
                 for(int i=0;i<reference.Length;i++) if(reference[i]!=actual[i]) differences++;
                 CheckThat(label,differences==0,$"{differences} differing channels; fallback={OrderedWorldCapture.LastFallback}");
-                bool expectFallback = unsupported || mode is 102 or 103 or 104 || OrderedWorldCapture.InjectFailure != 0;
+                bool expectFallback = unsupported || mode is 102 or 103 || OrderedWorldCapture.InjectFailure != 0;
                 CheckThat(label+" backend",expectFallback ? OrderedWorldCapture.FramesDrawn==before : OrderedWorldCapture.FramesDrawn==before+1,
                     $"RD delta={OrderedWorldCapture.FramesDrawn-before}, fallback={OrderedWorldCapture.LastFallback}");
                 if (!expectFallback)
@@ -142,7 +142,8 @@ public partial class BatcherProbe
             viewport.Size=new Vector2I(8,8);
             await Parity("RD whole-frame unsupported clip rollback",0,unsupported:true);
             await Parity("RD shared material mutation replay",103,slope:true);
-            await Parity("RD sampler mutation preserves prefix and suffix",104);
+            // A linear sampler no longer forces the canvas: the slot binds its own filter.
+            await Parity("RD linear sampler stays ordered",104);
             OrderedWorldCapture.InjectFailure=1;
             await Parity("RD rollback before upload",0);
             OrderedWorldCapture.InjectFailure=2;
