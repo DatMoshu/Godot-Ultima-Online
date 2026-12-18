@@ -88,6 +88,10 @@ Read tool READMEs before running target-specific probes. Useful existing entry p
   needs separate evidence and a desktop session permitted by the environment.
 - `dotnet run --project tools/network_tests` plus the production diagnostics probe
   described in [network tests](../../tools/network_tests/README.md).
+- For Depth World admission, the ordered-world batcher or its shaders: build with
+  `GuoLabs=true` (`dotnet build godot/GUO/GUO.csproj -c Debug -p:GuoLabs=true`) and run
+  `godot-console --path godot/GUO -- --batcher-probe` on a real GPU. It is the only check
+  that covers admission; CI never runs it, so the review must.
 - The [performance gate](../perf/performance_gate.md) for count regressions, with
   separate representative latency and gameplay evidence.
 - [Scenario runner](../../tools/scenario_run/README.md), server lab and export doctors

@@ -1,14 +1,12 @@
-# GodotUO documentation
+# Godot Ultima Online documentation
 
-GodotUO (GUO) brings Classic Ultima Online to Godot .NET. It carries over
+Godot Ultima Online (GUO) brings Classic Ultima Online to Godot .NET. It carries over
 ClassicUO's C# game logic, networking and data readers, with Godot hosting
 the rendering, input, audio and editor tools. You provide your own legally
 obtained UO installation; the repository contains no client data.
 
 **Pre-release.** Source coverage is not a promise of complete gameplay or
-pixel parity. This documentation audit targets `main` at `fc9e3588`
-(2026-10-28). Historical test dates and experimental features are identified
-separately. See [Feature Coverage](Feature-Coverage.md) for evidence and gaps.
+pixel parity. The December 3 audit used `6e58e2d1`. The updated feature guidance was checked against public `main` at `bd5059af`. Historical results and experimental features carry their own dates and labels. See [Feature Coverage](Feature-Coverage.md) for evidence and gaps.
 
 ## Choose your starting point
 
@@ -24,15 +22,15 @@ separately. See [Feature Coverage](Feature-Coverage.md) for evidence and gaps.
 | Automate GUO or use editor AI | [AI and MCP](AI-and-MCP.md), [Scripted Runs and Probes](Scripted-Runs-and-Probes.md) |
 | Extend or contribute | [Modding](Modding.md), [Architecture](Architecture.md), [Contributing](Contributing.md) |
 
-## What ships where
+## Where features run
 
 | Surface | Boundary |
 |---|---|
 | Desktop client | Faithful port plus player settings; production Depth World on supported rendering methods, canvas recovery path |
-| Optional presentation | HD art, regional audio, realtime/spell lighting, styled water and ambient effects require their settings and/or installed content |
-| Godot editor | Assets, World, Gumps, MapGen, Multis, Store, Admin and AI tools; editor code is excluded from exported clients |
+| Optional presentation | Enhanced HD, regional audio, Enhanced lighting and ambient effects have separate settings. Fresh profiles without a saved template start with Lighting water. |
+| Godot editor | Assets, World, Gumps, MapGen, Multis, Store, Admin, experimental Pixelorama and AI tools; editor code is excluded from exported clients |
 | Labs | Explicit `GuoLabs=true` Debug build; experiments are excluded from all exports |
-| Platforms | [Platform Support](Platform-Support.md): [Platform Support](Platform-Support.md): [Windows](Windows-Build.md), [Linux](Linux.md), [macOS](macOS.md), [Android](Android-Build.md), [Steam Deck](Steam-Deck.md), [Web](Web-Client.md); evidence differs by target |
+| Platforms | [Platform Support](Platform-Support.md) covers [Windows](Windows-Build.md), [Linux](Linux.md), [macOS](macOS.md), [Android](Android-Build.md), [Steam Deck](Steam-Deck.md), [Web](Web-Client.md); evidence differs by target |
 
 For exact boundaries see [Feature Layers](Feature-Layers.md). For every
 documented tool and launcher see the [Tool Reference](Tool-Reference.md)

@@ -78,6 +78,8 @@ public partial class EditorSmoke : Node
     private double _elapsed;
     private int _frames;
     private int _stage;
+    private int _loggedStage = -1;
+    private int _serviceStage;
     private int _panel;
     private bool _reloadTest;
     private bool _afterReload;
@@ -143,6 +145,38 @@ public partial class EditorSmoke : Node
     private static bool Headless => DisplayServer.GetName() == "headless";
 
     private string Suffix => _afterReload ? "_after_reload" : "";
+
+    private static void SmokeStage(string name) =>
+        GD.Print($"[GUO editor] smoke stage at {Time.GetTicksMsec()} ms: {name}");
+
+    private bool StepServices()
+    {
+        // Each probe is terminal after it reports success or failure. Polling
+        // an earlier failed probe while a later one runs can log it every frame.
+        switch (_serviceStage)
+        {
+            case 0:
+                StartStoreFixture();
+                StartMapGenCli();
+                if (!StepAi()) return false;
+                SmokeStage("Store");
+                _serviceStage++;
+                goto case 1;
+            case 1:
+                if (!StepStore()) return false;
+                SmokeStage("Logs");
+                _serviceStage++;
+                goto case 2;
+            case 2:
+                if (!StepLogs()) return false;
+                SmokeStage("Live layer");
+                _serviceStage++;
+                goto case 3;
+            default:
+            case 3:
+                return StepLiveLayer();
+        }
+    }
 
     private void CheckServerManager()
     {
@@ -256,6 +290,12 @@ public partial class EditorSmoke : Node
             return;
         }
 
+        if (_loggedStage != _stage)
+        {
+            _loggedStage = _stage;
+            SmokeStage($"editor stage {_stage}");
+        }
+
         switch (_stage)
         {
             case 0 when ArgValue(AdminFlag) != null:
@@ -269,6 +309,12 @@ public partial class EditorSmoke : Node
                 if (_data.IsLoaded || _data.Error != null)
                 {
                     CheckLoaded();
+                    if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--guo-editor-sounds-only") >= 0)
+                    {
+                        if (_failures.Count == 0) RunSoundAssetsOnly();
+                        Finish();
+                        break;
+                    }
                     if (System.Environment.GetEnvironmentVariable("GUO_LAYERED_MULTI_ONLY") == "1")
                     {
                         _meReport["ok"] = true;
@@ -402,7 +448,7 @@ public partial class EditorSmoke : Node
             case 60:
                 // The AI hub (ADR-0028): ACP, Ollama and queue, against stubs.
                 // One after the other: both are async stages that wait on the scene tree's timers.
-                if (StepAi() && StepStore() && StepLogs() && StepLiveLayer())
+                if (StepServices())
                 {
                     _stage = 61;
                     _frames = 0;
@@ -2101,6 +2147,9 @@ public partial class EditorSmoke : Node
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
+    internal static void SmokeLifecycle(string action) =>
+        GD.Print($"[GUO editor] smoke lifecycle: {DateTimeOffset.UtcNow:O} pid={System.Environment.ProcessId} {action}");
+
     private void Finish()
     {
         _report["ok"] = _failures.Count == 0;
@@ -2118,9 +2167,12 @@ public partial class EditorSmoke : Node
         Directory.CreateDirectory(_out);
         File.WriteAllText(Path.Combine(_out, "report.json"), JsonSerializer.Serialize(_report, JsonOptions));
 
+        SmokeLifecycle("report written");
         GD.Print($"[GUO editor] smoke {(_failures.Count == 0 ? "OK" : "FAILED")}: {string.Join("; ", _failures)}");
         _stage = 10;
-        GetTree().Quit(_failures.Count == 0 ? 0 : 1);
+        int exitCode = _failures.Count == 0 ? 0 : 1;
+        SmokeLifecycle($"quit requested ({exitCode})");
+        GetTree().Quit(exitCode);
     }
 }
 #endif

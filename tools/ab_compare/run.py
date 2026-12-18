@@ -29,6 +29,8 @@ or a different game-window size. Unknown keys are ignored by both.
 
 from __future__ import annotations
 
+import dataclasses
+
 import argparse
 import json
 import os
@@ -825,6 +827,18 @@ def run_one_session(cfg: Config, places: list[Place], root: Path, args: argparse
     return 1 if failed else 0
 
 
+def with_account(cfg: Config, account: str | None) -> Config:
+    """The config both passes log in with: UO_SHARD_OWNER unless --account names another one.
+
+    A GM-lane account (UO_SHARD_GM_ACCOUNTS) takes the GM password. Any other account takes the
+    owner password. Logging in on an account another client uses kicks that client off the shard.
+    """
+    if not account or account == cfg.shard_owner:
+        return cfg
+    password = cfg.shard_gm_password if account in cfg.shard_gm_accounts else cfg.shard_owner_password
+    return dataclasses.replace(cfg, shard_owner=account, shard_owner_password=password)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -870,6 +884,8 @@ def main() -> int:
     parser.add_argument("--guo-day-hour", type=int, help="--one-session: test-clock hour by day (needs a GuoLabs build)")
     parser.add_argument("--guo-night-hour", type=int, help="--one-session: test-clock hour at night (needs a GuoLabs build)")
     parser.add_argument("--guo-cache-dir", help="--one-session: run GUO from this home instead of the shared one")
+    parser.add_argument("--account", help="log both clients into this account instead of UO_SHARD_OWNER; an account "
+                        "listed in UO_SHARD_GM_ACCOUNTS uses UO_SHARD_GM_PASSWORD")
     args = parser.parse_args()
 
     global FOREGROUND_ALLOWED
@@ -881,7 +897,7 @@ def main() -> int:
         print(FOREGROUND_REFUSED)
         return 2
 
-    cfg = load_config()
+    cfg = with_account(load_config(), args.account)
     root = cfg.build / "screenshots" / "ab"
     root.mkdir(parents=True, exist_ok=True)
 

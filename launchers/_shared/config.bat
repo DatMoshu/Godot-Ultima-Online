@@ -123,6 +123,7 @@ if not defined UO_EDITOR_NAME       set "UO_EDITOR_NAME=%USERNAME%"
 REM --- Shard to connect to ------------------------------------------------
 if not defined UO_SHARD_HOST        set "UO_SHARD_HOST=127.0.0.1"
 if not defined UO_SHARD_PORT        set "UO_SHARD_PORT=2593"
+if not defined GUO_UOHD_ENDPOINT   set "GUO_UOHD_ENDPOINT="
 
 REM --- Local dev shard (ModernUO) -----------------------------------------
 REM  The server the client is developed against. See tools\modernuo\README.md.
@@ -157,6 +158,8 @@ REM  (UO_SHARD_GM_PASSWORD) have no default: launchers\shard\run.bat generates
 REM  them on first run into %UO_WORKSPACE_DIR%\shard\secrets.bat, which
 REM  common.bat reads after this file. Never set them here.
 if not defined UO_SHARD_OWNER       set "UO_SHARD_OWNER=guoprobe"
+REM  Optional absolute path to a private dev-shard seed JSON file.
+if not defined UO_SHARD_SEED_MANIFEST set "UO_SHARD_SEED_MANIFEST="
 
 REM  Accounts for scripted clients that run beside the owner (multi_client.bat):
 REM  the shard refuses a second character from one account, and "[go" takes
@@ -294,6 +297,18 @@ if not defined UO_STORE_SIGNING_KEY set "UO_STORE_SIGNING_KEY="
 if not defined UO_STORE_CATALOGUE_ID set "UO_STORE_CATALOGUE_ID=local"
 if not defined UO_STORE_CATALOGUE_TITLE set "UO_STORE_CATALOGUE_TITLE=Local GUO packs"
 if not defined UO_STORE_BASE_URL    set "UO_STORE_BASE_URL="
+
+REM --- Feedback reports (ADR-0061) ------------------------------------------
+REM  GUO_FEEDBACK_DIR is the folder the client's report gump writes one
+REM  org.feedback.v1 folder per report into (shot.png + report.json); empty
+REM  means <client>\Data\Client\Reports. Point it at a shared feedback inbox
+REM  for your project in config.local.bat. PROJECT and SOURCE fill the
+REM  report's project and source fields; GUO_SETTINGS_PROFILE names the
+REM  settings the tester plays on (default "player").
+if not defined GUO_FEEDBACK_DIR      set "GUO_FEEDBACK_DIR="
+if not defined GUO_FEEDBACK_PROJECT  set "GUO_FEEDBACK_PROJECT=guo"
+if not defined GUO_FEEDBACK_SOURCE   set "GUO_FEEDBACK_SOURCE=guo-client"
+if not defined GUO_SETTINGS_PROFILE  set "GUO_SETTINGS_PROFILE=player"
 
 REM --- Art pipeline (ADR-0029) ---------------------------------------------
 REM  The folder the editor and the pixel/photo editors trade images in: PNG +

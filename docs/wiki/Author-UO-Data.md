@@ -52,6 +52,8 @@ The shard needs the same files: list the stage folder first in its data
 directories. Both have to read the same tiledata, or the server will not agree
 with the client about what the item is.
 
+Use `launchers\world\seabed.bat` to generate seabed data for a staged map. See [Water](Water.md#maps-built-for-one-kind-of-water).
+
 ## From the editor
 
 The editor's Assets > Bulk tab runs the same unpack and pack from the UI

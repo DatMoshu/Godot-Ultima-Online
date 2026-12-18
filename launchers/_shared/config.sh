@@ -54,6 +54,12 @@ unset _guo_shared_dir
 # GUO_EDITOR_MCP_TOKEN is environment-only; never put it here.
 : "${GUO_EDITOR_MCP_PORT:=}"
 : "${GUO_EDITOR_MCP_PYTHON:=}"
+# Feedback reports (ADR-0061): see config.bat for what each one does.
+: "${GUO_FEEDBACK_DIR:=}"
+: "${GUO_FEEDBACK_PROJECT:=guo}"
+: "${GUO_FEEDBACK_SOURCE:=guo-client}"
+: "${GUO_SETTINGS_PROFILE:=player}"
+export GUO_FEEDBACK_DIR GUO_FEEDBACK_PROJECT GUO_FEEDBACK_SOURCE GUO_SETTINGS_PROFILE
 # Empty = $XDG_CONFIG_HOME/guo/agent_queue.db.
 : "${UO_AGENT_QUEUE:=}"
 
@@ -70,6 +76,8 @@ unset _guo_shared_dir
 # --- Shard to connect to -----------------------------------------------------
 : "${UO_SHARD_HOST:=127.0.0.1}"
 : "${UO_SHARD_PORT:=2593}"
+# Optional host:port for the extended UOHD wire protocol.
+: "${GUO_UOHD_ENDPOINT:=}"
 
 # --- Local dev shard (ModernUO) ----------------------------------------------
 : "${UO_SHARD_NAME:=GUO Dev}"
@@ -87,6 +95,8 @@ unset _guo_shared_dir
 # The owner and GM passwords are generated on the shard's first run into the
 # per-user workspace; never set them here.
 : "${UO_SHARD_OWNER:=guoprobe}"
+# Optional absolute path to a private dev-shard seed JSON file.
+: "${UO_SHARD_SEED_MANIFEST:=}"
 : "${UO_SHARD_GM_ACCOUNTS:=guoeffects,guohighlight,guosweep}"
 : "${UO_SHARD_UPDATE_RANGE:=72}"
 
@@ -132,7 +142,7 @@ unset _guo_shared_dir
 : "${UO_LAYOUT_ZOMBOID_DIR:=}"
 
 # --- Python ------------------------------------------------------------------
-: "${UO_PYTHON:=python3}"
+: "${UO_PYTHON:=${_guo_shared_python:-python3}}"
 
 # --- Headless build guard: integer seconds, 1-86400; timeout exit 124 ---------
 : "${UO_BUILD_TIMEOUT:=180}"

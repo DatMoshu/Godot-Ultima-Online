@@ -81,6 +81,15 @@ stay for the whole editor session.
 Two more keys: **[** and **]** shrink and grow the brush, and **Q** opens
 your quick favourites.
 
+**Audio zones** opens regional sound and music authoring. The rail contains 17 tools.
+
+The top bar gives one-click access to navigation and view controls. Adjust
+height on the map and choose **Follow ground** or **Fixed Z** before placing
+objects. The terrain palette reads a local UO Landscaper `Terrain.xml`.
+CentrED brush dictionaries can supply directional coast edges. The **Water**
+tab shows the sea-floor inputs and previews water authoring. See the
+[World workspace guide](../world_workspace.md) for the current controls.
+
 ## Selecting: what is under the pointer
 
 With **Select** (V), a left click on the map fills the **UO Inspector** tab on

@@ -76,6 +76,7 @@ internal partial class GameScene
 #if GUO_LABS
             if (GUO.Labs.Sparks.SparksLab.Active)
             {
+                GUO.Labs.Sparks.SparksLab.CaptureSceneLights(_rtSources.AsSpan(0, _rtSourceCount));
                 foreach (var sl in GUO.Labs.Sparks.SparksLab.FrameLights)
                 {
                     if (_rtSourceCount >= RtSourceCapacity) break;
@@ -97,6 +98,10 @@ internal partial class GameScene
                 }
                 GUO.Labs.Volumetrics.VolumetricsLab.CaptureSceneLights(_rtSources.AsSpan(0, _rtSourceCount));
             }
+            long labsStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            _rtSourceCount = GUO.Labs.LightExplorer.LightExplorer.ApplySources(_rtSources, _rtSourceCount,
+                RtSourceCapacity, _world.MapIndex, _rtField);
+            GUO.Labs.LightExplorer.LightExplorer.CostTicks += System.Diagnostics.Stopwatch.GetTimestamp() - labsStart;
 #endif
             _speedLights ??=new SpeedLightFrame { BindLightTarget=OnSpeedLightTarget,ClearLightTarget=OnSpeedLightClear };
             var frame=_speedLights;
@@ -145,8 +150,15 @@ internal partial class GameScene
             long reachEnd=System.Diagnostics.Stopwatch.GetTimestamp();
             SpeedLightFrame.ReachTicks+=reachEnd-reachStart;
             SpeedLightFrame.ReachLoopTicks+=loopEnd-reachStart; SpeedLightFrame.LightInputTicks+=lightEnd-loopEnd; SpeedLightFrame.ShadowInputTicks+=reachEnd-lightEnd;
+#if GUO_LABS
+            PrepareLightExplorer(frame);
+#endif
             _speedLightOverride=batcher.QueueSpeedLight(frame);
             if(_speedLightOverride!=null) { targets.LightOverride=_speedLightOverride; targets.SpeedLightBlend=_darknessBlend; targets.SpeedLightAmbient=frame.Ambient; }
+#if GUO_LABS
+            // A debug view shows the light buffer itself instead of multiplying it into the world.
+            if(_speedLightOverride!=null && frame.LabsView!=0) targets.SpeedLightBlend=LightExplorerViewBlend;
+#endif
         }
         catch(Exception error) { GD.PrintErr("[lighting-speed] classic lighting this frame: "+error.Message); }
         finally { _rtSourceCount=0; }

@@ -1,6 +1,6 @@
 # Admin Tab
 
-The GodotUO editor's **Admin** tab runs a ModernUO server on your own
+The Godot Ultima Online editor's **Admin** tab runs a ModernUO server on your own
 computer: its health, accounts, settings, backups and commands, and a live
 map of who is where. It is part of the editor (layer L3, see
 [Feature Layers](Feature-Layers.md)) and never ships in the game.

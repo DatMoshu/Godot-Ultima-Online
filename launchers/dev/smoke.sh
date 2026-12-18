@@ -9,11 +9,11 @@ FAIL=0
 echo "[smoke] 1/7 engine"
 "$GODOT_CONSOLE" --version || FAIL=1
 
-echo "[smoke] 2/7 project imports"
-"$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" --quit || FAIL=1
+echo "[smoke] 2/7 C# builds and project imports"
+"$(dirname "$0")/build.sh" || FAIL=1
 
-echo "[smoke] 3/7 C# builds"
-"$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" --build-solutions --quit || FAIL=1
+echo "[smoke] 3/7 main scene starts"
+"$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" --quit || FAIL=1
 
 echo "[smoke] 4/7 client data"
 "$UO_PYTHON" "$UO_TOOLS/uodata/run.py" verify --data-dir "${UO_CLIENT_DATA:-}" --client-version "$UO_CLIENT_VERSION" --quiet || FAIL=1
@@ -68,6 +68,8 @@ echo "[smoke] GUO effect ownership: spell lights and classic shadow replacement 
 "$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" res://src/Configuration/GuoEffectPolicyProbe.tscn -- --depth-world || FAIL=1
 echo "[smoke] GUO options category: no stale overwrites, section-scoped Apply/Defaults/Cancel, Classic+Modern entry (client data; task 1136)"
 "$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" res://src/Game/UI/Gumps/GuoOptionsFlowProbe.tscn -- --depth-world --scratch-profile --no-focus --no-splash --silent --pregame-classic --cache-dir "$UO_BUILD_DIR/guo-options-flow/cache" --client-data "$UO_CLIENT_DATA" --client-version "$UO_CLIENT_VERSION" || FAIL=1
+echo "[smoke] water tuning revert keeps legacy above-max values (task 3554; client data)"
+"$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" res://src/Game/UI/Gumps/WaterRevertProbe.tscn -- --depth-world --scratch-profile --no-focus --no-splash --silent --pregame-classic --cache-dir "$UO_BUILD_DIR/water-revert/cache" --client-data "$UO_CLIENT_DATA" --client-version "$UO_CLIENT_VERSION" || FAIL=1
 echo "[smoke] Lighting speed surface transport and default-off persistence (headless contract; ADR-0048)"
 "$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" -- --lighting-speed-probe "--lighting-speed-out=$UO_BUILD_DIR/lighting-speed-probe" --no-focus || FAIL=1
 echo "[smoke] Lighting speed weather state and callback contract (headless; ADR-0048)"
@@ -134,6 +136,10 @@ if [ "${GuoLabs:-false}" = "true" ]; then
     "$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" --quit-after 60 res://src/Labs/Sparks/SparksProbe.tscn || FAIL=1
     echo "[smoke] L4 volumetrics Labs contract"
     "$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" --quit-after 60 res://src/Labs/Volumetrics/VolumetricsProbe.tscn || FAIL=1
+    echo "[smoke] L4 labs commands: fog and sparks through CommandManager.Execute - needs --depth-world, synthetic"
+    "$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" --quit-after 120 res://src/Labs/LiveToggles/LiveTogglesProbe.tscn -- --depth-world || FAIL=1
+    echo "[smoke] L4 light explorer: store, proxy shape, house lights, commands - synthetic"
+    "$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" --quit-after 120 res://src/Labs/LightExplorer/LightExplorerProbe.tscn || FAIL=1
 fi
 
 echo

@@ -101,7 +101,8 @@ public partial class EditorSmoke
         SoundExportCheck("selected_review_working_pcm", dialog.Plan.Rows.Count == 2 && dialog.Plan.Rows[0].Samples == 2205 && dialog.Plan.Rows[1].Samples == 4410
             && dialog.Rows.GetRoot().GetChildCount() == 2 && !panel.ExportButton.Disabled && panel.ExportButton.Icon != null && panel.ExportButton.Text.Length == 0);
         var picker = dialog.Browse(); SoundExportCheck("native_batch_picker", picker.FileMode == EditorFileDialog.FileModeEnum.OpenDir && picker.GetParent() == dialog);
-        picker.EmitSignal(EditorFileDialog.SignalName.Canceled); dialog.EmitSignal(ConfirmationDialog.SignalName.Canceled);
+        DismissSoundDialog(picker, EditorFileDialog.SignalName.Canceled);
+        DismissSoundDialog(dialog, ConfirmationDialog.SignalName.Canceled);
         SoundExportCheck("review_cancel_no_output", !Directory.Exists(Path.Combine(root, "ui-batch")));
         dialog = panel.OpenExportDialog(ids, true); dialog.Destination.Text = Path.Combine(root, "ui-batch"); dialog.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
         for (int tick = 0; tick < 100 && dialog.IsBusy; tick++) dialog._Process(0);
@@ -111,7 +112,8 @@ public partial class EditorSmoke
         dialog.Choose(1, SoundExportFormat.Utf8Csv);
         SoundExportCheck("browser_scope_matches_search", dialog.Plan.Rows.Count == 1 && dialog.Plan.Rows[0].Id == ids[0]);
         picker = dialog.Browse(); SoundExportCheck("native_csv_picker", picker.FileMode == EditorFileDialog.FileModeEnum.SaveFile && picker.Filters.Single().Contains("*.csv"));
-        string output = Path.Combine(root, "ui-list.csv"); picker.EmitSignal(EditorFileDialog.SignalName.FileSelected, output);
+        string output = Path.Combine(root, "ui-list.csv");
+        DismissSoundDialog(picker, EditorFileDialog.SignalName.FileSelected, output);
         SoundExportCheck("picker_selection_does_not_export", !File.Exists(output)); dialog.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
         for (int tick = 0; tick < 100 && dialog.IsBusy; tick++) dialog._Process(0);
         SoundExportCheck("ui_csv_working_name_and_duration", dialog.ExportSucceeded && IndependentSoundCsv(output, "utf-8", new[] { new[] { "ID", "Name", "Length" }, new[] { $"0x{ids[0]:X3}", "zzz export fixture", "0.10" } })); dialog.Free();

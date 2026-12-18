@@ -1,0 +1,128 @@
+{
+ "gump.client.GridContainerGump": {
+  "verdict": "issue",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "G3. Flat black box with a 1 px white outline; 'Classic' and 'Unsorted' are bare labels with no button art. Sits beside the stock leather backpack and does not read as the same game. Compared with reference.backpack.classic.",
+  "fingerprint": "aaa2a80009b98aa1"
+ },
+ "gump.client.GumpLayoutGump": {
+  "verdict": "issue",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "G5. Bare black card, no frame, text-only buttons, opens far from the window it resizes (paperdoll at 100,100, card at 1120,100 on desktop). Compared with reference.paperdoll.classic.",
+  "fingerprint": "2d7cd3747473257e"
+ },
+ "gump.client.ModernOptions": {
+  "verdict": "pass",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "Viewed at 1600x900 (General page): same page column and dark panel as classic Options, client font, stock check boxes and gem buttons, 'Classic view' on a marble plate. Compared with reference.options.classic.general.",
+  "fingerprint": "5848617f3870cf55"
+ },
+ "gump.client.MusicZoneGump": {
+  "verdict": "issue",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "G4. Bare translucent black panel pinned to 0,0, so its first row sits under the top bar (clear_of_top_bar fails). Text-only buttons, red state text, grey labels at low contrast; the splat placer shows a developer string (GUO_SPLAT_STAGE?). Compared with reference.options.classic.general.",
+  "fingerprint": "bbd0ab3f3e82f335"
+ },
+ "gump.client.SplatPlacerGump": {
+  "verdict": "issue",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "G4. Bare translucent black panel pinned to 0,0, so its first row sits under the top bar (clear_of_top_bar fails). Text-only buttons, red state text, grey labels at low contrast; the splat placer shows a developer string (GUO_SPLAT_STAGE?). Compared with reference.options.classic.general.",
+  "fingerprint": "1aa20b8008e0e610"
+ },
+ "gump.client.StoreWindow": {
+  "verdict": "issue",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "G1. Looks like a web page, not a UO window: flat dark green boxes, thin 1 px outlines, a smooth sans-serif font, a drop-down and text fields in engine default style. No client frame, plate or font. Compared with reference.art.uotheme_kit and the pre-game servers card.",
+  "fingerprint": "d4c1197e499fb8f1"
+ },
+ "gump.client.TouchGumpBar": {
+  "verdict": "issue",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "G8. Plates and font are right. Defects at 1600x900: captions run under the slot badge ('Ability 1', 'Last Spell', 'Arm/Dis...'), and system chat text shows between the two rows. Seen in ui-gallery bar and window_menu frames.",
+  "fingerprint": "076ed6b83dcbcfdb"
+ },
+ "gump.client.UndoToast": {
+  "verdict": "issue",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "G6. On a 1600x900 desktop window the toast is created at x=1810: wholly off screen (fits_viewport fails). Not judged for look: nothing is visible.",
+  "fingerprint": "c00d1e1a9e814c49"
+ },
+ "gump.client.UoPlusOptionsGump": {
+  "verdict": "issue",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "G2. Bare black panel with no frame. Footer is plain text (Cancel/Apply/Defaults/Okay) where the stock Options it opens from uses the gem buttons; World section mixes one marble plate with text buttons. Lamp shadows value '6' touches the box's left edge. Compared with reference.options.classic.general.",
+  "fingerprint": "1b21aa1e67ee6947"
+ },
+ "gump.client.VoiceGump": {
+  "verdict": "issue",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "G4. Bare translucent black panel pinned to 0,0, so its first row sits under the top bar (clear_of_top_bar fails). Text-only buttons, red state text, grey labels at low contrast; the splat placer shows a developer string (GUO_SPLAT_STAGE?). Compared with reference.options.classic.general.",
+  "fingerprint": "be9dc2d0dc4fa3d2"
+ },
+ "gump.client.WaterQuickGump": {
+  "verdict": "issue",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "G7. Right family (dark stone frame, plates, sliders, gold headers) and readable. Defect: the four preset plates and Reset/Revert overlap each other, and the preset row runs edge to edge into the frame border. Compared with reference.art.uotheme_kit.",
+  "fingerprint": "ef9fdb061a0077d5"
+ },
+ "gump.ported.JournalGump": {
+  "verdict": "reference",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "Stock look, kept as comparison material. Viewed on the desktop contact sheets.",
+  "fingerprint": "e43a740ee27c1c62"
+ },
+ "gump.ported.PaperdollGump": {
+  "verdict": "reference",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "Stock look, kept as comparison material. Viewed on the desktop contact sheets.",
+  "fingerprint": "8f047cfee7459ad5"
+ },
+ "gump.pregame.shard_files_picker": {
+  "verdict": "issue",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "G9. The 'Files for <shard>' dialog is a rounded dark web-style card with a sans-serif font and gold flat buttons, on top of the parchment pre-game card. Compared with the servers card beside it.",
+  "fingerprint": "e3b0c44298fc1c14"
+ },
+ "reference.art.uotheme_kit": {
+  "verdict": "reference",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "Stock look, kept as comparison material. Viewed on the desktop contact sheets.",
+  "fingerprint": "e3b0c44298fc1c14"
+ },
+ "reference.backpack.classic": {
+  "verdict": "reference",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "Stock look, kept as comparison material. Viewed on the desktop contact sheets.",
+  "fingerprint": "e3b0c44298fc1c14"
+ },
+ "reference.options.classic.general": {
+  "verdict": "reference",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "Stock look, kept as comparison material. Viewed on the desktop contact sheets.",
+  "fingerprint": "e3b0c44298fc1c14"
+ },
+ "reference.paperdoll.classic": {
+  "verdict": "reference",
+  "by": "review agent",
+  "date": "2026-12-06",
+  "note": "Stock look, kept as comparison material. Viewed on the desktop contact sheets.",
+  "fingerprint": "e3b0c44298fc1c14"
+ }
+}

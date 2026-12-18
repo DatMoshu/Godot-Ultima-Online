@@ -59,6 +59,7 @@ is retired (as `0004-multi-tile-enumerator` was).
 | 0025 | Pkcs advisory pin | **retired** with the move to `9782fd6aa` (.NET 11) | none |
 | 0026 | `GuoPhotoTour`: off unless `GUO_PHOTO_TOUR` names a manifest, moves listed characters through stops and writes stamps, for photographing clients nothing can be compiled into (`tools/ab_compare/tour.py`) | **ours**, dev tooling | none |
 | 0027 | Read UOP map chunks in index order instead of sorting by each chunk's first int32, which custom UOPs repeat | **upstreamed**, retired | merged as modernuo/ModernUO#2794 (`4d9e2b6af`), with the maintainer's block-read hardening on top |
+| 0028 | `patches/0028-dev-shard-seed.patch`: private dev account and character seed | **ours**, dev tooling | none |
 | issue | `MultiData.LoadUOP` and uncompressed entries | **upstream** (issue, no patch) | `upstream/issue-multidata-loaduop-uncompressed.md` |
 
 ### 0006: loopback ban exemption (NET-00c, MUO patch)

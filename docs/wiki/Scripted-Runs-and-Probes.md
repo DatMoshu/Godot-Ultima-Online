@@ -29,6 +29,14 @@ launchers\dev\screenshot.bat --play --shot-after 300
 | `--mods-dir PATH` | The folder mods load from for this run, instead of `Data/Mods`. |
 | `--mods-probe` | The synthetic packet mod checks (ADR-0038): the sample mod through the real packet seams, off and on. Needs the sample built. |
 
+| Additional switch | Behaviour |
+|---|---|
+| `--manage-servers` | Shows the pre-game Servers tab |
+| `--zoom-max=N` | Overrides the allowed camera zoom-out maximum |
+| `--canvas-world`, `--depth-world` | Requests a world renderer for the session |
+| `--water-style ID` | Overrides water style for the session |
+| Scenario runner `--client-exe PATH` | Runs a supported scenario against a selected export |
+
 ## Sound and focus
 
 | Flag | Meaning |
@@ -71,7 +79,7 @@ that introduced it names what it verified.
 | `--batcher-probe` | 130 checks over the canvas batcher. Does not cover the frame split (ADR-0006 says so). | `launchers\dev\batcher_probe.bat` |
 | `--zoom-probe` | 240-frame averages of prepare, draw and wall clock at each zoom; the numbers in ADR-0007. | its commit |
 | `--art-sample` | Decodes a sample of art and shows it, with no client startup; the loader check from the first pixels. | its commit |
-| `--warm-cache` | Builds the decode cache and exits. | `launchers\pipeline\02_warm_cache.bat` |
+| `--warm-cache` | Prints a placeholder message and exits. | `launchers\pipeline\02_warm_cache.bat` |
 | `--endure N` | The playtest, then N more seconds of walking a square, comparing the last stretch with the first. | `launchers\dev\endurance.bat` |
 | `--trade-partner` | Run as the second client the playtest trades with. | started by `playtest.bat` |
 | `--dual-probe`, `--dual-screen WxH`, `--dual-off` | See [Dual Screen](Dual-Screen.md). | `launchers\android\dual_probe.bat` |

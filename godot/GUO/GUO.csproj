@@ -61,6 +61,8 @@
   </ItemGroup>
 
   <Import Project="$(MSBuildThisFileDirectory)../../tools/msbuild/UpstreamDir.props" />
+  <!-- The build's git revision, for feedback reports (ADR-0061). -->
+  <Import Project="$(MSBuildThisFileDirectory)../../tools/msbuild/GitRevision.targets" />
   <ItemGroup>
     <Reference Include="cuoapi">
       <HintPath>$(UpstreamDir)\external\cuoapi\cuoapi.dll</HintPath>

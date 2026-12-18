@@ -121,6 +121,21 @@ namespace GUO.Network
 
                     PacketLogger.Default?.Log(packetBuffer.AsSpan(0, packetlength), false);
 
+                    // PORT DEVIATION (GUO): select framing before reading the next packet.
+                    if (allowPlugins)
+                    {
+                        switch (socket.ReadUohdOffer(packetBuffer.AsSpan(0, packetlength)))
+                        {
+                            case NetClient.UohdOfferResult.Accepted:
+                                ++packetsCount;
+                                continue;
+                            case NetClient.UohdOfferResult.Unsupported:
+                                stream.Clear();
+                                _pluginsBuffer.Clear();
+                                return packetsCount;
+                        }
+                    }
+
                     // TODO: the pluging function should allow Span<byte> or unsafe type only.
                     // The current one is a bad style decision.
                     // It will be fixed once the new plugin system is done.
@@ -1201,6 +1216,12 @@ namespace GUO.Network
             Direction direction = (Direction)p.ReadUInt8();
             sbyte z = p.ReadInt8();
 
+            if (world.Player.UsesSubTileMovement && serial == world.Player)
+            {
+                // PORT DEVIATION (GUO): seed or correct the player's offset from the UOHD tail.
+                world.Player.SetSubTilePosition(p.ReadInt8(), p.ReadInt8());
+                direction = world.Player.UpdateFineFacing(p.ReadUInt8(), direction);
+            }
             UpdatePlayer(world, serial, graphic, graphic_inc, hue, flags, x, y, z, serverID, direction);
         }
 
@@ -1218,6 +1239,12 @@ namespace GUO.Network
             direction &= Direction.Up;
             sbyte z = p.ReadInt8();
 
+            if (world.Player.UsesSubTileMovement)
+            {
+                world.Player.SetSubTilePosition(p.ReadInt8(), p.ReadInt8());
+                direction = world.Player.UpdateFineFacing(p.ReadUInt8(), direction);
+                world.Player.Direction = direction;
+            }
             world.Player.Walker.DenyWalk(seq, x, y, z);
             world.Player.Direction = direction;
 
@@ -1240,7 +1267,14 @@ namespace GUO.Network
             }
 
             world.Player.NotorietyFlag = (NotorietyFlag)noto;
-            world.Player.Walker.ConfirmWalk(seq);
+            if (world.Player.UsesSubTileMovement)
+            {
+                world.Player.Walker.ConfirmWalk(seq, p.ReadInt8(), p.ReadInt8());
+            }
+            else
+            {
+                world.Player.Walker.ConfirmWalk(seq);
+            }
 
             world.Player.AddToTile();
         }
@@ -2943,6 +2977,11 @@ namespace GUO.Network
             if (p[0] != 0x78)
             {
                 p.Skip(6);
+            }
+            else if (NetClient.Socket.PacketsTable.UsesUohdProtocol)
+            {
+                // PORT DEVIATION (GUO): ignore sub-position and fine facing before the equipment list.
+                p.Skip(3);
             }
 
             uint itemSerial = p.ReadUInt32BE();

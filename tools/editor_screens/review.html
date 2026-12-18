@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>GUO editor screen review</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #121b21; --panel: #1a2932; --line: #3a505b;
+  --text: #edf4f4; --muted: #adc1c8; --accent: #f5ce7f;
+  font: 15px/1.45 "Segoe UI", system-ui, sans-serif;
+  color: var(--text); background: var(--bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.layout { display: grid; grid-template-columns: 13.5rem minmax(0, 1fr); min-height: 100vh; }
+nav { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto;
+  border-right: 1px solid var(--line); padding: 1.15rem .85rem; background: var(--panel); }
+nav h1 { font-size: 1.25rem; margin: 0 .35rem 1rem; }
+nav details { margin-bottom: .55rem; }
+nav summary { font-weight: 650; padding: .25rem .35rem; }
+nav a { display: block; padding: .24rem .45rem .24rem 1rem; overflow-wrap: anywhere; }
+nav a[aria-current] { box-shadow: inset 3px 0 var(--accent); background: #34424a; color: var(--accent); }
+nav ul { margin: .25rem 0; padding-left: 1.2rem; }
+nav li { margin-bottom: .45rem; color: var(--muted); overflow-wrap: anywhere; }
+a { color: var(--text); }
+a:hover { color: var(--accent); }
+main { padding: 1.25rem clamp(1rem, 2vw, 2rem); min-width: 0; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .5rem 1.1rem; margin-bottom: .9rem; }
+header h2 { font-size: 1.55rem; margin: 0; overflow-wrap: anywhere; }
+header a, code { font-family: Consolas, "Liberation Mono", monospace; }
+header a { color: var(--accent); }
+.workspace { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(16rem, 1fr); gap: 1rem; align-items: start; }
+figure { margin: 0; position: sticky; top: 1rem; }
+#frame { display: block; position: relative; outline: 1px solid var(--line); background: #0b1216; }
+#capture { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+#overlay { position: absolute; outline: 2px solid #f5ce7f; background: #f5ce7f44; pointer-events: none; }
+figcaption { color: var(--muted); margin-top: .5rem; font-size: .88rem; }
+#report > details { border: 1px solid var(--line); background: var(--panel); margin-bottom: .6rem; }
+#report > details > summary { padding: .65rem .8rem; font-weight: 650; }
+summary { cursor: pointer; overflow-wrap: anywhere; }
+.section { border-top: 1px solid var(--line); padding: .65rem .8rem; }
+.section p, .section ul { margin: 0; }
+.section ul { padding-left: 1.25rem; overflow-wrap: anywhere; }
+.section > * + * { margin-top: .5rem; }
+.controls { padding: 0; max-height: min(56vh, 32rem); overflow: auto; }
+.control summary { padding: .45rem .8rem; }
+.control summary:hover, .control summary:focus-visible { background: #34424a; color: var(--accent); }
+.control + .control { border-top: 1px solid var(--line); }
+.control code { display: block; font-size: .78rem; color: var(--muted); overflow-wrap: anywhere; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: .8rem/1.45 Consolas, "Liberation Mono", monospace; }
+.control pre, .colour pre { padding: .55rem .8rem; }
+.swatch { display: inline-block; width: 1.35em; height: 1.1em; border: 1px solid var(--muted); vertical-align: -.2em; margin: 0 .5em 0 .25em; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 900px) {
+  .layout { display: block; }
+  nav { position: static; max-height: 29vh; border-right: 0; border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 660px) {
+  .workspace { display: block; }
+  figure { position: static; margin-bottom: 1rem; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav aria-label="Screens">
+<h1>GUO editor screens</h1>
+<div id="navigation"></div>
+</nav>
+<main>
+<header><h2 id="name"></h2><a id="json" download>Download JSON</a></header>
+<div class="workspace">
+  <figure>
+    <a id="frame" target="_blank" rel="noopener" aria-label="Open full-size screenshot">
+      <img id="capture" alt=""><span id="overlay" hidden></span>
+    </a>
+    <figcaption id="caption"></figcaption>
+  </figure>
+  <div id="report"></div>
+</div>
+</main>
+</div>
+<noscript>The review page needs JavaScript. Open the PNG and JSON files directly to inspect them.</noscript>
+<!-- SCREEN_DATA -->
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const data = id => JSON.parse(byId(id).textContent);
+const {groups, skipped} = data("inventory");
+const navigation = byId("navigation");
+const links = new Map();
+
+function element(tag, text) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function details(title) {
+  const node = element("details");
+  node.append(element("summary", title));
+  return node;
+}
+
+for (const [label, names] of Object.entries(groups)) {
+  if (!names.length) continue;
+  const section = details(label);
+  navigation.append(section);
+  for (const name of names) {
+    const link = element("a", name.replaceAll("_", " "));
+    link.href = "#" + name;
+    section.append(link);
+    links.set(name, link);
+  }
+}
+
+const omissions = details("Not captured (" + skipped.length + ")");
+const reasons = element("ul");
+for (const item of skipped) {
+  const reason = element("li");
+  reason.append(element("strong", item.name.replaceAll("_", " ")), element("br"), item.reason);
+  reasons.append(reason);
+}
+omissions.append(reasons);
+navigation.append(omissions);
+
+function jsonBlock(value) {
+  return element("pre", JSON.stringify(value, null, 2));
+}
+
+function section(title, populate, open = false) {
+  const panel = details(title);
+  const content = element("div");
+  content.className = "section";
+  panel.append(content);
+  const fill = () => {
+    if (panel.open && !content.childNodes.length) populate(content);
+  };
+  panel.addEventListener("toggle", fill);
+  panel.open = open;
+  fill();
+  byId("report").append(panel);
+}
+
+function list(items) {
+  if (!items.length) return element("p", "None recorded.");
+  const ul = element("ul");
+  for (const item of items) ul.append(element("li", item));
+  return ul;
+}
+
+function showScreen() {
+  const name = links.has(location.hash.slice(1)) ? location.hash.slice(1) : links.keys().next().value;
+  const screen = data("data-" + name);
+  for (const [id, link] of links) {
+    if (id === name) {
+      link.setAttribute("aria-current", "page");
+      link.parentElement.open = true;
+    } else {
+      link.removeAttribute("aria-current");
+    }
+  }
+  byId("name").textContent = name.replaceAll("_", " ");
+  byId("json").href = name + ".json";
+  const [width, height] = screen.window_size;
+  const image = byId("capture");
+  image.width = width;
+  image.height = height;
+  image.alt = "GUO editor capture of " + byId("name").textContent;
+  image.src = name + ".png";
+  byId("frame").href = image.getAttribute("src");
+  byId("caption").textContent = width + " × " + height + " px · Open image for full size";
+  const overlay = byId("overlay");
+  overlay.hidden = true;
+  byId("report").replaceChildren();
+  section("How to reach this screen", content => content.append(element("p", screen.reach || "No steps recorded.")), true);
+  section("Regions (" + screen.regions.length + ")", content => content.append(jsonBlock(screen.regions)));
+  section("Controls (" + screen.controls.length + ")", content => {
+    content.classList.add("controls");
+    content.parentElement.addEventListener("toggle", () => {
+      if (!content.parentElement.open) overlay.hidden = true;
+    });
+    for (const control of screen.controls) {
+      const row = details((control.text.trim().split("\n")[0] || control.class).slice(0, 130));
+      row.className = "control";
+      const summary = row.firstElementChild;
+      summary.append(element("code", control.key));
+      const highlight = () => {
+        const {x, y, w, h} = control.rect;
+        Object.assign(overlay.style, {
+          left: (100 * x / width) + "%", top: (100 * y / height) + "%",
+          width: (100 * w / width) + "%", height: (100 * h / height) + "%"
+        });
+        overlay.hidden = false;
+      };
+      summary.addEventListener("pointerenter", highlight);
+      summary.addEventListener("focus", highlight);
+      summary.addEventListener("pointerleave", () => { overlay.hidden = !summary.matches(":focus"); });
+      summary.addEventListener("blur", () => { overlay.hidden = !summary.matches(":hover"); });
+      row.addEventListener("toggle", () => {
+        if (row.open && row.childElementCount === 1) row.append(jsonBlock(control));
+      });
+      content.append(row);
+    }
+  }, true);
+  section("Layout (" + screen.layout.length + ")", content => content.append(jsonBlock(screen.layout)));
+  section("Colours (" + screen.colours.length + ")", content => {
+    for (const colour of screen.colours) {
+      const row = details(colour.role + " · " + colour.hex);
+      row.className = "colour";
+      const swatch = element("span");
+      swatch.className = "swatch";
+      swatch.style.backgroundColor = colour.hex;
+      swatch.setAttribute("aria-hidden", "true");
+      row.firstElementChild.prepend(swatch);
+      row.addEventListener("toggle", () => {
+        if (row.open && row.childElementCount === 1) row.append(jsonBlock(colour.controls));
+      });
+      content.append(row);
+    }
+  });
+  section("Fonts (" + screen.fonts.length + ")", content => content.append(jsonBlock(screen.fonts)));
+  section("Known problems", content => content.append(list(screen.known_problems)));
+  section("States shown", content => content.append(list(screen.states_shown)));
+  section("Capture details", content => content.append(jsonBlock({
+    schema: screen.schema, captured_utc: screen.captured_utc, godot_version: screen.godot_version
+  })));
+}
+
+addEventListener("hashchange", showScreen);
+showScreen();
+</script>
+</body>
+</html>

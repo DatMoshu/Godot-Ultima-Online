@@ -35,6 +35,12 @@ namespace GUO.Game.Managers
             });
             Register("gumpcapture", _ => GUO.UI.Authoring.GumpCapture.SaveOpen(_world));
             Register("gumpapply", args => GUO.UI.Authoring.GumpCapture.ApplyFile(_world, args));
+            // PORT DEVIATION (GUO): ADR-0061 feedback report, only with the option on.
+            Register("report", _ =>
+            {
+                if (!GUO.UI.Feedback.FeedbackReport.TryBegin(_world))
+                    GameActions.Print(_world, "Reports are off: Options > GUO > World > Feedback reports.");
+            });
             Register("gumpopen", args => Input.Touch.Modern.ModernAuthoredGump.PreviewFile(_world, args));
             // PORT DEVIATION (GUO): native scripting panel; no external assistant.
             Register("scripts", s => Input.Touch.Modern.ModernScripts.Show(_world));

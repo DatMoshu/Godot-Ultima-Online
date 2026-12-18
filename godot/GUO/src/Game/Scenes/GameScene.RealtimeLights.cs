@@ -128,6 +128,9 @@ namespace GUO.Game.Scenes
                 return;
             } // PORT DEVIATION (GUO): ADR-0048 same offers.
             _rtSources ??= new RealtimeLightField.Source[RtSourceCapacity];
+#if GUO_LABS
+            GUO.Labs.LightExplorer.LightExplorer.ObserveOffer(obj, graphic);
+#endif
             if (_rtSourceCount >= LightsLoader.MAX_LIGHTS_DATA_INDEX_COUNT) {
 #if DEBUG
                 ObserveAttributionLight(obj,"record-source-capacity-reject");

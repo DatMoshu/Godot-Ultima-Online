@@ -33,6 +33,17 @@ namespace GUO.Renderer.Lights
         /// </summary>
         internal static bool ProbeSlitsTransmit;
 
+        /// <summary>
+        /// Labs experiment (Light Explorer, <c>lightexplorer windows on</c>): a window wall
+        /// piece enters the physical world as its wall with the opening cut out, instead of
+        /// an unknown cell that casts nothing. Always false outside a Labs build.
+        /// </summary>
+#if GUO_LABS
+        internal static bool WindowWallsCast;
+#else
+        internal static bool WindowWallsCast => false;
+#endif
+
         /// <summary>A castle arrow slit: blocks lamp light like the wall around it.</summary>
         public static bool IsArrowSlit(ushort graphic)
             => graphic is ArrowLoopStone1 or ArrowLoopStone2 or ArrowLoopRough1 or ArrowLoopRough2;

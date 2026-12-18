@@ -29,6 +29,7 @@ public static class SparksLab
 
     private static readonly List<Spark> _sparks = new(256);
     private static readonly List<RealtimeLightField.Source> _frameLights = new(16);
+    private static readonly List<Vector3> _sceneLights = new(48);
     private static PhysicalWorldSnapshot _snapshot;
     private static Transform2D _cameraMatrix = Transform2D.Identity;
     private static Vector2 _cameraOrigin;
@@ -62,6 +63,44 @@ public static class SparksLab
         _cameraOrigin = origin;
         if (worldTargetW > 1f) _worldTargetW = worldTargetW;
         if (worldTargetH > 1f) _worldTargetH = worldTargetH;
+    }
+
+    /// <summary>
+    /// Keeps up to 48 scene light positions from the speed-mode source list, as burst candidates for
+    /// live play (<c>labs sparks on</c>). Called from GameScene under GUO_LABS before the lab's own lights are appended.
+    /// </summary>
+    internal static void CaptureSceneLights(ReadOnlySpan<RealtimeLightField.Source> sources)
+    {
+        _sceneLights.Clear();
+        for (int i = 0; i < sources.Length && _sceneLights.Count < 48; i++)
+        {
+            ref readonly var s = ref sources[i];
+            if (s.Energy <= 0f)
+                continue;
+            _sceneLights.Add(new Vector3(s.X + s.OffsetX + 0.5f, s.Y + s.OffsetY + 0.5f, s.Z + 1f));
+        }
+    }
+
+    /// <summary>Picks a captured light within <paramref name="maxDist"/> tiles of (x, y), starting at a seeded index.</summary>
+    internal static bool TryPickSceneLight(float x, float y, float maxDist, int seed, out Vector3 pos)
+    {
+        pos = default;
+        int n = _sceneLights.Count;
+        if (n == 0)
+            return false;
+        int start = seed % n;
+        for (int k = 0; k < n; k++)
+        {
+            Vector3 c = _sceneLights[(start + k) % n];
+            float dx = c.X - x;
+            float dy = c.Y - y;
+            if (dx * dx + dy * dy <= maxDist * maxDist)
+            {
+                pos = c;
+                return true;
+            }
+        }
+        return false;
     }
 
     public static void SpawnBurst(Vector3 worldPos, Vector3 baseVel, int count, float spread, int seed)

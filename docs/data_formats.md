@@ -4034,14 +4034,38 @@ stays after a disconnect so the failure text can use it.
 | `CharacterListFlags` | uint or null | the character list (0xA9) | The server's character list flags (upstream `CharacterListFlags`) |
 | `Backend` | string or null | the login connection starts | The server software, from the `servers.json` entry or the community catalogue (`emulator`, section 17), when known |
 
-**Version refused.** When the connection drops and the server's last words in the journal say the client version is
-refused (ModernUO "doesn't support clients older than" or "newer than", RunUO and ServUO "requires your client
-version"), or the server closes the connection during the login before any server list, the disconnect message adds
-a plain sentence: the version GUO reported and, for a refusal, the server's own words. Nothing is retried and no
-version is changed for the player.
+**Version refused.** When a connection error occurs before the server list arrives, the disconnect message adds
+the version GUO reported. If the journal records a version refusal, the message includes the server's own words.
+A clean socket close while verifying the account or logging into the shard shows a connection-lost message.
 
 **Persisted.** On each entry into the world the record goes into the server's `servers.json` entry as `last_seen`
 (section 17).
+
+### UOHD movement negotiation
+
+| Game connection | Framing before character selection |
+|---|---|
+| Stock shard | Starts with standard UO lengths and keeps them through world entry. Walk requests are seven bytes. |
+| Configured UOHD endpoint | A matching `GUO_UOHD_ENDPOINT=host:port` selects v1 lengths on connect. Use this for older UOHD shards that omit the announcement. |
+| Shard announcing UOHD | Before the character list (`0xA9`), extended command `0xBF/0x0085` with version 1 switches the packet table before the next packet is parsed. An unsupported announcement disconnects to avoid decoding world data with the wrong lengths. |
+
+UOHD v1 uses nine-byte walk requests. A separate six-byte `0xBF/0x0086`
+packet before character selection sets shard policy (flags byte, bit 0).
+Earlier UOHD shards that omit the policy retain their original support for
+fractional steps. GUO evaluates framing and policy afresh on each connection.
+
+| Shard policy | Profile preference at world entry | Direct walk |
+|---|---|---|
+| Allows half-steps | Off | 22 units (one tile) |
+| Allows half-steps | On | 11 units (half a tile) |
+| Whole tiles only | Either | 22 units |
+
+The character profile stores the preference in `uohd_sub_tile_movement`
+(default false). Pathfinding requests a whole tile in every mode. Classic
+art, eight-way input and the player's choice of rendering work in every row.
+The server confirms signed offsets in its UOHD acknowledgement. A denial
+restores the authoritative position and clears queued movement. An
+acknowledgement that disagrees with the predicted offset triggers a resync.
 
 ## 47. UO+ ambient biome particles (ADR-0042)
 
@@ -4873,3 +4897,115 @@ style in use, named "... (set by this map)".
 `python tools/seabed/run.py generate [--facet 0] [--seed 1] [--out DIR] [--seams shader|art]` reads the install read only and writes `staidx<N>.mul`, `statics<N>.mul`, a `tiledata.mul` whose water statics 0x1796-0x17B2 carry the Translucent flag (omit with `--opaque-water`; opaque water hides the seabed), `files_override.txt` and `seabed.json` into `<UO_BUILD_DIR>/seabed/map<N>`. Play it with `--files-override <out>/files_override.txt`; the default client without it is unchanged. `seabed.json` holds `water_chunks` (8x8 blocks with any wet land or wet static), `eligible_chunks` (a dug bed cell within `shallow_max` cells of dry land), `covered_chunks` (at least one object placed), cell counts and `objects`. Same seed, same bytes. The id tables and the shallow rule are in `tools/seabed/README.md`. The floor hue ramp is measured, not computed: `tools/seabed/calibrate.py` photographs 64 hues in the client and fits them (README); the stage's art copy adds four edge-strip statics 0xFFFA-0xFFFD and the tiledata copy names them "water edge" (translucent), both stage-only. That describes `--seams art`, the stage for Classic tiles. The default, `--seams shader`, is for a water style: one floor hue (`PLAIN_FLOOR_HUE`), every cell of the band a bed, no trimmed art, no strips and no art file in the stage; the client fades the surface with depth and blends each water pixel once (section 44, `water_depth_fade` and `water_seams`). `seabed.json` records which as `seams`.
 
 `python tools/seabed/run.py measure [--data DIR] [--facet N] [--override FILE] [--band 24] [--out FILE]` reads any client data folder (or a stage, through its `files_override.txt`) and reports, per shore distance, how the water is made (opaque wet land or a dug bed under a water static), the bed's depth and land ids, and the share of cells holding a submerged object; over the band, the kinds by distance, group sizes, ids per group and how far an empty cell is from the nearest object. The JSON holds aggregate numbers only, never a cell of the map.
+
+## 59. Editor screen capture (guo/editor-screen-measured@1)
+
+Start the windowed editor with `-- --guo-editor-screens <out>`. The optional
+`--guo-editor-tour-size WIDTHxHEIGHT` controls the capture window (default
+3840 × 2160). Use an output directory outside the checkout. The PNGs contain
+local client art and stay in the private run folder.
+
+Each `<name>.png` has a `<name>.measured.json` with `schema`, a stable
+snake_case `name`, `window_size` as [width, height], `captured_utc`, and
+`godot_version`. `regions` gives each visible GUO area a name, a rectangle
+and a role (`main_screen`, `dock`, `bottom_panel`, `dialog`, or
+`toolbar`). `controls` records class, text, tooltip, state and rectangle.
+Rectangles use `{x,y,w,h}` in PNG pixels, clipped to the viewport and any
+clipping ancestors. Each control `path` is relative to its named `region`
+(`.` identifies the root). Each control also has a stable `key` scoped to
+its region (for example, `assets/HBoxContainer[0]/Search`). A node name
+without a leading `@` is used as-is. Each auto-named node contributes
+`Class[i]`, where `i` is its zero-based position among all siblings of
+that class, including named and internal siblings. The root key ends in
+`/.`. Keys stay stable across captures of the same node structure.
+Displayed values redact local paths and configured account names, and omit
+secret edit fields.
+
+`layout` records each visible Container's matching `key`, type, separation, margins,
+alignment, size flags and custom minimum size. `colours` groups effective
+theme colours, flat StyleBox fills and borders, and swatches by `hex`
+(RGBA) and `role`. `fonts` groups theme fonts by family or resource name
+and size. Both list their users by region and path. The completed
+`screens.measured.index.json` lists the name and both filenames for each
+capture. It and every measured file include the same `not_captured` array
+of skipped names and reasons.
+
+## 60. Editor screen review (guo/editor-screen@1)
+
+`tools/editor_screens/run.py` validates a measured capture and joins it to
+`tools/editor_screens/screens.json`. Shared purposes match exact control
+class and text, with an exact tooltip when specified. A screen-specific
+purpose matches the stable control key and takes precedence. Each resulting
+`<name>.json` retains the measurements and changes the
+schema ID to `guo/editor-screen@1`. It adds these fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `reach` | string or null | Ordered steps to reach the screen, separated by arrows. |
+| `controls[].purpose` | string or null | Authored description of the control. A missing entry is null. |
+| `controls[].origin` | string | `godot` or `guo` from the shared match, defaulting to `guo` for measured GUO controls. |
+| `known_problems` | array of strings | Visible observations, each formatted as `<control key> — <observation>` with a key present in the screen. |
+| `states_shown` | array of strings | Authored labels for states visible in the screenshot. |
+
+Opening `index.html` from the same directory shows the capture inventory
+and the reasons for skipped screens. The page embeds its scripts, styles
+and review data and opens the neighboring PNGs and JSON files using local
+relative links. See [the runner](../tools/editor_screens/README.md) for the
+capture and merge commands.
+
+## 61. Feedback reports (org.feedback.v1)
+
+ADR-0061 says when the client makes a report: Ctrl+PrintScreen or `-report`
+with the `FeedbackReports` profile option on. The client writes reports in
+the fleet's shared feedback format (`org.feedback.v1`). Desktop capture tools
+and other clients write the same format, so one inbox reader handles all of
+them.
+
+The client writes one folder per report into `GUO_FEEDBACK_DIR`, which should
+be one project's inbox folder. If the variable is empty, it writes to
+`<client>/Data/Client/Reports/`, next to upstream's `Screenshots/`. Each
+folder is named `<yyyyMMdd-HHmmss local>-<slug>`. The slug is the first line
+of the note, or the category if the note is empty, in lower case with every
+run of characters other than `a-z0-9` turned into one `-`, at most 40
+characters, and `capture` if nothing is left. If the name already exists, the
+client adds `-2`, `-3` and so on. The client builds the folder as
+`<name>.partial` and renames it when it is complete. The client never sends
+reports anywhere: inbox readers find them on disk.
+
+| File | Content |
+|---|---|
+| `shot.png` | The frame from the moment the key was pressed, without the report gump. |
+| `report.json` | The fields below, UTF-8 JSON. |
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | string | `org.feedback.v1` |
+| `project` | string | `GUO_FEEDBACK_PROJECT`, default `guo`. |
+| `category` | string | The client offers `bug`, `art` and `idea`. Readers also accept `question` and `regression`. |
+| `notes` | string | What the player typed. May be empty or span several lines. |
+| `created` | string | Local ISO 8601 time with its UTC offset, to the second. |
+| `source` | string | `GUO_FEEDBACK_SOURCE`, default `guo-client`. A fork sets its own, for example `eras-client`. |
+| `image` | string or null | `shot.png`, or null if the client could not read a frame. |
+| `context` | object | The client context below. Readers must accept keys they do not know. |
+| `status` | string | `new` when written. Readers move it to `seen`, `done` or `wontfix` and append to `history`. |
+| `history` | array | Starts as `[{"at": created, "by": source, "status": "new"}]`. |
+
+`context`:
+
+| Key | Content |
+|---|---|
+| `window_title`, `screen_size` | The client window's title, and the [w, h] of the screen it is on. |
+| `client` | `build` (a readable build line), `commit` (`git describe --always --dirty`, or `unknown`), `branch`, `guo_version`, `godot`, `client_version`, `os`, `renderer`, `debug_build`, `labs_build`. |
+| `world` | `map`, `x`, `y`, `z`, `heading` (one of `N NE E SE S SW W NW`), `heading_index` (0-7, UO's Direction), `ship_serial` (hex string or null), `region` (null; the client does not know region names). It also has `serial`, `running`, `graphic`, `dead`, `hidden` and `war_mode`. `ship` gives the hull's `serial`, `graphic`, `x`, `y`, `z`, `facing` and the player's `deck_offset`, or null. |
+| `view` | `zoom` (camera zoom; larger means further out), `lighting` (`classic` or `enhanced`), `settings_profile` (`GUO_SETTINGS_PROFILE`, default `player`), `window`, `game_window`, `world_overview`, `enhanced_hd`, `hd_filter`. |
+| `lighting` | `overall` and `personal` light levels, `season`, `speed_mode`, `sun_shadows`, `lamp_shadows`, `weather`, `fog`, `water_style`, `use_custom_light_level`, `light_level`. |
+| `nearby` | Up to 64 mobiles and ground items within 6 tiles, closest first. Each has `serial` (`0x` plus 8 hex digits), `graphic` (`0x` plus 4 hex digits), `x`, `y`, `z`, `kind` (`mobile` or `item`), `distance`, and `hue` and `name` when present. |
+| `nearby_tiles` | Land, statics and multi pieces within 2 tiles. Each has `kind`, `graphic` (hex), `x`, `y`, `z`, and `hue` when present. |
+| `open_gumps` | Class names of the visible gumps, excluding the report gump. |
+| `log_tail` | Up to the last 40 lines of Godot's log file (`debug/file_logging/log_path`), each at most 400 characters. |
+
+If a context section throws while it is being captured, it becomes
+`{"error": "..."}` and the other sections are still written.
+`tools/feedback_reports` lists reports. Its `triage` command makes a
+visual-review page for each report that is still `new` and marks the report
+`seen`, adding the page as `review_dir`.

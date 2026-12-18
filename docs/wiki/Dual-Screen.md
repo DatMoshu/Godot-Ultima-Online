@@ -11,7 +11,7 @@ display is unaffected, and the probe reports "one display" and passes.
 - `src\Platform\Android\DualScreen.cs` and `SecondDisplay.cs` ask
   `DisplayManager` for a display in Android's presentation category and open
   an `android.app.Presentation` on it through Godot's own Java bridge
-  (`JavaClassWrapper`); no plugin, no Gradle build. A phone with no such
+  (`JavaClassWrapper`). Android exports use Gradle and the `guo_posture` add-on for fold events. A phone with no such
   display gets null from the lookup and nothing else in the file runs.
 - The frame crosses as one bitmap copy per frame, and the view's bitmap
   filter is off, so the integer scale up to the display stays
@@ -58,6 +58,8 @@ frames saved under `build\android\`); on the device, the paperdoll, backpack,
 status bar and journal on the lower screen, the world alone on the upper one,
 a tap on the lower screen reaching the client, and no measurable cost to the
 main screen's frame rate.
+
+Fold and rotation handling is in the source. No run on a folding device is recorded for this pin.
 
 ## Generalising beyond one device
 

@@ -11,6 +11,8 @@ launchers\steamdeck\doctor.bat   Steam Deck: this machine and the Deck, over ssh
 launchers\web\doctor.bat         web: the engine fork and its .NET SDK
 ```
 
+The desktop smoke runs seven setup and health steps, followed by 36 contract checks. See [Getting Started](Getting-Started.md#4-build).
+
 ## Quick answers
 
 - **A headless build stops after three minutes.** `launchers\dev\build.bat`
@@ -57,15 +59,14 @@ Set `UO_CLIENT_VERSION` if your client isn't the default version. A
 [Servers and Accounts](Servers-and-Accounts.md).
 
 **Slow first start.**
-The first run decodes art into the cache. `launchers\pipeline\02_warm_cache.bat`
-builds it ahead of time (see [Getting Started](Getting-Started.md)).
+The first run decodes art into the cache as needed. The eager cache warm launcher is a placeholder.
 
 ## Connecting
 
 **The client connects to nothing.**
 Nothing listens on `127.0.0.1:2593` until a shard runs there. Start the
 [Dev Shard](Dev-Shard.md), or set `UO_SHARD_HOST` and `UO_SHARD_PORT`, or pick a
-server on the Servers tab.
+server in the launcher configuration. The client flag `--manage-servers` exposes the Servers tab for managing entries.
 
 **Login works, then the shard drops you.**
 Check whether the shard needs encryption or a specific client version, and

@@ -1,10 +1,12 @@
 # Launcher reference
 
-Audit baseline: `main` `fc9e3588`, 2026-10-28.
+Audit baseline: `main` `6e58e2d1`, 2026-12-03.
 These are source-discovered entry points, not new execution receipts.
 Read the linked README/source before running a tool; dependencies, approvals,
 output paths and destructive verbs differ. Generated output belongs outside
 the checkout. A shell twin may explain a Windows-only limitation.
+
+125 launcher pairs.
 
 ## android
 
@@ -42,6 +44,7 @@ the checkout. A shell twin may explain a Windows-only limitation.
 | [ab_compare.bat](../../launchers/dev/ab_compare.bat) | Logs ClassicUO and GUO into the dev shard at the same five spots and writes one comparison sheet per spot; the ClassicUO half types into its window, so it needs --allow-foreground and a desktop left alone. | [.sh](../../launchers/dev/ab_compare.sh) |
 | [agent_queue.bat](../../launchers/dev/agent_queue.bat) | Posts to, tails, replies on or lists the editor's agent request queue and prints the messages. | [.sh](../../launchers/dev/agent_queue.sh) |
 | [agent_skills.bat](../../launchers/dev/agent_skills.bat) | Links .agents/skills to .claude/skills so Codex finds the project skills, and prints what it linked. | [.sh](../../launchers/dev/agent_skills.sh) |
+| [art_capacity.bat](../../launchers/dev/art_capacity.bat) | Runs the synthetic art-capacity Labs contract or checks its .NET dependency (doctor). | [.sh](../../launchers/dev/art_capacity.sh) |
 | [atlas_probe.bat](../../launchers/dev/atlas_probe.bat) | Opens a Godot window that measures what adding one sprite to a texture atlas costs at each page size and prints the timings. | [.sh](../../launchers/dev/atlas_probe.sh) |
 | [audio_probe.bat](../../launchers/dev/audio_probe.bat) | Opens a Godot window that checks Godot can play UO's sound effects and music directly and prints PASS, FAIL or SKIP per stage. | [.sh](../../launchers/dev/audio_probe.sh) |
 | [batcher_probe.bat](../../launchers/dev/batcher_probe.bat) | Builds the C#, then draws through the real UltimaBatcher2D in a Godot window and prints whether the C# and shader hue packing agree. | [.sh](../../launchers/dev/batcher_probe.sh) |
@@ -50,6 +53,8 @@ the checkout. A shell twin may explain a Windows-only limitation.
 | [build.bat](../../launchers/dev/build.bat) | Builds the Godot project's C# assemblies headless, without opening the editor, and prints the compiler output. | [.sh](../../launchers/dev/build.sh) |
 | [build_guoasset.bat](../../launchers/dev/build_guoasset.bat) | Builds the guoasset parity-reference MCP server into build/guoasset with the .NET SDK and prints where the dll landed. | [.sh](../../launchers/dev/build_guoasset.sh) |
 | [clean_cache.bat](../../launchers/dev/clean_cache.bat) | Deletes the runtime decode cache (UO_CACHE_DIR) so the client rebuilds it on demand, and prints the folder it cleared. | [.sh](../../launchers/dev/clean_cache.sh) |
+| [competition_bench.bat](../../launchers/dev/competition_bench.bat) | Runs the frozen competition GPU benchmark (Labs CompetitionBench probe): timed or capture, interleaved, scored against the frozen common baseline. | [.sh](../../launchers/dev/competition_bench.sh) |
+| [cuo_automation.bat](../../launchers/dev/cuo_automation.bat) | Launches the injected ClassicUO unfocused with its automation MCP and drives it through login, a [go and a screenshot (proof), or runs the tool self-test (selftest); needs the shard for proof. | [.sh](../../launchers/dev/cuo_automation.sh) |
 | [depth_probe.bat](../../launchers/dev/depth_probe.bat) | Builds the C#, then draws the same quads through the canvas and the world depth pass and prints whether pixels and depth order agree (PERF-GPU step 1). | [.sh](../../launchers/dev/depth_probe.sh) |
 | [docs_lint.bat](../../launchers/dev/docs_lint.bat) | Checks every local Markdown link and heading anchor in the repository and prints each broken one. | [.sh](../../launchers/dev/docs_lint.sh) |
 | [editor_live.bat](../../launchers/dev/editor_live.bat) | Checks the editor's live tier end to end with two editors and a client on the private shard and prints the result. | [.sh](../../launchers/dev/editor_live.sh) |
@@ -61,13 +66,18 @@ the checkout. A shell twin may explain a Windows-only limitation.
 | [fiddler_parity_doctor.bat](../../launchers/dev/fiddler_parity_doctor.bat) | Checks or builds the independent static-art reader used to verify Fiddler-parity staged output. | [.sh](../../launchers/dev/fiddler_parity_doctor.sh) |
 | [gump_studio_smoke.bat](../../launchers/dev/gump_studio_smoke.bat) | Builds the project and checks Gump Studio in a headless editor, printing pass or fail per check. | [.sh](../../launchers/dev/gump_studio_smoke.sh) |
 | [guo_mcp_probe.bat](../../launchers/dev/guo_mcp_probe.bat) | Self-tests the client automation MCP bridge and prints each check; --client also starts a client to drive. | [.sh](../../launchers/dev/guo_mcp_probe.sh) |
+| [harbor_water_doctor.bat](../../launchers/dev/harbor_water_doctor.bat) | Checks the optional Labs Rust water solver and its callable entry point. | [.sh](../../launchers/dev/harbor_water_doctor.sh) |
 | [install_git_hooks.bat](../../launchers/dev/install_git_hooks.bat) | Installs the pre-push docs, launcher and privacy checks into this checkout's git hooks and prints what it installed. | [.sh](../../launchers/dev/install_git_hooks.sh) |
 | [launcher_lint.bat](../../launchers/dev/launcher_lint.bat) | Checks every launcher is a .bat/.sh pair with a description line, the right line endings and the executable bit, and prints each problem. | [.sh](../../launchers/dev/launcher_lint.sh) |
 | [layer_shot.bat](../../launchers/dev/layer_shot.bat) | Photographs a terrain layer: probe login, shard [go, two frames saved, quits. | [.sh](../../launchers/dev/layer_shot.sh) |
 | [macro_probe.bat](../../launchers/dev/macro_probe.bat) | Logs a GM into the dev shard, taps each touch-bar macro against spawned fixtures and prints a pass or fail line per macro. | [.sh](../../launchers/dev/macro_probe.sh) |
 | [mcp.bat](../../launchers/dev/mcp.bat) | Runs the client with its loopback automation MCP on GUO_MCP_PORT (token in GUO_MCP_TOKEN) and stays in the foreground until the client exits. | [.sh](../../launchers/dev/mcp.sh) |
 | [mesh_probe.bat](../../launchers/dev/mesh_probe.bat) | Opens a Godot window that checks a canvas mesh can carry a per-vertex value (ARRAY_CUSTOM0) for land lighting and prints the answer. | [.sh](../../launchers/dev/mesh_probe.sh) |
+| [mobile_debug_doctor.bat](../../launchers/dev/mobile_debug_doctor.bat) | Checks dependencies and output configuration for the Labs mobile frame inspector. | [.sh](../../launchers/dev/mobile_debug_doctor.sh) |
+| [mobile_sync.bat](../../launchers/dev/mobile_sync.bat) | Tests two GUO clients for movement visibility and pending atlas uploads on the local dev shard. | [.sh](../../launchers/dev/mobile_sync.sh) |
 | [multi_client.bat](../../launchers/dev/multi_client.bat) | Runs four scripted clients against the dev shard, tiled 2x2 on screen, and writes their logs, frames and a contact sheet to build/multi_client. | [.sh](../../launchers/dev/multi_client.sh) |
+| [newplayer_gate.bat](../../launchers/dev/newplayer_gate.bat) | Runs the new-player gate: a fresh account creates a character, equips, fights, survives a dropped connection and comes back; exit 0 only if every link passes (needs a shard). | [.sh](../../launchers/dev/newplayer_gate.sh) |
+| [paging_doctor.bat](../../launchers/dev/paging_doctor.bat) | Checks what L4 map paging needs: dotnet, the engine-free paging tests, the page manifest in GUO_LABS_PAGING and a Labs build; --probe also runs the headless loader probe. | [.sh](../../launchers/dev/paging_doctor.sh) |
 | [perf_gate.bat](../../launchers/dev/perf_gate.bat) | Runs the real performance probe against a machine-local baseline; --record-baseline records it explicitly and --doctor checks prerequisites. | [.sh](../../launchers/dev/perf_gate.sh) |
 | [perf_lab.bat](../../launchers/dev/perf_lab.bat) | Measures GUO's frame rate on this machine at 1920x1080 and 2560x1440 (zoom 2.5) and writes a report to share in Discord; needs the dev shard running. | [.sh](../../launchers/dev/perf_lab.sh) |
 | [perf_lab_doctor.bat](../../launchers/dev/perf_lab_doctor.bat) | Checks what the perf lab needs (.NET, Godot, the UO client data, a running shard) and says how to fix what is missing; measures nothing. | [.sh](../../launchers/dev/perf_lab_doctor.sh) |
@@ -108,6 +118,7 @@ the checkout. A shell twin may explain a Windows-only limitation.
 
 | Windows launcher | Purpose | Shell twin |
 |---|---|---|
+| [boat_demo.bat](../../launchers/game/boat_demo.bat) | Dev shard only: logs in on a staff account, puts a small boat on the water at the Haven docks with the live Water panel open, and leaves the game to you. | [.sh](../../launchers/game/boat_demo.sh) |
 | [play.bat](../../launchers/game/play.bat) | Runs the GUO client in a window against the configured shard (or the first-run wizard when no UO data is set) and stays open until the game exits. | [.sh](../../launchers/game/play.sh) |
 
 ## pipeline
@@ -136,7 +147,7 @@ the checkout. A shell twin may explain a Windows-only limitation.
 
 | Windows launcher | Purpose | Shell twin |
 |---|---|---|
-| [build.bat](../../launchers/shard/build.bat) | Builds the ModernUO dev shard with its publish script and the .NET 10 SDK and prints where the server landed. | [.sh](../../launchers/shard/build.sh) |
+| [build.bat](../../launchers/shard/build.bat) | Builds the ModernUO dev shard with its publish script and the .NET 11 SDK and prints where the server landed. | [.sh](../../launchers/shard/build.sh) |
 | [fetch.bat](../../launchers/shard/fetch.bat) | Clones ModernUO at the pinned commit (or moves to a new pin) and applies the GUO patches, printing each one. | [.sh](../../launchers/shard/fetch.sh) |
 | [playerbots.bat](../../launchers/shard/playerbots.bat) | Sets up, builds, runs or checks the optional PlayerBots ModernUO shard on its own port; run stays in the foreground until Ctrl+C. | [.sh](../../launchers/shard/playerbots.sh) |
 | [populate.bat](../../launchers/shard/populate.bat) | Logs the owner into the running dev shard and types every world generator command (doors, signs, spawners, decorations), then saves; takes a few minutes. | [.sh](../../launchers/shard/populate.sh) |
@@ -189,4 +200,5 @@ the checkout. A shell twin may explain a Windows-only limitation.
 | [mapgen.bat](../../launchers/world/mapgen.bat) | Generates a UO map procedurally with tools/mapgen and validates it; prints its usage when given nothing. | [.sh](../../launchers/world/mapgen.sh) |
 | [mapgen_districts.bat](../../launchers/world/mapgen_districts.bat) | Builds, stages and proves towns on a generated map with tools/mapgen_districts; prints its usage when given nothing. | [.sh](../../launchers/world/mapgen_districts.sh) |
 | [multi.bat](../../launchers/world/multi.bat) | Mines, builds, validates and writes new multis (houses to castles) with tools/multi; prints its usage when given nothing. | [.sh](../../launchers/world/multi.sh) |
+| [seabed.bat](../../launchers/world/seabed.bat) | Plans the seabed and shallows for a whole facet with tools/seabed and stages it outside the install. | [.sh](../../launchers/world/seabed.sh) |
 | [uopack.bat](../../launchers/world/uopack.bat) | Unpacks UO art, gumps and animations to PNG plus JSON and packs edited folders back with tools/uopack; prints its usage when given nothing. | [.sh](../../launchers/world/uopack.sh) |

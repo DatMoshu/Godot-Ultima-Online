@@ -94,10 +94,17 @@ internal sealed partial class OrderedWorldDevice
 #if GUO_LABS
         ambientOutput=GUO.Labs.LightingStudy.LightingStudy.AmbientGlsl+ambientOutput;
 #endif
+        string fragmentSource=SpeedShader(fragment)
+            .Replace("// STRUCTURAL_LAMP_SAMPLING",StructuralLampDepthRd.SamplingGlsl)
+            .Replace("// AMBIENT_LIGHT_OUTPUT",ambientOutput);
+#if GUO_LABS
+        // Light Explorer debug views; both branches are skipped while the view id is 0.
+        fragmentSource=fragmentSource
+            .Replace("// LABS_AMBIENT_VIEW",GUO.Labs.LightExplorer.LightExplorer.AmbientGlsl)
+            .Replace("// LABS_LAMP_VIEW",GUO.Labs.LightExplorer.LightExplorer.LampGlsl);
+#endif
         using var source=new RDShaderSource { Language=RD.ShaderLanguage.Glsl,
-            SourceVertex=SpeedShader(vertex),SourceFragment=SpeedShader(fragment)
-                .Replace("// STRUCTURAL_LAMP_SAMPLING",StructuralLampDepthRd.SamplingGlsl)
-                .Replace("// AMBIENT_LIGHT_OUTPUT",ambientOutput) };
+            SourceVertex=SpeedShader(vertex),SourceFragment=fragmentSource };
         using var code=_rd.ShaderCompileSpirVFromSource(source);
         if(!string.IsNullOrEmpty(code.CompileErrorVertex)||!string.IsNullOrEmpty(code.CompileErrorFragment))
             throw new InvalidOperationException(code.CompileErrorVertex+code.CompileErrorFragment);
@@ -231,6 +238,7 @@ internal sealed partial class OrderedWorldDevice
 #if GUO_LABS
                     // Ambient draw has no point-light position or radius.
                     push[0].WorldRadius=frame.LightingStudy;
+                    push[0].ReachBounds.W=frame.LabsView; push[0].Unused.Z=frame.LabsViewZ;
 #endif
                     _rd.DrawListSetPushConstant(list,MemoryMarshal.AsBytes(push),128);
                     _rd.DrawListDraw(list,false,1,6); SpeedLightDrawCalls++;
@@ -247,6 +255,9 @@ internal sealed partial class OrderedWorldDevice
                             ScreenMode=new Vector4(Size.X,Size.Y,i,light.MobileShadow.IsValid ? 1 : 0),
                             OriginCurve=new Vector4(frame.Origin.X,frame.Origin.Y,(int)source.Curve,0),
                             Unused=new Vector4(light.ShadowRow,frame.ShadowSoftnessTenths,frame.LampShadowAtlas.IsValid ? 1 : 0,0) };
+#if GUO_LABS
+                        push[0].OriginCurve.W=frame.LabsView+(light.LabsIndoor ? 16 : 0);
+#endif
                         _rd.DrawListBindUniformSet(list,sets[i],1);
                         _rd.DrawListBindUniformSet(list,shadows[i],2);
                         _rd.DrawListSetPushConstant(list,MemoryMarshal.AsBytes(push),128);

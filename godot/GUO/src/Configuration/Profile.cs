@@ -67,6 +67,10 @@ namespace GUO.Configuration
         public bool ExperimentalWorldOverview { get; set; }
         public int WorldOverviewStyle { get; set; } // 0 natural, 1 parchment, 2 relief, 3 moonlight
 
+        // PORT DEVIATION (GUO): ADR-0061 feedback reports, off by default.
+        // On: Ctrl+PrintScreen and -report open the report gump.
+        public bool FeedbackReports { get; set; }
+
 
         // sounds
         public bool EnableSound { get; set; } = true;
@@ -157,6 +161,7 @@ namespace GUO.Configuration
 
         // movements
         public bool EnablePathfind { get; set; }
+        public bool UohdSubTileMovement { get; set; }
         public bool UseShiftToPathfind { get; set; }
         public bool AlwaysRun { get; set; }
         public bool AlwaysRunUnlessHidden { get; set; }

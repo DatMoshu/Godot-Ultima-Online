@@ -51,3 +51,48 @@ def test_exit_with_incomplete_receipt_is_not_success(tmp_path):
             return 0
 
     assert not runner.wait_for(path, Exited(), 1)
+
+
+def test_run_guo_drives_the_login_itself(tmp_path, monkeypatch):
+    """--stay makes the run a person's; the login may not depend on window state."""
+    seen = {}
+
+    class FakeProc:
+        def poll(self):
+            return None
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+    def fake_popen(argv, **kwargs):
+        seen["argv"] = argv
+        return FakeProc()
+
+    monkeypatch.setattr(runner.subprocess, "Popen", fake_popen)
+
+    class Cfg:
+        godot_console_exe = "godot"
+        godot_project = "project"
+        client_data = "data"
+        cache_dir = "cache"
+        client_version = "7.0.107.76"
+        shard_host = "127.0.0.1"
+        shard_port = 2593
+        shard_owner = "owner"
+        shard_owner_password = "secret"
+
+    argv = runner.run_guo(
+        Cfg(), tmp_path, ("ascene", 1, 2, None), "2560,1440", "spec", 1
+    )
+    assert argv is False  # the fake client exits at once; the argv is the point
+    client = seen["argv"]
+    assert "--stay" in client
+    # The boot splash and a focusable foreground window eat the probe's
+    # typed login; autologin and a no-focus window depend on neither.
+    assert "--autologin" in client
+    assert "--no-focus" in client
+    assert client.index("--autologin") > client.index("--")
+    assert client.index("--no-focus") > client.index("--")

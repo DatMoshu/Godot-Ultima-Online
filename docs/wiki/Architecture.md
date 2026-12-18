@@ -39,7 +39,7 @@ to grow Compat.
 | 0014 | Shard world objects and backends | Accepted | A neutral model of shard objects in the world project, native files per backend, and a sync step on the shard. |
 | 0015 | Editor world view | Accepted | The client's own renderer embedded in the editor's World tab, proven against a logged-in client by `tools\world_parity`. |
 | 0016 | Canvas background | Accepted | A `CanvasLayer` at -1 behind the game: grey, wood, a picture, a video, frames or a shipped loop; per-platform low power. See [Canvas Background](Canvas-Background.md). |
-| 0017 | Android target | Accepted | ARM64 debug APK without Gradle, client data in the app's external files, a touch layer that turns fingers into the mouse the game already reads. Was numbered 0007 in the private checkout. See [Android Build](Android-Build.md). |
+| 0017 | Android target | Accepted | ARM64 APK via Gradle with the posture add-on, client data in the app's external files, a touch layer that turns fingers into the mouse the game already reads. See [Android Build](Android-Build.md). |
 
 This table stops at 0017. ADRs 0018 onward (Steam Deck, the Asset Store, the
 asset overlay, authoring UO data, post-processing, the editor's Multi editor
@@ -51,10 +51,12 @@ and a Validation section naming the probe or launcher that re-measures it.
 When a page here says something works, that section is where the claim
 comes from.
 
+The selected records above introduce the port. The [ADR index](../architecture/README.md) includes decisions through ADR-0056 and records their statuses.
+
 ## Current architecture map
 
 The default world route described in early ADRs changed by the audit baseline
-`fc9e3588`. [Renderer and Performance](Renderer-and-Performance.md) documents
+`6e58e2d1`. [Renderer and Performance](Renderer-and-Performance.md) documents
 the current Depth World selection and complete canvas fallback. The older ADR
 table below is historical context; use the [full ADR index](../architecture/README.md)
 for later decisions.

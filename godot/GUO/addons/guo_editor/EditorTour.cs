@@ -506,9 +506,14 @@ public partial class EditorTour : Node
 
     private async Task ShowTab(AssetPanel panel)
     {
-        _assets.MakeVisible();
-        _assets.ShowPanel(panel);
+        OpenAssetPanel(_assets, panel);
         await Frames(6);
+    }
+
+    internal static void OpenAssetPanel(AssetsView assets, AssetPanel panel)
+    {
+        assets.MakeVisible();
+        assets.ShowPanel(panel);
     }
 
     private async Task Run(string id, string title, Func<Task> body)
@@ -552,14 +557,7 @@ public partial class EditorTour : Node
         {
             UseOutDir(_out);
 
-            Vector2I window = new(3840, 2160);
-            string sizeText = EditorSmoke.ArgValue(SizeFlag);
-            if (sizeText != null && sizeText.Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out int ww) && int.TryParse(wh[1], out int wy))
-            {
-                window = new Vector2I(ww, wy);
-            }
-
-            await PrepareWindow(window);
+            await PrepareWindow(ParseWindowSize(EditorSmoke.ArgValue(SizeFlag)));
 
             await EnsureOverlay();
 
@@ -584,10 +582,13 @@ public partial class EditorTour : Node
 
     private bool _windowReady;
 
+    internal static Vector2I ParseWindowSize(string size) =>
+        size?.Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out int w) && int.TryParse(wh[1], out int h)
+            ? new Vector2I(w, h) : new Vector2I(3840, 2160);
+
     private async Task PrepareWindow(Vector2I window)
     {
-        DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
-        DisplayServer.WindowSetSize(window);
+        SizeWindow(window);
         GD.Print($"[GUO tour] window {window.X}x{window.Y}, editor scale {EditorInterface.Singleton.GetEditorScale():0.00}, screen {DisplayServer.ScreenGetSize()}");
         _shard.EditorName = TourEditorName;
         DisplayServer.WindowSetPosition(new Vector2I(0, 0));
@@ -595,6 +596,12 @@ public partial class EditorTour : Node
         EditorInterface.Singleton.SetMainScreenEditor("2D");
         await Frames(10);
         _windowReady = true;
+    }
+
+    internal static void SizeWindow(Vector2I window)
+    {
+        DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+        DisplayServer.WindowSetSize(window);
     }
 
     private void UseOutDir(string outDir)

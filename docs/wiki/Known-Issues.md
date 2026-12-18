@@ -1,20 +1,26 @@
 # Known issues
 
-This is a retained historical issue list. The documentation audit at `fc9e3588`
-(2026-10-28) did not rerun every device or confirm that each old issue still
-reproduces. Use [Feature Coverage](Feature-Coverage.md) and a current reproducible
-report before treating an item as a confirmed regression on your build.
+The current source limitations below apply at `6e58e2d1` (2026-12-03).
+Device and gameplay reports farther down retain their historical scope.
 
-GodotUO is pre-release. These reports were observed in earlier device or scripted
+Godot Ultima Online is pre-release. These reports were observed in earlier device or scripted
 runs and are retained for troubleshooting. If an item still reproduces, include
 your current build and steps (see [Contributing](Contributing.md)).
 
 ## Current source limitation: cache warming
 
-At audit baseline `fc9e3588`, the `WarmCache` branch in
+At audit baseline `6e58e2d1`, the `WarmCache` branch in
 [Main.cs](../../godot/GUO/src/Bootstrap/Main.cs) reports its warm pass as
 unimplemented and exits. The launcher exists; eager prewarming is not verified
 or implemented by that branch. Do not interpret its zero exit as a warmed cache.
+
+## Other current limits
+
+- Controller layout choice and rebinding are available. Sticks and triggers use fixed thresholds.
+- Water **Revert** clamps older tuning values above the current slider maxima.
+- A shard water policy can select Classic, Realtime (UO colours) or a qualified pack style. Lighting is unavailable in that policy.
+- The Windows assistant plugin host omits overlay drawing and window-event forwarding.
+- ServUO passed two of the three wired server cases on 2026-10-19. Case 1 failed and awaits triage. See [Server Compatibility](Server-Compatibility.md).
 
 ## On phones and handhelds (Android)
 

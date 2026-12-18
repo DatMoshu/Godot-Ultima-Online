@@ -44,7 +44,7 @@ shared logic), and their Linux twins `config.sh`, `config.local.sh` and
 |---|---|
 | `00_bootstrap.bat` | Fetches the pinned engine into `tools\godot` and the upstream reference into `sources\ClassicUO`. |
 | `01_verify_client_data.bat` | `tools\uodata verify`: is the UO install complete, and which version is it. |
-| `02_warm_cache.bat` | Optional: pre-build the decode cache. |
+| `02_warm_cache.bat` | Placeholder for eager cache prewarming. |
 | `03_port_audit.bat` | `tools\port_audit`: re-measures the port and writes `docs\port_status.md`. |
 | `04_world_export.bat` | `tools\world export` then `verify`: turns the editor's world project into patched map files. |
 
@@ -158,6 +158,16 @@ prints every launcher pair with its one-line description, including
 | `godot` | (README) | The pinned engine, gitignored. |
 
 Every `run.py` answers `--help` with the same text as its README's header.
+
+### Water, scenarios and Labs checks
+
+| Launcher | Purpose |
+|---|---|
+| `launchers\game\boat_demo.bat` | Dev-shard water and wakes demo |
+| `launchers\world\seabed.bat` | Generate a seabed for a staged map |
+| `launchers\dev\newplayer_gate.bat` | Run the isolated dev-shard new-player scenario chain |
+| `launchers\dev\perf_gate.bat` | Compare recorded performance gate observations |
+| `launchers\dev\harbor_water_doctor.bat`, `mobile_debug_doctor.bat`, `paging_doctor.bat` | Dependency checks for the corresponding Debug Labs workflows |
 
 ## Complete entry-point inventory
 

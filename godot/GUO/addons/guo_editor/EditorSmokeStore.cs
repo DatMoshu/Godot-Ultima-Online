@@ -23,6 +23,7 @@ public partial class EditorSmoke
 {
     private readonly Dictionary<string, object> _storeReport = new();
     private readonly Stopwatch _storeClock = new();
+    private readonly TaskCompletionSource _storeChecksRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task _storeTask;
 
     private void StoreFail(string why)
@@ -41,6 +42,20 @@ public partial class EditorSmoke
         }
     }
 
+    // The loopback fixture prepares only scratch files. Start it during AI;
+    // Store's editor controls still run in their ordinary stage.
+    private void StartStoreFixture()
+    {
+        if (_storeTask != null || System.Environment.GetEnvironmentVariable("GUO_STORE_SKIP") != null || Store == null)
+        {
+            return;
+        }
+
+        _storeReport["ok"] = true;
+        SmokeStage("Store fixture start");
+        _storeTask = RunStoreAsync();
+    }
+
     /// <summary>One tick of the stage; true when finished.</summary>
     private bool StepStore()
     {
@@ -49,10 +64,9 @@ public partial class EditorSmoke
             return true;
         }
 
-        if (_storeTask == null)
+        StartStoreFixture();
+        if (_storeChecksRequested.TrySetResult())
         {
-            _storeReport["ok"] = true;
-            _storeTask = RunStoreAsync();
             _storeClock.Restart();
         }
 
@@ -119,6 +133,7 @@ public partial class EditorSmoke
         psi.ArgumentList.Add(fixture);
         psi.ArgumentList.Add(Path.Combine(dir, "fixture"));
         using var server = Process.Start(psi);
+        TreeExiting += StopServer;
         try
         {
             Task<string> first = Task.Run(() =>
@@ -144,9 +159,17 @@ public partial class EditorSmoke
             JsonNode fx = JsonNode.Parse(first.Result);
             string url = (string)fx["url"], key = (string)fx["key"], fingerprint = (string)fx["fingerprint"], zips = (string)fx["zips"], bad = (string)fx["bad"];
             _storeReport["catalogue"] = url;
+            SmokeStage("Store fixture ready");
+            await _storeChecksRequested.Task;
             await RunStoreChecksAsync(url, key, fingerprint, zips, bad, dir);
         }
         finally
+        {
+            TreeExiting -= StopServer;
+            StopServer();
+        }
+
+        void StopServer()
         {
             try
             {
@@ -175,6 +198,84 @@ public partial class EditorSmoke
             return;
         }
 
+        // Browse installs from the fixture CDN. Publish reads the source
+        // archives and writes to separate scratch folders.
+        await Task.WhenAll(RunStoreBrowseChecksAsync(bench, browse, url, fingerprint),
+            RunStorePublishChecksAsync(publish, zips, bad, dir));
+        SmokeStage("Store browse and publish finished");
+
+        // --- Server content: a profile, a pack, slots; dry run, deploy, status -----------------------------------
+        string shard = Path.Combine(dir, "shard");
+        Directory.CreateDirectory(Path.Combine(shard, "Data"));
+        var profile = new ServerProfile { Name = "Smoke ModernUO", Backend = "modernuo", Host = "127.0.0.1", Port = 2614, ServerDirectory = shard };
+        var list = new ServerProfiles { Selected = profile.Id, Servers = new() { profile } };
+        server.ProfilesOverride = list;
+        server.Shown();
+        StoreCheck("server_lists_profile", server.ProfileCount == 1 && server.SelectProfile("Smoke ModernUO"), $"{server.ProfileCount}");
+        StoreCheck("server_selects_pack", server.SelectPack("sample-content-combined") && server.BindingCount == 1, $"{server.BindingCount} bindings");
+        server.SetBinding("sample-content-combined:stone", 6001);
+        await server.DeployAsync(true);
+        SmokeStage("Store dry deploy finished");
+        string export = Path.Combine(shard, "Data", "GUO", "server-content.json");
+        StoreCheck("deploy_dry_run", server.Log.Contains("dry run") && !File.Exists(export), server.Log);
+        // A successful dry deploy used the same headless tool. The actual
+        // deploy still installs, locks and verifies in a separate scratch store.
+        const string prebuiltSetting = "GUO_STORE_HEADLESS_PREBUILT";
+        string previousPrebuilt = System.Environment.GetEnvironmentVariable(prebuiltSetting);
+        try
+        {
+            if (server.Log.Contains("Result: built and checked; nothing written", StringComparison.Ordinal))
+            {
+                System.Environment.SetEnvironmentVariable(prebuiltSetting, "1");
+            }
+            await server.DeployAsync(false);
+        }
+        finally
+        {
+            System.Environment.SetEnvironmentVariable(prebuiltSetting, previousPrebuilt);
+        }
+        SmokeStage("Store deploy finished");
+        string descriptor = Path.Combine(shard, "Data", "GUO", "public", "shard-content.json");
+        bool wrote = File.Exists(export) && File.Exists(descriptor);
+        string identity = null;
+        if (wrote)
+        {
+            JsonNode e = JsonNode.Parse(File.ReadAllText(export)), d = JsonNode.Parse(File.ReadAllText(descriptor));
+            identity = (string)e["identity_hash"];
+            wrote = (string)e["schema"] == "guo/server-content@1" && (string)d["schema"] == "guo/shard-content@1"
+                && (string)d["lock"]["identity_hash"] == identity && (int)e["items"][0]["graphic"] == 6001
+                && (string)d["catalogues"][0]["key"] == key;
+        }
+
+        StoreCheck("deploy_writes_descriptor_and_export", wrote, server.Log);
+        StoreCheck("deploy_log_result", server.Log.Contains("Result: deployed"), server.Log);
+        // DeployAsync awaits the same status refresh before returning.
+        StoreCheck("deployed_status", identity != null && server.DeployedText.Contains("sample-content-combined") && server.DeployedText.Contains(identity[..16]), server.DeployedText);
+        _storeReport["deployment_identity"] = identity;
+        _storeReport["deploy_log_tail"] = string.Join(" | ", server.Log.Split('\n').Where(l => l.Contains("deployment") || l.Contains("catalogue")).Take(3));
+
+        // The private shard, when this checkout has one: only the dry run (nothing written, no restart).
+        string privateShard = Path.Combine(EditorData.RepoRoot, "build", "shard_private");
+        if (File.Exists(Path.Combine(privateShard, "state.json")))
+        {
+            var priv = new ServerProfile { Name = "Private shard", Backend = "modernuo", Host = "127.0.0.1", Port = 2614, ServerDirectory = privateShard };
+            list.Servers.Add(priv);
+            server.Shown();
+            server.SelectProfile("Private shard");
+            await server.DeployAsync(true);
+            StoreCheck("private_shard_dry_run", server.Log.Contains("dry run"), server.Log);
+        }
+        else
+        {
+            _storeReport["private_shard_dry_run"] = "skipped: no build/shard_private in this checkout";
+        }
+
+        server.ProfilesOverride = null;
+        browse.SetSearch("");
+    }
+
+    private async Task RunStoreBrowseChecksAsync(StoreBench bench, StoreBrowseTab browse, string url, string fingerprint)
+    {
         string where = bench.Root;
 
         // --- Browse: a new catalogue asks for its key, exactly as the game's Store window does ------------------
@@ -213,7 +314,10 @@ public partial class EditorSmoke
         await browse.InstallSelectedAsync();
         StoreCheck("install_deploy_candidate", browse.IsInstalled("sample-content-combined"), browse.Status);
         StoreCheck("store_is_project_local", where.Contains("store") && !where.Contains("user://") && File.Exists(Path.Combine(where, ".catalogues.json")), where);
+    }
 
+    private async Task RunStorePublishChecksAsync(StorePublishTab publish, string zips, string bad, string dir)
+    {
         // --- Publish: verify a good pack and a bad one, publish to a temp store, prepare a PR --------------------
         string good = Path.Combine(zips, "sample-content-combined.zip");
         await publish.VerifyAsync(good);
@@ -229,58 +333,6 @@ public partial class EditorSmoke
         await publish.PrepareAsync("https://example.org/sample-content-combined-1.0.0.zip", "Procedural CC0 starter art, no client files", pr);
         string listing = Path.Combine(pr, "packs", "sample-content-combined", "1.0.0.json");
         StoreCheck("prepare_catalogue_pr", File.Exists(listing) && publish.Log.Contains("gh pr create --repo DatMoshu/GodotUO-packs") && publish.Log.Contains("no signing key"), publish.Log);
-
-        // --- Server content: a profile, a pack, slots; dry run, deploy, status -----------------------------------
-        string shard = Path.Combine(dir, "shard");
-        Directory.CreateDirectory(Path.Combine(shard, "Data"));
-        var profile = new ServerProfile { Name = "Smoke ModernUO", Backend = "modernuo", Host = "127.0.0.1", Port = 2614, ServerDirectory = shard };
-        var list = new ServerProfiles { Selected = profile.Id, Servers = new() { profile } };
-        server.ProfilesOverride = list;
-        server.Shown();
-        StoreCheck("server_lists_profile", server.ProfileCount == 1 && server.SelectProfile("Smoke ModernUO"), $"{server.ProfileCount}");
-        StoreCheck("server_selects_pack", server.SelectPack("sample-content-combined") && server.BindingCount == 1, $"{server.BindingCount} bindings");
-        server.SetBinding("sample-content-combined:stone", 6001);
-        await server.DeployAsync(true);
-        string export = Path.Combine(shard, "Data", "GUO", "server-content.json");
-        StoreCheck("deploy_dry_run", server.Log.Contains("dry run") && !File.Exists(export), server.Log);
-        await server.DeployAsync(false);
-        string descriptor = Path.Combine(shard, "Data", "GUO", "public", "shard-content.json");
-        bool wrote = File.Exists(export) && File.Exists(descriptor);
-        string identity = null;
-        if (wrote)
-        {
-            JsonNode e = JsonNode.Parse(File.ReadAllText(export)), d = JsonNode.Parse(File.ReadAllText(descriptor));
-            identity = (string)e["identity_hash"];
-            wrote = (string)e["schema"] == "guo/server-content@1" && (string)d["schema"] == "guo/shard-content@1"
-                && (string)d["lock"]["identity_hash"] == identity && (int)e["items"][0]["graphic"] == 6001
-                && (string)d["catalogues"][0]["key"] == key;
-        }
-
-        StoreCheck("deploy_writes_descriptor_and_export", wrote, server.Log);
-        StoreCheck("deploy_log_result", server.Log.Contains("Result: deployed"), server.Log);
-        await server.RefreshStatusAsync();
-        StoreCheck("deployed_status", identity != null && server.DeployedText.Contains("sample-content-combined") && server.DeployedText.Contains(identity[..16]), server.DeployedText);
-        _storeReport["deployment_identity"] = identity;
-        _storeReport["deploy_log_tail"] = string.Join(" | ", server.Log.Split('\n').Where(l => l.Contains("deployment") || l.Contains("catalogue")).Take(3));
-
-        // The private shard, when this checkout has one: only the dry run (nothing written, no restart).
-        string privateShard = Path.Combine(EditorData.RepoRoot, "build", "shard_private");
-        if (File.Exists(Path.Combine(privateShard, "state.json")))
-        {
-            var priv = new ServerProfile { Name = "Private shard", Backend = "modernuo", Host = "127.0.0.1", Port = 2614, ServerDirectory = privateShard };
-            list.Servers.Add(priv);
-            server.Shown();
-            server.SelectProfile("Private shard");
-            await server.DeployAsync(true);
-            StoreCheck("private_shard_dry_run", server.Log.Contains("dry run"), server.Log);
-        }
-        else
-        {
-            _storeReport["private_shard_dry_run"] = "skipped: no build/shard_private in this checkout";
-        }
-
-        server.ProfilesOverride = null;
-        browse.SetSearch("");
     }
 }
 #endif

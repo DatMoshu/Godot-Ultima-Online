@@ -256,6 +256,8 @@ correctness.
 
 ## Capture gaps
 
+The coverage review at `6e58e2d1` leaves open captures for Modern Options and the current Water panel with presets. The images above retain their 2026-10-28 capture baseline.
+
 The [feature matrix](Feature-Coverage.md) is broader than this gallery.
 New connected gameplay, all Options pages, renderer variants, every Fiddler
 exchange, native staging/read-back, Admin mutations, live edits, physical

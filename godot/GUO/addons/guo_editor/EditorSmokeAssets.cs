@@ -28,6 +28,7 @@ public partial class EditorSmoke
     {
         _assetReport["ok"] = false;
         _failures.Add($"Assets: {why}");
+        GD.PrintErr($"[GUO editor] smoke Assets FAIL: {why}");
     }
 
     /// <summary>Install files the asset overlay must never touch, with their times.</summary>
@@ -125,6 +126,34 @@ public partial class EditorSmoke
 
     private string _assetRoot;
     private Dictionary<string, DateTime> _assetStamp;
+
+    private void RunSoundAssets()
+    {
+        SmokeStage("Assets / Sound WAV export");
+        CheckSoundWaveExport();
+        CheckSoundDocuments();
+        SmokeStage("Assets / Sound import");
+        CheckSoundImport();
+        SmokeStage("Assets / Sound export review");
+        CheckSoundExports();
+    }
+
+    private void RunSoundAssetsOnly()
+    {
+        _report["assets"] = _assetReport;
+        try
+        {
+            string root = Path.Combine(_out, "sound_project");
+            WorldProject.OpenOrCreate(root, _data.ClientData, _data.ClientVersion).Dispose();
+            _data.OpenAssets(root);
+            RunSoundAssets();
+        }
+        catch (Exception ex)
+        {
+            AssetFail(ex.ToString());
+        }
+        _assetReport.TryAdd("ok", true);
+    }
 
     private void RunAssets()
     {
@@ -239,17 +268,18 @@ public partial class EditorSmoke
                 CheckAssetWorkbench(art, FixtureStatic);
                 CheckMetadataNativeRecovery();
                 CheckBatchStaticReview();
+                SmokeStage("Assets / Cliloc");
                 CheckClilocDocuments();
-                CheckSoundWaveExport();
-        CheckSoundDocuments();
-        CheckSoundImport();
-        CheckSoundExports();
-        CheckHueDocuments();
-        CheckHueRanges();
-        CheckHueText();
-        CheckHueStage();
-        CheckTextures();
-        CheckTextureDocuments();
+                RunSoundAssets();
+                SmokeStage("Assets / Hue documents");
+                CheckHueDocuments();
+                SmokeStage("Assets / Hue range, text and stage");
+                CheckHueRanges();
+                CheckHueText();
+                CheckHueStage();
+                SmokeStage("Assets / Textures");
+                CheckTextures();
+                CheckTextureDocuments();
             }
 
             foreach (var (name, when) in AssetStamp())

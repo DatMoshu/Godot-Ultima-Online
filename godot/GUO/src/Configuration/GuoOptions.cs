@@ -99,6 +99,7 @@ internal static class GuoOptions
         {
             p.ExperimentalWorldOverview = false;
             p.WorldOverviewStyle = 0;
+            p.FeedbackReports = false;
             p.TouchUi = null;
         }
         // Water tuning has its own live reset in the Water panel.

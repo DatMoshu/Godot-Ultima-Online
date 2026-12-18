@@ -23,6 +23,9 @@
 - [ ] `launchers\dev\smoke.bat` passes against a real install
 - [ ] Screenshot / parity diff attached (for anything visible)
 - [ ] Played it on a shard (which one?)
+- [ ] Depth World or batcher change (`src/Render/DepthWorld`, `UltimaBatcher2D*`, ordered-world shaders): a Labs
+      Debug build (`-p:GuoLabs=true`) passes `godot-console --path godot/GUO -- --batcher-probe` on a real GPU
+      (CI does not run it; `smoke.bat` runs it only with `GuoLabs=true`)
 
 ## Checklist
 

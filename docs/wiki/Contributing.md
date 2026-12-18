@@ -24,6 +24,8 @@ adds how the branches are run.
   in `config.local.bat` (with `%UO_CHECKOUT%`) to keep generated output
   outside the checkout.
 
+Use .NET SDK 10 and the .NET 8 runtime for the desktop client. The local ModernUO dev shard requires the .NET 11 SDK. See [Getting Started](Getting-Started.md#requirements) and [Dev Shard](Dev-Shard.md).
+
 ## Before you commit
 
 ```bat

@@ -9,9 +9,9 @@ whether it ships in the game you download. The owner approved the layers on
 | Layer | What it holds | On by default? | In an exported game? |
 |---|---|---|---|
 | **L0 Core port** | ClassicUO's own code, carried across | Yes | Yes |
-| **L1 Client options** | GUO features a player switches on in Options | No | Yes, switched off |
+| **L1 Client options** | GUO features a player switches on in Options | Usually off, with two exceptions below | Yes |
 | **L2 Packs** | Art, HD art, splats, screen effects, sounds, voices, zones, themes | Only what you install | Never bundled; installed from the Store |
-| **L3 Editor packages** | The GodotUO editor: authoring, generation, AI, MCP, tours | Editor only | Never |
+| **L3 Editor packages** | The Godot Ultima Online editor: authoring, generation, AI, MCP, tours | Editor only | Never |
 | **L4 Labs** | Experiments not ready to be an option | No, needs an opt-in build | Never |
 
 ## What each layer has to prove
@@ -20,7 +20,8 @@ whether it ships in the game you download. The owner approved the layers on
   deliberate difference carries a `PORT DEVIATION (GUO)` marker, and
   `docs/upstream/GUO_DIVERGENCES.md` lists them. See
   [Parity and Drift](Parity-and-Drift.md).
-- **L1** options are off by default and need a profile field, an Options
+- **L1** options normally start off. Controller support and Lighting water for
+  fresh profiles without a saved default template are the two exceptions. L1 options need a profile field, an Options
   entry, proof that with the option off the game draws exactly as before, a
   scripted scenario and a section in `docs/data_formats.md`. Anything that
   changes how the world is drawn or how input works also needs an ADR. An
@@ -37,7 +38,9 @@ whether it ships in the game you download. The owner approved the layers on
   into a Debug build made with `-p:GuoLabs=true`. Release and export builds
   leave them out even when the flag is set. Each Lab needs a README, a
   doctor launcher that says what to install, a scenario and a smoke line.
-  The source now includes Weather, WaterRain and GPU renderer Labs. Their presence is not a release guarantee; they remain excluded from exported clients. See the [Labs source](../../godot/GUO/src/Labs/).
+  The eleven named directories are ArtCapacity, CompetitionBench, GpuRenderer,
+  HarborWater, LightingClock, LightingStudy, MobileDebug, Options, Paging,
+  WaterRain and Weather. See the [Labs source](../../godot/GUO/src/Labs/).
 
 ## Rules every change follows
 

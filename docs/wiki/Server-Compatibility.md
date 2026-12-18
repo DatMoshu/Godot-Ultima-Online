@@ -2,16 +2,16 @@
 
 GUO is meant to work with any Ultima Online server, not only the ModernUO shard it is developed against. The
 server lab runs the same scripted cases against each server and records what happened. This page is generated
-by `python tools/server_lab/run.py wiki` from the lab's latest results; do not edit it by hand.
+from server lab results using `python tools/server_lab/run.py wiki`. Only cases 0, 1 and 9 currently have wired scenarios.
 
-Last updated: 2026-10-19. GUO client version: 7.0.107.76.
+Historical matrix recorded 2026-10-19. GUO client version: 7.0.107.76. See [Feature Coverage](Feature-Coverage.md) for the separate Windows checks at the later source pin.
 
 ## Servers and versions
 
 | Server | Version tested | Era | Last run | GUO reported as | Evidence |
 |---|---|---|---|---|---|
-| ModernUO | core `d4531cd94` (2026-09-30) | Endless Journey (Id 11), tools/modernuo/config/expansion.json | 2026-10-19 | 7.0.107.76 | `20261019_guo-codex-worker-netcompat_native-matrix` |
-| ServUO | core `d76bf4443` (2026-08-04) | EJ | 2026-10-19 | 7.0.107.76 | `20261019_guo-codex-worker-netcompat_native-matrix` |
+| ModernUO | core `d4531cd94` (2026-09-30) | Endless Journey (Id 11), tools/modernuo/config/expansion.json | 2026-10-19 | 7.0.107.76 | 2026-10-19 native matrix |
+| ServUO | core `d76bf4443` (2026-08-04) | EJ | 2026-10-19 | 7.0.107.76 | 2026-10-19 native matrix |
 | UOX3 | core `a8a4aefeb` (2025-07-30) | lbr (upstream default; later-era cases may be n/a) | never | - | - |
 | Sphere X | core `dd28a0ad5` (2026-09-18), scripts `27e78bc89` (2026-03-27) | upstream default; AOS-era cases such as tooltips may be n/a | never | - | - |
 

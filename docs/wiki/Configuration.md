@@ -63,6 +63,8 @@ are not settings.
 | `UO_SHARD_GM_PASSWORD` | none: generated | The game master accounts' shared password, generated with the owner's. |
 | `UO_SHARD_UPDATE_RANGE` | `72` | The shard's update range in tiles (patch `0002-settable-update-range`), so a zoomed-out client sees the whole screen. |
 
+The [configuration reference](Configuration-Reference.md) links to the committed `UO_SHARD_REF` default.
+
 ## Editor (the Godot editor add-on)
 
 | Key | Default | Meaning |

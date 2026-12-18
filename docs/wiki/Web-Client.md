@@ -75,6 +75,8 @@ that README, not run here.
 The client reads about 230 MiB of the install to reach the login screen and
 about 370 MiB for a short session, out of 2.6 GB.
 
+The 2026-11-27 source changes restored the folder picker and Options at login and in the world. The default WebSocket bridge port (2594) is also used by the editor private shard. Configure a separate bridge port when both run.
+
 ## Known limits
 
 - **Local only for now.** The page, your install and the bridge all run on

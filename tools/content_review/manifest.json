@@ -1,0 +1,1747 @@
+{
+ "format": 1,
+ "_doc": "The content review's cases (tools/content_review/README.md). covers: the discovered names a case shows. adapter shotdump: steps run by GUO_SHOT_DUMP in one client session; adapter probe: a picture an existing probe saves. templates: steps for content found in the shard patches ({type} is the class). expect: a case kept to prove the checks fail.",
+ "viewports": {
+  "desktop": [
+   1600,
+   900
+  ],
+  "deck": [
+   1280,
+   800
+  ],
+  "small": [
+   1024,
+   600
+  ],
+  "thor": [
+   1920,
+   1080
+  ]
+ },
+ "pad": [
+  5445,
+  1153,
+  0
+ ],
+ "zoom": 1.0,
+ "session_steps": [
+  "set:HideScreenshotStoredInMessage=True",
+  "set:NameOverheadToggled=False"
+ ],
+ "probes": {
+  "ui-gallery": {
+   "args": [
+    "--ui-gallery"
+   ],
+   "timeout": 240
+  },
+  "ui-gallery-thor": {
+   "args": [
+    "--ui-gallery",
+    "--dual-screen",
+    "1240x1080"
+   ],
+   "timeout": 300
+  },
+  "pregame": {
+   "args": [
+    "--pregame-probe",
+    "--manage-servers"
+   ],
+   "login": false,
+   "timeout": 300
+  },
+  "pad-wheels": {
+   "args": [
+    "--pad-wheels-probe"
+   ],
+   "timeout": 420
+  },
+  "one-screen": {
+   "args": [
+    "--one-screen-probe",
+    "--manage-servers"
+   ],
+   "timeout": 240
+  }
+ },
+ "templates": {
+  "static.shard": [
+   "place:{type},{x+2},{y+2},{z}",
+   "wait:700"
+  ],
+  "mobile.shard": [
+   "place:{type},{x+2},{y+2},{z}",
+   "wait:1300"
+  ],
+  "multi.shard": [
+   "place:{type},{x+3},{y+3},{z}",
+   "wait:1200"
+  ],
+  "gump.shard.item": [
+   "give:{type}",
+   "wait:600",
+   "use",
+   "wait:1600"
+  ],
+  "gump.shard.mobile": [
+   "place:{type},{x+1},{y+1},{z}",
+   "wait:900",
+   "use",
+   "wait:1600"
+  ]
+ },
+ "not_surfaces": {
+  "ModernGump": "base class of the Modern views; each view is its own entry",
+  "ModernGumps": "the registry that maps a classic gump to its Modern view; draws nothing",
+  "PregameAssets": "loads the pre-game art; draws nothing itself",
+  "AuthoredGumpView": "the control ModernAuthoredGump hosts; reviewed there"
+ },
+ "gaps": {
+  "StoreDeploymentWindow": "opens only during a pack deployment; needs a staged pack fixture",
+  "SplashIntro": "the startup splash plays before any fixture runs; needs a first-frame capture (--splash)",
+  "FirstRunScreen": "needs --first-run-probe with a scratch home that has no client data; not wired into a session yet",
+  "PadLayeredHud": "needs a live pad session (--pad-layered-live)",
+  "PregameScreen": "3D pre-game needs --pregame3d-probe; not wired into a session yet",
+  "LoginStage": "3D pre-game needs --pregame3d-probe; not wired into a session yet",
+  "ServerStage": "3D pre-game needs --pregame3d-probe; not wired into a session yet",
+  "CreationSteps": "3D pre-game character creation needs a new account",
+  "Overlay": "3D pre-game needs --pregame3d-probe; not wired into a session yet",
+  "OptionsSearch": "the search box shows on Options; a typed query with results needs input steps"
+ },
+ "cases": [
+  {
+   "id": "gump.uoplus.all",
+   "kind": "gump",
+   "title": "UO+ / GUO options panel, all sections",
+   "covers": [
+    "UoPlusOptionsGump"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:uoplus:All"
+   ],
+   "entry": "Options > GUO > a section button, or Modern Options > GUO",
+   "references": [
+    "reference.options.classic.general"
+   ],
+   "viewports": [
+    "desktop",
+    "deck",
+    "small"
+   ]
+  },
+  {
+   "id": "gump.uoplus.lighting",
+   "kind": "gump",
+   "title": "GUO options panel: Lighting",
+   "covers": [
+    "UoPlusOptionsGump"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:uoplus:Lighting"
+   ],
+   "entry": "Options > GUO > Lighting",
+   "references": [
+    "reference.options.classic.general"
+   ],
+   "viewports": [
+    "desktop",
+    "deck",
+    "small"
+   ]
+  },
+  {
+   "id": "gump.uoplus.weather",
+   "kind": "gump",
+   "title": "GUO options panel: Weather",
+   "covers": [
+    "UoPlusOptionsGump"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:uoplus:Weather"
+   ],
+   "entry": "Options > GUO > Weather",
+   "references": [
+    "reference.options.classic.general"
+   ],
+   "viewports": [
+    "desktop",
+    "deck",
+    "small"
+   ]
+  },
+  {
+   "id": "gump.uoplus.world",
+   "kind": "gump",
+   "title": "GUO options panel: World",
+   "covers": [
+    "UoPlusOptionsGump"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:uoplus:World"
+   ],
+   "entry": "Options > GUO > World",
+   "references": [
+    "reference.options.classic.general"
+   ],
+   "viewports": [
+    "desktop",
+    "deck",
+    "small"
+   ]
+  },
+  {
+   "id": "gump.water_quick",
+   "kind": "gump",
+   "title": "Water quick panel",
+   "covers": [
+    "WaterQuickGump"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:water_quick"
+   ],
+   "entry": "chat command -water",
+   "references": [
+    "reference.options.classic.general"
+   ],
+   "viewports": [
+    "desktop",
+    "deck",
+    "small"
+   ]
+  },
+  {
+   "id": "gump.voice",
+   "kind": "gump",
+   "title": "Voice chat panel",
+   "covers": [
+    "VoiceGump"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:voice"
+   ],
+   "entry": "chat command -voice",
+   "references": [
+    "reference.options.classic.general"
+   ],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "gump.musiczone",
+   "kind": "gump",
+   "title": "Music zone editor",
+   "covers": [
+    "MusicZoneGump",
+    "ZoneOutline"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:musiczone"
+   ],
+   "entry": "chat command -musiczone",
+   "references": [
+    "reference.options.classic.general"
+   ],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "gump.sfxzone",
+   "kind": "gump",
+   "title": "Sound zone editor",
+   "covers": [
+    "MusicZoneGump"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:sfxzone"
+   ],
+   "entry": "chat command -sfxzone",
+   "references": [
+    "reference.options.classic.general"
+   ],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "gump.splat_placer",
+   "kind": "gump",
+   "title": "Splat placer",
+   "covers": [
+    "SplatPlacerGump",
+    "ArtPreview",
+    "PreviewPic"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:splat_placer"
+   ],
+   "entry": "chat command -splat",
+   "references": [
+    "reference.options.classic.general"
+   ],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "gump.grid_container",
+   "kind": "gump",
+   "title": "Grid container (backpack)",
+   "covers": [
+    "GridContainerGump"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:backpack",
+    "wait:1200",
+    "surface:grid_container"
+   ],
+   "entry": "Options > Containers > grid view, then open a container",
+   "references": [
+    "reference.backpack.classic"
+   ],
+   "viewports": [
+    "desktop",
+    "deck",
+    "small"
+   ]
+  },
+  {
+   "id": "gump.gump_layout",
+   "kind": "gump",
+   "title": "Gump layout (size) card",
+   "covers": [
+    "GumpLayoutGump"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:paperdoll",
+    "wait:1000",
+    "surface:gump_layout"
+   ],
+   "entry": "window menu > Size",
+   "references": [
+    "reference.paperdoll.classic"
+   ],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "gump.undo_toast",
+   "kind": "gump",
+   "title": "Closed. Reopen toast",
+   "covers": [
+    "UndoToast"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:paperdoll",
+    "wait:1000",
+    "surface:undo_toast"
+   ],
+   "entry": "flick a gump closed (touch)",
+   "references": [
+    "reference.paperdoll.classic"
+   ],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "gump.window_menu",
+   "kind": "gump",
+   "title": "Window menu over the paperdoll",
+   "covers": [
+    "WindowMenu"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:paperdoll",
+    "wait:1000",
+    "surface:window_menu"
+   ],
+   "entry": "long-press a gump's title (touch) or its menu notch",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "gump.options.classic.guo_page",
+   "kind": "gump",
+   "title": "Classic Options: the GUO page",
+   "covers": [
+    "OptionsGump"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:options:13"
+   ],
+   "entry": "Options > GUO",
+   "references": [
+    "reference.options.classic.general"
+   ],
+   "viewports": [
+    "desktop",
+    "deck",
+    "small"
+   ]
+  },
+  {
+   "id": "gump.modern_scripts",
+   "kind": "gump",
+   "title": "Modern scripts list",
+   "covers": [
+    "ModernScripts"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:modern_scripts"
+   ],
+   "entry": "chat command -scripts",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "gump.modern_authored",
+   "kind": "gump",
+   "title": "Authored Modern gump (quest example)",
+   "covers": [
+    "ModernAuthoredGump",
+    "AuthoredGumpView"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:modern_authored"
+   ],
+   "entry": "chat command -gumpopen FILE",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "gump.store",
+   "kind": "gump",
+   "title": "Store window",
+   "covers": [
+    "StoreWindow"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:store",
+    "wait:1500"
+   ],
+   "entry": "top bar > UO Store",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "gump.postfx_menu",
+   "kind": "gump",
+   "title": "PostFX menu",
+   "covers": [
+    "PostFxMenu"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "cmd:postfx",
+    "wait:800"
+   ],
+   "entry": "chat command -postfx",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "gump.labs.lighting_clock",
+   "kind": "gump",
+   "title": "Labs: live lighting clock",
+   "covers": [
+    "LiveLightingClockGump"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:lighting_clock"
+   ],
+   "entry": "Labs build only",
+   "references": [
+    "reference.options.classic.general"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "scope": "labs"
+  },
+  {
+   "id": "gump.labs.mobile_inspector",
+   "kind": "gump",
+   "title": "Labs: mobile inspector",
+   "covers": [
+    "MobileInspector"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:mobile_inspector"
+   ],
+   "entry": "Labs build only",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "scope": "labs"
+  },
+  {
+   "id": "gump.hud",
+   "kind": "gump",
+   "title": "In-world HUD: top bar, chat line, world frame",
+   "covers": [
+    "TopBarGump",
+    "WorldViewportGump",
+    "SystemChatControl"
+   ],
+   "adapter": "shotdump",
+   "steps": [],
+   "entry": "always on",
+   "references": [],
+   "viewports": [
+    "desktop",
+    "deck",
+    "small"
+   ],
+   "always_shown": true
+  },
+  {
+   "id": "gump.ported.paperdoll",
+   "kind": "gump",
+   "title": "Paperdoll (ported, GUO deviations)",
+   "covers": [
+    "PaperdollGump"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:paperdoll"
+   ],
+   "entry": "Alt+P",
+   "references": [],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "gump.ported.journal",
+   "kind": "gump",
+   "title": "Journal (ported, GUO deviations)",
+   "covers": [
+    "JournalGump",
+    "ResizableJournal"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:journal"
+   ],
+   "entry": "Alt+J",
+   "references": [],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "gump.ported.worldmap",
+   "kind": "gump",
+   "title": "World map (ported, GUO deviations)",
+   "covers": [
+    "WorldMapGump"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:worldmap",
+    "wait:4000"
+   ],
+   "entry": "Alt+W",
+   "references": [],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "gump.ported.minimap",
+   "kind": "gump",
+   "title": "Radar map (ported, GUO deviations)",
+   "covers": [
+    "MiniMapGump"
+   ],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:minimap"
+   ],
+   "entry": "Alt+R",
+   "references": [],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "reference.options.classic.general",
+   "kind": "gump",
+   "title": "STOCK reference: classic Options, General page",
+   "covers": [],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:options:1"
+   ],
+   "entry": "Options",
+   "references": [],
+   "viewports": [
+    "desktop",
+    "deck",
+    "small"
+   ],
+   "scope": "reference"
+  },
+  {
+   "id": "reference.paperdoll.classic",
+   "kind": "gump",
+   "title": "STOCK reference: paperdoll and status",
+   "covers": [],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:paperdoll",
+    "surface:status"
+   ],
+   "entry": "Alt+P, Alt+S",
+   "references": [],
+   "viewports": [
+    "desktop"
+   ],
+   "scope": "reference"
+  },
+  {
+   "id": "reference.backpack.classic",
+   "kind": "gump",
+   "title": "STOCK reference: classic backpack container",
+   "covers": [],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:backpack"
+   ],
+   "entry": "Alt+I",
+   "references": [],
+   "viewports": [
+    "desktop"
+   ],
+   "scope": "reference"
+  },
+  {
+   "id": "reference.art.uotheme_kit",
+   "kind": "gump",
+   "title": "STOCK reference art at 1x: stone frame, parchment, dark stone, marble plate, check box, slider, scrollbar",
+   "covers": [],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:art:0x13BE,0x13BF,0x13C0,0x13C1,0x13C2,0x13C3,0x13C4,0x13C5,0x13C6,0x0BB8,0x0BBC,0x2436,0x243A,0x098D,0x00D2,0x00D3,0x00D5,0x00D8,0x0100,0x00FE"
+   ],
+   "entry": "client gump art",
+   "references": [],
+   "viewports": [
+    "desktop"
+   ],
+   "scope": "reference"
+  },
+  {
+   "id": "reference.art.missing_id",
+   "kind": "gump",
+   "title": "DELIBERATE FAILURE: a gump id with no art",
+   "covers": [],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:art:0xFFF0"
+   ],
+   "entry": "none",
+   "references": [],
+   "viewports": [
+    "desktop"
+   ],
+   "scope": "reference",
+   "expect": "blocked"
+  },
+  {
+   "id": "reference.unknown_surface",
+   "kind": "gump",
+   "title": "DELIBERATE FAILURE: a fixture that does not exist",
+   "covers": [],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:no_such_surface"
+   ],
+   "entry": "none",
+   "references": [],
+   "viewports": [
+    "desktop"
+   ],
+   "scope": "reference",
+   "expect": "blocked"
+  },
+  {
+   "id": "gump.ui-gallery.paperdoll",
+   "kind": "gump",
+   "title": "Paperdoll fitted for touch",
+   "covers": [
+    "PaperdollTouch"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "paperdoll",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.bar",
+   "kind": "gump",
+   "title": "Command bar, three rows open",
+   "covers": [
+    "TouchGumpBar",
+    "TouchOverlay"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "bar",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.popup",
+   "kind": "gump",
+   "title": "Command bar hold popup",
+   "covers": [
+    "TouchGumpBar"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "popup",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.window_menu",
+   "kind": "gump",
+   "title": "Window menu (touch)",
+   "covers": [
+    "WindowMenu"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "window_menu",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.window_menu_pad",
+   "kind": "gump",
+   "title": "Window menu with pad prompts",
+   "covers": [
+    "PromptRow",
+    "GlyphPic"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "window_menu_pad",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.chips",
+   "kind": "gump",
+   "title": "Minimised window chips",
+   "covers": [],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "chips",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.editor",
+   "kind": "gump",
+   "title": "Command bar slot editor",
+   "covers": [
+    "BarEditor"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "editor",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.options",
+   "kind": "gump",
+   "title": "Modern Options: General",
+   "covers": [
+    "ModernOptions",
+    "ModernGump"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "options",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.options_macros",
+   "kind": "gump",
+   "title": "Modern Options: Macros list",
+   "covers": [
+    "ModernMacros"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "options_macros",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.options_macro",
+   "kind": "gump",
+   "title": "Modern Options: one macro",
+   "covers": [
+    "ModernMacros"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "options_macro",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.options_colour",
+   "kind": "gump",
+   "title": "Modern hue picker",
+   "covers": [
+    "ModernHuePicker"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "options_colour",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.options_classic",
+   "kind": "gump",
+   "title": "Classic Options fitted for touch",
+   "covers": [],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "options_classic",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.skills",
+   "kind": "gump",
+   "title": "Modern Skills",
+   "covers": [
+    "ModernSkills"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "skills",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.spellbook",
+   "kind": "gump",
+   "title": "Modern Spellbook",
+   "covers": [
+    "ModernSpellbook"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "spellbook",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.party",
+   "kind": "gump",
+   "title": "Modern Party",
+   "covers": [
+    "ModernParty"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "party",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.abilities",
+   "kind": "gump",
+   "title": "Modern Abilities",
+   "covers": [
+    "ModernAbilities"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "abilities",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.journal",
+   "kind": "gump",
+   "title": "Modern Journal reader",
+   "covers": [
+    "ModernJournal",
+    "JournalReader"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "journal",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.worldmap",
+   "kind": "gump",
+   "title": "World map fitted for touch",
+   "covers": [],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "worldmap",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery.markers",
+   "kind": "gump",
+   "title": "Modern Markers",
+   "covers": [
+    "ModernMarkers"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery",
+   "shot": "markers",
+   "entry": "touch layout (Touch on, or a touch screen)",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop",
+    "deck"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.ui-gallery-thor.companion",
+   "kind": "gump",
+   "title": "Companion tabs on the second screen",
+   "covers": [
+    "CompanionTabs",
+    "DualScreen.Panel"
+   ],
+   "adapter": "probe",
+   "probe": "ui-gallery-thor",
+   "shot": "companion",
+   "entry": "a device with a second screen",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "thor"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.pregame.servers",
+   "kind": "gump",
+   "title": "Pre-game card: servers",
+   "covers": [
+    "PregameServers",
+    "PregameCard"
+   ],
+   "adapter": "probe",
+   "probe": "pregame",
+   "shot": "servers",
+   "entry": "login screen",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true,
+   "login": false
+  },
+  {
+   "id": "gump.pregame.servers_add",
+   "kind": "gump",
+   "title": "Pre-game card: servers add",
+   "covers": [
+    "PregameServers"
+   ],
+   "adapter": "probe",
+   "probe": "pregame",
+   "shot": "servers_add",
+   "entry": "login screen",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true,
+   "login": false
+  },
+  {
+   "id": "gump.pregame.servers_account_add",
+   "kind": "gump",
+   "title": "Pre-game card: servers account add",
+   "covers": [
+    "PregameServers"
+   ],
+   "adapter": "probe",
+   "probe": "pregame",
+   "shot": "servers_account_add",
+   "entry": "login screen",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true,
+   "login": false
+  },
+  {
+   "id": "gump.pregame.servers_community",
+   "kind": "gump",
+   "title": "Pre-game card: servers community",
+   "covers": [
+    "PregameServers"
+   ],
+   "adapter": "probe",
+   "probe": "pregame",
+   "shot": "servers_community",
+   "entry": "login screen",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true,
+   "login": false
+  },
+  {
+   "id": "gump.pregame.servers_shard_content_ask",
+   "kind": "gump",
+   "title": "Pre-game card: servers shard content ask",
+   "covers": [
+    "PregameServers"
+   ],
+   "adapter": "probe",
+   "probe": "pregame",
+   "shot": "servers_shard_content_ask",
+   "entry": "login screen",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true,
+   "login": false
+  },
+  {
+   "id": "gump.pregame.settings_screen_effects_on",
+   "kind": "gump",
+   "title": "Pre-game card: settings screen effects on",
+   "covers": [
+    "PregameSettings"
+   ],
+   "adapter": "probe",
+   "probe": "pregame",
+   "shot": "settings_screen_effects_on",
+   "entry": "login screen",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true,
+   "login": false
+  },
+  {
+   "id": "gump.pregame.login_background",
+   "kind": "gump",
+   "title": "Pre-game card: login background",
+   "covers": [
+    "CanvasBackground"
+   ],
+   "adapter": "probe",
+   "probe": "pregame",
+   "shot": "login_background",
+   "entry": "login screen",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true,
+   "login": false
+  },
+  {
+   "id": "gump.pregame.login_dock",
+   "kind": "gump",
+   "title": "Pre-game card: login dock",
+   "covers": [],
+   "adapter": "probe",
+   "probe": "pregame",
+   "shot": "login_dock",
+   "entry": "login screen",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true,
+   "login": false
+  },
+  {
+   "id": "gump.pregame.shard_files_picker",
+   "kind": "gump",
+   "title": "Pre-game card: shard files picker",
+   "covers": [],
+   "adapter": "probe",
+   "probe": "pregame",
+   "shot": "shard_files_picker",
+   "entry": "login screen",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true,
+   "login": false
+  },
+  {
+   "id": "gump.pad-wheels.offer",
+   "kind": "gump",
+   "title": "Gamepad: offer",
+   "covers": [
+    "PadOverlay"
+   ],
+   "adapter": "probe",
+   "probe": "pad-wheels",
+   "shot": "offer",
+   "entry": "a connected gamepad",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.pad-wheels.wheel_backpack",
+   "kind": "gump",
+   "title": "Gamepad: wheel backpack",
+   "covers": [
+    "PadWheel"
+   ],
+   "adapter": "probe",
+   "probe": "pad-wheels",
+   "shot": "wheel_backpack",
+   "entry": "a connected gamepad",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.pad-wheels.wheel_paperdoll",
+   "kind": "gump",
+   "title": "Gamepad: wheel paperdoll",
+   "covers": [
+    "PadWheel"
+   ],
+   "adapter": "probe",
+   "probe": "pad-wheels",
+   "shot": "wheel_paperdoll",
+   "entry": "a connected gamepad",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.pad-wheels.radar_open",
+   "kind": "gump",
+   "title": "Gamepad: radar open",
+   "covers": [
+    "PadRadar"
+   ],
+   "adapter": "probe",
+   "probe": "pad-wheels",
+   "shot": "radar_open",
+   "entry": "a connected gamepad",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.pad-wheels.radar_menu",
+   "kind": "gump",
+   "title": "Gamepad: radar menu",
+   "covers": [
+    "PadRadar"
+   ],
+   "adapter": "probe",
+   "probe": "pad-wheels",
+   "shot": "radar_menu",
+   "entry": "a connected gamepad",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.pad-wheels.say_screen",
+   "kind": "gump",
+   "title": "Gamepad: say screen",
+   "covers": [
+    "PadScreen"
+   ],
+   "adapter": "probe",
+   "probe": "pad-wheels",
+   "shot": "say_screen",
+   "entry": "a connected gamepad",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.pad-wheels.wizard_slots",
+   "kind": "gump",
+   "title": "Gamepad: wizard slots",
+   "covers": [
+    "PadOverlay"
+   ],
+   "adapter": "probe",
+   "probe": "pad-wheels",
+   "shot": "wizard_slots",
+   "entry": "a connected gamepad",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.pad-wheels.wizard_meter",
+   "kind": "gump",
+   "title": "Gamepad: wizard meter",
+   "covers": [
+    "PadOverlay"
+   ],
+   "adapter": "probe",
+   "probe": "pad-wheels",
+   "shot": "wizard_meter",
+   "entry": "a connected gamepad",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.pad-wheels.mounted",
+   "kind": "gump",
+   "title": "Gamepad: mounted",
+   "covers": [],
+   "adapter": "probe",
+   "probe": "pad-wheels",
+   "shot": "mounted",
+   "entry": "a connected gamepad",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.one-screen.open",
+   "kind": "gump",
+   "title": "One-screen panel: open",
+   "covers": [
+    "AdaptiveLayout"
+   ],
+   "adapter": "probe",
+   "probe": "one-screen",
+   "shot": "open",
+   "entry": "a single-screen handheld",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.one-screen.open_pad",
+   "kind": "gump",
+   "title": "One-screen panel: open pad",
+   "covers": [
+    "AdaptiveLayout"
+   ],
+   "adapter": "probe",
+   "probe": "one-screen",
+   "shot": "open_pad",
+   "entry": "a single-screen handheld",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.one-screen.open_right",
+   "kind": "gump",
+   "title": "One-screen panel: open right",
+   "covers": [
+    "AdaptiveLayout"
+   ],
+   "adapter": "probe",
+   "probe": "one-screen",
+   "shot": "open_right",
+   "entry": "a single-screen handheld",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.one-screen.split",
+   "kind": "gump",
+   "title": "One-screen panel: split",
+   "covers": [
+    "AdaptiveLayout"
+   ],
+   "adapter": "probe",
+   "probe": "one-screen",
+   "shot": "split",
+   "entry": "a single-screen handheld",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.one-screen.closed",
+   "kind": "gump",
+   "title": "One-screen panel: closed",
+   "covers": [
+    "AdaptiveLayout"
+   ],
+   "adapter": "probe",
+   "probe": "one-screen",
+   "shot": "closed",
+   "entry": "a single-screen handheld",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "gump.one-screen.login",
+   "kind": "gump",
+   "title": "One-screen panel: login",
+   "covers": [
+    "AdaptiveLayout"
+   ],
+   "adapter": "probe",
+   "probe": "one-screen",
+   "shot": "login",
+   "entry": "a single-screen handheld",
+   "references": [
+    "reference.art.uotheme_kit"
+   ],
+   "viewports": [
+    "desktop"
+   ],
+   "godot_ui": true
+  },
+  {
+   "id": "static.review.dfi_rares",
+   "kind": "static",
+   "title": "Shard rares beside stock analogues (gold, statue) and the character",
+   "adapter": "shotdump",
+   "world": true,
+   "steps": [
+    "place:Static 0x0EED,{x+1},{y+3},{z}",
+    "place:Static 0x12CA,{x+3},{y+1},{z}",
+    "place:Static 0x0E77,{x+3},{y+3},{z}",
+    "wait:800"
+   ],
+   "entry": "stock comparison set",
+   "references": [],
+   "scope": "reference",
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "static.review.unknown_type",
+   "kind": "static",
+   "title": "DELIBERATE FAILURE: a type the shard does not have",
+   "adapter": "shotdump",
+   "world": true,
+   "steps": [
+    "place:NoSuchReviewType,{x+2},{y+2},{z}",
+    "wait:800"
+   ],
+   "entry": "none",
+   "references": [],
+   "scope": "reference",
+   "expect": "blocked",
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "mobile.review.stock_set",
+   "kind": "mobile",
+   "title": "STOCK reference: ogre, orc and horse beside the character",
+   "adapter": "shotdump",
+   "world": true,
+   "steps": [
+    "place:Ogre,{x+3},{y+1},{z}",
+    "place:Orc,{x+1},{y+3},{z}",
+    "place:Horse,{x+3},{y+3},{z}",
+    "wait:1200"
+   ],
+   "entry": "stock comparison set",
+   "references": [],
+   "scope": "reference",
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "land.review.grass_pad",
+   "kind": "land",
+   "title": "STOCK reference: the review pad's grass at native zoom",
+   "adapter": "shotdump",
+   "world": true,
+   "steps": [
+    "land:5445,1153",
+    "land:5446,1153"
+   ],
+   "entry": "stock comparison",
+   "references": [],
+   "scope": "reference",
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "land.review.shoreline",
+   "kind": "land",
+   "title": "STOCK reference: mixed borders and shoreline (Britain west shore) (moves the character; places nothing)",
+   "adapter": "shotdump",
+   "world": true,
+   "steps": [
+    "say:[go 1420 1700 0",
+    "wait:5000",
+    "land:1420,1700",
+    "land:1416,1700"
+   ],
+   "after": [
+    "say:[go 5445 1153 0",
+    "wait:4000"
+   ],
+   "entry": "stock comparison",
+   "references": [],
+   "scope": "reference",
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "multi.review.stock_small_house",
+   "kind": "multi",
+   "title": "STOCK reference: a stock addon placed beside the character",
+   "adapter": "shotdump",
+   "world": true,
+   "steps": [
+    "place:AnvilEastAddon,{x+2},{y+2},{z}",
+    "place:LargeBedSouthAddon,{x+4},{y-1},{z}",
+    "wait:900"
+   ],
+   "entry": "stock comparison",
+   "references": [],
+   "scope": "reference",
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "effect.labs.sparks",
+   "kind": "effect",
+   "title": "Labs sparks, on and bursting",
+   "adapter": "shotdump",
+   "world": true,
+   "scope": "labs",
+   "steps": [
+    "cmd:labs sparks on",
+    "wait:1500",
+    "cmd:labs sparks burst",
+    "wait:300"
+   ],
+   "after": [
+    "cmd:labs sparks off"
+   ],
+   "entry": "chat command -labs sparks on",
+   "references": [],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "effect.labs.fog",
+   "kind": "effect",
+   "title": "Labs fog",
+   "adapter": "shotdump",
+   "world": true,
+   "scope": "labs",
+   "steps": [
+    "cmd:labs fog on",
+    "wait:2500"
+   ],
+   "after": [
+    "cmd:labs fog off"
+   ],
+   "entry": "chat command -labs fog on",
+   "references": [],
+   "viewports": [
+    "desktop"
+   ]
+  },
+  {
+   "id": "reference.art.off_screen",
+   "kind": "gump",
+   "title": "DELIBERATE FAILURE: a window placed off the screen",
+   "covers": [],
+   "adapter": "shotdump",
+   "steps": [
+    "surface:art:@-60/-30,0x0BB8"
+   ],
+   "entry": "none",
+   "references": [],
+   "viewports": [
+    "desktop"
+   ],
+   "scope": "reference",
+   "expect": "fail"
+  }
+ ]
+}

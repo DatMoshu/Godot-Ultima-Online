@@ -121,3 +121,16 @@ def test_stamp_wait_sees_a_stamp_and_gives_up_on_a_dead_client(tmp_path):
     assert time.time() - start < 5
     stamp.write_text("")
     assert tour.wait_for_stamp(stamp, 1) is True
+
+
+def test_account_picks_gm_password_for_gm_lane():
+    import dataclasses as _dc
+    run = _load("run")
+    with_account = run.with_account
+    cfg = _dc.replace(run.load_config(), shard_owner="owner", shard_owner_password="o-pass",
+                      shard_gm_password="g-pass", shard_gm_accounts=("guoeffects",))
+    assert with_account(cfg, None) is cfg
+    gm = with_account(cfg, "guoeffects")
+    assert (gm.shard_owner, gm.shard_owner_password) == ("guoeffects", "g-pass")
+    other = with_account(cfg, "someone")
+    assert (other.shard_owner, other.shard_owner_password) == ("someone", "o-pass")

@@ -29,7 +29,7 @@ each time in a window that stays in the background:
 | Preset | Window | Zoom |
 |---|---|---|
 | `1080p` | 1920x1080 | 1.0, the default view |
-| `1440p-far` | 2560x1440 | 2.5, the camera's widest, where GUO costs most |
+| `1440p-far` | 2560x1440 | 2.5, the zoom used by this benchmark scene |
 
 Each run visits the same places with a game master's `[go`: the login
 screen, open grassland south of Britain, the Britain bank, the forest east of
@@ -93,6 +93,8 @@ What to look for:
 On an RTX 4090 with a Ryzen 7 7800X3D (2026-10-18), the Britain bank ran at
 136 FPS at 1920x1080 zoom 1.0 and 13.6 FPS at 2560x1440 zoom 2.5, with
 under 1 ms a frame on the GPU.
+
+The 13.6 FPS figure above is from 2026-10-18. Later work superseded that baseline. The gate at `6e58e2d1` compared draw counts across six scenes. It recorded no frame times.
 
 ## For developers
 

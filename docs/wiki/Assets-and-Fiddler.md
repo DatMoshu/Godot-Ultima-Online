@@ -21,6 +21,8 @@ The source installation is read-only. Work in a world/asset project, and
 distinguish the source preview from the working replacement. Save the project
 before closing; previewing a replacement is not a native-data deployment.
 
+The Assets workbench has 12 categories. Format-specific checks cover individual exchanges with UOFiddler.
+
 ## Choose an editing path
 
 | Task | Workflow and limits |

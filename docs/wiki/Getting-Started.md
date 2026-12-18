@@ -22,7 +22,7 @@ building anything, see [Download a build](#download-a-build).
 |---|---|
 | **Windows** | 10 or 11, x64 |
 | **Godot** | 4.7.2 stable, **mono/.NET** build. Fetched by the bootstrap into `tools\godot` (gitignored). Do not install your own; the version is pinned. |
-| **.NET SDK** | 10.0, with the 8.0 runtime. The client targets `net8.0` but is written in C# 14 (`LangVersion` `latest`; the `field` keyword, first-class spans), which only the 10.0 SDK compiles: with an 8.0 SDK alone the build fails in `MessageManager.cs` (its `field` property). 10.0 also builds the dev shard and the parity tools. (The Android export needs 9.0 as well, see [Android Build](Android-Build.md).) |
+| **.NET SDK** | 10.0, with the 8.0 runtime. The client targets `net8.0` but is written in C# 14 (`LangVersion` `latest`; the `field` keyword, first-class spans), which only the 10.0 SDK compiles: with an 8.0 SDK alone the build fails in `MessageManager.cs` (its `field` property). The dev shard requires the .NET 11 SDK. See [Dev Shard](Dev-Shard.md). (The Android export needs 9.0 as well, see [Android Build](Android-Build.md).) |
 | **Python** | 3.12 or newer, on `PATH` as `python` (or set `UO_PYTHON`). |
 | **Git** | Any recent version; the bootstrap clones the upstream reference. |
 | **A UO client install** | Any modern Classic client. Developed against 7.0.107.76. |
@@ -30,7 +30,7 @@ building anything, see [Download a build](#download-a-build).
 ## 1. Clone and bootstrap
 
 ```bat
-git clone https://github.com/DatMoshu/GodotUO.git GUO
+git clone https://github.com/DatMoshu/Godot-Ultima-Online.git GUO
 cd GUO
 launchers\pipeline\00_bootstrap.bat
 ```
@@ -58,6 +58,8 @@ still wins. Anything in `config.bat` can be overridden here; the resolution
 order everywhere is environment variable, then `config.local.bat`, then
 `config.bat`, then the optional shared config (`UO_COMMON_CONFIG`).
 
+For interactive play, the first-run screen asks for your installed Classic Ultima Online client folder when no usable folder is configured.
+
 ## 3. Verify the client data
 
 ```bat
@@ -82,11 +84,10 @@ launcher layer. The full health check is:
 launchers\dev\smoke.bat
 ```
 
-Seven steps: the engine answers, the project imports, the C# builds, the
-client data verifies, the client loads offline, the editor add-on loads and
-every launcher passes the lint, then a few quick synthetic checks of the
-optional packs. It ends with `OK`. It must pass before a
-commit (see [Contributing](Contributing.md)).
+The health check runs seven steps covering the engine, imports, C# build,
+client data, offline loading, the editor add-on and launcher lint. It also
+runs 36 contract checks. A passing run ends with `OK`. See
+[Contributing](Contributing.md) for pre-commit checks.
 
 ## 5. Play
 
@@ -109,6 +110,8 @@ launchers\game\play.bat --frames 400    REM run 400 frames and quit
 Anything else on the command line is passed to the client; see
 [Scripted Runs and Probes](Scripted-Runs-and-Probes.md).
 
+Start with `launchers\game\play.bat --manage-servers` to show the Servers tab. In a normal session Play connects to the configured shard. See [Servers and Accounts](Servers-and-Accounts.md).
+
 ## Download a build
 
 The `release` workflow (`.github/workflows/release.yml`) exports the client
@@ -128,8 +131,7 @@ Where to find them:
   pushes to `main` that touch the client or the export tools, and on demand
   (**Run workflow**). Artifacts expire after GitHub's retention period.
 - **Releases**: a `v*` tag makes a draft release with the Windows, Steam
-  Deck and Android builds attached; the owner publishes it. None has been
-  published yet, so take the Actions artifacts for now.
+  Deck and Android builds attached. See [Install and Update](Install-and-Update.md#downloaded-builds) for the conditional signed APK and release status.
 
 **Every build needs your own UO install.** None of them contains any game
 data, and none ever will: point the client at your install. The exported
@@ -159,13 +161,9 @@ Add `<your clone>\tools\godot` to `PATH` and `godot` resolves everywhere. Use
 the console build blocks and writes to stdout; plain `godot` returns at once
 and prints nothing.
 
-## Optional: warm the decode cache
+## Decode cache
 
-```bat
-launchers\pipeline\02_warm_cache.bat
-```
-
-The runtime uses `UO_CACHE_DIR`, but at audit baseline `fc9e3588` the
+The runtime uses `UO_CACHE_DIR`, but at audit baseline `6e58e2d1` the
 `WarmCache` branch in [Main.cs](../../godot/GUO/src/Bootstrap/Main.cs) prints
 “cache warm pass not implemented yet” and exits. Do not rely on this launcher
 to prewarm data or remove first-visit hitches. Cache regeneration is distinct

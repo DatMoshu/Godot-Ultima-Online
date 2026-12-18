@@ -25,6 +25,21 @@ incoming messages are dropped, so captures of two launches can match
 `export_template` and `engine_debug_build`; only a Release export times what
 players run.
 
+The GUO pass logs in through upstream's own autologin route: `--play
+--autologin --no-focus --stay` plus the owner account. `--stay` keeps the
+client alive for PerfDump's receipt, but it also makes Main treat the run
+as a person's: the boot splash plays over the login screen and the window
+would be focusable in the foreground. The probe's typed login cannot take
+either (its account-field press lands under the fading splash, the account
+name gets typed into the password field, and the shard is handed the
+profile's saved account with the runner's password) -- the shard drops that
+login right after `Connected!`, before any server list, and no scene is
+ever timed. `--autologin` drives the connection itself, which types
+nothing and depends on no window state; `--no-focus` keeps the measuring
+window out of the desktop's way. A screenshot run on the same shard with
+the same account logs in and enters the world, which is how a login
+failure here is told apart from a shard or account problem.
+
 ## Run
 
 ```

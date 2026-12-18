@@ -108,3 +108,14 @@ Copilot and Cursor all read the same instructions and skills (Codex needs
 `launchers\dev\agent_skills.bat` once). They follow the same rules a
 person does; nothing they run is undisclosed, and `SECURITY.md` counts a
 hook that sends data anywhere as in scope.
+
+## Is there controller calibration?
+
+**Set controls** rebinds controls, and the layout selector changes the button
+mapping. Stick and trigger thresholds are fixed. See [Controller](Controller.md).
+
+## Why is my water animated on a new character?
+
+A fresh character without a saved default template uses Lighting water with
+ripples and shallow shores enabled. Choose Classic tiles in the [Water panel](Water.md)
+to use the classic rendering path.

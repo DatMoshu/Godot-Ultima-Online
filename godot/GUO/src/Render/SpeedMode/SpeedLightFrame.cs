@@ -16,6 +16,9 @@ internal sealed class SpeedLightFrame
         internal float PixelRadius, Flicker;
         internal int ShadowRow;
         internal Rid MobileShadow;
+#if GUO_LABS
+        internal bool LabsIndoor; // Light Explorer: the lamp stands under cover
+#endif
     }
     internal readonly Entry[] Lights=new Entry[RealtimeLightEffects.FrameLightCap];
     internal int Count, Soften;
@@ -27,6 +30,9 @@ internal sealed class SpeedLightFrame
     internal float SunShadowStrength;
 #if GUO_LABS
     internal Vector4 LightingStudy;
+    // Light Explorer debug view id (0 = ordinary frame) and the depth view's base Z.
+    internal int LabsView;
+    internal float LabsViewZ;
 #endif
 #if DEBUG
     internal int AmbientProbeTerm;

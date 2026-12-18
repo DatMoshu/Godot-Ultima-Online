@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Godot;
 
@@ -21,6 +22,7 @@ public partial class EditorSmoke
 {
     private readonly Dictionary<string, object> _mapgenReport = new();
     private readonly Stopwatch _mapgenClock = new();
+    private CancellationTokenSource _mapgenCancellation;
     private Task _mapgenTask;
     private JsonElement? _mapgenSchema;
 
@@ -35,6 +37,23 @@ public partial class EditorSmoke
         }
     }
 
+    // CLI checks use their own scratch directories and can run during the
+    // service probes. Load and check the MapGen UI later.
+    private void StartMapGenCli()
+    {
+        if (_mapgenTask != null || System.Environment.GetEnvironmentVariable("GUO_MAPGEN_SKIP") != null)
+        {
+            return;
+        }
+
+        _mapgenReport["ok"] = true;
+        _mapgenCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(300));
+        TreeExiting += _mapgenCancellation.Cancel;
+        _mapgenClock.Restart();
+        SmokeStage("MapGen CLI start");
+        _mapgenTask = RunMapGenAsync(_mapgenCancellation.Token);
+    }
+
     /// <summary>One tick of the stage; true when it is finished.</summary>
     private bool StepMapGen()
     {
@@ -43,16 +62,17 @@ public partial class EditorSmoke
             return true;
         }
 
-        if (_mapgenTask == null)
-        {
-            _mapgenReport["ok"] = true;
-            _mapgenTask = RunMapGenAsync();
-            _mapgenClock.Restart();
-        }
+        StartMapGenCli();
 
         if (_mapgenTask.IsCompleted)
         {
-            if (_mapgenTask.IsFaulted)
+            TreeExiting -= _mapgenCancellation.Cancel;
+            _mapgenCancellation.Dispose();
+            if (_mapgenTask.IsCanceled)
+            {
+                MapGenCheck("finished_in_time", false, "the stage did not finish within 300 s");
+            }
+            else if (_mapgenTask.IsFaulted)
             {
                 MapGenCheck("threw", false, $"{_mapgenTask.Exception?.GetBaseException().GetType().Name}: {_mapgenTask.Exception?.GetBaseException().Message}");
             }
@@ -107,20 +127,20 @@ public partial class EditorSmoke
 
         if (_mapgenClock.Elapsed.TotalSeconds > 300)
         {
-            MapGenCheck("finished_in_time", false, "the stage did not finish within 300 s");
-            _report["mapgen"] = _mapgenReport;
-            return true;
+            _mapgenCancellation.Cancel();
         }
 
         return false;
     }
 
-    private async Task RunMapGenAsync()
+    private async Task RunMapGenAsync(CancellationToken cancel)
     {
         string root = Path.Combine(Path.GetFullPath(_out), "mapgen" + Suffix);
         Directory.CreateDirectory(root);
 
-        (JsonElement? schema, string error) = await MapGenCli.QueryAsync(new[] { "schema" });
+        (JsonElement? schema, string error) = await MapGenCli.QueryAsync(new[] { "schema" }, cancel);
+        cancel.ThrowIfCancellationRequested();
+        SmokeStage("MapGen CLI schema finished");
         MapGenCheck("schema", schema != null, error);
         if (schema is not JsonElement s)
         {
@@ -137,9 +157,9 @@ public partial class EditorSmoke
 
         var common = new[] { "--size", "256", "--seed", "42" };
         string a = Path.Combine(root, "run-a"), b = Path.Combine(root, "run-b"), c = Path.Combine(root, "run-c");
-        string hashA = await RunOnce(a, common);
-        string hashB = await RunOnce(b, common);
-        string hashC = await RunOnce(c, common.Concat(new[] { "--disable", "River Carve" }).ToArray());
+        string hashA = await RunOnce(a, common, cancel);
+        string hashB = await RunOnce(b, common, cancel);
+        string hashC = await RunOnce(c, common.Concat(new[] { "--disable", "River Carve" }).ToArray(), cancel);
         _mapgenReport["hash"] = hashA;
         _mapgenReport["hash_no_rivers"] = hashC;
         MapGenCheck("deterministic", hashA != null && hashA == hashB, $"{hashA} vs {hashB}");
@@ -148,17 +168,23 @@ public partial class EditorSmoke
 
         string missingTable = Path.Combine(root, "missing-table.json");
         int missing = await MapGenCli.RunAsync(new[] { "run", "--out", Path.Combine(root, "missing-table"),
-            "--size", "256", "--brushes", missingTable }, _ => { }, _ => { }, default);
+            "--size", "256", "--brushes", missingTable }, _ => { }, _ => { }, cancel);
+        cancel.ThrowIfCancellationRequested();
+        SmokeStage("MapGen CLI missing table finished");
         MapGenCheck("missing_table_refused", missing == 2 && !File.Exists(Path.Combine(root, "missing-table", "run.json")));
 
         string world = Path.Combine(root, "world-a");
         int badExport = await MapGenCli.RunAsync(new[] { "export", "--run", a, "--world-project", world, "--origin-x", "1" },
-            _ => { }, _ => { }, default);
+            _ => { }, _ => { }, cancel);
+        cancel.ThrowIfCancellationRequested();
+        SmokeStage("MapGen CLI refused export finished");
         MapGenCheck("failed_export_retryable", badExport == 2 && !Directory.Exists(Path.Combine(a, "export")) && !Directory.Exists(world));
 
         JsonElement? done = null;
         int code = await MapGenCli.RunAsync(new[] { "export", "--run", a, "--world-project", world },
-            j => { if (j.TryGetProperty("event", out JsonElement e) && e.GetString() == "done") done = j; }, _ => { }, default);
+            j => { if (j.TryGetProperty("event", out JsonElement e) && e.GetString() == "done") done = j; }, _ => { }, cancel);
+        cancel.ThrowIfCancellationRequested();
+        SmokeStage("MapGen CLI export finished");
         bool ok = code == 0 && done is JsonElement d && d.GetProperty("ok").GetBoolean();
         MapGenCheck("export_verified", ok, $"exit {code}");
         if (ok)
@@ -175,13 +201,15 @@ public partial class EditorSmoke
         }
     }
 
-    private static async Task<string> RunOnce(string outDir, string[] extra)
+    private static async Task<string> RunOnce(string outDir, string[] extra, CancellationToken cancel)
     {
         string hash = null;
         var args = new List<string> { "run", "--out", outDir, "--step-previews" };
         args.AddRange(extra);
         int code = await MapGenCli.RunAsync(args,
-            j => { if (j.TryGetProperty("event", out JsonElement e) && e.GetString() == "done") hash = j.GetProperty("hash").GetString(); }, _ => { }, default);
+            j => { if (j.TryGetProperty("event", out JsonElement e) && e.GetString() == "done") hash = j.GetProperty("hash").GetString(); }, _ => { }, cancel);
+        cancel.ThrowIfCancellationRequested();
+        SmokeStage($"MapGen CLI {Path.GetFileName(outDir)} finished");
         return code == 0 ? hash : null;
     }
 }

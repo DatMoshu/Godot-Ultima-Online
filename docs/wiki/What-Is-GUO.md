@@ -1,6 +1,6 @@
 # What is GUO?
 
-**GodotUO (GUO) is a game client for Classic Ultima Online**, the program players run on their own
+**Godot Ultima Online (GUO) is a game client for Classic Ultima Online**, the program players run on their own
 machine to connect to a shard. It is not a server or an emulator: it doesn't replace RunUO, ServUO or
 ModernUO. It connects to them, just as the official client and ClassicUO do.
 
@@ -21,8 +21,7 @@ A client. Here's the split:
 | **Server / emulator** | Runs the world: accounts, NPCs, items, combat rules | RunUO, ServUO, ModernUO, Sphere |
 | **Client** | What the player runs to see and play that world | the official client, ClassicUO, **GUO** |
 
-GUO speaks the same network protocol as ClassicUO, so it works with the same shards. Day to day it's
-developed and tested against a local ModernUO shard; the editor also talks to ServUO.
+GUO uses ClassicUO's network protocol. Windows login and world entry were verified against the pinned ModernUO dev shard. The dated server lab passed two of three wired cases on ServUO. Other listed emulators await a recorded run. See [Server Compatibility](Server-Compatibility.md).
 
 ## How is it different from ClassicUO?
 
@@ -30,12 +29,12 @@ developed and tested against a local ModernUO shard; the editor also talks to Se
 |---|---|---|
 | Engine | FNA (a reimplementation of XNA) | Godot 4 (.NET / C#) |
 | Game code | the original | ClassicUO's, ported with every change marked and checked in CI |
-| Windows, Linux, macOS desktop | yes | Windows now; Linux as the Steam Deck build |
+| Windows, Linux, macOS desktop | yes | Windows verified at this pin; Linux and macOS have development guides and dated runs |
 | Android phones and handhelds | no | yes, with a full touch layer (see below) |
 | Dual-screen handhelds (AYN Thor) | no | yes: the world on top, your windows on the bottom |
 | Steam Deck | via Proton/Linux | native Linux build with its own deploy tools |
 | In a web browser | no | yes, plays on a shard in Chrome (a community engine build; early) |
-| Assistant plugins (Razor etc.) | yes | yes on Windows, through ClassicUO's plugin interface |
+| Assistant plugins (Razor etc.) | yes | Windows plugin host exercised with test plugins |
 | Built-in world and art editor | no | yes, inside the Godot editor (see below) |
 | Content packs / Asset Store | no | yes: backgrounds, themes, sounds, layout presets, screen effects, HD art, regional audio and recorded voices ([Content Packs](Content-Packs.md)) |
 | Licence | BSD 2-Clause | BSD 2-Clause (keeps ClassicUO's copyright) |
@@ -49,7 +48,7 @@ only switch on for touch screens.
   containers, pinch to resize any window, and hold-and-flick to move, close or reset a window.
 - **Two screens:** on dual-screen handhelds your paperdoll, backpack, journal and status live on the lower
   screen, and you can send any window to either screen.
-- **The GodotUO editor:** browse all the UO art, gumps, animations, hues and maps; view the real world;
+- **The Godot Ultima Online editor:** browse all the UO art, gumps, animations, hues and maps; view the real world;
   paint land, place statics and whole houses; import your own art and gumps as PNG; place spawners and
   decorations, and push them to a running shard live, with no restart. Edits are kept in a project on
   top of the map, never in your install, and export to ModernUO or ServUO.
@@ -60,11 +59,10 @@ only switch on for touch screens.
 
 ## What it isn't (yet)
 
-- **Pre-release.** It logs in, walks, trades, opens gumps and runs assistant plugins, but it's not yet pixel-identical to
-  ClassicUO everywhere. Known Issues lists the gaps.
+- **Pre-release.** Windows login, world entry and backpack opening were verified at the documented source pin. See [Feature Coverage](Feature-Coverage.md) for the scope of gameplay, parity and plugin checks.
 - **Not a server.** To play you need a shard (your own, or one you trust).
 - **No game data.** Every build needs your own UO installation.
-- **Kept in layers.** The port itself matches ClassicUO; GUO's own options are off by default; experiments
+- **Kept in layers.** The port itself matches ClassicUO; GUO options generally start off. Controller support and factory water settings for fresh profiles are the exceptions; experiments
   never ship in a build. See [Feature Layers](Feature-Layers.md).
 
 ## Where to go next

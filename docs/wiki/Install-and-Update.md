@@ -11,7 +11,7 @@ cannot load this C# client.
 
 ## Source install
 
-1. Clone `https://github.com/DatMoshu/GodotUO.git` and run
+1. Clone `https://github.com/DatMoshu/Godot-Ultima-Online.git` and run
    `launchers\pipeline\00_bootstrap.bat`.
 2. Copy `launchers\_shared\config.local.bat.example` to
    `config.local.bat` in the same folder. Set `UO_CLIENT_DATA` and
@@ -26,7 +26,7 @@ connection. [Dev Shard](Dev-Shard.md) covers a local ModernUO installation.
 
 ## Downloaded builds
 
-The [Actions release workflow](https://github.com/DatMoshu/GodotUO/actions/workflows/release.yml)
+The [Actions release workflow](https://github.com/DatMoshu/Godot-Ultima-Online/actions/workflows/release.yml)
 defines Windows x86_64, Steam Deck/Linux x86_64 and Android ARM64 artifacts.
 Choose a successful run and the matching artifact; record its commit.
 An artifact's presence is not a support guarantee. Availability and retention
@@ -36,6 +36,11 @@ for command line and data setup. Web has its own [build guide](Web-Client.md).
 Keep all files of an exported build together. Do not copy only the executable
 over an older export: the `.pck` and .NET assemblies must match it. Supply UO
 data separately; never put a data directory in a public issue attachment.
+
+The workflow can also produce `GUO-android-arm64-release` on a tagged or
+manual run with signing secrets configured. Tagged runs prepare draft release
+entries. This wiki documents source pin `6e58e2d1`; consult the repository's
+published release list for public downloads.
 
 ## Update safely
 

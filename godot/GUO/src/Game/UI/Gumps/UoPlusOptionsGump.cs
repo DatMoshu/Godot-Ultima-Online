@@ -31,6 +31,7 @@ internal sealed class UoPlusOptionsGump : Gump
     private readonly Dictionary<UoPlusFeature, (Checkbox Toggle, HSliderBar Density)> _rows = new();
     private HSliderBar _cap;
     private Checkbox _overview;
+    private Checkbox _feedbackReports;
     private Combobox _overviewStyle;
     private Combobox _touchUi;
     private bool _defaultsStaged;
@@ -262,6 +263,11 @@ internal sealed class UoPlusOptionsGump : Gump
         _overview.ValueChanged += (_, _) => _overviewStyle.IsEnabled = _overview.IsChecked;
         area.Add(_overviewStyle);
         y += 42;
+        // ADR-0061: off by default; the key and -report do nothing until this is on.
+        _feedbackReports = new Checkbox(0xD2, 0xD3, "Feedback reports (Ctrl+PrintScreen)", 1, 0xFFFF)
+            { X = 4, Y = y, IsChecked = _profile.FeedbackReports };
+        area.Add(_feedbackReports);
+        y += 30;
         _waterStyle = new Label(WaterStyleText(), true, 0xFFFF, Width - 80, font: 1) { X = 4, Y = y };
         area.Add(_waterStyle);
         y += 24;
@@ -354,6 +360,7 @@ internal sealed class UoPlusOptionsGump : Gump
         {
             _profile.ExperimentalWorldOverview = _overview.IsChecked;
             _profile.WorldOverviewStyle = System.Math.Clamp(_overviewStyle.SelectedIndex, 0, 3);
+            _profile.FeedbackReports = _feedbackReports.IsChecked;
             _profile.TouchUi = _touchUi.SelectedIndex == 0 ? null : _touchUi.SelectedIndex == 1;
             if (_shardWater != null)
                 WaterRender.AcceptShard(_profile, _shardWater.IsChecked);

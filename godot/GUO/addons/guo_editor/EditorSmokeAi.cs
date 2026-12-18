@@ -25,6 +25,10 @@ public partial class EditorSmoke
 {
     private readonly Dictionary<string, object> _aiReport = new();
     private Task _aiTask;
+    private CancellationTokenSource _aiDeadline;
+    private AiDock _aiFixtureDock;
+    private string _aiFixture;
+    private long _aiFixtureStartedMs;
 
     private void AiFail(string why)
     {
@@ -35,6 +39,7 @@ public partial class EditorSmoke
 
     private void AiCheck(string name, bool ok, string detail = "")
     {
+        GD.Print($"[GUO editor] smoke AI +{_aiClock.ElapsedMilliseconds} ms: {_aiFixture} / {name}: {(ok ? "ok" : "failed")}");
         _aiReport[name] = ok;
         if (!ok)
         {
@@ -45,46 +50,79 @@ public partial class EditorSmoke
     /// <summary>One tick of the stage; true when it is finished.</summary>
     private bool StepAi()
     {
-        if (!AiFeatures.Enabled)
-        {
-            _report["ai"] = new Dictionary<string, object> { ["ok"] = true, ["skipped"] = "AI features disabled" };
-            return true;
-        }
-
-        if (System.Environment.GetEnvironmentVariable("GUO_AI_SKIP") != null)
-        {
-            return true;
-        }
-
         if (_aiTask == null)
         {
-            _aiReport["ok"] = true;
-            _aiTask = RunAiAsync();
-            _aiClock.Restart();
-        }
-
-        if (_aiTask.IsCompleted)
-        {
-            if (_aiTask.IsFaulted)
+            // Starting the stage respects the editor preference. The running fixture
+            // deliberately toggles that preference and must finish restoring it.
+            if (!AiFeatures.Enabled)
             {
-                AiFail($"threw {_aiTask.Exception?.GetBaseException().GetType().Name}: {_aiTask.Exception?.GetBaseException().Message}");
+                _report["ai"] = new Dictionary<string, object> { ["ok"] = true, ["skipped"] = "AI features disabled" };
+                return true;
             }
 
-            _report["ai"] = _aiReport;
-            return true;
+            if (System.Environment.GetEnvironmentVariable("GUO_AI_SKIP") != null)
+            {
+                return true;
+            }
+
+            _aiReport["ok"] = true;
+            _aiClock.Restart();
+            _aiDeadline = new CancellationTokenSource();
+            _aiTask = RunAiAsync();
         }
 
-        if (_aiClock.Elapsed.TotalSeconds > 120)
+        if (!_aiDeadline.IsCancellationRequested && _aiClock.Elapsed.TotalSeconds > 120)
         {
             AiFail("the stage did not finish within 120 s");
-            _report["ai"] = _aiReport;
-            return true;
+            GD.Print($"[GUO editor] smoke AI deadline: {_aiFixture} active for {_aiClock.ElapsedMilliseconds - _aiFixtureStartedMs} ms");
+            _aiDeadline.Cancel();
         }
 
-        return false;
+        // Keep pumping the editor while the fixture's task unwinds. Moving to Store here
+        // used to leave the AI continuation free to change the dock, World and report.
+        if (!_aiTask.IsCompleted) return false;
+
+        if ((_aiDeadline.IsCancellationRequested || !_aiTask.IsCompletedSuccessfully)
+            && IsInstanceValid(_aiFixtureDock))
+        {
+            _aiFixtureDock.Shutdown();
+            GD.Print($"[GUO editor] smoke AI +{_aiClock.ElapsedMilliseconds} ms: fixture dock shut down after failure");
+        }
+        _aiFixtureDock = null;
+
+        if (_aiTask.IsFaulted)
+        {
+            AiFail($"threw {_aiTask.Exception?.GetBaseException().GetType().Name}: {_aiTask.Exception?.GetBaseException().Message}");
+        }
+        else if (_aiTask.IsCanceled && !_aiDeadline.IsCancellationRequested)
+        {
+            AiFail("the stage was cancelled");
+        }
+
+        AiFixtureFinished();
+        GD.Print($"[GUO editor] smoke AI settled at +{_aiClock.ElapsedMilliseconds} ms: {_aiTask.Status}");
+        _aiDeadline.Dispose();
+        _report["ai"] = _aiReport;
+        return true;
     }
 
     private readonly Stopwatch _aiClock = new();
+
+    private void AiFixture(string name)
+    {
+        _aiDeadline.Token.ThrowIfCancellationRequested();
+        AiFixtureFinished();
+        _aiFixture = name;
+        _aiFixtureStartedMs = _aiClock.ElapsedMilliseconds;
+        GD.Print($"[GUO editor] smoke AI +{_aiFixtureStartedMs} ms: {name} started");
+    }
+
+    private void AiFixtureFinished()
+    {
+        if (_aiFixture == null) return;
+        long now = _aiClock.ElapsedMilliseconds;
+        GD.Print($"[GUO editor] smoke AI +{now} ms: {_aiFixture} ended after {now - _aiFixtureStartedMs} ms");
+    }
 
     private async Task Delay(double seconds) =>
         await ToSignal(GetTree().CreateTimer(seconds), SceneTreeTimer.SignalName.Timeout);
@@ -131,6 +169,7 @@ public partial class EditorSmoke
         string python = QueueClient.FindPython();
         string temp = Path.Combine(_out, "ai");
         Directory.CreateDirectory(temp);
+        AiFixture("editor MCP");
         await CheckEditorMcpAsync();
 
         if (python == null || !File.Exists(fake))
@@ -140,8 +179,10 @@ public partial class EditorSmoke
         }
 
         // --- (a) ACP against the fake agent -------------------------------------------------------
+        AiFixture("ACP fake agent");
         using (var client = new AcpClient())
         {
+            using var cancelAgent = _aiDeadline.Token.Register(client.Dispose);
             var kinds = new List<string>();
             var text = new StringBuilder();
             int chunks = 0;
@@ -201,8 +242,10 @@ public partial class EditorSmoke
             }
         }
 
+        AiFixture("ACP silent agent");
         using (var silent = new AcpClient())
         {
+            using var cancelAgent = _aiDeadline.Token.Register(silent.Dispose);
             bool ok = silent.Start(python, new[] { fake, "--silent" }, temp, out string why);
             int pid = silent.ProcessId;
             bool timedOut = false;
@@ -223,10 +266,11 @@ public partial class EditorSmoke
         }
 
         // --- (b) Ollama and an OpenAI-compatible endpoint against stub servers ---------------------
-        using (var stub = new StubServer())
+        AiFixture("HTTP provider stubs");
+        await using (var stub = new StubServer())
         {
             using var ollama = new OllamaProvider(stub.Url);
-            IReadOnlyList<string> models = await ollama.ListModelsAsync(CancellationToken.None);
+            IReadOnlyList<string> models = await ollama.ListModelsAsync(_aiDeadline.Token);
             AiCheck("ollama_models", models.Count == 2 && models[0] == "stub:1b", string.Join(",", models));
             ollama.Model = "stub:1b";
             var answer = new StringBuilder();
@@ -239,16 +283,16 @@ public partial class EditorSmoke
                 {
                     pieces++;
                 }
-            }, CancellationToken.None);
+            }, _aiDeadline.Token);
             AiCheck("ollama_stream", answer.ToString() == "Hello from the stub." && pieces == 3 && thought.ToString() == "hmm" && stop == "stop",
                 $"'{answer}' in {pieces} piece(s), thought '{thought}', stop {stop}");
             AiCheck("ollama_request", stub.LastChatBody?["model"]?.ToString() == "stub:1b" && (bool?)stub.LastChatBody?["stream"] == true
                 && (string)stub.LastChatBody?["messages"]?[0]?["content"] == "hi", stub.LastChatBody?.ToJsonString());
 
             using var compat = new OpenAiCompatProvider("Stub", stub.Url + "/v1", () => "k-123") { Model = "gpt-stub" };
-            IReadOnlyList<string> compatModels = await compat.ListModelsAsync(CancellationToken.None);
+            IReadOnlyList<string> compatModels = await compat.ListModelsAsync(_aiDeadline.Token);
             var compatText = new StringBuilder();
-            await compat.StreamAsync(new[] { new ChatMessage("user", "yo") }, (t, _) => compatText.Append(t), CancellationToken.None);
+            await compat.StreamAsync(new[] { new ChatMessage("user", "yo") }, (t, _) => compatText.Append(t), _aiDeadline.Token);
             AiCheck("openai_compat", compatModels.Count == 1 && compatModels[0] == "gpt-stub" && compatText.ToString() == "Hi there" && stub.LastAuth == "Bearer k-123",
                 $"models {compatModels.Count}, text '{compatText}', auth '{stub.LastAuth}'");
 
@@ -258,7 +302,7 @@ public partial class EditorSmoke
             var swIdle = Stopwatch.StartNew();
             try
             {
-                await quiet.StreamAsync(new[] { new ChatMessage("user", "hi") }, (_, _) => { }, CancellationToken.None);
+                await quiet.StreamAsync(new[] { new ChatMessage("user", "hi") }, (_, _) => { }, _aiDeadline.Token);
             }
             catch (TimeoutException)
             {
@@ -284,6 +328,8 @@ public partial class EditorSmoke
                 return;
             }
 
+            AiFixture("dock setup and ACP");
+            _aiFixtureDock = Ai;
             Ai.ShowTab("Agents");
             bool hadSetupSetting = EditorInterface.Singleton.GetEditorSettings().HasSetting(AiSetupTab.CompletedSetting);
             Variant oldSetupSetting = hadSetupSetting ? EditorInterface.Singleton.GetEditorSettings().GetSetting(AiSetupTab.CompletedSetting) : false;
@@ -321,6 +367,8 @@ public partial class EditorSmoke
             bool up = await Ai.Agents.StartAsync(AgentCatalog.Codex, "Fake", python, new[] { fake });
             AiCheck("dock_agent_started", up && Ai.Hub.Sessions.Count == 1 && Ai.Hub.Sessions[0].Ready, Ai.Hub.Sessions.FirstOrDefault()?.Error);
             int fakePid = Ai.Hub.Sessions.FirstOrDefault()?.Client.ProcessId ?? 0;
+            if (fakePid != 0)
+                GD.Print($"[GUO editor] smoke AI +{_aiClock.ElapsedMilliseconds} ms: dock agent pid={fakePid}");
             if (!up)
             {
                 EditorSettings setupSettings = EditorInterface.Singleton.GetEditorSettings();
@@ -370,6 +418,7 @@ public partial class EditorSmoke
             }
 
             // Chat with the stub Ollama.
+            AiFixture("dock chat and composer");
             Ai.ShowTab("Chat");
             Ai.Chat.OllamaUrl = stub.Url;
             AiCheck("chat_picks_ollama", Ai.Chat.SelectProvider("ollama"));
@@ -411,8 +460,10 @@ public partial class EditorSmoke
             }
 
             // --- (c) the queue, in a temporary database -----------------------------------------------
+            AiFixture("scratch queue and Queue tab");
             string db = Path.Combine(temp, $"queue{Suffix}.db");
             var q = new QueueClient(root, db);
+            using var cancelQueue = _aiDeadline.Token.Register(q.Shutdown);
             AiCheck("queue_available", q.Available, q.Why);
             if (q.Available)
             {
@@ -432,12 +483,7 @@ public partial class EditorSmoke
                     && bus.Addresses.Any(a => a.Address == "reviewer" && a.Stale)
                     && bus.Leases.Any(l => l.Resource == "scratch:preview" && !l.Expired), busErr);
                 // An agent answers through the tool, as a running session would.
-                var reply = Process.Start(new ProcessStartInfo(python)
-                {
-                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                    ArgumentList = { Path.Combine(root, "tools", "agent_queue", "run.py"), "--db", db, "reply", id.ToString(), "got it", "--from", "claude" },
-                });
-                await reply.WaitForExitAsync();
+                await RunAiQueueFixtureAsync(python, root, db, "reply", id.ToString(), "got it", "--from", "claude");
                 var (shown, showErr) = await q.ShowAsync(id);
                 AiCheck("queue_reply_seen", shown != null && shown.Status == "answered" && shown.Replies.Count == 1 && shown.Replies[0].Text == "got it", showErr);
 
@@ -475,12 +521,15 @@ public partial class EditorSmoke
             }
 
             // --- (d) the Sessions tab, against a fake home folder ----------------------------------------
+            AiFixture("Sessions and retired scans");
             await CheckSessionsAsync(temp, db);
 
             // --- (e) services, editor tools, vision attach ------------------------------------------------
+            AiFixture("Services, tools and vision");
             await CheckServicesAndToolsAsync(stub, temp);
 
             // --- shutdown: every child process dies ---------------------------------------------------
+            AiFixture("dock shutdown");
             Ai.Shutdown();
             await Delay(0.4);
             if (fakePid != 0)
@@ -489,12 +538,21 @@ public partial class EditorSmoke
             }
         }
 
+        AiFixture("AI toggle, world reopen and retirement");
         await CheckAiToggleAsync();
         _aiReport["chunks_streamed"] = _aiReport.GetValueOrDefault("acp_chunks");
     }
 
     private async Task QueueSmokeCommand(string python, string root, string db, params string[] args)
     {
+        var (code, error) = await RunAiQueueFixtureAsync(python, root, db, args);
+        AiCheck($"queue_command_{args[0]}_{args[1]}", code == 0, error);
+    }
+
+    private async Task<(int Code, string Error)> RunAiQueueFixtureAsync(string python, string root, string db, params string[] args)
+    {
+        CancellationToken deadline = _aiDeadline.Token;
+        deadline.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo(python)
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
@@ -502,11 +560,32 @@ public partial class EditorSmoke
         };
         foreach (string arg in args) start.ArgumentList.Add(arg);
         using Process p = Process.Start(start);
+        int pid = p.Id;
+        GD.Print($"[GUO editor] smoke AI +{_aiClock.ElapsedMilliseconds} ms: queue {args[0]} pid={pid} started");
         Task<string> output = p.StandardOutput.ReadToEndAsync();
         Task<string> error = p.StandardError.ReadToEndAsync();
-        await p.WaitForExitAsync();
-        await output;
-        AiCheck($"queue_command_{args[0]}_{args[1]}", p.ExitCode == 0, await error);
+        Task pipes = Task.WhenAll(output, error);
+        try
+        {
+            await p.WaitForExitAsync(deadline);
+            await pipes;
+            deadline.ThrowIfCancellationRequested();
+            return (p.ExitCode, await error);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            // On Windows a pending read can wait for the child's handles to close.
+            try { if (!p.HasExited) p.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) when (p.HasExited) { }
+            await p.WaitForExitAsync();
+            await pipes;
+            throw;
+        }
+        finally
+        {
+            if (p.HasExited)
+                GD.Print($"[GUO editor] smoke AI +{_aiClock.ElapsedMilliseconds} ms: queue {args[0]} pid={pid} exited ({p.ExitCode})");
+        }
     }
 
     private async Task CheckChatComposerAsync(StubServer stub)
@@ -1006,10 +1085,11 @@ public partial class EditorSmoke
     }
 
     /// <summary>Ollama and OpenAI-compatible stubs on a loopback port.</summary>
-    private sealed class StubServer : IDisposable
+    private sealed class StubServer : IAsyncDisposable
     {
         private HttpListener _listener;
         private readonly CancellationTokenSource _stop = new();
+        private readonly Task _serve;
 
         public string Url { get; }
         public JsonNode LastChatBody { get; private set; }
@@ -1037,24 +1117,28 @@ public partial class EditorSmoke
                 }
             }
 
-            _ = Task.Run(Loop);
+            _serve = Task.Run(Loop);
         }
 
         private async Task Loop()
         {
-            while (!_stop.IsCancellationRequested)
+            var active = new List<Task>();
+            try
             {
-                HttpListenerContext c;
-                try
+                while (!_stop.IsCancellationRequested)
                 {
-                    c = await _listener.GetContextAsync();
+                    HttpListenerContext request = await _listener.GetContextAsync();
+                    active.RemoveAll(task => task.IsCompletedSuccessfully);
+                    active.Add(Handle(request));
                 }
-                catch (Exception)
-                {
-                    return;
-                }
-
-                _ = Task.Run(() => Handle(c));
+            }
+            catch (Exception ex) when (_stop.IsCancellationRequested && ex is HttpListenerException or ObjectDisposedException)
+            {
+                // Closing the listener releases GetContextAsync.
+            }
+            finally
+            {
+                await Task.WhenAll(active);
             }
         }
 
@@ -1063,7 +1147,8 @@ public partial class EditorSmoke
             try
             {
                 string path = c.Request.Url!.AbsolutePath;
-                string body = new StreamReader(c.Request.InputStream, Encoding.UTF8).ReadToEnd();
+                using var reader = new StreamReader(c.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync(_stop.Token);
                 LastAuth = c.Request.Headers["Authorization"];
                 if (c.Request.Headers["X-RD-Token"] is string rd)
                 {
@@ -1151,22 +1236,18 @@ public partial class EditorSmoke
             }
         }
 
-        private static async Task Write(HttpListenerContext c, string s)
+        private async Task Write(HttpListenerContext c, string s)
         {
             byte[] b = Encoding.UTF8.GetBytes(s);
-            await c.Response.OutputStream.WriteAsync(b);
+            await c.Response.OutputStream.WriteAsync(b, _stop.Token);
         }
 
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
             _stop.Cancel();
-            try
-            {
-                _listener.Close();
-            }
-            catch (Exception)
-            {
-            }
+            _listener.Close();
+            try { await _serve; }
+            finally { _stop.Dispose(); }
         }
     }
 }

@@ -129,6 +129,44 @@ internal sealed class PhysicalArtRecipe
             Corner(art,face,first,height-.25f) && Corner(art,face,last,height-.25f);
     }
 
+    /// <summary>
+    /// Labs (window walls cast): the opening of a window piece on its wall face, in
+    /// along-face tiles and UO Z above the piece's base. Taken from the see-through
+    /// pixels when the art has them, otherwise a centred default (half the span wide,
+    /// Z 6 to 17). False when the four face corners are not wall.
+    /// </summary>
+    public bool WindowFrame(WallFaces.Face face, float lo, float hi, float height,
+        out float a0, out float a1, out float z0, out float z1)
+        => WindowFrame(ReadArt(), face, lo, hi, height, out a0, out a1, out z0, out z1);
+
+    internal static bool WindowFrame(ArtInfo art, WallFaces.Face face, float lo, float hi, float height,
+        out float a0, out float a1, out float z0, out float z1)
+    {
+        float mid = (lo + hi) * .5f, half = (hi - lo) * .25f;
+        a0 = mid - half; a1 = mid + half; z0 = MathF.Min(6, height * .3f); z1 = MathF.Min(17, height - 3);
+        int width = art.Width, artHeight = art.Height;
+        if (art.Pixels.Length < width * artHeight || z1 - z0 < 2) return false;
+        float first = lo + .05f * (hi - lo), last = hi - .05f * (hi - lo);
+        if (!(Corner(art,face,first,.25f) && Corner(art,face,last,.25f) &&
+            Corner(art,face,first,height-.25f) && Corner(art,face,last,height-.25f))) return false;
+        int holes = 0; float minA = 9, maxA = -9, minZ = 999, maxZ = -999;
+        for (int row = 0; row < artHeight; row++)
+        for (int column = 0; column < width; column++)
+        {
+            if (art.Pixels[row * width + column] != 0) continue;
+            float diff = (column + .5f - (width >> 1)) / 22;
+            float along = face.AlongX ? face.Offset + diff : face.Offset - diff;
+            float z = (artHeight - 44 + 22 * (along + face.Offset) - row - .5f) / 4;
+            if (along <= lo + .06f || along >= hi - .06f || z <= 1 || z >= height - 1) continue;
+            holes++;
+            minA = MathF.Min(minA, along); maxA = MathF.Max(maxA, along);
+            minZ = MathF.Min(minZ, z); maxZ = MathF.Max(maxZ, z);
+        }
+        if (holes >= 24 && maxA - minA >= .1f && maxZ - minZ >= 2)
+        { a0 = minA; a1 = maxA; z0 = minZ; z1 = maxZ; }
+        return true;
+    }
+
     private static bool Corner(ArtInfo art, WallFaces.Face face, float along, float z) =>
         Opaque(art.Pixels,art.Width,art.Height,face.AlongX ? along : face.Offset,face.AlongX ? face.Offset : along,z);
 }

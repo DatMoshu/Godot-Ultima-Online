@@ -139,8 +139,8 @@ machine (`docs/perf/2026-09-27_baseline_1280.md`).
 5. **Ripples.** One `RG8` ripple texture covers the visible area as a ring
    buffer in world cells (128 × 128 cells, 4 texels per cell; 256 KB). Each
    frame the CPU stamps disturbances for objects on wet cells: mobiles (the
-   player first), multis that move (boats, through `BoatMovingManager`, with a
-   wake along the travel direction), and items or effects that land on water.
+   player first), multis that move (boats, from each hull's world cell, with a
+   wake along the travel direction; corrected 2026-12-06, see ADR-0057), and items or effects that land on water.
    A cheap two-step wave update runs in a tiny canvas pass or on the CPU,
    whichever WATER-03 measures cheaper. One global uniform binds it to all
    world materials. This replaces the brief's per-chunk flow texture: one

@@ -33,6 +33,7 @@ public partial class EditorSmoke
         bool reopenedWorld = _world.EnsureBooted();
         AiCheck("world_same_assembly_reopen_without_duplicate_chairs", reopenedWorld
             && GUO.Game.Data.ChairTable.Table.Count == chairsOnFirstBoot);
+        AiFixture("AI toggle: competing World host");
         var currentOwner = Client.Game;
         var currentSettings = GUO.Configuration.Settings.GlobalSettings;
         var currentProfile = GUO.Configuration.ProfileManager.CurrentProfile;
@@ -53,6 +54,7 @@ public partial class EditorSmoke
             // alone would leave this deliberately unparented fixture orphaned.
             unparentedCanvas.Free();
         }
+        AiFixture("AI toggle: retired editor data load");
         using var loadEntered = new ManualResetEventSlim();
         using var releaseLoad = new ManualResetEventSlim();
         var retiringData = new EditorData
@@ -94,6 +96,7 @@ public partial class EditorSmoke
             leasedData.Dispose();
             AiCheck("editor_stage_leases_released_after_retirement", !RefusesWrite(mapControl) && !RefusesWrite(targetControl));
         }
+        AiFixture("AI toggle: listener, dispatch, and audio cancellation");
         CancellationToken lifetime = AiFeatures.Lifetime;
         int port = 0;
         // Start the real plugin listener on an ephemeral free port, then prove the setting closes it.

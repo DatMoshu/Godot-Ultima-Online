@@ -29,7 +29,7 @@ internal sealed class NativePhysicalWorldCache
     private ulong _worldIdentity, _artRevision;
     private long _mapRevision;
     private int _themeRevision, _season, _facet;
-    private bool _acceptedComplete, _pendingComplete, _slitsTransmit;
+    private bool _acceptedComplete, _pendingComplete, _slitsTransmit, _windowWalls;
     public long CacheHits { get; private set; }
     public long CoverageFastHits { get; private set; }
     public long CacheBuilds { get; private set; }
@@ -45,7 +45,8 @@ internal sealed class NativePhysicalWorldCache
             && ReferenceEquals(_landData, files.TileData.LandData) && _worldIdentity == key.World && _facet == key.Facet
             && _mapRevision == files.Maps.DataRevision && _artRevision == files.Arts.DataRevision
             && _themeRevision == ThemeManager.Revision && _season == (int)world.Season
-            && _slitsTransmit == GUO.Renderer.Lights.LightOpenings.ProbeSlitsTransmit;
+            && _slitsTransmit == GUO.Renderer.Lights.LightOpenings.ProbeSlitsTransmit
+            && _windowWalls == GUO.Renderer.Lights.LightOpenings.WindowWallsCast;
 
         // Resume an active chunk-crossing slice without re-scanning live tiles every intermediate frame.
         if (_pending != null && staticMatch && _pendingBounds == bounds)
@@ -103,6 +104,7 @@ internal sealed class NativePhysicalWorldCache
         _mapRevision = files.Maps.DataRevision; _artRevision = files.Arts.DataRevision;
         _themeRevision = ThemeManager.Revision; _season = (int)world.Season;
         _slitsTransmit = GUO.Renderer.Lights.LightOpenings.ProbeSlitsTransmit;
+        _windowWalls = GUO.Renderer.Lights.LightOpenings.WindowWallsCast;
         _overlayAccepted.Clear();
         _coverageAccepted.Clear();
         if (signatureComplete)

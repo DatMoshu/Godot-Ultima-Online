@@ -119,6 +119,7 @@ no plugins here.
 | `--build` | rebuild ClassicUO first |
 | `--login-wait`, `--settle` | seconds to wait for autologin, and after each `[go` |
 | `--no-open` | do not open the output folder at the end |
+| `--account NAME` | log both clients into NAME instead of `UO_SHARD_OWNER`; a `UO_SHARD_GM_ACCOUNTS` account takes the GM password. Use an account no running client is on: a second login kicks the first |
 | `--allow-foreground` | let the ClassicUO pass take the foreground and type; off by default |
 | `--one-session` | log each client in once and shoot every place in that session; nothing typed, no focus |
 | `--size W,H`, `--zoom Z`, `--session-timeout` | `--one-session`: window size, the same camera zoom on both (default 1; 0 keeps each profile's), and seconds allowed per client |

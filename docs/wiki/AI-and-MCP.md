@@ -41,7 +41,7 @@ flowchart LR
 
 [SVG fallback](../images/guides/ai-tool-flow.svg)
 
-The editor's read-state, navigation/resize and connect/refresh groups start on.
+Of the nine permission groups, read-state, navigation/resize and connect/refresh groups start on.
 Save/backup creation, restart, restore/settings, account changes, commands and
 godview actions start off. Policy persists in `editor/mcp_access.json` under
 the per-user workspace. MCP cannot grant itself permissions. A malformed or
@@ -51,6 +51,8 @@ preserve it before restoring a valid copy. See the
 
 ## Client inspection loop
 
+The desktop debug client exposes eight MCP tools.
+
 Follow [Client MCP setup](../../tools/guo_mcp/README.md#start-a-session) to
 generate a token in the environment and launch the matching port. Never print
 or commit the token. Attach the stdio bridge only after the client is running.
@@ -59,7 +61,9 @@ or commit the token. Attach the stdio bridge only after the client is running.
 2. `guo_input`: dispatch a bounded pointer/key/text action using viewport pixels.
 3. `guo_wait`: allow asynchronous UI/server state to settle (1–600 frames).
 4. Inspect state/UI again; use `guo_screenshot` in headed mode for pixels.
-5. `guo_quit`: cleanly stop the instance you own when finished.
+5. `guo_overlay`: show captions and control outlines during a human-driven scenario.
+6. `guo_net_drop`: simulate connection loss on an isolated test session.
+7. `guo_quit`: cleanly stop the instance you own when finished.
 
 Inspection caps traversal at 2,000 controls and omits editable values. Headless
 mode has UI inspection/input but no rendered screenshots or reliable world

@@ -5,7 +5,7 @@
 Empty catalogue browsing surface. This tour did not fetch a catalogue, install a pack or accept a signing key. [Capture conditions and limits](Visual-Guide.md#content-store).
 
 
-The GodotUO Asset Store installs **content packs** into the client: login and
+The Godot Ultima Online Asset Store installs **content packs** into the client: login and
 game backgrounds, screen-saver loops, themes, sounds and profile presets.
 Options > **Store** shows a catalogue where you can search, filter by kind,
 install, update and uninstall.
@@ -14,10 +14,9 @@ install, update and uninstall.
 
 - A pack is a ZIP of plain files plus a `manifest.json` with a hash for every
   file.
-- Installing a pack only stores its files. It never runs code, never merges
-  arbitrary settings into your profile, and never replaces game art.
-- **Art overrides are disabled.** UO art is proprietary, and the Store doesn't
-  carry it.
+- Installing a pack stores its files. Applying art, gumps, hues, fonts,
+  map blocks, tile data or animations requires selecting a deployment and
+  restarting. Pack authors must have rights to every asset they supply.
 - The supported kinds are `background`, `theme`, `sound`, `profile-preset`,
   `screensaver`, `postfx` (screen effect looks), `razor-script` (Razor
   scripts: stored and previewed, never run on install) and `content`
@@ -25,8 +24,8 @@ install, update and uninstall.
 
 ## Content packs (version 2)
 
-A `content` pack lists typed components. Three are new: `hd-art`, `splat`
-and `voice`. Installing one runs nothing and decodes nothing.
+The source recognizes 36 typed components. Installation stores and verifies
+the files. The client's available consumers depend on the component type.
 
 - **HD art** is used by the Enhanced HD option (Options, off by default).
   Anything a pack does not cover stays native art.
@@ -82,7 +81,7 @@ The design record is ADR-0019 (`docs/architecture/ADR-0019-asset-store.md`).
 ## Who goes where
 
 - **Players**: the game client. Options, Video, Store lists the catalogues, asks you to approve a new catalogue's
-  key, and installs packs. A shard that publishes content installs its packs automatically when you press Play.
+  key, and installs packs. A shard can offer packs when you play through the opt-in Servers tab. Choose **Install and restart** or **Not now**.
 - **Shard owners and pack authors**: the GUO editor's **UO Store** tab (next to UO World and UO Assets). Browse and
   install into the editor's own store, deploy a pack to one of your server profiles (ModernUO, ServUO, RunUO, POL,
   Sphere, UOX3), see what each server has deployed and roll back, verify a pack ZIP, publish it to a local store and

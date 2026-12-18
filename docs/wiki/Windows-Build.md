@@ -74,6 +74,8 @@ engine's); the exported executable's window, title bar and taskbar showed the
 sigil, captured through `PrintWindow` into `build\windows\` and
 `build\brand_capture_exe\`. The desktop smoke was 5/5.
 
+The export uses the **Godot Ultima Online** window title. The Windows export tool checks the application icon. The pinned Windows Release export reached ModernUO login, world entry and backpack.
+
 ## Requirements
 
 `doctor.bat` lists them. In short: the pinned mono engine, the mono export
