@@ -112,7 +112,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
     // the chunk land/statics drawn from resident buffers this frame.
     internal float Depth;
     internal SpeedMode.SurfaceRow Surface;
-    // PORT DEVIATION (GUO): the batcher's sampler for the next sprite quad, as
+    // The batcher's sampler for the next sprite quad, as
     // its canvas path would set it. HD art takes its HD filter whatever this
     // says, and land meshes ignore it (the canvas draws them by texture too).
     internal SamplerState Sampler = SamplerState.PointClamp;
@@ -343,7 +343,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
                 if (_rids.Count >= 8192) _rids.Clear();
                 _rids.Add(texture, rid = texture.GetRid());
             }
-            // PORT DEVIATION (GUO): HD art is admitted with the filter the canvas
+            // HD art is admitted with the filter the canvas
             // would give it (Art.HdSampler, fixed for the frame), instead of
             // rejecting the frame. Native art keeps Nearest.
             textures = new OrderedWorldDevice.Textures(rid, _hueRid, _lightRid,
@@ -397,6 +397,9 @@ internal sealed partial class OrderedWorldCapture : IDisposable
         if (_textureRuns == 0 || _lastTextures != textures) _textureRuns++;
         _lastTextures = textures;
         uint artSlot = AppendTextureBatch(first, textures, decal);
+        // Filtered art alpha-tests (FilteredSlot). Decals write no depth and keep
+        // their soft edges, so they never take the bit.
+        if (!decal) artSlot = OrderedWorldDevice.Selector((int)artSlot, textures.Filter);
         if (record != null)
         {
             _occurrences.Add(new OrderedWorldResidency.Occurrence(Records.Capture(record)));
@@ -419,7 +422,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
         {
             Xx = transform.X.X, Yx = transform.Y.X, OriginX = transform.Origin.X,
             Xy = transform.X.Y, Yy = transform.Y.Y, OriginY = transform.Origin.Y,
-            ArtSlot = InjectInvalidTextureSlot ? 4 : InjectTextureSlotFault ? 0 : artSlot, Pad1 = Depth,
+            ArtSlot = InjectInvalidTextureSlot ? 8 : InjectTextureSlotFault ? 0 : artSlot, Pad1 = Depth,
         });
         SuppressedCommands++;
         return true;

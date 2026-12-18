@@ -59,14 +59,19 @@ internal sealed partial class OrderedWorldDevice
 
     // These are RenderingServer texture RIDs, not RD RIDs. Hold their Texture2D
     // owners alive in the immutable frame ticket. All three textures must exist.
-    // PORT DEVIATION (GUO): Filter picks the art's sampler (Filters below), so an
+    // Filter picks the art's sampler (Filters below), so an
     // HD or explicitly linear draw stays in the ordered world instead of
     // rejecting the whole frame to the canvas.
     public readonly record struct Textures(Rid ArtRs, Rid HueRs, Rid LightRs, byte Filter = Filters.Nearest);
     internal const int ArtSlots = 4;
+    // ADR-0044 item 5 note: a State/resident art selector with this bit samples
+    // a filtered slot, and the fragment programs alpha-test it (half coverage).
+    internal const uint FilteredSlot = 4u;
+    internal static uint Selector(int slot, byte filter) =>
+        (uint)slot | (filter == Filters.Nearest ? 0u : FilteredSlot);
 
     /// <summary>
-    /// PORT DEVIATION (GUO): the samplers an art slot can bind, matching the
+    /// The samplers an art slot can bind, matching the
     /// canvas filters the batcher uses (SamplerState). Nearest is the original
     /// sampler and stays the only one native pixel art ever gets.
     /// </summary>
@@ -140,7 +145,7 @@ internal sealed partial class OrderedWorldDevice
     public Vector2I Size { get; private set; }
     private RD _rd;
     private Rid _shader, _pipeline, _color, _framebuffer, _sampler, _storage, _orderStorage, _stateStorage, _storageSet;
-    // PORT DEVIATION (GUO): art samplers by Filters value; [Nearest] is _sampler.
+    // Art samplers by Filters value; [Nearest] is _sampler.
     private readonly Rid[] _artSamplers = new Rid[Filters.Count];
     private Rid _retiredColor;
     // ADR-0044 Depth World: a depth attachment, and chunk land/statics drawn
@@ -605,7 +610,7 @@ internal sealed partial class OrderedWorldDevice
         if (textureRuns < segments.Length || textureRuns > states.Length)
             throw new InvalidOperationException("Invalid ordered texture-run count.");
         foreach (State state in states)
-            if (state.ArtSlot >= ArtSlots) throw new InvalidOperationException("Invalid ordered art selector; use canvas.");
+            if ((state.ArtSlot & ~FilteredSlot) >= ArtSlots) throw new InvalidOperationException("Invalid ordered art selector; use canvas.");
         _frameTextureSets.Clear();
         _usedTextureSets.Clear();
         _resolvedTextures.Clear();

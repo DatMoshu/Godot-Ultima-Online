@@ -229,3 +229,29 @@ two runs each): Classic 0.54 ms median of step medians, the default water style
 0.54-0.56 ms (it was 18.4 ms on the canvas path). Median step p95 is about
 1.5 ms higher with the style on (3.4-3.7 ms against 1.9-2.0 ms): that is the
 water programs' own cost.
+
+## HD and linear-filtered art admitted (2026-12-18)
+
+Enhanced HD art and draws made under an explicit linear sampler no longer send
+the frame to the canvas. Each art slot binds the sampler the canvas would use
+for that texture (nearest, linear, or either with mipmaps), and HD land in the
+resident buffers is packed with its HD filter. Native art keeps the original
+nearest sampler and samples exactly as before.
+
+This changes item 5 of the depth contract for filtered slots only. A filtered
+texture has partly transparent edge texels, and under item 5 every one of them
+writes depth, so the neighbouring tile drawn after it fails the depth test along
+that edge: dark, speckled seams along every HD land tile. A filtered slot
+therefore alpha-tests at half coverage: texels below 0.5 alpha are discarded and
+the rest are drawn opaque, which is the one-bit alpha native art always has. The
+art selector carries a bit for this (`OrderedWorldDevice.FilteredSlot`); the
+speed surface pass applies the same test so both passes cover the same pixels.
+Nearest slots never set the bit. Decals keep their soft edges: they write no
+depth and never take it.
+
+HD land repacks only when the filter an HD texture gets changes, not on every
+zoom step. Proof: a 2x soft-edged HD fixture at the Britain bank draws without
+seams in the Depth World under Auto and Smooth, matching `--canvas-world`;
+native art is pixel-identical to main apart from moving mobiles and weather;
+the Labs batcher probe's linear-sampler case stays ordered and pixel-identical
+to the canvas.

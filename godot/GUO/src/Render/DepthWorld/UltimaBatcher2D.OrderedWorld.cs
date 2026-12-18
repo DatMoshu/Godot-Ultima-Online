@@ -20,7 +20,7 @@ public sealed partial class UltimaBatcher2D
     internal bool HasOrderedRecovery => OrderedWorldRecording && _orderedWorld.RecoverCanvas != null;
     internal void RejectOrderedWorld(string reason) => _orderedWorld?.Reject(reason);
 
-    // PORT DEVIATION (GUO): the sampler this sprite's canvas path would use for
+    // The sampler this sprite's canvas path would use for
     // native-filtered art. Captures run before SelectSpriteSampler, which would
     // drop a previous HD sprite's filter back to nearest; HD art itself is
     // given its HD filter by the capture.

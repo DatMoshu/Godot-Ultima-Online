@@ -50,10 +50,11 @@ internal sealed class DepthWorldResident
         // fits reuses them, so a fade's repeated repacks leave no waste.
         public int QuadBase, VisibleBase, Reserved;
         public readonly List<Group> Groups = new();
-        // PORT DEVIATION (GUO): HD land packed with the HD filter of HdKey; a
-        // zoom or filter-setting change repacks it with the new one.
+        // HD land packed with each texture's HD filter. A zoom or filter-setting
+        // change (HdKey) re-checks those filters; only a changed one repacks.
         public bool HasHd;
         public int HdKey;
+        public readonly List<(Texture2D Texture, byte Filter)> HdFilters = new();
     }
 
     private readonly Dictionary<MeshLayer, Layer> _layers = new(ReferenceEqualityComparer.Instance);
@@ -86,6 +87,7 @@ internal sealed class DepthWorldResident
     private int _hdKey, _hdKeyFrame = -1;
 
     // What Art.HdSampler depends on besides the texture: zoom and the HD filter setting.
+    // A change only prompts a re-check (HdFiltersChanged), not a repack.
     private int HdKey()
     {
         if (_hdKeyFrame == _frame) return _hdKey;
@@ -104,7 +106,7 @@ internal sealed class DepthWorldResident
             _layers.Add(layer, entry = new Layer());
         entry.LastFrame = _frame;
         if (entry.Stamp != layer.ContentStamp || entry.Count != layer.Count
-            || (entry.HasHd && entry.HdKey != HdKey()))
+            || (entry.HasHd && HdFiltersChanged(entry)))
         {
             if (!Pack(layer, land, entry, hue, light, out reason)) return false;
         }
@@ -130,11 +132,24 @@ internal sealed class DepthWorldResident
         return true;
     }
 
+    // A smooth zoom changes HdKey every frame, but the filter an HD texture gets
+    // changes only at a few zoom steps: repack on the filter, not on the zoom.
+    private bool HdFiltersChanged(Layer entry)
+    {
+        int key = HdKey();
+        if (entry.HdKey == key) return false;
+        entry.HdKey = key;
+        foreach (var (texture, filter) in entry.HdFilters)
+            if (OrderedWorldDevice.Filters.ForTexture(texture) != filter) return true;
+        return false;
+    }
+
     private bool Pack(MeshLayer layer, bool land, Layer entry, Rid hue, Rid light, out string reason)
     {
         reason = null;
         entry.Groups.Clear();
         entry.HasHd = false;
+        entry.HdFilters.Clear();
         int count = layer.Count;
         if (entry.Reserved < count) Allocate(entry, count);
         // One interop call per texture run (the layer is texture-sorted), not two per quad.
@@ -153,12 +168,16 @@ internal sealed class DepthWorldResident
                 if (texture == null) { reason = "missing resident texture"; return false; }
                 if (!ReferenceEquals(texture, last))
                 {
-                    // PORT DEVIATION (GUO): HD land is admitted with its HD filter
-                    // (the canvas's DrawMeshLayer choice) instead of rejecting.
+                    // HD land is admitted with its HD filter (the canvas's
+                    // DrawMeshLayer choice) instead of rejecting.
                     last = texture;
                     lastRid = texture.GetRid();
                     lastFilter = OrderedWorldDevice.Filters.ForTexture(texture);
-                    if (GUO.Renderer.Arts.Art.IsHdTexture(texture)) entry.HasHd = true;
+                    if (GUO.Renderer.Arts.Art.IsHdTexture(texture))
+                    {
+                        entry.HasHd = true;
+                        entry.HdFilters.Add((texture, lastFilter));
+                    }
                 }
                 Rid rid = _rids[i] = lastRid;
                 int slot = -1;
@@ -189,7 +208,8 @@ internal sealed class DepthWorldResident
                 Rid rid = _rids[index];
                 int slot = 0;
                 for (int a = 0; a < group.ArtCount; a++) if (group.Arts[a].ArtRs == rid) { slot = a; break; }
-                Quads[group.Base + q] = PackQuad(m, land, layer.Depths[index], slot, land ? (sbyte)-128 : layer.ObjectZ[index]);
+                int selector = (int)OrderedWorldDevice.Selector(slot, group.Arts[slot].Filter);
+                Quads[group.Base + q] = PackQuad(m, land, layer.Depths[index], selector, land ? (sbyte)-128 : layer.ObjectZ[index]);
                 Quads[group.Base + q].Aux.W = BitConverter.UInt32BitsToSingle(layer.SurfaceData[index]);
             }
             DirtyQuads.Add((group.Base, size));

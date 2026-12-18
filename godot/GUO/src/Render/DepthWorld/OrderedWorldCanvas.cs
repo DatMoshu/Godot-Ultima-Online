@@ -17,7 +17,7 @@ internal sealed class OrderedWorldCanvas : IDisposable
         internal int Group;
         internal int FirstCorner;
         internal Rid Texture;
-        internal byte Filter; // PORT DEVIATION (GUO): OrderedWorldDevice.Filters, as the device sampled it.
+        internal byte Filter; // OrderedWorldDevice.Filters, as the device sampled it.
         internal Vector2 Offset;
         internal Transform2D Local;
         internal Rect2 Destination, Source;
