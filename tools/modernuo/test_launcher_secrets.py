@@ -38,6 +38,7 @@ class LauncherSecretsTests(unittest.TestCase):
         (self.root / "capture.py").write_text(
             "import json,os,pathlib\n"
             "keys=('UO_SHARD_OWNER_PASSWORD','UO_SHARD_GM_PASSWORD','UO_BRIDGE_ADMIN_TOKEN')\n"
+            "if 'UO_SHARD_SEED_MANIFEST' in os.environ: keys += ('UO_SHARD_SEED_MANIFEST',)\n"
             "pathlib.Path('observed.json').write_text(json.dumps({k:os.environ.get(k) for k in keys}))\n",
             encoding="utf-8")
         launcher = (ROOT / "launchers/shard/run.bat").read_text(encoding="utf-8")
@@ -109,6 +110,19 @@ class LauncherSecretsTests(unittest.TestCase):
         self.env.update(explicit)
         observed, _ = self.launch()
         self.assertTrue(observed == explicit, "local configuration shadowed the environment")
+
+    def test_seed_manifest_path_reaches_the_shard_environment(self):
+        key = "UO_SHARD_SEED_MANIFEST"
+        local = self.root / "workspace" / "local seed.json"
+        override = self.root / "workspace" / "override seed.json"
+        (self.root / "launchers/_shared/config.local.bat").write_text(
+            f'if not defined {key} set "{key}={local}"\n', encoding="utf-8", newline="\r\n"
+        )
+        observed, _ = self.launch()
+        self.assertEqual(observed[key], str(local))
+        self.env[key] = str(override)
+        observed, _ = self.launch()
+        self.assertEqual(observed[key], str(override))
 
 
 class ShellExportsTests(unittest.TestCase):

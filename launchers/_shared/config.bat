@@ -158,6 +158,8 @@ REM  (UO_SHARD_GM_PASSWORD) have no default: launchers\shard\run.bat generates
 REM  them on first run into %UO_WORKSPACE_DIR%\shard\secrets.bat, which
 REM  common.bat reads after this file. Never set them here.
 if not defined UO_SHARD_OWNER       set "UO_SHARD_OWNER=guoprobe"
+REM  Optional absolute path to a private dev-shard seed JSON file.
+if not defined UO_SHARD_SEED_MANIFEST set "UO_SHARD_SEED_MANIFEST="
 
 REM  Accounts for scripted clients that run beside the owner (multi_client.bat):
 REM  the shard refuses a second character from one account, and "[go" takes

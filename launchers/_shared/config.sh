@@ -95,6 +95,8 @@ export GUO_FEEDBACK_DIR GUO_FEEDBACK_PROJECT GUO_FEEDBACK_SOURCE GUO_SETTINGS_PR
 # The owner and GM passwords are generated on the shard's first run into the
 # per-user workspace; never set them here.
 : "${UO_SHARD_OWNER:=guoprobe}"
+# Optional absolute path to a private dev-shard seed JSON file.
+: "${UO_SHARD_SEED_MANIFEST:=}"
 : "${UO_SHARD_GM_ACCOUNTS:=guoeffects,guohighlight,guosweep}"
 : "${UO_SHARD_UPDATE_RANGE:=72}"
 
