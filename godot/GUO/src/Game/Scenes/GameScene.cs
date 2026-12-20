@@ -964,10 +964,21 @@ namespace GUO.Game.Scenes
             IO.Audio.PackVoice.Update(_world);
             _animatedStaticsManager.Process();
             _world.BoatMovingManager.Update();
-            _world.Player.Pathfinder.ProcessAutoWalk();
+            _world.Ships.Update();
+            // PORT DEVIATION (GUO): while piloting a subtile ship, arrows drive the helm.
+            if (_world.Ships.Piloting)
+            {
+                if (_world.Player.Pathfinder.AutoWalking) _world.Player.Pathfinder.StopAutoWalk();
+                if (_followingMode) StopFollowing();
+                _world.Ships.Control(
+                    (_flags[0] ? 1 : 0) - (_flags[2] ? 1 : 0),
+                    (_flags[3] ? 1 : 0) - (_flags[1] ? 1 : 0)
+                );
+            }
+            else _world.Player.Pathfinder.ProcessAutoWalk();
             _world.DelayedObjectClickManager.Update();
 
-            if (!MoveCharacterByMouseInput() && !currentProfile.DisableArrowBtn)
+            if (!_world.Ships.Piloting && !MoveCharacterByMouseInput() && !currentProfile.DisableArrowBtn)
             {
                 Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
                     _flags[0],
@@ -1168,6 +1179,7 @@ namespace GUO.Game.Scenes
             // screen afterwards. Camera.GetViewportRect() is what the saved
             // value would have been set to, and nothing else reads it.
             _world.BoatMovingManager.EvaluatePresentationFrame();
+            _world.Ships.EvaluatePresentationFrame();
             Transform2D matrix = Camera.ViewTransform;
             // PORT DEVIATION (GUO): match IsometricWorld.fx's clip-space
             // (-0.5 / width, +0.5 / height) offset: -0.25 target pixels on

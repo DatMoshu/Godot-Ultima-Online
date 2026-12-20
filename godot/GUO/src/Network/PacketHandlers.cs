@@ -2345,6 +2345,9 @@ namespace GUO.Network
                 //GameActions.OpenPaperdoll(world.Player);
                 GameActions.RequestMobileStatus(world, world.Player);
                 NetClient.Socket.Send_OpenChat("");
+                // PORT DEVIATION (GUO): negotiate 0xBF/0x0087 subtile sailing on UOHD shards.
+                if (NetClient.Socket.HasMovementPolicy)
+                    UltimateShipManager.Send(Uohd.Ships.Helm.Hello);
 
                 NetClient.Socket.Send_SkillsRequest(world.Player);
                 scene.DoubleClickDelayed(world.Player);
@@ -4357,6 +4360,13 @@ namespace GUO.Network
 
                     break;
 
+                // PORT DEVIATION (GUO): shared 0xBF/0x0087 subtile ship snapshot handler.
+                case Uohd.Ships.ShipSnapshot.Command:
+                    if (p.Remaining <= Uohd.Ships.ShipClientMath.MaxSnapshotPayloadBytes)
+                        world.Ships.Receive(Uohd.Ships.ShipClientMath.TryDecodeSnapshot(p.ReadArray(p.Remaining)));
+
+                    break;
+
                 //===========================================================================================
                 //===========================================================================================
                 case 8: // map change
@@ -5967,6 +5977,11 @@ namespace GUO.Network
                 return;
             }
 
+            // PORT DEVIATION (GUO): record integer origin delta for tracked subtile ships.
+            int boatDx = x - multi.X;
+            int boatDy = y - multi.Y;
+            bool trackedShip = world.Ships.Tracks(serial);
+
             //multi.LastX = x;
             //multi.LastY = y;
 
@@ -5981,7 +5996,8 @@ namespace GUO.Network
 
             bool smooth =
                 ProfileManager.CurrentProfile != null
-                && ProfileManager.CurrentProfile.UseSmoothBoatMovement;
+                && ProfileManager.CurrentProfile.UseSmoothBoatMovement
+                && !trackedShip;
 
             if (smooth)
             {
@@ -6057,6 +6073,12 @@ namespace GUO.Network
 
                 //ent.LastX = cx;
                 //ent.LastY = cy;
+
+                if (trackedShip)
+                {
+                    world.Ships.Carry(ent, boatDx, boatDy, cx, cy, (sbyte)cz);
+                    continue;
+                }
 
                 if (smooth)
                 {

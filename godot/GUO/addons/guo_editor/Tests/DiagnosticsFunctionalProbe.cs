@@ -309,8 +309,10 @@ public partial class DiagnosticsFunctionalProbe : Node
             standardPeer.GetStream().ReadExactly(classicStep);
             Require(classicStep.SequenceEqual(new byte[] { 2, 2, 1, 0, 0, 0, 0 }) && socket.PacketsTable.GetPacketLength(2) == 7,
                 "stock walk uses the classic seven-byte request");
+            VerifyShipManager();
             Require(socket.PacketsTable.GetPacketLength(0xF3) == 26 && socket.PacketsTable.GetPacketLength(0x22) == 3,
                 "standard packet framing after reconnect without a matching endpoint");
+            Require(!socket.PacketsTable.Framing.Extended, "a stock connection reads no UOHD tails");
 
             socket.EnableCompression();
             var parser = new PacketHandlers();
@@ -321,6 +323,7 @@ public partial class DiagnosticsFunctionalProbe : Node
             Require(parser.ParsePackets(socket, null, frames) == 2 && socket.PacketsTable.UsesUohdProtocol,
                 "server announcement selects framing before parsing the next packet");
             Require(socket.ServerAllowsSubTileMovement, "older offers retain fractional movement capability");
+            Require(!socket.HasMovementPolicy, "framing alone does not authorize a ship hello");
 
             foreach (var (flags, preference, expectedSize) in new (byte, bool, byte)[]
                      { (1, false, 22), (1, true, 11), (0, true, 22), (0, false, 22) })
@@ -332,7 +335,8 @@ public partial class DiagnosticsFunctionalProbe : Node
                 socket.EnableCompression();
                 var policy = new byte[] { 0xBF, 0, 6, 0, 0x86, flags };
                 Require(parser.ParsePackets(socket, null, announcement.Concat(policy).Concat(worldItem).ToArray()) == 3
-                    && socket.PacketsTable.UsesUohdProtocol && socket.ServerAllowsSubTileMovement == (flags == 1),
+                    && socket.PacketsTable.UsesUohdProtocol && socket.HasMovementPolicy
+                    && socket.ServerAllowsSubTileMovement == (flags == 1),
                     $"movement policy {flags} preserves UOHD framing");
                 bool useHalfSteps = socket.UseSubTileMovement(preference);
                 Require(useHalfSteps == (expectedSize == 11) && UohdMovement.StepSize(useHalfSteps, wholeTile: true) == 22,
@@ -358,7 +362,7 @@ public partial class DiagnosticsFunctionalProbe : Node
             socket.Disconnect();
             socket.Connect("127.0.0.1", port);
             using var incompatiblePeer = listener.AcceptTcpClient();
-            Require(socket.ServerAllowsSubTileMovement && !socket.PacketsTable.UsesUohdProtocol,
+            Require(!socket.HasMovementPolicy && socket.ServerAllowsSubTileMovement && !socket.PacketsTable.UsesUohdProtocol,
                 "reconnect clears the previous shard's movement policy");
             socket.EnableCompression();
             SocketError failure = SocketError.Success;
@@ -373,6 +377,85 @@ public partial class DiagnosticsFunctionalProbe : Node
             Environment.SetEnvironmentVariable("GUO_UOHD_ENDPOINT", previousEndpoint);
             if (socket.IsConnected) socket.Disconnect();
         }
+    }
+
+    private static void VerifyShipManager()
+    {
+        var world = (GUO.Game.World)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(GUO.Game.World));
+        typeof(GUO.Game.World).GetField("<BoatMovingManager>k__BackingField", Private)
+            .SetValue(world, new GUO.Game.Managers.BoatMovingManager(world));
+        typeof(GUO.Game.World).GetField("<HouseManager>k__BackingField", Private)
+            .SetValue(world, new GUO.Game.Managers.HouseManager(world));
+        typeof(GUO.Game.World).GetField("<Items>k__BackingField", Private)
+            .SetValue(world, new Dictionary<uint, GUO.Game.GameObjects.Item>());
+        typeof(GUO.Game.World).GetField("<Mobiles>k__BackingField", Private)
+            .SetValue(world, new Dictionary<uint, GUO.Game.GameObjects.Mobile>());
+        var ships = new GUO.Game.Managers.UltimateShipManager(world);
+        typeof(GUO.Game.World).GetField("<Ships>k__BackingField", Private).SetValue(world, ships);
+        Require(!ships.Available && !ships.Enabled, "ship manager starts unavailable and disabled");
+
+        ships.Receive(new Uohd.Ships.ShipSnapshot { Flags = 0 });
+        Require(ships.Available && !ships.Enabled, "policy off marks shard ship-capable but disabled");
+        ships.Receive(new Uohd.Ships.ShipSnapshot { Boat = 0x40000001u, Tiller = 0x40000002u, X = 100, Y = 100, Flags = Uohd.Ships.ShipFlags.Active });
+        Require(!ships.Tracks(0x40000001u), "ship snapshots ignored while policy is disabled");
+
+        ships.Receive(new Uohd.Ships.ShipSnapshot { Flags = Uohd.Ships.ShipFlags.Enabled });
+        var mob = (GUO.Game.GameObjects.Mobile)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(GUO.Game.GameObjects.Mobile));
+        mob.Serial = 0x1234u;
+        typeof(GUO.Game.GameObjects.BaseGameObject).GetField("<World>k__BackingField", Private)
+            .SetValue(mob, world);
+        world.Mobiles.Add(mob.Serial, mob);
+        mob.X = 98; mob.Y = 100; mob.Z = 3;
+        mob.SetSubTilePosition(-4, 3);
+        var stepsField = typeof(GUO.Game.GameObjects.Mobile).GetField("<Steps>k__BackingField", Private);
+        stepsField.SetValue(mob, new GUO.Utility.Collections.Deque<GUO.Game.GameObjects.Mobile.Step>(GUO.Game.Constants.MAX_STEP_COUNT));
+        mob.Steps.AddToBack(new GUO.Game.GameObjects.Mobile.Step { X = 99, Y = 100, SubTileX = -9, SubTileY = 3 });
+        var snap = new Uohd.Ships.ShipSnapshot
+        {
+            Boat = 0x40000001u, Tiller = 0x40000002u, X = 100, Y = 100,
+            Heading = 450, OffsetX = 1000, OffsetY = -1000, Flags = Uohd.Ships.ShipFlags.Active | Uohd.Ships.ShipFlags.Moving
+        };
+        snap.Members.Add(mob.Serial);
+        var hull = new GUO.Game.GameObjects.Item(world) { Serial = snap.Boat, X = 98, Y = 100 };
+        var tiller = new GUO.Game.GameObjects.Item(world) { Serial = snap.Tiller, X = 98, Y = 102 };
+        world.Items.Add(hull.Serial, hull);
+        world.Items.Add(tiller.Serial, tiller);
+        tiller.SetSubPosition(3, -2);
+        var itemPose = ships.PhysicalPosition(tiller);
+        var expectedPose = Uohd.Ships.WorldPose.FromTile(98, 102, 0, 3, -2);
+        Require(itemPose.X == expectedPose.X && itemPose.Y == expectedPose.Y,
+            "item physical position includes the signed fine offsets before deck projection");
+        var boats = world.BoatMovingManager;
+        boats.AddStep(snap.Boat, 2, Direction.East, Direction.North, 99, 100, 0);
+        boats.AddStep(snap.Boat, 2, Direction.East, Direction.North, 100, 100, 1);
+        boats.PushItemToList(snap.Boat, snap.Tiller, 0, -2, -3);
+        boats.PushItemToList(snap.Boat, mob.Serial, -1, 0, -2);
+        ships.Receive(snap);
+        Require(mob.X == 100 && mob.SubTileX == -4 && mob.Steps.Front().X == 101 && mob.Steps.Front().SubTileX == -9,
+            "handoff rebases the passenger and pending walk by both queued hull steps");
+        Require(hull.X == 100 && hull.Y == 100 && hull.Z == 1 && tiller.X == 100 && tiller.Y == 102 && tiller.Z == 4
+            && !boats.TryGetPresentationMember(snap.Boat, snap.Tiller, out _),
+            "first snapshot commits the latest queued hull and member coordinates and retires smoothing");
+        Require(ships.Enabled && ships.Tracks(snap.Boat) && ships.Attached(mob) && ships.FrameOf(mob).Boat == snap.Boat,
+            "active ship snapshot tracks boat and attaches manifest member");
+
+        // Carry rebases queued walks without clearing sub-tile offsets.
+        ships.Carry(mob, 1, -1, 102, 99, 3);
+        Require(mob.X == 101 && mob.Y == 99 && mob.SubTileX == -4 && mob.SubTileY == 3
+            && mob.Steps.Front().X == 102 && mob.Steps.Front().Y == 99 && mob.Steps.Front().SubTileX == -9,
+            "ship carry rebases mobile tile and pending step while preserving sub-tile offsets");
+
+        ships.EvaluatePresentationFrame();
+        Require(hull.BoatPresentationPixels.X != 0, "snapshot displaces the projected hull");
+        ships.ClearTracks();
+        Require(ships.Available && ships.Enabled && !ships.Tracks(snap.Boat) && !ships.Attached(mob)
+            && hull.BoatPresentationPixels.X == 0, "map change clears local state and retains sailing policy");
+        ships.Receive(snap);
+        Require(ships.Tracks(snap.Boat), "new map accepts snapshots without a second policy");
+        ships.Receive(new Uohd.Ships.ShipSnapshot { Flags = 0 });
+        Require(ships.Available && !ships.Enabled && !ships.Tracks(snap.Boat), "policy off clears tracked ships");
+        ships.Clear();
+        Require(!ships.Available && !ships.Enabled, "Clear resets ship availability");
     }
 
     private static bool FirstPlugin(byte[] data, ref int length)
