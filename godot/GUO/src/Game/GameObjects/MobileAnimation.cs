@@ -1575,7 +1575,7 @@ namespace GUO.Game.GameObjects
                     {
                         ref Step s = ref mob.Steps.Front();
 
-                        if (s.X != mob.X || s.Y != mob.Y)
+                        if (s.X != mob.X || s.Y != mob.Y || s.SubTileX != mob.SubTileX || s.SubTileY != mob.SubTileY)
                         {
                             return true;
                         }

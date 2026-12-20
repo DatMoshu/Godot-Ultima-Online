@@ -10,6 +10,9 @@ using GUO.Utility;
 using GUO.Utility.Collections;
 using GUO.Compat;
 using System;
+using FineDirection = Uohd.Movement.FineDirection;
+using RemotePose = Uohd.Movement.RemotePose;
+using RemoteWalk = Uohd.Movement.RemoteWalk;
 
 namespace GUO.Game.GameObjects
 {
@@ -281,6 +284,53 @@ namespace GUO.Game.GameObjects
             Steps.Clear();
             Offset.Z = 0;
             SetSubTilePosition(SubTileX, SubTileY);
+        }
+
+        private byte _fineFacing = FineDirection.None;
+        internal byte FineFacing => FineDirection.Resolve(_fineFacing, (byte)Direction);
+
+        // PORT DEVIATION (GUO): both players and NPCs use the authoritative UOHD
+        // pose, independent of the local player's preferred request size.
+        internal void ApplyRemotePose(in RemotePose target, bool run, bool incoming, bool initial)
+        {
+            var from = new RemotePose(X, Y, Z, SubTileX, SubTileY, FineFacing);
+            if (Steps.Count != 0)
+            {
+                ref Step last = ref Steps.Back();
+                from = new RemotePose(last.X, last.Y, last.Z, last.SubTileX, last.SubTileY,
+                    FineDirection.Resolve(last.FineFacing, last.Direction));
+            }
+            var walk = new RemoteWalk(from, target, incoming && World.Ships.Attached(this));
+            if (initial || walk.Place || Steps.Count + walk.Count > Constants.MAX_STEP_COUNT)
+            {
+                X = (ushort)target.X;
+                Y = (ushort)target.Y;
+                Z = target.Z;
+                Direction = (Direction)FineDirection.ToLegacy(target.Facing);
+                _fineFacing = target.Facing;
+                IsRunning = run;
+                ClearSteps();
+                SetSubTilePosition(target.SubX, target.SubY);
+                return;
+            }
+
+            if (walk.Count == 0) return;
+            if (Steps.Count == 0)
+            {
+                if (!IsWalking) SetAnimation(0xFF);
+                LastStepTime = Time.Ticks;
+            }
+
+            for (int i = 0; i < walk.Count; i++)
+            {
+                RemotePose pose = walk[i];
+                Steps.AddToBack(new Step
+                {
+                    X = pose.X, Y = pose.Y, Z = pose.Z, Run = run,
+                    Direction = FineDirection.ToLegacy(pose.Facing), FineFacing = pose.Facing,
+                    SubTileX = pose.SubX, SubTileY = pose.SubY, SubTileDistance = walk.DistanceAt(i)
+                });
+            }
         }
 
         public bool EnqueueStep(int x, int y, sbyte z, Direction direction, bool run)
@@ -744,25 +794,23 @@ namespace GUO.Game.GameObjects
                     // When delay == 0 means that we received multiple movement packets in a single frame, so the patch becomes quite useless.
                     if (!mounted && Serial != World.Player && Steps.Count > 1 && delay > 0)
                     {
-                        mounted =
-                            delay
-                            <= (
-                                run
-                                    ? MovementSpeed.STEP_DELAY_MOUNT_RUN
-                                    : MovementSpeed.STEP_DELAY_MOUNT_WALK
-                            );
+                        int distance = step.SubTileDistance == 0 ? UohdMovement.UnitsPerTile : step.SubTileDistance;
+                        mounted = delay <= MovementSpeed.TimeToCompleteMovement(run, true) * distance / UohdMovement.UnitsPerTile;
                     }
 
                     // PORT DEVIATION (GUO): a UOHD step takes its share of the tile; a fractional one keeps its
                     // whole time (finishing a frame early would pause before the next request is due).
-                    int maxDelay = step.SubTileDuration > 0
-                        ? MovementSpeed.StepInterpolationDuration(step.SubTileTileMs, step.SubTileDistance, (int)Client.Game.FrameDelay[1])
-                        : MovementSpeed.TimeToCompleteMovement(run, mounted, step.Swimming) - (int)Client.Game.FrameDelay[1];
+                    int tileMs = step.SubTileDuration > 0
+                        ? step.SubTileTileMs
+                        : MovementSpeed.TimeToCompleteMovement(run, mounted, step.Swimming);
+                    int maxDelay = step.SubTileDistance > 0
+                        ? MovementSpeed.StepInterpolationDuration(tileMs, step.SubTileDistance, (int)Client.Game.FrameDelay[1])
+                        : tileMs - (int)Client.Game.FrameDelay[1];
 
                     bool removeStep = delay >= maxDelay;
                     bool directionChange = false;
 
-                    if (step.SubTileDuration > 0)
+                    if (step.SubTileDistance > 0)
                     {
                         float progress = Math.Clamp(delay / (float)Math.Max(maxDelay, 1), 0f, 1f);
                         float dx = (step.X - X) * UohdMovement.UnitsPerTile + step.SubTileX - SubTileX;
@@ -865,6 +913,7 @@ namespace GUO.Game.GameObjects
 
                         Direction = (Direction)step.Direction;
                         IsRunning = step.Run;
+                        _fineFacing = step.FineFacing;
                         SetSubTilePosition(step.SubTileX, step.SubTileY);
                         Offset.Z = 0;
                         Steps.RemoveFromFront();
@@ -1106,7 +1155,7 @@ namespace GUO.Game.GameObjects
             public int X,
                 Y;
             public sbyte Z;
-            public byte Direction;
+            public byte Direction, FineFacing;
             public bool Run;
             public sbyte SubTileX, SubTileY;
             public ushort SubTileDuration;
