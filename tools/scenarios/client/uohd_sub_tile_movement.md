@@ -37,6 +37,11 @@ repository). On a UOHD shard, check:
   stays quiet and the embedded Shapes footprints are used.
 - **Exact crossings.** A half-step across a tile edge lands on the tile it
   crosses into; it never slides diagonally around a blocked corner.
+- **Remote movement.** With the observer's walking preference off, watch a
+  second player and an NPC take short steps within one tile and cross an edge.
+  On a sailing ship, watch the second player walk on deck as the hull moves.
+  A matching equipment update must leave the stride in progress. The headless
+  diagnostics probe dispatches extended `0x77` and `0x78` packets for these cases.
 - **Swimming.** Walk into deep water from a beach: unmounted human steps in
   water take the swimming pace (slower than walking/running on land) and
   stepping out restores the normal pace.

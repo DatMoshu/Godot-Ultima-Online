@@ -2914,8 +2914,7 @@ namespace GUO.Network
                 return;
             }
 
-            // PORT DEVIATION (GUO): the shared codec reads the 17-byte frame, or 20 with the UOHD tail;
-            // remote mobiles keep their tile presentation, so the tail is not applied.
+            // PORT DEVIATION (GUO): the shared codec includes the UOHD fine pose when negotiated.
             using ClassicWireFrame frame = ClassicWireFrame.Of(p);
 
             if (!ClassicWire.TryReadMobileMoving(frame.Data, frame.Offset, frame.Length, _framing, out MobileMovingFields f))
@@ -2956,7 +2955,8 @@ namespace GUO.Network
             }
             else
             {
-                UpdateGameObject(world, serial, graphic, 0, 0, x, y, z, direction, hue, flags, 0, 1, 1);
+                UpdateGameObject(world, serial, graphic, 0, 0, x, y, z, direction, hue, flags, 0, 1, 1,
+                    f.SubX, f.SubY, f.Facing, remoteFine: _framing.Extended);
             }
         }
 
@@ -3002,7 +3002,8 @@ namespace GUO.Network
             }
             else
             {
-                UpdateGameObject(world, serial, graphic, 0, 0, x, y, z, direction, hue, flags, 0, 0, 1);
+                UpdateGameObject(world, serial, graphic, 0, 0, x, y, z, direction, hue, flags, 0, 0, 1,
+                    header.SubX, header.SubY, header.Facing, remoteFine: incoming && _framing.Extended, mobileIncoming: incoming);
             }
 
             Entity obj = world.Get(serial);
@@ -3039,8 +3040,6 @@ namespace GUO.Network
 
             if (incoming)
             {
-                // PORT DEVIATION (GUO): remote mobiles keep their tile presentation; the UOHD tail before
-                // the equipment list is not applied.
                 int at = frame.Offset + ClassicWire.MobileIncomingEquipmentStart(_framing);
                 int end = frame.Offset + frame.Length;
 
@@ -6439,9 +6438,12 @@ namespace GUO.Network
             int UNK,
             byte type,
             ushort UNK_2,
-            // PORT DEVIATION (GUO): a world item's UOHD sub-position (0xF3); the centre otherwise.
+            // PORT DEVIATION (GUO): fine coordinates for 0xF3 items and 0x77/0x78 mobiles.
             sbyte subX = 0,
-            sbyte subY = 0
+            sbyte subY = 0,
+            byte fineFacing = Uohd.Movement.FineDirection.None,
+            bool remoteFine = false,
+            bool mobileIncoming = false
         )
         {
             Mobile mobile = null;
@@ -6592,17 +6594,14 @@ namespace GUO.Network
                     Direction cleaned_dir = direction & Direction.Up;
                     bool isrun = (direction & Direction.Running) != 0;
 
-                    if (world.Get(mobile) == null || mobile.X == 0xFFFF && mobile.Y == 0xFFFF)
+                    bool initial = created || world.Get(mobile) == null || mobile.X == 0xFFFF && mobile.Y == 0xFFFF;
+                    if (remoteFine)
                     {
-                        mobile.X = x;
-                        mobile.Y = y;
-                        mobile.Z = z;
-                        mobile.Direction = cleaned_dir;
-                        mobile.IsRunning = isrun;
-                        mobile.ClearSteps();
+                        byte facing = Uohd.Movement.FineDirection.Resolve(fineFacing, (byte)cleaned_dir);
+                        mobile.ApplyRemotePose(new Uohd.Movement.RemotePose(x, y, z, subX, subY, facing),
+                            isrun, mobileIncoming, initial);
                     }
-
-                    if (!mobile.EnqueueStep(x, y, z, cleaned_dir, isrun))
+                    else if (initial || !mobile.EnqueueStep(x, y, z, cleaned_dir, isrun))
                     {
                         mobile.X = x;
                         mobile.Y = y;

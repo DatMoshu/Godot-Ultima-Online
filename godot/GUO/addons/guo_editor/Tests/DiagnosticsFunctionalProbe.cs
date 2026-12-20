@@ -142,6 +142,7 @@ public partial class DiagnosticsFunctionalProbe : Node
             Require(socket.PacketsTable.GetPacketLength(0x22) == 5, "UOHD movement acknowledgement framing");
             // The movement frames are the shared codec's (Uohd.Movement.ClassicWire, from UltimateProtocol).
             var uohdFraming = socket.PacketsTable.Framing;
+            VerifyShipManager(socket);
             Require(uohdFraming.Extended && uohdFraming.HighSeas && uohdFraming.ContainerGrid && !uohdFraming.Bundled,
                 "UOHD framing for a 7.0.9 client");
             foreach (byte id in new byte[] { 0x20, 0x21, 0x22, 0x77, 0xF3 })
@@ -309,7 +310,6 @@ public partial class DiagnosticsFunctionalProbe : Node
             standardPeer.GetStream().ReadExactly(classicStep);
             Require(classicStep.SequenceEqual(new byte[] { 2, 2, 1, 0, 0, 0, 0 }) && socket.PacketsTable.GetPacketLength(2) == 7,
                 "stock walk uses the classic seven-byte request");
-            VerifyShipManager();
             Require(socket.PacketsTable.GetPacketLength(0xF3) == 26 && socket.PacketsTable.GetPacketLength(0x22) == 3,
                 "standard packet framing after reconnect without a matching endpoint");
             Require(!socket.PacketsTable.Framing.Extended, "a stock connection reads no UOHD tails");
@@ -379,7 +379,7 @@ public partial class DiagnosticsFunctionalProbe : Node
         }
     }
 
-    private static void VerifyShipManager()
+    private static void VerifyShipManager(NetClient socket)
     {
         var world = (GUO.Game.World)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(GUO.Game.World));
         typeof(GUO.Game.World).GetField("<BoatMovingManager>k__BackingField", Private)
@@ -445,6 +445,8 @@ public partial class DiagnosticsFunctionalProbe : Node
             && mob.Steps.Front().X == 102 && mob.Steps.Front().Y == 99 && mob.Steps.Front().SubTileX == -9,
             "ship carry rebases mobile tile and pending step while preserving sub-tile offsets");
 
+        VerifyRemoteWalk(socket, world, mob);
+        ships.Receive(snap);
         ships.EvaluatePresentationFrame();
         Require(hull.BoatPresentationPixels.X != 0, "snapshot displaces the projected hull");
         ships.ClearTracks();
@@ -468,6 +470,84 @@ public partial class DiagnosticsFunctionalProbe : Node
 
     private static bool SecondPlugin(byte[] data, ref int length)
     {
+    private static void VerifyRemoteWalk(NetClient socket, GUO.Game.World world, GUO.Game.GameObjects.Mobile mob)
+    {
+        var framing = socket.PacketsTable.Framing;
+        var player = (GUO.Game.GameObjects.PlayerMobile)System.Runtime.CompilerServices.RuntimeHelpers
+            .GetUninitializedObject(typeof(GUO.Game.GameObjects.PlayerMobile));
+        player.Serial = 0x1235;
+        typeof(GUO.Game.World).GetField("<Player>k__BackingField", Private).SetValue(world, player);
+        // Packet dispatch checks the held item. Avoid loading cursor art in the headless scene.
+        var cursor = (GUO.Game.GameCursor)System.Runtime.CompilerServices.RuntimeHelpers
+            .GetUninitializedObject(typeof(GUO.Game.GameCursor));
+        typeof(GUO.Game.GameCursor).GetField("<ItemHold>k__BackingField", Private).SetValue(cursor, new GUO.Game.ItemHold());
+        var cursorField = typeof(UltimaOnline).GetField("<GameCursor>k__BackingField", Private);
+        var previous = Client.Game.UO.GameCursor;
+        cursorField.SetValue(Client.Game.UO, cursor);
+        uint ticks = GUO.Time.Ticks;
+        try
+        {
+            void Send(bool incoming, ushort body, ushort x, sbyte subX, sbyte subY)
+            {
+                byte[] frame = new byte[incoming ? Uohd.Movement.ClassicWire.MobileIncomingMinLength(framing)
+                    : Uohd.Movement.ClassicWire.MobileMovingExtendedLength];
+                bool valid = incoming
+                    ? Uohd.Movement.ClassicWire.TryWriteMobileIncomingHeader(frame, 0, frame.Length, framing,
+                        new Uohd.Movement.MobileIncomingFields(mob.Serial, body, x, 99, 3, 2, 0, 0, 1, subX, subY, 5), out _)
+                      && Uohd.Movement.ClassicWire.FinalizeMobileIncoming(frame, 0, frame.Length, framing, out _)
+                    : Uohd.Movement.ClassicWire.TryWriteMobileMoving(frame, 0, frame.Length, framing,
+                        new Uohd.Movement.MobileMovingFields(mob.Serial, body, x, 99, 3, 2, 0, 0, 1, subX, subY, 5), out _);
+                Require(valid && PacketHandlers.Handler.ParsePackets(socket, world, frame) == 1, "dispatch remote fine pose");
+            }
+
+            Send(true, 400, 101, -4, -2);
+            Require(mob.Steps.Count == 0 && mob.SubTileX == -4 && mob.SubTileY == -2 && mob.FineFacing == 5,
+                "deck placement replaces a pending walk and keeps the odd heading");
+            Send(false, 400, 101, 2, 1);
+            Send(true, 400, 101, 2, 1);
+            Require(mob.Steps.Count == 1 && mob.Steps.Front().SubTileDistance == 6,
+                "matching incoming refresh preserves a same-tile deck stride");
+            world.Ships.Carry(mob, 1, 0, 102, 99, 3);
+            GUO.Time.Ticks = mob.LastStepTime + 54;
+            mob.ProcessSteps(out _, true);
+            Require(mob.X == 102 && mob.Steps.Count == 1 && mob.Offset.X > -2 && mob.Offset.X < 1,
+                "passenger interpolates relative to the rebased deck");
+            GUO.Time.Ticks = mob.LastStepTime + 110;
+            mob.ProcessSteps(out _, true);
+            Require(mob.Steps.Count == 0 && mob.SubTileX == 2 && mob.SubTileY == 1 && mob.FineFacing == 5,
+                "passenger arrives at the exact signed offset");
+
+            world.Ships.ClearTracks();
+            Send(false, 400, 102, 8, 4);
+            Send(false, 400, 103, -8, 7);
+            Require(mob.Steps.Count == 2 && mob.Steps.Front().SubTileDistance == 6 && mob.Steps.Back().SubTileDistance == 6,
+                "land steps use the last queued fine position across a tile edge");
+            for (int i = 0; i < 2; i++)
+            {
+                GUO.Time.Ticks = mob.LastStepTime + 110;
+                mob.ProcessSteps(out _, true);
+            }
+            Require(mob.X == 103 && mob.SubTileX == -8 && mob.SubTileY == 7 && mob.Steps.Count == 0,
+                "remote player finishes the crossing off centre");
+
+            mob.X = mob.Y = ushort.MaxValue;
+            Send(true, 0xC8, 110, -9, -6);
+            Require(mob.Steps.Count == 0 && mob.X == 110 && mob.SubTileX == -9 && mob.SubTileY == -6,
+                "incoming NPC starts at its fine pose without a stride from the unplaced sentinel");
+            Send(false, 0xC8, 110, -3, -3);
+            GUO.Time.Ticks = mob.LastStepTime + 110;
+            mob.ProcessSteps(out _, true);
+            Require(mob.X == 110 && mob.SubTileX == -3 && mob.SubTileY == -3 && mob.Offset.Y == -6,
+                "NPC completes a same-tile land stride at the projected fine position");
+        }
+        finally
+        {
+            GUO.Time.Ticks = ticks;
+            cursorField.SetValue(Client.Game.UO, previous);
+            typeof(GUO.Game.World).GetField("<Player>k__BackingField", Private).SetValue(world, null);
+        }
+    }
+
         Trace.Add("second:" + data[3]);
         return true;
     }
