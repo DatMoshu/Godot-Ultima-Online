@@ -34,11 +34,17 @@ namespace Uohd.Ships
         protected abstract void UpdateHelm(ShipSnapshot state, bool pilot, bool aboard);
         protected abstract void CloseHelm(uint tiller);
         protected abstract void SendControl(Helm op, uint tiller, int value);
+        protected virtual void UpdateName(uint tiller, string name) { }
         protected virtual void ClearPresentation() { }
 
         internal void Receive(ShipSnapshot state)
         {
             if (state == null) return;
+            if (state.Flags == ShipFlags.Name)
+            {
+                if (Enabled) UpdateName(state.Tiller, state.ShipName);
+                return;
+            }
             if (state.Boat == 0)
             {
                 bool enabled = (state.Flags & ShipFlags.Enabled) != 0;
