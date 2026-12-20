@@ -6,8 +6,12 @@ using GUO.Configuration;
 using GUO.Game.Data;
 using GUO.Game.GameObjects;
 using GUO.Game.Managers;
+using GUO.Game.Movement;
+using GUO.Network;
 using GUO.Assets;
 using GUO.Compat;
+using Uohd.Movement;
+using Uohd.WorldModels;
 using MathHelper = GUO.Utility.MathHelper;
 
 namespace GUO.Game
@@ -32,28 +36,26 @@ namespace GUO.Game
         private readonly PathNode[] _path = new PathNode[PATHFINDER_MAX_NODES];
         private int _pointIndex, _pathSize;
         private bool _run;
-        private static readonly int[] _offsetX =
-        {
-            0, 1, 1, 1, 0, -1, -1, -1, 0, 1
-        };
-        private static readonly int[] _offsetY =
-        {
-            -1, -1, 0, 1, 1, 1, 0, -1, -1, -1
-        };
-        private static readonly sbyte[] _dirOffset =
-        {
-            1, -1
-        };
         private Point _startPoint, _endPoint;
 
         private readonly World _world;
 
-        // PORT DEVIATION (GUO): reuse bounded scratch buffers for a synchronous
-        // step calculation. Reentrant calls use their own original-style lists.
-        private readonly List<PathObject> _currentPathObjects = new List<PathObject>();
-        private readonly List<PathObject> _targetPathObjects = new List<PathObject>();
-        private bool _pathListsInUse;
-        private const int MAX_RETAINED_PATH_OBJECTS = 256;
+        // PORT DEVIATION (GUO): tile walkability is the shared client solver's
+        // (Uohd.Movement.ClientSurfaceSolver and TileMovementSolver over ClientColumnSource), in place
+        // of upstream's CreateItemList / CalculateMinMaxZ / CalculateNewZ. A stock shard gets the
+        // ClientStock profile (upstream's rules: the broad spell-field range is always passable); a
+        // UOHD shard gets ClientPrediction (the servers' exact spell-field IDs, outside Felucca only),
+        // sub-tile sweeps (Uohd.WorldModels.SubTileWalker) and swimming. The A* search is unchanged.
+        internal const int MaxStepHeight = 2;
+
+        // One per pathfinder: the client solver's column buffers, reused between steps (at most
+        // ClientSurfaceWorkspace's retention limit of records stay allocated).
+        private readonly ClientSurfaceWorkspace _scratch = new ClientSurfaceWorkspace();
+
+        // UOHD: the tile a fine step lands on while it is checked. Impassable items there with a
+        // footprint (Shapes) or a 3D walk volume don't block the tile: the step has been swept
+        // against them with the body's radius, and the crossing is exact.
+        private FineTarget _fineTarget;
 
         public Pathfinder(World world)
         {
@@ -68,610 +70,162 @@ namespace GUO.Game
 
         public bool FastRotation { get; set; }
 
+        // A UOHD connection: ClientPrediction, footprints and swimming. Stock sessions never load
+        // the UOHD collision resources (ClientFootprintSource.Ensure).
+        private static bool UsesUohdRules => NetClient.Socket?.PacketsTable?.UsesUohdProtocol == true;
 
-        private bool CreateItemList(List<PathObject> list, int x, int y, int stepState)
+        public void SetFineTarget(int x, int y)
         {
-            GameObject tile = _world.Map.GetTile(x, y, false);
+            ClientFootprintSource.Ensure();
+            _fineTarget = new FineTarget(x, y);
+        }
 
-            if (tile == null)
+        public void ClearFineTarget()
+        {
+            _fineTarget = FineTarget.None;
+        }
+
+        private ClientColumnSource Columns()
+        {
+            PlayerMobile player = _world.Player;
+            bool gm = player != null && player.Graphic == 0x03DB;
+
+            return new ClientColumnSource(_world, player != null && (player.IsDead || gm), gm);
+        }
+
+        /// <summary>
+        ///     UOHD: whether a fine step of (dx, dy) units from (x, y, z) at (subX, subY) is allowed for
+        ///     a body of `radius` cells at every point it passes, as the server checks it.
+        /// </summary>
+        public bool CanSweepFine(int x, int y, int z, int subX, int subY, int dx, int dy, int radius)
+        {
+            ClientFootprintSource.Ensure();
+            ClientColumnSource columns = Columns();
+            ClientFootprintSource footprints = default;
+
+            return SubTileWalker.CanSweepFine(ref columns, ref footprints,
+                new FineBody(x, y, z, (sbyte)subX, (sbyte)subY, radius, CanSwimFrom(x, y, z)), dx, dy);
+        }
+
+        /// <summary>
+        ///     UOHD: whether the player swims from (x, y, z): an alive, unmounted, non-flying human that
+        ///     isn't steering a boat, on an exact wet support plane (Uohd.Movement.WaterSupport). Always
+        ///     false on a stock shard, which has no swimming.
+        /// </summary>
+        public bool CanSwimFrom(int x, int y, int z)
+        {
+            PlayerMobile player = _world.Player;
+
+            if (player == null || _world.Map == null || !UsesUohdRules)
             {
                 return false;
             }
 
-            bool ignoreGameCharacters = ProfileManager.CurrentProfile.IgnoreStaminaCheck || stepState == (int) PATH_STEP_STATE.PSS_DEAD_OR_GM || _world.Player.IgnoreCharacters || !(_world.Player.Stamina < _world.Player.StaminaMax && _world.Map.Index == 0);
+            var capabilities = new SwimCapabilities(nativeSwimming: false, isPlayer: true, alive: !player.IsDead,
+                isHuman: player.IsHuman, mounted: player.IsMounted, flying: player.IsFlying,
+                drivingBoat: player.IsDrivingBoat, clientAnimEligible: true);
 
-            bool isGM = _world.Player.Graphic == 0x03DB;
-
-            GameObject obj = tile;
-
-            while (obj.TPrevious != null)
+            if (!WaterSupport.Resolve(capabilities, true, false).PlayerSwimming)
             {
-                obj = obj.TPrevious;
+                return false;
             }
 
-            for (; obj != null; obj = obj.TNext)
-            {
-                if (_world.CustomHouseManager != null && obj.Z < _world.Player.Z)
-                {
-                    continue;
-                }
+            var columns = new ClientColumnSource(_world);
 
-                ushort graphicHelper = obj.Graphic;
-
-                switch (obj)
-                {
-                    case Land tile1:
-
-                        if (graphicHelper < 0x01AE && graphicHelper != 2 || graphicHelper > 0x01B5 && graphicHelper != 0x01DB)
-                        {
-                            uint flags = (uint) PATH_OBJECT_FLAGS.POF_IMPASSABLE_OR_SURFACE;
-
-                            if (stepState == (int) PATH_STEP_STATE.PSS_ON_SEA_HORSE)
-                            {
-                                if (tile1.TileData.IsWet)
-                                {
-                                    flags = (uint) (PATH_OBJECT_FLAGS.POF_IMPASSABLE_OR_SURFACE | PATH_OBJECT_FLAGS.POF_SURFACE | PATH_OBJECT_FLAGS.POF_BRIDGE);
-                                }
-                            }
-                            else
-                            {
-                                if (!tile1.TileData.IsImpassable)
-                                {
-                                    flags = (uint) (PATH_OBJECT_FLAGS.POF_IMPASSABLE_OR_SURFACE | PATH_OBJECT_FLAGS.POF_SURFACE | PATH_OBJECT_FLAGS.POF_BRIDGE);
-                                }
-
-                                if (stepState == (int) PATH_STEP_STATE.PSS_FLYING && tile1.TileData.IsNoDiagonal)
-                                {
-                                    flags |= (uint) PATH_OBJECT_FLAGS.POF_NO_DIAGONAL;
-                                }
-                            }
-
-                            int landMinZ = tile1.MinZ;
-                            int landAverageZ = tile1.AverageZ;
-                            int landHeight = landAverageZ - landMinZ;
-
-                            list.Add
-                            (
-                                new PathObject
-                                (
-                                    flags,
-                                    landMinZ,
-                                    landAverageZ,
-                                    landHeight,
-                                    obj
-                                )
-                            );
-                        }
-
-                        break;
-
-                    case GameEffect _: break;
-
-                    default:
-                        bool canBeAdd = true;
-                        bool dropFlags = false;
-
-                        switch (obj)
-                        {
-                            case Mobile mobile:
-                            {
-                                if (!ignoreGameCharacters && !mobile.IsDead && !mobile.IgnoreCharacters)
-                                {
-                                    list.Add
-                                    (
-                                        new PathObject
-                                        (
-                                            (uint) PATH_OBJECT_FLAGS.POF_IMPASSABLE_OR_SURFACE,
-                                            mobile.Z,
-                                            mobile.Z + Constants.DEFAULT_CHARACTER_HEIGHT,
-                                            Constants.DEFAULT_CHARACTER_HEIGHT,
-                                            mobile
-                                        )
-                                    );
-                                }
-
-                                canBeAdd = false;
-
-                                break;
-                            }
-
-                            case Item item when item.IsMulti || item.ItemData.IsInternal:
-                            {
-                                //canBeAdd = false;
-
-                                break;
-                            }
-
-                            case Item item2:
-                                if (stepState == (int) PATH_STEP_STATE.PSS_DEAD_OR_GM && (item2.ItemData.IsDoor || item2.ItemData.Weight <= 0x5A || isGM && !item2.IsLocked))
-                                {
-                                    dropFlags = true;
-                                }
-                                else if (ProfileManager.CurrentProfile.SmoothDoors && item2.ItemData.IsDoor)
-                                {
-                                    dropFlags = true;
-                                }
-                                else
-                                {
-                                    dropFlags = graphicHelper >= 0x3946 && graphicHelper <= 0x3964 || graphicHelper == 0x0082;
-                                }
-
-                                break;
-
-                            case Multi m:
-
-                                if ((_world.CustomHouseManager != null && m.IsCustom && (m.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL) == 0) || m.IsHousePreview)
-                                {
-                                    canBeAdd = false;
-                                }
-
-                                if ((m.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_IGNORE_IN_RENDER) != 0)
-                                {
-                                    dropFlags = true;
-                                }
-
-                                break;
-                        }
-
-                        if (canBeAdd)
-                        {
-                            uint flags = 0;
-
-                            if (!(obj is Mobile))
-                            {
-                                var graphic = obj is Item it && it.IsMulti ? it.MultiGraphic : obj.Graphic;
-                                ref StaticTiles itemdata = ref Client.Game.UO.FileManager.TileData.StaticData[graphic];
-
-                                if (stepState == (int) PATH_STEP_STATE.PSS_ON_SEA_HORSE)
-                                {
-                                    if (itemdata.IsWet)
-                                    {
-                                        flags = (uint) (PATH_OBJECT_FLAGS.POF_SURFACE | PATH_OBJECT_FLAGS.POF_BRIDGE);
-                                    }
-                                }
-                                else
-                                {
-                                    if (itemdata.IsImpassable || itemdata.IsSurface)
-                                    {
-                                        flags = (uint) PATH_OBJECT_FLAGS.POF_IMPASSABLE_OR_SURFACE;
-                                    }
-
-                                    if (!itemdata.IsImpassable)
-                                    {
-                                        if (itemdata.IsSurface)
-                                        {
-                                            flags |= (uint) PATH_OBJECT_FLAGS.POF_SURFACE;
-                                        }
-
-                                        if (itemdata.IsBridge)
-                                        {
-                                            flags |= (uint) PATH_OBJECT_FLAGS.POF_BRIDGE;
-                                        }
-                                    }
-
-                                    if (stepState == (int) PATH_STEP_STATE.PSS_DEAD_OR_GM)
-                                    {
-                                        if (graphicHelper <= 0x0846)
-                                        {
-                                            if (!(graphicHelper != 0x0846 && graphicHelper != 0x0692 && (graphicHelper <= 0x06F4 || graphicHelper > 0x06F6)))
-                                            {
-                                                dropFlags = true;
-                                            }
-                                        }
-                                        else if (graphicHelper == 0x0873)
-                                        {
-                                            dropFlags = true;
-                                        }
-                                    }
-
-                                    if (dropFlags)
-                                    {
-                                        flags &= 0xFFFFFFFE;
-                                    }
-
-                                    if (stepState == (int) PATH_STEP_STATE.PSS_FLYING && itemdata.IsNoDiagonal)
-                                    {
-                                        flags |= (uint) PATH_OBJECT_FLAGS.POF_NO_DIAGONAL;
-                                    }
-                                }
-
-                                if (flags != 0)
-                                {
-                                    int objZ = obj.Z;
-                                    int staticHeight = itemdata.Height;
-                                    int staticAverageZ = staticHeight;
-
-                                    if (itemdata.IsBridge)
-                                    {
-                                        staticAverageZ /= 2;
-                                        // revert fix from fwiffo because it causes unwalkable stairs [down --> up]
-                                        //staticAverageZ += staticHeight % 2;
-                                    }
-
-                                    list.Add
-                                    (
-                                        new PathObject
-                                        (
-                                            flags,
-                                            objZ,
-                                            staticAverageZ + objZ,
-                                            staticHeight,
-                                            obj
-                                        )
-                                    );
-                                }
-                            }
-                        }
-
-                        break;
-                }
-            }
-
-            return list.Count != 0;
+            return WaterSupport.IsWetSupportAt(ref columns, x, y, z);
         }
 
-        private int CalculateMinMaxZ
-        (
-            ref int minZ,
-            ref int maxZ,
-            int newX,
-            int newY,
-            int currentZ,
-            int newDirection,
-            int stepState,
-            List<PathObject> list
-        )
+        // The player's walk as the shared client profile sees it: upstream's step states (dead or
+        // GM, flying gargoyle, sea horse), mobile blocking and the house editor's floor and bounds.
+        private WalkerCapabilities Capabilities(bool swimming)
         {
-            minZ = -128;
-            maxZ = currentZ;
-            newDirection &= 7;
-            int direction = newDirection ^ 4;
-            newX += _offsetX[direction];
-            newY += _offsetY[direction];
+            PlayerMobile player = _world.Player;
+            Profile profile = ProfileManager.CurrentProfile;
+            bool uohd = UsesUohdRules;
+            bool gm = player.Graphic == 0x03DB;
+            bool deadOrGm = player.IsDead || gm;
+            Item mount = player.FindItemByLayer(Layer.Mount);
+            bool ignoreCharacters = profile.IgnoreStaminaCheck || deadOrGm || player.IgnoreCharacters ||
+                !(player.Stamina < player.StaminaMax && _world.Map.Index == 0);
+            ClientHouseBounds house = default;
+            HouseCustomizationManager editor = _world.CustomHouseManager;
 
-            if (!CreateItemList(list, newX, newY, stepState) || list.Count == 0)
+            if (editor != null)
             {
-                return 0;
+                // Upstream's rectangle takes EndPos as its size (Rectangle(x, y, w, h)).
+                house = new ClientHouseBounds(editor.StartPos.X, editor.StartPos.Y,
+                    editor.StartPos.X + editor.EndPos.X, editor.StartPos.Y + editor.EndPos.Y, player.Z);
             }
 
-            foreach (PathObject obj in list)
-            {
-                GameObject o = obj.Object;
-                int averageZ = obj.AverageZ;
-
-                if (averageZ <= currentZ && o is Land tile && tile.IsStretched)
-                {
-                    int avgZ = tile.CalculateCurrentAverageZ(newDirection);
-
-                    if (minZ < avgZ)
-                    {
-                        minZ = avgZ;
-                    }
-
-                    if (maxZ < avgZ)
-                    {
-                        maxZ = avgZ;
-                    }
-                }
-                else
-                {
-                    if ((obj.Flags & (uint) PATH_OBJECT_FLAGS.POF_IMPASSABLE_OR_SURFACE) != 0 && averageZ <= currentZ && minZ < averageZ)
-                    {
-                        minZ = averageZ;
-                    }
-
-                    if ((obj.Flags & (uint) PATH_OBJECT_FLAGS.POF_BRIDGE) != 0 && currentZ == averageZ)
-                    {
-                        int z = obj.Z;
-                        int height = z + obj.Height;
-
-                        if (maxZ < height)
-                        {
-                            maxZ = height;
-                        }
-
-                        if (minZ > z)
-                        {
-                            minZ = z;
-                        }
-                    }
-                }
-            }
-
-            maxZ += 2;
-
-            return maxZ;
+            return new WalkerCapabilities(
+                uohd ? MoveProfile.ClientPrediction : MoveProfile.ClientStock,
+                stepHeight: MaxStepHeight,
+                personHeight: Constants.DEFAULT_BLOCK_HEIGHT,
+                swimState: new SwimState(swimming, swimming, swimming, swimming),
+                ignoreSpellFields: true,
+                // Upstream passes spell fields on every facet; the UOHD servers only outside Felucca.
+                inFelucca: uohd && _world.Map.Index == 0,
+                checkMobiles: !ignoreCharacters,
+                isFlying: !deadOrGm && player.IsGargoyle && player.IsFlying,
+                isDeadOrGhost: deadOrGm,
+                onSeaHorse: mount != null && mount.Graphic == 0x3EB3,
+                smoothDoors: profile.SmoothDoors,
+                house: house);
         }
+
+        private MoveRequest Request(int startX, int startY, int startZ, int direction, bool exactCrossing, FineTarget target) =>
+            new MoveRequest(startX, startY, startZ, direction, exactCrossing, target, _scratch);
 
         public bool CalculateNewZ(int x, int y, ref sbyte z, int direction)
         {
-            bool borrowed = !_pathListsInUse;
-            List<PathObject> current = borrowed ? _currentPathObjects : new List<PathObject>();
-            List<PathObject> target = borrowed ? _targetPathObjects : new List<PathObject>();
-            if (borrowed) _pathListsInUse = true;
-            try
-            {
-                return CalculateNewZCore(x, y, ref z, direction, current, target);
-            }
-            finally
-            {
-                current.Clear();
-                target.Clear();
-                if (borrowed)
-                {
-                    if (current.Capacity > MAX_RETAINED_PATH_OBJECTS) current.Capacity = 0;
-                    if (target.Capacity > MAX_RETAINED_PATH_OBJECTS) target.Capacity = 0;
-                    _pathListsInUse = false;
-                }
-            }
-        }
+            int reverse = (direction & 7) ^ 4;
+            int sx = x, sy = y;
+            GetNewXY((byte)reverse, ref sx, ref sy);
+            ClientColumnSource columns = Columns();
+            ClientFootprintSource footprints = default;
+            FineTarget target = _fineTarget.Valid && _fineTarget.X == x && _fineTarget.Y == y ? _fineTarget : FineTarget.None;
+            MoveEvalResult result = ClientSurfaceSolver.EvaluateStep(ref columns, ref footprints,
+                Request(sx, sy, z, direction, false, target), Capabilities(CanSwimFrom(sx, sy, z)));
 
-        private bool CalculateNewZCore(int x, int y, ref sbyte z, int direction,
-            List<PathObject> current, List<PathObject> list)
-        {
-            int stepState = (int) PATH_STEP_STATE.PSS_NORMAL;
-
-            if (_world.Player.IsDead || _world.Player.Graphic == 0x03DB)
-            {
-                stepState = (int) PATH_STEP_STATE.PSS_DEAD_OR_GM;
-            }
-            else
-            {
-                if (_world.Player.IsGargoyle && _world.Player.IsFlying)
-                {
-                    stepState = (int) PATH_STEP_STATE.PSS_FLYING;
-                }
-                else
-                {
-                    Item mount = _world.Player.FindItemByLayer(Layer.Mount);
-
-                    if (mount != null && mount.Graphic == 0x3EB3) // sea horse
-                    {
-                        stepState = (int) PATH_STEP_STATE.PSS_ON_SEA_HORSE;
-                    }
-                }
-            }
-
-            int minZ = -128;
-            int maxZ = z;
-
-            CalculateMinMaxZ
-            (
-                ref minZ,
-                ref maxZ,
-                x,
-                y,
-                z,
-                direction,
-                stepState,
-                current
-            );
-
-
-            if (_world.CustomHouseManager != null)
-            {
-                Rectangle rect = new Rectangle(_world.CustomHouseManager.StartPos.X, _world.CustomHouseManager.StartPos.Y, _world.CustomHouseManager.EndPos.X, _world.CustomHouseManager.EndPos.Y);
-
-                if (!rect.Contains(x, y))
-                {
-                    return false;
-                }
-            }
-
-            if (!CreateItemList(list, x, y, stepState) || list.Count == 0)
+            if (!result.Success)
             {
                 return false;
             }
 
-            list.Sort();
+            z = (sbyte)result.StandingZ;
 
-            list.Add
-            (
-                new PathObject
-                (
-                    (uint) PATH_OBJECT_FLAGS.POF_IMPASSABLE_OR_SURFACE,
-                    128,
-                    128,
-                    128,
-                    null
-                )
-            );
-
-            int resultZ = -128;
-
-            if (z < minZ)
-            {
-                z = (sbyte) minZ;
-            }
-
-            int currentTempObjZ = 1000000;
-            int currentZ = -128;
-
-            for (int i = 0; i < list.Count; i++)
-            {
-                PathObject obj = list[i];
-
-                if ((obj.Flags & (uint) PATH_OBJECT_FLAGS.POF_NO_DIAGONAL) != 0 && stepState == (int) PATH_STEP_STATE.PSS_FLYING)
-                {
-                    int objAverageZ = obj.AverageZ;
-                    int delta = Math.Abs(objAverageZ - z);
-
-                    if (delta <= 25)
-                    {
-                        resultZ = objAverageZ != -128 ? objAverageZ : currentZ;
-
-                        break;
-                    }
-                }
-
-                if ((obj.Flags & (uint) PATH_OBJECT_FLAGS.POF_IMPASSABLE_OR_SURFACE) != 0)
-                {
-                    int objZ = obj.Z;
-
-                    if (objZ - minZ >= Constants.DEFAULT_BLOCK_HEIGHT)
-                    {
-                        for (int j = i - 1; j >= 0; j--)
-                        {
-                            PathObject tempObj = list[j];
-
-                            if ((tempObj.Flags & (uint) (PATH_OBJECT_FLAGS.POF_SURFACE | PATH_OBJECT_FLAGS.POF_BRIDGE)) != 0)
-                            {
-                                int tempAverageZ = tempObj.AverageZ;
-
-                                if (tempAverageZ >= currentZ && objZ - tempAverageZ >= Constants.DEFAULT_BLOCK_HEIGHT && (tempAverageZ <= maxZ && (tempObj.Flags & (uint) PATH_OBJECT_FLAGS.POF_SURFACE) != 0 || (tempObj.Flags & (uint) PATH_OBJECT_FLAGS.POF_BRIDGE) != 0 && tempObj.Z <= maxZ))
-                                {
-                                    int delta = Math.Abs(z - tempAverageZ);
-
-                                    if (delta < currentTempObjZ)
-                                    {
-                                        currentTempObjZ = delta;
-                                        resultZ = tempAverageZ;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    int averageZ = obj.AverageZ;
-
-                    if (minZ < averageZ)
-                    {
-                        minZ = averageZ;
-                    }
-
-                    if (currentZ < averageZ)
-                    {
-                        currentZ = averageZ;
-                    }
-                }
-            }
-
-            z = (sbyte) resultZ;
-
-            return resultZ != -128;
+            return true;
         }
 
         public static void GetNewXY(byte direction, ref int x, ref int y)
         {
-            switch (direction & 7)
-            {
-                case 0:
-
-                {
-                    y--;
-
-                    break;
-                }
-
-                case 1:
-
-                {
-                    x++;
-                    y--;
-
-                    break;
-                }
-
-                case 2:
-
-                {
-                    x++;
-
-                    break;
-                }
-
-                case 3:
-
-                {
-                    x++;
-                    y++;
-
-                    break;
-                }
-
-                case 4:
-
-                {
-                    y++;
-
-                    break;
-                }
-
-                case 5:
-
-                {
-                    x--;
-                    y++;
-
-                    break;
-                }
-
-                case 6:
-
-                {
-                    x--;
-
-                    break;
-                }
-
-                case 7:
-
-                {
-                    x--;
-                    y--;
-
-                    break;
-                }
-            }
+            FineDelta delta = Uohd.Movement.FineDirection.GetDelta(Uohd.Movement.FineDirection.FromLegacy(direction), 1);
+            x += delta.X;
+            y += delta.Y;
         }
 
+        // A tile step in `direction` from (x, y, z). A diagonal needs both sides clear; when it isn't,
+        // or is blocked, the step slides to a clear neighbouring direction (upstream's rule), except
+        // while a UOHD fine step crosses a tile edge: that crossing is exact.
         public bool CanWalk(ref Direction direction, ref int x, ref int y, ref sbyte z)
         {
-            int newX = x;
-            int newY = y;
-            sbyte newZ = z;
-            byte newDirection = (byte) direction;
-            GetNewXY((byte) direction, ref newX, ref newY);
-            bool passed = CalculateNewZ(newX, newY, ref newZ, (byte) direction);
+            ClientColumnSource columns = Columns();
+            ClientFootprintSource footprints = default;
+            bool exact = _fineTarget.Valid;
+            MoveEvalResult result = TileMovementSolver.CheckMovement(ref columns, ref footprints,
+                Request(x, y, z, (int)direction, exact, _fineTarget), Capabilities(CanSwimFrom(x, y, z)));
 
-            if ((sbyte) direction % 2 != 0)
+            if (!result.Success)
             {
-                if (passed)
-                {
-                    for (int i = 0; i < 2 && passed; i++)
-                    {
-                        int testX = x;
-                        int testY = y;
-                        sbyte testZ = z;
-                        byte testDir = (byte) (((byte) direction + _dirOffset[i]) % 8);
-                        GetNewXY(testDir, ref testX, ref testY);
-                        passed = CalculateNewZ(testX, testY, ref testZ, testDir);
-                    }
-                }
-
-                if (!passed)
-                {
-                    for (int i = 0; i < 2 && !passed; i++)
-                    {
-                        newX = x;
-                        newY = y;
-                        newZ = z;
-                        newDirection = (byte) (((byte) direction + _dirOffset[i]) % 8);
-                        GetNewXY(newDirection, ref newX, ref newY);
-                        passed = CalculateNewZ(newX, newY, ref newZ, newDirection);
-                    }
-                }
+                return false;
             }
 
-            if (passed)
-            {
-                x = newX;
-                y = newY;
-                z = newZ;
-                direction = (Direction) newDirection;
-            }
+            x = result.DestX;
+            y = result.DestY;
+            z = (sbyte)result.StandingZ;
+            direction = (Direction)result.Direction;
 
-            return passed;
+            return true;
         }
 
         private int GetGoalDistCost(Point point, int cost)
@@ -990,57 +544,6 @@ namespace GUO.Game
             AutoWalking = false;
             _run = false;
             _pathSize = 0;
-        }
-
-        private enum PATH_STEP_STATE
-        {
-            PSS_NORMAL = 0,
-            PSS_DEAD_OR_GM,
-            PSS_ON_SEA_HORSE,
-            PSS_FLYING
-        }
-
-        [Flags]
-        private enum PATH_OBJECT_FLAGS : uint
-        {
-            POF_IMPASSABLE_OR_SURFACE = 0x00000001,
-            POF_SURFACE = 0x00000002,
-            POF_BRIDGE = 0x00000004,
-            POF_NO_DIAGONAL = 0x00000008
-        }
-
-        private class PathObject : IComparable<PathObject>
-        {
-            public PathObject(uint flags, int z, int avgZ, int h, GameObject obj)
-            {
-                Flags = flags;
-                Z = z;
-                AverageZ = avgZ;
-                Height = h;
-                Object = obj;
-            }
-
-            public uint Flags { get; }
-
-            public int Z { get; }
-
-            public int AverageZ { get; }
-
-            public int Height { get; }
-
-            public GameObject Object { get; }
-
-            public int CompareTo(PathObject other)
-            {
-                int comparision = Z - other.Z;
-
-                if (comparision == 0)
-                {
-                    comparision = Height - other.Height;
-                }
-
-                return comparision;
-            }
         }
 
         private class PathNode

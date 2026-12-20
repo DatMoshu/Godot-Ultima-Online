@@ -6,8 +6,9 @@ namespace GUO.Game.Data;
 
 internal static class UohdMovement
 {
-    public const byte UnitsPerTile = 22;
-    public const byte HalfTile = UnitsPerTile / 2;
+    // The shared UltimateProtocol grid (Uohd.Movement.FineGrid). GUO keeps its 11-unit input step.
+    public const byte UnitsPerTile = (byte)Uohd.Movement.FineGrid.UnitsPerTile;
+    public const byte HalfTile = Uohd.Movement.FineGrid.HalfTile;
     public const string OptionsSection = "UOHD compatibility";
     public const string PreferenceLabel = "Prefer sub-tile walking (next login)";
 
@@ -25,20 +26,10 @@ internal static class UohdMovement
 
     public static sbyte AdvanceAxis(ref int tile, sbyte subPosition, int delta)
     {
-        int next = subPosition + delta;
-        if (next >= HalfTile)
-        {
-            ++tile;
-            next -= UnitsPerTile;
-        }
-        else if (next < -HalfTile)
-        {
-            --tile;
-            next += UnitsPerTile;
-        }
-
-        return (sbyte)next;
+        sbyte next = Uohd.Movement.FineGrid.AdvanceAxis(subPosition, delta, out int tileDelta);
+        tile += tileDelta;
+        return next;
     }
 
-    public static byte FineDirection(Direction direction) => (byte)(((byte)direction & (byte)Direction.Mask) * 2);
+    public static byte FineDirection(Direction direction) => Uohd.Movement.FineDirection.FromLegacy((byte)direction);
 }

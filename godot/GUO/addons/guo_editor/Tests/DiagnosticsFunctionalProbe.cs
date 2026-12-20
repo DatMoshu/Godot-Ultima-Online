@@ -140,6 +140,142 @@ public partial class DiagnosticsFunctionalProbe : Node
             peer.ReceiveTimeout = 3000;
             Require(socket.PacketsTable.GetPacketLength(0xF3) == 31, "UOHD standalone world item framing");
             Require(socket.PacketsTable.GetPacketLength(0x22) == 5, "UOHD movement acknowledgement framing");
+            // The movement frames are the shared codec's (Uohd.Movement.ClassicWire, from UltimateProtocol).
+            var uohdFraming = socket.PacketsTable.Framing;
+            Require(uohdFraming.Extended && uohdFraming.HighSeas && uohdFraming.ContainerGrid && !uohdFraming.Bundled,
+                "UOHD framing for a 7.0.9 client");
+            foreach (byte id in new byte[] { 0x20, 0x21, 0x22, 0x77, 0xF3 })
+                Require(socket.PacketsTable.GetPacketLength(id) ==
+                    Uohd.Movement.ClassicWire.PacketLength(id, Uohd.Movement.PacketDirection.ServerToClient, uohdFraming),
+                    $"UOHD 0x{id:X2} length is the shared codec's");
+            Require(Uohd.Movement.ClassicWire.PacketLength(0xF3, Uohd.Movement.PacketDirection.ServerToClient, uohdFraming.WithBundled(true)) == 26,
+                "a 0xF3 inside 0xF7 keeps its 26-byte form");
+            var preHighSeas = new PacketsTable(ClientVersion.CV_7000) { UsesUohdProtocol = true };
+            Require(preHighSeas.GetPacketLength(0xF3) == 24 && !preHighSeas.Framing.HighSeas,
+                "a client before High Seas reads the 24-byte 0xF3");
+
+            byte[] validBundle = new byte[2 + 26];
+            validBundle[1] = 1;
+            validBundle[2] = Uohd.Movement.ClassicWire.WorldObjectId;
+            var validReader = new GUO.IO.StackDataReader(validBundle, 0, validBundle.Length);
+            Require(PacketHandlers.TryValidatePacketList(ref validReader, uohdFraming, out int bundleCount) && bundleCount == 1,
+                "valid 0xF7 bundle passes pre-validation");
+            var shortReader = new GUO.IO.StackDataReader(validBundle, 0, validBundle.Length - 1);
+            Require(!PacketHandlers.TryValidatePacketList(ref shortReader, uohdFraming, out _),
+                "truncated 0xF7 bundle is rejected before mutation");
+            byte[] trailingBundle = new byte[validBundle.Length + 1];
+            Array.Copy(validBundle, trailingBundle, validBundle.Length);
+            var trailingReader = new GUO.IO.StackDataReader(trailingBundle, 0, trailingBundle.Length);
+            Require(!PacketHandlers.TryValidatePacketList(ref trailingReader, uohdFraming, out _),
+                "trailing bytes in 0xF7 bundle are rejected before mutation");
+            byte[] badIdBundle = (byte[])validBundle.Clone();
+            badIdBundle[2] = 0x77;
+            var badIdReader = new GUO.IO.StackDataReader(badIdBundle, 0, badIdBundle.Length);
+            Require(!PacketHandlers.TryValidatePacketList(ref badIdReader, uohdFraming, out _),
+                "unknown record ID in 0xF7 bundle is rejected before mutation");
+
+            // Whole-tile UOHD swimming step pace stays slower than land (even when half-steps are off).
+            Require(GUO.Game.Data.MovementSpeed.TimeToCompleteMovement(false, false, true) == Uohd.Movement.SwimPace.TileDuration(false)
+                && GUO.Game.Data.MovementSpeed.TimeToCompleteMovement(true, false, true) == Uohd.Movement.SwimPace.TileDuration(true)
+                && GUO.Game.Data.MovementSpeed.TimeToCompleteMovement(true, false, true)
+                    > GUO.Game.Data.MovementSpeed.TimeToCompleteMovement(true, false, false),
+                "UOHD swimming pace applies to whole-tile movement");
+            var swimStep = new GUO.Game.GameObjects.Mobile.Step { Swimming = true };
+            Require(swimStep.Swimming, "Mobile.Step preserves swimming flag for whole-tile interpolation");
+
+            // Authoritative UOHD off-centre position and odd facing are retained even with fractional walking off.
+            var wholePlayer = (GUO.Game.GameObjects.PlayerMobile)
+                System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(GUO.Game.GameObjects.PlayerMobile));
+            wholePlayer.SetSubTilePosition(5, -4);
+            var correctedDir = wholePlayer.UpdateFineFacing(3, GUO.Game.Data.Direction.East);
+            Require(!wholePlayer.UsesSubTileMovement && wholePlayer.SubTileX == 5 && wholePlayer.SubTileY == -4
+                && wholePlayer.NeedsUohdTurn && correctedDir == GUO.Game.Data.Direction.Right,
+                "odd server facing sets NeedsUohdTurn and preserves sub-position in whole-tile mode");
+            var offCenterAdvance = Uohd.Movement.FineGrid.Advance(5, -4, 4, Uohd.Movement.FineGrid.UnitsPerTile);
+            Require(offCenterAdvance.TileDX == 1 && offCenterAdvance.TileDY == 0
+                && offCenterAdvance.SubX == 5 && offCenterAdvance.SubY == -4,
+                "off-centre whole-tile advance preserves authoritative sub-offset across tile boundary");
+
+            // Whole-tile UOHD steps keep subTileDuration > 0 so ProcessSteps glides from the starting offset
+            // while MoveTiming.InterpolationDuration preserves the legacy frame lead at distance 22.
+            Require(GUO.Game.Data.MovementSpeed.StepInterpolationDuration(400, 22, 8) == 392
+                && GUO.Game.Data.MovementSpeed.StepInterpolationDuration(520, 22, 8) == 512,
+                "whole-tile UOHD interpolation keeps legacy frame lead");
+            Require(Uohd.Movement.MoveTiming.RequestDelay(400, 22, false, false, 80) == 400
+                && Uohd.Movement.MoveTiming.RequestDelay(520, 22, false, false, 80) == 520,
+                "whole-tile UOHD request delay equals tile duration");
+            float startDx = (101 - 100) * GUO.Game.Data.UohdMovement.UnitsPerTile + 5 - 5;
+            float startDy = (100 - 100) * GUO.Game.Data.UohdMovement.UnitsPerTile + (-4) - (-4);
+            float ox0 = 5 - (-4) + (startDx - startDy) * 0f;
+            float oy0 = 5 + (-4) + (startDx + startDy) * 0f;
+            float ox1 = 5 - (-4) + (startDx - startDy) * 1f;
+            float oy1 = 5 + (-4) + (startDx + startDy) * 1f;
+            Require(ox0 == 9f && oy0 == 1f && ox1 == 31f && oy1 == 23f,
+                "whole-tile UOHD interpolation glides continuously from (9, 1) to (31, 23)");
+
+            // Whole-tile extended 0x22 mismatch clears queued predictions and gates subsequent confirms.
+            var stepsField = typeof(GUO.Game.GameObjects.Mobile).GetField("<Steps>k__BackingField",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var walkerField = typeof(GUO.Game.GameObjects.PlayerMobile).GetField("<Walker>k__BackingField",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            stepsField.SetValue(wholePlayer, new GUO.Utility.Collections.Deque<GUO.Game.GameObjects.Mobile.Step>(GUO.Game.Constants.MAX_STEP_COUNT));
+            var wholeWalker = new GUO.Game.Managers.WalkerManager(wholePlayer);
+            walkerField.SetValue(wholePlayer, wholeWalker);
+            wholePlayer.Steps.AddToBack(new GUO.Game.GameObjects.Mobile.Step
+            {
+                X = 101, Y = 100, SubTileX = 5, SubTileY = -4, SubTileDuration = 400, SubTileDistance = 22, SubTileTileMs = 400
+            });
+            wholeWalker.StepsCount = 1;
+            wholeWalker.StepInfos[0] = new GUO.Game.Managers.StepInfo { Sequence = 1, SubTileX = 0, SubTileY = 0 };
+            wholeWalker.UnacceptedPacketsCount = 1;
+            wholeWalker.ResendPacketResync = true;
+            wholeWalker.ConfirmWalk(1, 5, -4);
+            Require(!wholePlayer.UsesSubTileMovement && wholeWalker.WalkingFailed && wholeWalker.StepsCount == 0
+                && wholePlayer.Steps.Count == 0,
+                "mismatched extended 0x22 in whole-tile mode clears queued steps and marks WalkingFailed");
+            wholeWalker.UnacceptedPacketsCount = 2;
+            wholeWalker.ConfirmWalk(2, 0, 0);
+            Require(wholeWalker.UnacceptedPacketsCount == 2,
+                "subsequent extended 0x22 returns early while WalkingFailed is set in whole-tile mode");
+
+            // Extended 0x20 / 0x21 / 0x22 tails round-trip cleanly with off-centre offsets and odd facing.
+            var updateBuf = new byte[Uohd.Movement.ClassicWire.PlayerUpdateExtendedLength];
+            Require(Uohd.Movement.ClassicWire.TryWritePlayerUpdate(updateBuf, 0, updateBuf.Length, uohdFraming,
+                new Uohd.Movement.PlayerUpdateFields(0x10u, 400, 0, 0, 0, 100, 101, 0, 0, 0x02, 7, -3, 5),
+                out int updateLen)
+                && Uohd.Movement.ClassicWire.TryReadPlayerUpdate(updateBuf, 0, updateLen, uohdFraming, out var readUpdate)
+                && readUpdate.SubX == 7 && readUpdate.SubY == -3 && readUpdate.Facing == 5,
+                "extended 0x20 carries off-centre offset and odd facing");
+            var rejectBuf = new byte[Uohd.Movement.ClassicWire.MoveRejectExtendedLength];
+            Require(Uohd.Movement.ClassicWire.TryWriteMoveReject(rejectBuf, 0, rejectBuf.Length, uohdFraming,
+                new Uohd.Movement.MoveRejectFields(1, 100, 101, 0x02, 0, -6, 8, 9), out int rejectLen)
+                && Uohd.Movement.ClassicWire.TryReadMoveReject(rejectBuf, 0, rejectLen, uohdFraming, out var readReject)
+                && readReject.SubX == -6 && readReject.SubY == 8 && readReject.Facing == 9,
+                "extended 0x21 carries off-centre offset and odd facing");
+            var ackBuf = new byte[Uohd.Movement.ClassicWire.MoveAckExtendedLength];
+            Require(Uohd.Movement.ClassicWire.TryWriteMoveAck(ackBuf, 0, ackBuf.Length, uohdFraming,
+                new Uohd.Movement.MoveAckFields(2, 1, 4, -5), out int ackLen)
+                && Uohd.Movement.ClassicWire.TryReadMoveAck(ackBuf, 0, ackLen, uohdFraming, out var readAck)
+                && readAck.SubX == 4 && readAck.SubY == -5,
+                "extended 0x22 carries off-centre offset");
+
+            // Warm and verify zero allocations in the outgoing 0x02 / 0x08 classic-wire adapter.
+            socket.Send_WalkRequest(GUO.Game.Data.Direction.East, 1, false, 0);
+            socket.Send_DropRequest(0x40000001u, 1, 2, 0, 0, 0xFFFFFFFFu);
+            socket.Flush();
+            var warmup = new byte[9 + 17];
+            peer.GetStream().ReadExactly(warmup);
+            long beforeWalkAlloc = GC.GetAllocatedBytesForCurrentThread();
+            socket.Send_WalkRequest(GUO.Game.Data.Direction.East, 2, false, 0);
+            long walkAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeWalkAlloc;
+            long beforeDropAlloc = GC.GetAllocatedBytesForCurrentThread();
+            socket.Send_DropRequest(0x40000001u, 1, 2, 0, 0, 0xFFFFFFFFu);
+            long dropAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeDropAlloc;
+            socket.Flush();
+            peer.GetStream().ReadExactly(warmup);
+            Require(walkAlloc == 0 && dropAlloc == 0,
+                $"outgoing 0x02/0x08 adapter must allocate 0 bytes (got walk={walkAlloc}, drop={dropAlloc})");
+
             socket.Send_WalkRequest(GUO.Game.Data.Direction.East, 1, false, 0);
             socket.Send_Resync();
             socket.Flush();

@@ -159,6 +159,19 @@ namespace GUO.Game.GameObjects
         public ushort Amount;
         public uint Container = 0xFFFF_FFFF;
 
+        // PORT DEVIATION (GUO): UOHD's signed fine sub-position on the item's tile (-11..10, 0 = the
+        // centre; Uohd.Movement.FineGrid), from the 31-byte 0xF3. Only a world item has one: an item in a
+        // container or on a mobile reads 0, and an update without the tail or a destroy resets it.
+        private sbyte _subX, _subY;
+        internal sbyte SubX => OnGround ? _subX : (sbyte) 0;
+        internal sbyte SubY => OnGround ? _subY : (sbyte) 0;
+
+        internal void SetSubPosition(sbyte x, sbyte y)
+        {
+            _subX = x;
+            _subY = y;
+        }
+
         public bool IsDamageable;
         public Layer Layer;
         public byte LightID;
@@ -201,6 +214,8 @@ namespace GUO.Game.GameObjects
 
                 Opened = false;
             }
+
+            SetSubPosition(Uohd.Movement.FineGrid.Center, Uohd.Movement.FineGrid.Center);
 
             base.Destroy();
 
