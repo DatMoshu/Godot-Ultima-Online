@@ -449,6 +449,16 @@ public partial class DiagnosticsFunctionalProbe : Node
         ships.Receive(snap);
         ships.EvaluatePresentationFrame();
         Require(hull.BoatPresentationPixels.X != 0, "snapshot displaces the projected hull");
+        snap.Pilot = mob.Serial;
+        ships.Receive(snap);
+        ships.EvaluatePresentationFrame();
+        Require(mob.TryGetSittingInfo(out _) && tiller.BoatPresentationPixels != hull.BoatPresentationPixels,
+            "pilot sits while the tillerman moves aside");
+        snap.Pilot = 0;
+        ships.Receive(snap);
+        ships.EvaluatePresentationFrame();
+        Require(tiller.BoatPresentationPixels == hull.BoatPresentationPixels && mob.BoatPresentationPixels == hull.BoatPresentationPixels,
+            "standing restores both deck positions");
         ships.ClearTracks();
         Require(ships.Available && ships.Enabled && !ships.Tracks(snap.Boat) && !ships.Attached(mob)
             && hull.BoatPresentationPixels.X == 0, "map change clears local state and retains sailing policy");
@@ -460,16 +470,6 @@ public partial class DiagnosticsFunctionalProbe : Node
         Require(!ships.Available && !ships.Enabled, "Clear resets ship availability");
     }
 
-    private static bool FirstPlugin(byte[] data, ref int length)
-    {
-        Trace.Add("first:" + data[3]);
-        if (data[3] == 1) data[3] = 9;
-        if (data[3] == 3) _parser.Append(new byte[] { 4, 7 }, true);
-        return data[3] != 2;
-    }
-
-    private static bool SecondPlugin(byte[] data, ref int length)
-    {
     private static void VerifyRemoteWalk(NetClient socket, GUO.Game.World world, GUO.Game.GameObjects.Mobile mob)
     {
         var framing = socket.PacketsTable.Framing;
@@ -548,6 +548,16 @@ public partial class DiagnosticsFunctionalProbe : Node
         }
     }
 
+    private static bool FirstPlugin(byte[] data, ref int length)
+    {
+        Trace.Add("first:" + data[3]);
+        if (data[3] == 1) data[3] = 9;
+        if (data[3] == 3) _parser.Append(new byte[] { 4, 7 }, true);
+        return data[3] != 2;
+    }
+
+    private static bool SecondPlugin(byte[] data, ref int length)
+    {
         Trace.Add("second:" + data[3]);
         return true;
     }

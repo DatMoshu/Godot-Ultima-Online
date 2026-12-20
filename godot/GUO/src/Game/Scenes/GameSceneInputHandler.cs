@@ -66,6 +66,14 @@ namespace GUO.Game.Scenes
 
                 bool run = mouseRange >= 190;
 
+                if (_world.Ships.Piloting)
+                {
+                    int dx = Mouse.Position.X - x, dy = Mouse.Position.Y - y;
+                    int aim = Uohd.Ships.ShipClientMath.AimHeadingFromMapDelta(dx + dy, dy - dx);
+                    _world.Ships.Control(0, 0, mouseRange < 12 ? -1 : aim);
+                    return true;
+                }
+
                 if (_world.Player.IsDrivingBoat)
                 {
                     if (!_boatIsMoving || _boatRun != run || _lastBoatDirection != facing - 1)
@@ -432,6 +440,14 @@ namespace GUO.Game.Scenes
             BaseGameObject lastObj = SelectedObject.Object;
             SelectedObject.LastLeftDownObject = null;
 
+            if (_world.Ships.Piloting && !UIManager.IsDragging && !_world.TargetManager.IsTargeting
+                && !Client.Game.UO.GameCursor.ItemHold.Enabled && lastObj is Multi deck && _world.Ships.ClickDeck(deck))
+            {
+                _continueRunning = false;
+                _world.DelayedObjectClickManager.Clear();
+                return true;
+            }
+
             if (UIManager.IsDragging)
             {
                 return false;
@@ -767,6 +783,12 @@ namespace GUO.Game.Scenes
             }
 
             BaseGameObject obj = SelectedObject.Object;
+            if (_world.Ships.Piloting && obj == _world.Player)
+            {
+                _world.DelayedObjectClickManager.Clear();
+                _world.Ships.Stand();
+                return true;
+            }
 
             switch (obj)
             {
