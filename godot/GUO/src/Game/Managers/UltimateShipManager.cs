@@ -43,6 +43,12 @@ namespace GUO.Game.Managers
             if (tiller == 0 || gump?.Tiller == tiller) gump?.Dispose();
         }
 
+        protected override void UpdateName(uint tiller, string name)
+        {
+            var panel = UIManager.GetGump<ShipHelmGump>();
+            if (panel is { IsFromServer: false } && panel.Tiller == tiller) panel.ConfirmName(name);
+        }
+
         protected override void UpdateHelm(ShipSnapshot s, bool pilot, bool aboard)
         {
             var gump = UIManager.GetGump<ShipHelmGump>();
@@ -51,6 +57,7 @@ namespace GUO.Game.Managers
             {
                 gump?.Dispose();
                 UIManager.Add(gump = new ShipHelmGump(_world, s.Tiller));
+                if (NetClient.Socket.IsConnected) Send(Helm.ReadName, s.Tiller);
             }
             if (gump is { IsFromServer: false } && gump.Tiller == s.Tiller)
             {

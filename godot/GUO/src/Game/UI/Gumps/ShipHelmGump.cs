@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: BSD-2-Clause
+using System;
 using GUO.Compat;
 using GUO.Game.Managers;
 using GUO.Game.UI.Controls;
 using Uohd.Ships;
+using GUO.Assets;
+using GUO.Network;
 using GUO.Input;
 
 namespace GUO.Game.UI.Gumps
@@ -12,12 +15,14 @@ namespace GUO.Game.UI.Gumps
     internal sealed class ShipHelmGump : Gump
     {
         internal readonly uint Tiller;
-        private readonly NiceButton _tillButton;
+        private readonly NiceButton _tillButton, _anchor;
+        private readonly StbTextBox _name;
+        private readonly Label _placeholder;
         private NiceButton _turnButton;
         private uint _lastTurn;
         private readonly Label _status;
 
-        internal ShipHelmGump(World world, uint tiller, uint sender = 0, string status = null)
+        internal ShipHelmGump(World world, uint tiller, uint sender = 0, string status = null, string name = null)
             : base(world, sender, sender == 0 ? 0u : (uint)ShipSnapshot.StandardHelmGump)
         {
             Tiller = tiller;
@@ -35,8 +40,15 @@ namespace GUO.Game.UI.Gumps
             var bg = new ResizePic(5054) { Width = Width, Height = Height };
             Add(bg);
 
-            var title = new Label("Ship's helm", true, 0x0481, font: 1) { X = 18, Y = 14 };
-            Add(title);
+            Add(_name = new StbTextBox(1, ShipSnapshot.MaxName, 266, hue: 0x0481, align: TEXT_ALIGN_TYPE.TS_CENTER)
+            {
+                X = 25, Y = 12, Width = 266, Height = 20, LocalSerial = 1, Multiline = false
+            });
+            _name.SetTooltip("Edit the ship name and press Enter to save");
+            Add(_placeholder = new Label("Unnamed ship", true, 0x0481, font: 1)
+                { Y = _name.Y, AcceptMouseInput = false });
+            _placeholder.X = (Width - _placeholder.Width) / 2;
+            ConfirmName(name ?? "");
             _status = new Label("", true, 0x0035) { X = 18, Y = 34 };
             Add(_status);
 
@@ -46,25 +58,19 @@ namespace GUO.Game.UI.Gumps
             AddButton(0, 1, Helm.Port, "Port");
             AddButton(1, 1, Helm.Stop, "Stop");
             AddButton(2, 1, Helm.Starboard, "Starboard");
-            AddButton(0, 2, Helm.Raise, "Raise");
+            _anchor = AddButton(0, 2, Helm.Lower, "Drop anchor");
             AddButton(1, 2, Helm.Backward, "Backward");
-            AddButton(2, 2, Helm.Lower, "Drop");
-
-            Add(new NiceButton(180, 206, 118, 30, ButtonAction.Activate, "Rename ship")
-            {
-                ButtonParameter = (int)Helm.Rename,
-                IsSelectable = false
-            });
-
             if (IsFromServer)
             {
                 SetStatus(status ?? "Standard sailing");
+                SetAnchor(status == "At anchor");
             }
             else
             {
-                Add(_tillButton = new NiceButton(16, 206, 152, 30, ButtonAction.Activate, "Take the till")
-                    { ButtonParameter = (int)Helm.Sit, IsSelectable = false, IsEnabled = false });
+                _tillButton = AddButton(2, 2, Helm.Sit, "Take the till");
+                _tillButton.IsEnabled = false;
             }
+            Add(new Label("Edit the name above and press Enter", true, 0x0481) { X = 24, Y = 210 });
 
             if (Client.Game != null)
             {
@@ -74,9 +80,9 @@ namespace GUO.Game.UI.Gumps
             }
         }
 
-        private void AddButton(int col, int row, Helm op, string text)
+        private NiceButton AddButton(int col, int row, Helm op, string text)
         {
-            var button = new NiceButton(16 + 96 * col, 60 + 46 * row, 90, 40, ButtonAction.Activate, text)
+            var button = new NiceButton(16 + 96 * col, 60 + 46 * row, 90, 40, ButtonAction.Activate, text, font: 1)
             {
                 ButtonParameter = (int)op,
                 IsSelectable = false
@@ -94,11 +100,13 @@ namespace GUO.Game.UI.Gumps
                 button.MouseExit += (_, _) => _turnButton = null;
             }
             Add(button);
+            return button;
         }
 
         public override void Update()
         {
             base.Update();
+            _placeholder.IsVisible = !_name.HasKeyboardFocus && _name.Text.Length == 0;
             if (!Mouse.LButtonPressed || IsDisposed) _turnButton = null;
             if (_turnButton != null && Time.Ticks - _lastTurn >= ShipFrame.TickMs)
             {
@@ -107,8 +115,27 @@ namespace GUO.Game.UI.Gumps
             }
         }
 
+        internal void ConfirmName(string name)
+        {
+            if (!_name.HasKeyboardFocus) _name.SetText(name);
+        }
+
+        public override void OnKeyboardReturn(int textID, string text)
+        {
+            UIManager.SystemChat?.TextBoxControl?.SetKeyboardFocus();
+            if (IsFromServer) base.OnButtonClick((int)Helm.Rename);
+            else NetClient.Socket.Send(ShipSnapshot.NamePacket(Tiller, text.Trim()).AsSpan());
+        }
+
+        private void SetAnchor(bool anchored)
+        {
+            _anchor.ButtonParameter = (int)(anchored ? Helm.Raise : Helm.Lower);
+            _anchor.TextLabel.Text = anchored ? "Raise anchor" : "Drop anchor";
+        }
+
         internal void Confirm(ShipSnapshot state, bool pilot)
         {
+            SetAnchor(state.Flags.HasFlag(ShipFlags.Anchored));
             if (_tillButton != null)
             {
                 _tillButton.ButtonParameter = (int)(pilot ? Helm.Stand : Helm.Sit);
