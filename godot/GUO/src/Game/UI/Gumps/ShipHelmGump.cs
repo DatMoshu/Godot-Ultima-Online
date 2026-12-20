@@ -3,6 +3,7 @@ using GUO.Compat;
 using GUO.Game.Managers;
 using GUO.Game.UI.Controls;
 using Uohd.Ships;
+using GUO.Input;
 
 namespace GUO.Game.UI.Gumps
 {
@@ -11,9 +12,10 @@ namespace GUO.Game.UI.Gumps
     internal sealed class ShipHelmGump : Gump
     {
         internal readonly uint Tiller;
-        private readonly Checkbox _seat;
+        private readonly NiceButton _tillButton;
+        private NiceButton _turnButton;
+        private uint _lastTurn;
         private readonly Label _status;
-        private bool _confirming;
 
         internal ShipHelmGump(World world, uint tiller, uint sender = 0, string status = null)
             : base(world, sender, sender == 0 ? 0u : (uint)ShipSnapshot.StandardHelmGump)
@@ -60,13 +62,8 @@ namespace GUO.Game.UI.Gumps
             }
             else
             {
-                _seat = new Checkbox(0xD2, 0xD3, "Take the helm", 1, 0x0481) { X = 18, Y = 210 };
-                _seat.ValueChanged += (_, _) =>
-                {
-                    if (!_confirming)
-                        UltimateShipManager.Send(_seat.IsChecked ? Helm.Sit : Helm.Stand, Tiller);
-                };
-                Add(_seat);
+                Add(_tillButton = new NiceButton(16, 206, 152, 30, ButtonAction.Activate, "Take the till")
+                    { ButtonParameter = (int)Helm.Sit, IsSelectable = false, IsEnabled = false });
             }
 
             if (Client.Game != null)
@@ -84,17 +81,39 @@ namespace GUO.Game.UI.Gumps
                 ButtonParameter = (int)op,
                 IsSelectable = false
             };
+            if (!IsFromServer && (op == Helm.Left || op == Helm.Right))
+            {
+                button.MouseDown += (_, e) =>
+                {
+                    if (e.Button != MouseButtonType.Left) return;
+                    _turnButton = button;
+                    _lastTurn = Time.Ticks;
+                    UltimateShipManager.Send(op, Tiller);
+                };
+                button.MouseUp += (_, _) => _turnButton = null;
+                button.MouseExit += (_, _) => _turnButton = null;
+            }
             Add(button);
+        }
+
+        public override void Update()
+        {
+            base.Update();
+            if (!Mouse.LButtonPressed || IsDisposed) _turnButton = null;
+            if (_turnButton != null && Time.Ticks - _lastTurn >= ShipFrame.TickMs)
+            {
+                _lastTurn = Time.Ticks;
+                UltimateShipManager.Send((Helm)_turnButton.ButtonParameter, Tiller);
+            }
         }
 
         internal void Confirm(ShipSnapshot state, bool pilot)
         {
-            if (_seat != null)
+            if (_tillButton != null)
             {
-                _confirming = true;
-                _seat.IsChecked = pilot;
-                _seat.IsEnabled = pilot || state.Pilot == 0;
-                _confirming = false;
+                _tillButton.ButtonParameter = (int)(pilot ? Helm.Stand : Helm.Sit);
+                _tillButton.TextLabel.Text = pilot ? "Release the till" : "Take the till";
+                _tillButton.IsEnabled = pilot || state.Pilot == 0;
             }
             SetStatus(state.Flags.HasFlag(ShipFlags.Anchored) ? "At anchor" :
                 state.Flags.HasFlag(ShipFlags.Moving) ? "Under way" : "Stopped");
@@ -108,7 +127,9 @@ namespace GUO.Game.UI.Gumps
         public override void OnButtonClick(int buttonID)
         {
             if (IsFromServer) base.OnButtonClick(buttonID);
-            else UltimateShipManager.Send((Helm)buttonID, Tiller);
+            else if (buttonID == (int)Helm.Stand) World.Ships.Stand();
+            else if (buttonID != (int)Helm.Left && buttonID != (int)Helm.Right)
+                UltimateShipManager.Send((Helm)buttonID, Tiller);
         }
     }
 }

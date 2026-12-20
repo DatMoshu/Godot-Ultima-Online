@@ -970,10 +970,9 @@ namespace GUO.Game.Scenes
             {
                 if (_world.Player.Pathfinder.AutoWalking) _world.Player.Pathfinder.StopAutoWalk();
                 if (_followingMode) StopFollowing();
-                _world.Ships.Control(
-                    (_flags[0] ? 1 : 0) - (_flags[2] ? 1 : 0),
-                    (_flags[3] ? 1 : 0) - (_flags[1] ? 1 : 0)
-                );
+                if (!_rightMousePressed || !MoveCharacterByMouseInput())
+                    _world.Ships.ControlKeys(_flags[0], _flags[2],
+                        (_flags[3] ? 1 : 0) - (_flags[1] ? 1 : 0));
             }
             else _world.Player.Pathfinder.ProcessAutoWalk();
             _world.DelayedObjectClickManager.Update();

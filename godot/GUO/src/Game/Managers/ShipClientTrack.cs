@@ -175,6 +175,20 @@ namespace Uohd.Ships
             return new EntityFrame(snapshot.Boat, frame, snapshot.X, snapshot.Y, snapshot.Facing * 900, stern, z);
         }
 
+        // Signed fine units from the tiller item centre, in the cardinal deck frame.
+        public static void SeatOffset(int quarter, bool relief, out int x, out int y)
+        {
+            x = relief ? -ShipFrame.SeatSide : ShipFrame.SeatSide;
+            y = ShipFrame.SeatAft;
+            for (int i = 0; i < (quarter & 3); i++)
+            {
+                int oldX = x;
+                x = -y;
+                y = oldX;
+            }
+            if ((quarter & 3) == 0) x -= 22;
+        }
+
         public static void ToDeckLocal(int rootX, int rootY, int proxyQuarter, ref float x, ref float y)
         {
             float dx = x - rootX;
@@ -217,18 +231,22 @@ namespace Uohd.Ships
             out Helm op,
             out int value)
         {
-            op = aim >= 0 ? Helm.Aim : (forward == 0 && rudder == 0 ? Helm.Stop : Helm.Manual);
-            value = aim >= 0 ? aim : (op == Helm.Manual ? (forward + 1) * 3 + rudder + 1 : 0);
-            if (op == Helm.Stop && lastOp != Helm.Manual && lastOp != Helm.Aim)
+            bool neutral = aim < 0 && forward == 0 && rudder == 0;
+            op = aim >= 0 ? Helm.Aim : Helm.Manual;
+            value = aim >= 0 ? aim : (forward + 1) * 3 + rudder + 1;
+            if (neutral && lastOp != Helm.Manual && lastOp != Helm.Aim)
             {
                 return false;
             }
-            if (op == lastOp && nowTicks - lastInputTicks < (value == lastValue ? ManualRefreshMs : ManualChangeMs))
+            // Never debounce a key transition. A short tap can be the only
+            // brake or rudder command before the player releases the key.
+            uint interval = value == lastValue ? ManualRefreshMs : op == Helm.Aim ? ManualChangeMs : 0;
+            if (op == lastOp && nowTicks - lastInputTicks < interval)
             {
                 return false;
             }
             lastInputTicks = nowTicks;
-            lastOp = op;
+            lastOp = neutral ? Helm.Stop : op;
             lastValue = value;
             return true;
         }

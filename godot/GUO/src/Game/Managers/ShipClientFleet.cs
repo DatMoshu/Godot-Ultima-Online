@@ -11,8 +11,12 @@ namespace Uohd.Ships
         private readonly Dictionary<uint, T> _members = new Dictionary<uint, T>();
         private readonly List<uint> _expired = new List<uint>();
         private uint _pilotHelm;
+        private uint _walkBoat;
+        private int _walkX, _walkY, _walkZ, _walkFacing;
         private Helm _lastOp;
         private int _lastValue;
+        private int _thrustKey;
+        private bool _bothHeld;
         private uint _lastInput;
 
         internal bool Available { get; private set; }
@@ -74,7 +78,23 @@ namespace Uohd.Ships
             uint player = PlayerSerial;
             bool pilot = player != 0 && state.Pilot == player;
             if (pilot) _pilotHelm = state.Tiller;
-            UpdateHelm(state, pilot, pilot || player == 0 || state.Members.Contains(player));
+            bool aboard = pilot || player == 0 || state.Members.Contains(player);
+            UpdateHelm(state, pilot, aboard);
+            if (_walkBoat == state.Boat && !pilot)
+            {
+                _walkBoat = 0;
+                if (aboard && !Piloting)
+                {
+                    int x = _walkX, y = _walkY;
+                    for (int i = 0; i < ((state.Facing - _walkFacing) & 3); i++)
+                    {
+                        int oldX = x;
+                        x = -y;
+                        y = oldX;
+                    }
+                    WalkToDeck(state.X + x, state.Y + y, _walkZ);
+                }
+            }
         }
 
         // A newer manifest can move an entity to another ship before the old
@@ -96,12 +116,15 @@ namespace Uohd.Ships
         private void ResetInput()
         {
             _pilotHelm = 0;
+            _thrustKey = 0;
+            _bothHeld = false;
             _lastOp = Helm.Stop;
         }
 
         private void Remove(uint boat)
         {
             if (!_boats.TryGetValue(boat, out T track)) return;
+            if (_walkBoat == boat) _walkBoat = 0;
             _boats.Remove(boat);
             Revision++;
             Detach(track);
@@ -123,6 +146,7 @@ namespace Uohd.Ships
             if (Available) CloseHelm(0);
             ClearPresentation();
             if (SailingView) Revision++;
+            _walkBoat = 0;
             _boats.Clear();
             _members.Clear();
             ResetInput();
@@ -134,10 +158,47 @@ namespace Uohd.Ships
             Available = Enabled = false;
         }
 
-        internal void Stand() => SendControl(Helm.Stand, _pilotHelm, 0);
+        protected abstract void WalkToDeck(int x, int y, int z);
+
+        // Wait for the server to release the movement lock. The clicked tile
+        // belongs to the deck, which can translate or turn before the reply.
+        internal bool LeaveForDeck(uint boat, int x, int y, int z)
+        {
+            if (!Piloting || !_boats.TryGetValue(boat, out T track) || track.State.Tiller != _pilotHelm)
+                return false;
+            _walkBoat = boat;
+            _walkX = x - track.State.X;
+            _walkY = y - track.State.Y;
+            _walkFacing = track.State.Facing;
+            _walkZ = z;
+            SendControl(Helm.Stand, _pilotHelm, 0);
+            return true;
+        }
+
+        internal void Stand()
+        {
+            _walkBoat = 0;
+            if (Piloting) SendControl(Helm.Stand, _pilotHelm, 0);
+        }
+
+        internal void ControlKeys(bool forward, bool backward, int rudder)
+        {
+            // Pressing the opposite key before releasing the first is still a brake.
+            if (forward && backward)
+            {
+                if (!_bothHeld) _thrustKey = -_thrustKey;
+            }
+            else
+            {
+                _thrustKey = forward ? 1 : backward ? -1 : 0;
+            }
+            _bothHeld = forward && backward;
+            Control(_thrustKey, rudder);
+        }
 
         internal void Control(int forward, int rudder, int aim = -1)
         {
+            if (!Piloting || _walkBoat != 0) return;
             if (ShipClientMath.TryBuildControl(forward, rudder, aim, Now,
                     ref _lastOp, ref _lastValue, ref _lastInput, out Helm op, out int value))
                 SendControl(op, _pilotHelm, value);

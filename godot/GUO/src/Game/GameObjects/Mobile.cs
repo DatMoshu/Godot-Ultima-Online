@@ -948,6 +948,13 @@ namespace GUO.Game.GameObjects
 
         public bool TryGetSittingInfo(out AnimationsLoader.SittingInfoData data)
         {
+            if (World.Ships.Find(this)?.State is { Pilot: > 0 } ship && ship.Pilot == Serial
+                && World.Items.Get(ship.Tiller) is { } helm)
+            {
+                sbyte facing = (sbyte)(ship.Facing * 2);
+                data = new AnimationsLoader.SittingInfoData(helm.Graphic, facing, facing, facing, facing, 0, 0, false);
+                return true;
+            }
             ushort result = 0;
 
             if (
