@@ -17,6 +17,9 @@
     <Compile Include="../../godot/GUO/src/Network/PacketsTable.cs" Link="PacketsTable.cs" />
     <Compile Include="../../godot/GUO/src/Game/Movement/FineGrid.cs" Link="FineGrid.cs" />
     <Compile Include="../../godot/GUO/src/Game/Movement/FineDirection.cs" Link="FineDirection.cs" />
+    <Compile Include="../../godot/GUO/src/Game/Managers/ShipFrame.cs" Link="ShipFrame.cs" />
+    <Compile Include="../../godot/GUO/src/Game/Managers/ShipClientTrack.cs" Link="ShipClientTrack.cs" />
+    <Compile Include="../../godot/GUO/src/Game/Managers/ShipClientFleet.cs" Link="ShipClientFleet.cs" />
     <Compile Include="../../godot/GUO/src/IO/StackDataReader.cs" Link="StackDataReader.cs" />
     <Compile Include="../../godot/GUO/src/Utility/ValueStringBuilder.cs" Link="ValueStringBuilder.cs" />
     <Compile Include="../../godot/GUO/src/Utility/ClientVersion.cs" Link="ClientVersion.cs" />

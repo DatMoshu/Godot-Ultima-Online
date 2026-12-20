@@ -97,6 +97,7 @@ namespace GUO.Network
 
         public event EventHandler Connected;
         public event EventHandler<SocketError> Disconnected;
+        internal bool HasMovementPolicy { get; private set; }
         internal bool ServerAllowsSubTileMovement { get; private set; } = true;
 
         internal bool UseSubTileMovement(bool playerPreference) =>
@@ -131,6 +132,7 @@ namespace GUO.Network
         public void Connect(string ip, ushort port)
         {
             _awaitingCharacterList = false;
+            HasMovementPolicy = false;
             ServerAllowsSubTileMovement = true;
             _sendStream.Clear();
             _huffman.Reset();
@@ -162,6 +164,7 @@ namespace GUO.Network
         {
             _isCompressionEnabled = false;
             _awaitingCharacterList = false;
+            HasMovementPolicy = false;
             ServerAllowsSubTileMovement = true;
             Statistics.Reset();
             _socket.Disconnect();
@@ -193,6 +196,7 @@ namespace GUO.Network
             if (packet[4] == MovementPolicyWire.PolicyCommand &&
                 packet.Length == MovementPolicyWire.PacketLength && PacketsTable.UsesUohdProtocol)
             {
+                HasMovementPolicy = true;
                 ServerAllowsSubTileMovement = MovementPolicyWire.AllowsSubTileMovement(packet[5]);
                 return UohdOfferResult.Accepted;
             }

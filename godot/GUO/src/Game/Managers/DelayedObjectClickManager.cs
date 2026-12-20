@@ -31,6 +31,14 @@ namespace GUO.Game.Managers
 
             if (entity != null)
             {
+                // PORT DEVIATION (GUO): single-clicking a helm on a UOHD ship-capable shard opens its panel.
+                if (_world.Ships.Available && entity is Item helm && Uohd.Ships.ShipClientMath.IsHelmGraphic(helm.Graphic))
+                {
+                    UltimateShipManager.Send(Uohd.Ships.Helm.Open, Serial);
+                    Clear();
+                    return;
+                }
+
                 if (!_world.ClientFeatures.TooltipsEnabled || SerialHelper.IsItem(Serial) && ((Item) entity).IsLocked && ((Item) entity).ItemData.Weight == 255 && !((Item) entity).ItemData.IsContainer)
                 {
                     GameActions.SingleClick(_world, Serial);

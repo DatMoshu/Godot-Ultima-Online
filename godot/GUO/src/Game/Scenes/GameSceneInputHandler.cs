@@ -1146,6 +1146,13 @@ namespace GUO.Game.Scenes
                 return;
             }
 
+            // PORT DEVIATION (GUO): Esc stands up from the subtile ship helm.
+            if (keycode == SDL.SDL_Keycode.SDLK_ESCAPE && _world.Ships.Piloting)
+            {
+                _world.Ships.Stand();
+                return;
+            }
+
             if (keycode == SDL.SDL_Keycode.SDLK_ESCAPE && _world.TargetManager.IsTargeting)
             {
                 _world.TargetManager.CancelTarget();

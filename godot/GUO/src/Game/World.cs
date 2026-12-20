@@ -47,6 +47,7 @@ namespace GUO.Game
             TargetManager = new TargetManager(this);
             DelayedObjectClickManager = new DelayedObjectClickManager(this);
             BoatMovingManager = new BoatMovingManager(this);
+            Ships = new UltimateShipManager(this);
             NameOverHeadManager = new NameOverHeadManager(this);
             Macros = new MacroManager(this);
             CommandManager = new CommandManager(this);
@@ -95,6 +96,9 @@ namespace GUO.Game
         public DelayedObjectClickManager DelayedObjectClickManager { get; }
 
         public BoatMovingManager BoatMovingManager { get; }
+
+        // PORT DEVIATION (GUO): shared 0xBF/0x0087 subtile ship manager.
+        internal UltimateShipManager Ships { get; }
 
         public NameOverHeadManager NameOverHeadManager { get; }
 
@@ -837,6 +841,7 @@ namespace GUO.Game
         public void Clear()
         {
             BoatMovingManager.Clear();
+            Ships.Clear();
             ShardClock = default; // PORT DEVIATION (GUO): ADR-0048; clock never crosses logout.
             Scripts.Stop("Logged out");
             _packScripts?.Dispose();
@@ -895,6 +900,7 @@ namespace GUO.Game
         private void InternalMapChangeClear(bool noplayer)
         {
             BoatMovingManager.Clear();
+            Ships.ClearTracks();
             // PORT DEVIATION (GUO): temporary UO+ bursts belong to the old map.
             GUO.Renderer.Lights.RealtimeLightEffects.ClearSpells();
             if (!noplayer)

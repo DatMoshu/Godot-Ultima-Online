@@ -6,6 +6,7 @@ using GUO.IO;
 using GUO.Network;
 using GUO.Utility;
 using Uohd.Movement;
+using Uohd.Ships;
 
 internal static class ClassicWireTests
 {
@@ -25,6 +26,7 @@ internal static class ClassicWireTests
         WalkRequests();
         LegacyEquipment();
         ArrayBackedFrames();
+        ShipProtocolAndTrack();
         return _checks;
     }
 
@@ -163,5 +165,39 @@ internal static class ClassicWireTests
         using ClassicWireFrame frame = ClassicWireFrame.Of(reader);
         return frame.Data != null && !ReferenceEquals(frame.Data, source) && frame.Offset == 0 && frame.Length == 4 &&
             frame.Data.AsSpan(0, 4).SequenceEqual(source);
+    }
+
+    private static void ShipProtocolAndTrack()
+    {
+        var snap = new ShipSnapshot
+        {
+            Boat = 0x40000001, Tiller = 0x40000002, Pilot = 7, X = 100, Y = 200,
+            Heading = 3590, OffsetX = 11264, OffsetY = -11264, Facing = 0, Flags = ShipFlags.Active | ShipFlags.Moving
+        };
+        snap.Members.Add(7);
+        byte[] packet = snap.Encode();
+        Check(packet[0] == 0xBF && packet[4] == ShipSnapshot.Command, "0xBF/0x0087 header");
+        var decoded = ShipClientMath.TryDecodeSnapshot(packet[5..]);
+        Check(decoded != null && decoded.Boat == snap.Boat && decoded.Heading == 3590 && decoded.Members.Count == 1,
+            "ShipSnapshot round-trip via ShipClientMath");
+        Check(ShipClientMath.TryDecodeSnapshot(new byte[ShipClientMath.MaxSnapshotPayloadBytes + 1]) == null,
+            "oversized ShipSnapshot rejected");
+
+        var track = new ShipClientTrack();
+        track.Accept(decoded, 1000);
+        track.Evaluate(100, 200, 0, 1000, 22, 22);
+        var next = new ShipSnapshot
+        {
+            Boat = 0x40000001, Tiller = 0x40000002, Pilot = 7, X = 100, Y = 200,
+            Heading = 35, OffsetX = 22528, OffsetY = -22528, Facing = 0, Flags = ShipFlags.Active | ShipFlags.Moving
+        };
+        track.Accept(next, 1000);
+        var sample = track.Evaluate(100, 200, 0, 1060, 22, 22);
+        Check(sample.SteeringStep > 0 && sample.SteeringStep < ShipClientTrack.FullLock,
+            "ShipClientTrack eases steering across north");
+        Check(!track.IsExpired(1000 + ShipClientTrack.ExpireMs) && track.IsExpired(1000 + ShipClientTrack.ExpireMs + 1),
+            "ShipClientTrack expiry threshold");
+        Check(ShipClientMath.IsHelmGraphic(0x3E4E) && !ShipClientMath.IsHelmGraphic(0x3EBC),
+            "helm graphic classification");
     }
 }
