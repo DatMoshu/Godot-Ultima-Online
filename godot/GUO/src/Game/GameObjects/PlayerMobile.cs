@@ -581,38 +581,75 @@ namespace GUO.Game.GameObjects
             ushort walkTime = (ushort)MovementSpeed.TurnDelay;
             byte fineStep = UohdMovement.StepSize(UsesSubTileMovement, wholeTile);
             ushort subTileDuration = 0;
+            ushort subTileTileMs = 0;
+            bool stepSwimming = false;
+            bool usesUohd = NetClient.Socket?.PacketsTable?.UsesUohdProtocol == true;
 
-            if (UsesSubTileMovement)
+            if (usesUohd)
             {
                 direction &= Direction.Mask;
 
                 if ((oldDirection & Direction.Mask) == direction && !NeedsUohdTurn)
                 {
-                    int nextX = x;
-                    int nextY = y;
-                    Pathfinder.GetNewXY((byte)direction, ref nextX, ref nextY);
-                    int stepX = nextX - x;
-                    int stepY = nextY - y;
-                    nextX = x;
-                    nextY = y;
-                    subX = UohdMovement.AdvanceAxis(ref nextX, subX, stepX * fineStep);
-                    subY = UohdMovement.AdvanceAxis(ref nextY, subY, stepY * fineStep);
+                    // The shared grid (Uohd.Movement.FineGrid) gives the delta, the tiles crossed on
+                    // each axis and the sub-position on the tile the step ends on.
+                    Uohd.Movement.FineStepResult advance = Uohd.Movement.FineGrid.Advance(subX, subY,
+                        UohdMovement.FineDirection(direction), fineStep);
+                    stepSwimming = Pathfinder.CanSwimFrom(x, y, z);
 
-                    // The tile pathfinder checks the boundary we actually cross. The shard checks
-                    // collisions within the tile and can reject the step if its footprint is blocked.
-                    if (nextX != x || nextY != y)
+                    // At every fine point the step passes, the body's disc must be clear of footprints
+                    // and of neighbouring tiles an impassable item fills, as the shard sweeps it (with
+                    // the same body radius), before any tile edge is crossed.
+                    int radius = IsMounted ? Uohd.World.Shapes.MountedBodyRadius : Uohd.World.Shapes.BodyRadius;
+
+                    if (!Pathfinder.CanSweepFine(x, y, z, subX, subY, advance.DeltaX, advance.DeltaY, radius))
                     {
-                        Direction crossing = DirectionHelper.CalculateDirection(x, y, nextX, nextY);
-                        if (!Pathfinder.CanWalk(ref crossing, ref x, ref y, ref z) || x != nextX || y != nextY)
-                        {
-                            return false;
-                        }
+                        return false;
                     }
+
+                    byte crossing = Uohd.Movement.FineDirection.CrossingDirection(advance.TileDX, advance.TileDY);
+
+                    if (crossing != Uohd.Movement.FineDirection.None)
+                    {
+                        // The tile walk checks the boundary actually crossed, exactly: it may not slide
+                        // to a neighbouring direction, and the step lands on the swept destination.
+                        Direction tileDir = (Direction)crossing;
+                        Direction newDir = tileDir;
+                        int newX = x;
+                        int newY = y;
+                        sbyte newZ = z;
+                        Pathfinder.SetFineTarget(x + advance.TileDX, y + advance.TileDY);
+
+                        try
+                        {
+                            if (!Pathfinder.CanWalk(ref newDir, ref newX, ref newY, ref newZ) || newDir != tileDir ||
+                                newX != x + advance.TileDX || newY != y + advance.TileDY)
+                            {
+                                return false;
+                            }
+                        }
+                        finally
+                        {
+                            Pathfinder.ClearFineTarget();
+                        }
+
+                        x = newX;
+                        y = newY;
+                        z = newZ;
+                    }
+
+                    subX = advance.SubX;
+                    subY = advance.SubY;
 
                     bool mounted = IsMounted || SpeedMode == CharacterSpeedType.FastUnmount
                         || SpeedMode == CharacterSpeedType.FastUnmountAndCantRun || IsFlying;
-                    walkTime = subTileDuration = (ushort)(MovementSpeed.TimeToCompleteMovement(run, mounted)
-                        * fineStep / UohdMovement.UnitsPerTile);
+                    // The shard charges a fine step its share of the tile (Uohd.Movement.MoveTiming);
+                    // a swimmer keeps the swimming pace whether or not it could be mounted.
+                    subTileTileMs = (ushort)MovementSpeed.TimeToCompleteMovement(run, mounted, stepSwimming);
+                    // Keep subTileDuration > 0 on whole-tile UOHD steps so Mobile.ProcessSteps preserves
+                    // authoritative off-centre offsets while retaining the legacy frame lead at distance 22.
+                    walkTime = subTileDuration = (ushort)Uohd.Movement.MoveTiming.RequestDelay(
+                        subTileTileMs, fineStep, UsesSubTileMovement, false, MovementSpeed.TurnDelay);
                 }
             }
             else if ((oldDirection & Direction.Mask) == (direction & Direction.Mask))
@@ -671,7 +708,7 @@ namespace GUO.Game.GameObjects
             // Adaptive coalescing: only suppress direction-only packets when the server
             // is falling behind (3+ unconfirmed packets). This allows full-speed spinning
             // when the connection is healthy and automatically backs off under congestion.
-            if (!UsesSubTileMovement && walkTime == (ushort)MovementSpeed.TurnDelay && Walker.UnacceptedPacketsCount >= 3)
+            if (!usesUohd && walkTime == (ushort)MovementSpeed.TurnDelay && Walker.UnacceptedPacketsCount >= 3)
             {
                 Direction = direction;
                 Walker.LastStepRequestTime = Time.Ticks + walkTime;
@@ -717,6 +754,9 @@ namespace GUO.Game.GameObjects
                     Direction = (byte) direction,
                     Run = run,
                     SubTileDuration = subTileDuration,
+                    SubTileDistance = subTileDuration > 0 ? fineStep : (byte)0,
+                    SubTileTileMs = subTileTileMs,
+                    Swimming = stepSwimming,
                     SubTileX = subX,
                     SubTileY = subY
                 }

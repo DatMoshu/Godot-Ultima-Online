@@ -753,8 +753,11 @@ namespace GUO.Game.GameObjects
                             );
                     }
 
-                    int maxDelay = (step.SubTileDuration > 0 ? step.SubTileDuration
-                        : MovementSpeed.TimeToCompleteMovement(run, mounted)) - (int)Client.Game.FrameDelay[1];
+                    // PORT DEVIATION (GUO): a UOHD step takes its share of the tile; a fractional one keeps its
+                    // whole time (finishing a frame early would pause before the next request is due).
+                    int maxDelay = step.SubTileDuration > 0
+                        ? MovementSpeed.StepInterpolationDuration(step.SubTileTileMs, step.SubTileDistance, (int)Client.Game.FrameDelay[1])
+                        : MovementSpeed.TimeToCompleteMovement(run, mounted, step.Swimming) - (int)Client.Game.FrameDelay[1];
 
                     bool removeStep = delay >= maxDelay;
                     bool directionChange = false;
@@ -1107,6 +1110,11 @@ namespace GUO.Game.GameObjects
             public bool Run;
             public sbyte SubTileX, SubTileY;
             public ushort SubTileDuration;
+            // PORT DEVIATION (GUO): a UOHD step's length in fine units and its tile duration, for the
+            // shared interpolation time (Uohd.Movement.MoveTiming.InterpolationDuration).
+            public byte SubTileDistance;
+            public ushort SubTileTileMs;
+            public bool Swimming;
         }
     }
 }

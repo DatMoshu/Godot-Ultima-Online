@@ -14,11 +14,41 @@ namespace GUO.IO
 
         private readonly ReadOnlySpan<byte> _data;
 
+        // PORT DEVIATION (GUO): the array behind _data and where _data starts in it, when the reader
+        // was built over an array frame (the network parser's): the shared movement codec
+        // (Uohd.Movement.ClassicWire), which takes (data, offset, length), then reads it in place.
+        private readonly byte[] _array;
+        private readonly int _arrayOffset;
+
         public StackDataReader(ReadOnlySpan<byte> data)
         {
             _data = data;
+            _array = null;
+            _arrayOffset = 0;
             Length = data.Length;
             Position = 0;
+        }
+
+        /// <summary>A reader over <paramref name="length" /> bytes of <paramref name="array" /> from <paramref name="offset" />.</summary>
+        public StackDataReader(byte[] array, int offset, int length)
+        {
+            _data = new ReadOnlySpan<byte>(array, offset, length);
+            _array = array;
+            _arrayOffset = offset;
+            Length = length;
+            Position = 0;
+        }
+
+        /// <summary>
+        ///     The backing array and the offset of byte <paramref name="index" /> of this reader in it,
+        ///     when the reader was built over an array; false for a reader over a bare span.
+        /// </summary>
+        public readonly bool TryGetArray(int index, out byte[] array, out int offset)
+        {
+            array = _array;
+            offset = _arrayOffset + index;
+
+            return _array != null;
         }
 
 

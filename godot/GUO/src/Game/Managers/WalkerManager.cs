@@ -133,11 +133,10 @@ namespace GUO.Game.Managers
 
         // PORT DEVIATION (GUO): UOHD sub-tile movement. A walker without a player
         // (the batcher probe's ACK fixture) takes the classic path.
-        private bool UsesSubTileMovement => _player?.UsesSubTileMovement == true;
-
         public void ConfirmWalk(byte sequence, sbyte? subX = null, sbyte? subY = null)
         {
-            if (UsesSubTileMovement && WalkingFailed)
+            bool subTileAck = _player != null && (_player.UsesSubTileMovement || subX.HasValue);
+            if (subTileAck && WalkingFailed)
             {
                 return;
             }
@@ -193,7 +192,7 @@ namespace GUO.Game.Managers
 
             if (isBadStep)
             {
-                if (UsesSubTileMovement)
+                if (subTileAck)
                 {
                     _player.ClearSteps();
                 }

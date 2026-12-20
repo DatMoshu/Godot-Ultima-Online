@@ -141,3 +141,4 @@ Console.WriteLine($"PASS: {guardChecks} packet length guard checks (short, malfo
 int modChecks = ModTests.Run();
 Console.WriteLine($"PASS: {modChecks} packet mod checks (registry, mod.json, the sample mod, both seams).");
 Console.WriteLine($"PASS: {PerfStagesTests.Run()} opt-in timing scope checks.");
+Console.WriteLine($"PASS: {ClassicWireTests.Run()} UOHD movement framing checks (packet table, 0xF3, walk request, equipment, frames).");

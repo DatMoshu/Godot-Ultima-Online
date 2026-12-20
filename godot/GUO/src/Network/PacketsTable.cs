@@ -268,6 +268,7 @@ namespace GUO.Network
 
         public PacketsTable(ClientVersion version)
         {
+            _version = version;
             Log.Trace("Network calibration...");
 
             if (version >= ClientVersion.CV_500A)
@@ -400,19 +401,31 @@ namespace GUO.Network
         // 0xF3 records keep their standard size and bypass this table.
         public bool UsesUohdProtocol { get; internal set; }
 
+        private readonly ClientVersion _version;
+
+        // The framing of the movement packets the shared codec (Uohd.Movement.ClassicWire) describes:
+        // the negotiated UOHD tails, and the version's container grid, High Seas and equipment layout.
+        // Read per packet, as the UOHD offer can switch the framing on a live connection.
+        public Uohd.Movement.ClassicFraming Framing => new Uohd.Movement.ClassicFraming(
+            UsesUohdProtocol, _packetsTable[0x08] == Uohd.Movement.ClassicWire.DropRequestGridLength,
+            _packetsTable[0xF3] == Uohd.Movement.ClassicWire.WorldObjectHighSeasLength,
+            _version >= ClientVersion.CV_70331, false);
+
         public short GetPacketLength(int id)
         {
             if (UsesUohdProtocol)
             {
                 switch (id)
                 {
-                    case 0x02: return 9;
-                    case 0x08 when _packetsTable[id] == 15: return 17;
-                    case 0x20: return 22;
-                    case 0x21: return 11;
-                    case 0x22: return 5;
-                    case 0x77: return 20;
-                    case 0xF3 when _packetsTable[id] == 26: return 31;
+                    case Uohd.Movement.ClassicWire.MoveRequestId:
+                    case Uohd.Movement.ClassicWire.DropRequestId:
+                        return (short) Uohd.Movement.ClassicWire.PacketLength((byte) id, Uohd.Movement.PacketDirection.ClientToServer, Framing);
+                    case Uohd.Movement.ClassicWire.PlayerUpdateId:
+                    case Uohd.Movement.ClassicWire.MoveRejectId:
+                    case Uohd.Movement.ClassicWire.MoveAckId:
+                    case Uohd.Movement.ClassicWire.MobileMovingId:
+                    case Uohd.Movement.ClassicWire.WorldObjectId:
+                        return (short) Uohd.Movement.ClassicWire.PacketLength((byte) id, Uohd.Movement.PacketDirection.ServerToClient, Framing);
                     case 0xFE: return 35;
                 }
             }
