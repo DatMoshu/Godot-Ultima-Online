@@ -69,4 +69,4 @@ it is taken even if its file has not landed yet.
 | 0060 | [Opt-in walking on UOHD shards](ADR-0060-uohd-walking.md) | Proposed |
 | 0061 | [In-game feedback reports](ADR-0061-feedback-reports.md) | Accepted |
 
-Next free: 0061 (0058 is terrain paint, on the shared work-in-progress branch).
+Next free: 0062 (0058 is terrain paint, on the shared work-in-progress branch).

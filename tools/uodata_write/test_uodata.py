@@ -477,6 +477,14 @@ def test_stage_root_good_paths_write(tmp_path: Path, sf4) -> None:
         "a call whose paths are all under the root writes as before"
 
 
+def test_native_item_name_limit():
+    assert U.tile_name_bytes("é" * 20) == bytes([233]) * 20
+    with pytest.raises(ValueError, match="21 bytes"):
+        U.tile_name_bytes("a" * 21)
+    with pytest.raises(ValueError):
+        U.tile_name_bytes("bell\0tower")
+
+
 def main() -> int:
     """Script entry: runs this module's tests through pytest (pytest.ini applies)."""
     code = pytest.main([__file__, "-q"])
