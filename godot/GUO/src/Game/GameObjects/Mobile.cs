@@ -260,6 +260,7 @@ namespace GUO.Game.GameObjects
             }
 
             base.Update();
+            UpdateDance();
 
             if (_lastAnimationIdleDelay < Time.Ticks)
             {
@@ -267,6 +268,7 @@ namespace GUO.Game.GameObjects
             }
 
             ProcessAnimation(true);
+            UpdateJump();
         }
 
         internal sbyte SubTileX { get; private set; }
@@ -287,13 +289,14 @@ namespace GUO.Game.GameObjects
             SetSubTilePosition(SubTileX, SubTileY);
         }
 
-        private byte _fineFacing = FineDirection.None;
+        private protected byte _fineFacing = FineDirection.None;
         internal byte FineFacing => FineDirection.Resolve(_fineFacing, (byte)Direction);
 
         // PORT DEVIATION (GUO): both players and NPCs use the authoritative UOHD
         // pose, independent of the local player's preferred request size.
         internal void ApplyRemotePose(in RemotePose target, bool run, bool incoming, bool initial)
         {
+            if (ReceiveJumpStep(target.X, target.Y, target.Z, target.SubX, target.SubY, target.Facing)) return;
             var from = new RemotePose(X, Y, Z, SubTileX, SubTileY, FineFacing);
             if (Steps.Count != 0)
             {
@@ -808,6 +811,7 @@ namespace GUO.Game.GameObjects
                         ? MovementSpeed.StepInterpolationDuration(tileMs, step.SubTileDistance, (int)Client.Game.FrameDelay[1])
                         : tileMs - (int)Client.Game.FrameDelay[1];
 
+                    if (IsPavaneTravelStep(step)) maxDelay = PavaneStepDurationMs;
                     bool removeStep = delay >= maxDelay;
                     bool directionChange = false;
 
@@ -947,12 +951,16 @@ namespace GUO.Game.GameObjects
             }
         }
 
-        public bool TryGetSittingInfo(out AnimationsLoader.SittingInfoData data)
+        public bool TryGetSittingInfo(out AnimationsLoader.SittingInfoData data) => TryGetSeat(out data, out _);
+
+        internal bool TryGetSeat(out AnimationsLoader.SittingInfoData data, out GameObject seat)
         {
+            seat = null;
             if (World.Ships.Find(this)?.State is { Pilot: > 0 } ship && ship.Pilot == Serial
                 && World.Items.Get(ship.Tiller) is { } helm)
             {
                 sbyte facing = (sbyte)(ship.Facing * 2);
+                seat = helm;
                 data = new AnimationsLoader.SittingInfoData(helm.Graphic, facing, facing, facing, facing, 0, 0, false);
                 return true;
             }
@@ -981,6 +989,7 @@ namespace GUO.Game.GameObjects
                     {
                         if (ChairTable.Table.TryGetValue(start.Graphic, out data))
                         {
+                            seat = start;
                             return true;
                         }
                     }
@@ -1164,6 +1173,7 @@ namespace GUO.Game.GameObjects
                 Y;
             public sbyte Z;
             public byte Direction, FineFacing;
+            public readonly byte ResolvedFineFacing => FineDirection.Resolve(FineFacing, Direction);
             public bool Run;
             public sbyte SubTileX, SubTileY;
             public ushort SubTileDuration;

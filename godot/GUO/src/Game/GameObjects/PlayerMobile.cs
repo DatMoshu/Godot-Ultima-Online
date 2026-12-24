@@ -29,8 +29,6 @@ namespace GUO.Game.GameObjects
 
             Walker = new WalkerManager(this);
             Pathfinder = new Pathfinder(world);
-            // PORT DEVIATION (GUO): use fractional steps only on a UOHD connection that the player opts into.
-            UsesSubTileMovement = NetClient.Socket.UseSubTileMovement(ProfileManager.CurrentProfile?.UohdSubTileMovement == true);
             if (UsesSubTileMovement)
             {
                 Log.Info("UOHD sub-tile movement enabled for this character.");
@@ -46,13 +44,17 @@ namespace GUO.Game.GameObjects
         protected override bool IsWalking => LastStepTime > Time.Ticks - Constants.PLAYER_WALKING_DELAY;
 
         internal WalkerManager Walker { get; }
-        internal bool UsesSubTileMovement { get; }
-        internal bool NeedsUohdTurn { get; private set; }
+        internal bool UsesSubTileMovement => NetClient.Socket.UseSubTileMovement(
+            ProfileManager.CurrentProfile?.UohdSubTileMovement == true);
+        internal bool NeedsUohdTurn => (_serverFacing & 1) != 0 && _serverDirectionInitialized;
+        internal byte RequestedFineFacing => Steps.Count == 0 ? FineFacing : Steps.Back().ResolvedFineFacing;
 
         internal Direction UpdateFineFacing(byte facing, Direction fallback)
         {
-            NeedsUohdTurn = facing < 16 && (facing & 1) != 0;
-            return facing < 16 ? (Direction)(facing >> 1) : fallback;
+            _serverDirection = facing < 16 ? (Direction)(facing >> 1) : fallback;
+            _fineFacing = _serverFacing = Uohd.Movement.FineDirection.Resolve(facing, (byte)_serverDirection);
+            _serverDirectionInitialized = true;
+            return _serverDirection;
         }
         public Pathfinder Pathfinder { get; }
 
@@ -68,6 +70,7 @@ namespace GUO.Game.GameObjects
 
         // Tracks the last direction actually sent to the server via a walk packet.
         private Direction _serverDirection;
+        private byte _serverFacing;
         private bool _serverDirectionInitialized;
 
         /// <summary>
@@ -77,6 +80,8 @@ namespace GUO.Game.GameObjects
         internal void SyncServerDirection()
         {
             _serverDirection = Direction;
+            _serverFacing = FineFacing;
+            _serverDirectionInitialized = true;
         }
 
         public short ColdResistance;
@@ -534,14 +539,38 @@ namespace GUO.Game.GameObjects
         //}
         // #############################################
 
-        public bool Walk(Direction direction, bool run, bool wholeTile = false)
+        public bool Walk(Direction direction, bool run, bool wholeTile = false) =>
+            WalkCore(direction, run, wholeTile);
+
+        internal bool WalkFine(byte facing, bool run, bool backward = false) =>
+            WalkCore((Direction)Uohd.Movement.FineDirection.ToLegacy(facing), run, false, manualFacing: facing, backward: backward);
+
+        internal bool WalkDance(byte facing, byte distance, bool turn) =>
+            WalkCore((Direction)Uohd.Movement.FineDirection.ToLegacy(facing), false, false, facing, distance, turn);
+
+        internal bool CanStartDanceTravel(byte action)
         {
-            if (Walker.WalkingFailed || Walker.LastStepRequestTime > Time.Ticks || Walker.StepsCount >= Constants.MAX_STEP_COUNT || Client.Game.UO.Version >= ClientVersion.CV_60142 && IsParalyzed)
+            var (facing, distance) = DancePath(action, FineFacing);
+            return distance == 0 || WalkCore((Direction)Uohd.Movement.FineDirection.ToLegacy(facing),
+                false, false, facing, distance, checkOnly: true);
+        }
+
+        private bool WalkCore(Direction direction, bool run, bool wholeTile,
+            byte danceFacing = 0, byte danceDistance = 0, bool danceTurn = false, bool checkOnly = false,
+            byte manualFacing = Uohd.Movement.FineDirection.None, bool backward = false)
+        {
+            if (backward && !NetClient.Socket.ServerAllowsBackpedal) return false;
+            if (JumpBlocksMovement || Walker.WalkingFailed || Walker.LastStepRequestTime > Time.Ticks || Walker.StepsCount >= Constants.MAX_STEP_COUNT || Client.Game.UO.Version >= ClientVersion.CV_60142 && IsParalyzed)
             {
                 return false;
             }
 
-            run |= ProfileManager.CurrentProfile.AlwaysRun;
+            bool dance = danceDistance != 0;
+            if (dance && (NetClient.Socket?.PacketsTable?.UsesUohdProtocol != true ||
+                !NetClient.Socket.ServerAllowsSubTileMovement || Steps.Count != 0 ||
+                Walker.StepsCount != 0 || Pathfinder.AutoWalking || IsDrivingBoat || World.Ships.Piloting))
+                return false;
+            run = !dance && (run || ProfileManager.CurrentProfile.AlwaysRun);
 
             if (SpeedMode >= CharacterSpeedType.CantRun || Stamina <= 1 && !IsDead || IsHidden && ProfileManager.CurrentProfile.AlwaysRunUnlessHidden)
             {
@@ -552,10 +581,9 @@ namespace GUO.Game.GameObjects
             int y = Y;
             sbyte z = Z;
 
-            if (!_serverDirectionInitialized)
+            if (!_serverDirectionInitialized && !checkOnly)
             {
-                _serverDirection = Direction;
-                _serverDirectionInitialized = true;
+                SyncServerDirection();
             }
 
             // Use the server-synced direction for walk calculations, not the visual Direction,
@@ -579,7 +607,9 @@ namespace GUO.Game.GameObjects
 
             sbyte oldZ = z;
             ushort walkTime = (ushort)MovementSpeed.TurnDelay;
-            byte fineStep = UohdMovement.StepSize(UsesSubTileMovement, wholeTile);
+            byte fineStep = dance ? danceDistance : UohdMovement.StepSize(UsesSubTileMovement, wholeTile, Input.Keyboard.Alt);
+            byte facing = dance ? danceFacing : (UsesSubTileMovement || backward) && manualFacing < 16
+                ? manualFacing : UohdMovement.FineDirection(direction);
             ushort subTileDuration = 0;
             ushort subTileTileMs = 0;
             bool stepSwimming = false;
@@ -589,12 +619,19 @@ namespace GUO.Game.GameObjects
             {
                 direction &= Direction.Mask;
 
-                if ((oldDirection & Direction.Mask) == direction && !NeedsUohdTurn)
+                // Preflight checks the future displacement, even when the pavane
+                // will first need a separate turn. It never reaches the sender.
+                byte previous = !emptyStack ? Steps.Back().ResolvedFineFacing :
+                    _serverDirectionInitialized ? _serverFacing : FineFacing;
+                bool turning = previous != facing;
+                if (UsesSubTileMovement) walkTime = 0;
+                if (!checkOnly && dance && turning != danceTurn) return false;
+                if (checkOnly || !turning)
                 {
                     // The shared grid (Uohd.Movement.FineGrid) gives the delta, the tiles crossed on
                     // each axis and the sub-position on the tile the step ends on.
                     Uohd.Movement.FineStepResult advance = Uohd.Movement.FineGrid.Advance(subX, subY,
-                        UohdMovement.FineDirection(direction), fineStep);
+                        Uohd.Movement.MovementPolicyWire.TravelFacing(facing, backward), fineStep);
                     stepSwimming = Pathfinder.CanSwimFrom(x, y, z);
 
                     // At every fine point the step passes, the body's disc must be clear of footprints
@@ -638,6 +675,8 @@ namespace GUO.Game.GameObjects
                         z = newZ;
                     }
 
+                    if (dance && (stepSwimming || z != oldZ)) return false;
+                    if (checkOnly) return true;
                     subX = advance.SubX;
                     subY = advance.SubY;
 
@@ -752,6 +791,7 @@ namespace GUO.Game.GameObjects
                     Y = y,
                     Z = z,
                     Direction = (byte) direction,
+                    FineFacing = usesUohd ? facing : UohdMovement.FineDirection(direction),
                     Run = run,
                     SubTileDuration = subTileDuration,
                     SubTileDistance = subTileDuration > 0 ? fineStep : (byte)0,
@@ -763,10 +803,12 @@ namespace GUO.Game.GameObjects
             );
 
 
-            NetClient.Socket.Send_WalkRequest(direction, Walker.WalkSequence, run, Walker.FastWalkStack.GetValue(), fineStep);
+            if (!dance) StopDance();
+            var request = backward ? direction | (Direction)Uohd.Movement.MovementPolicyWire.Backpedal : direction;
+            NetClient.Socket.Send_WalkRequest(request, Walker.WalkSequence, run, Walker.FastWalkStack.GetValue(), fineStep, facing);
 
             _serverDirection = direction;
-            NeedsUohdTurn = false;
+            _serverFacing = facing;
 
 
             if (Walker.WalkSequence == 0xFF)
