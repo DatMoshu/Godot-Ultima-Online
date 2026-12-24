@@ -8,6 +8,18 @@ namespace GUO.Game.Data
     internal static class ChairTable
     {
         public static Dictionary<ushort, SittingInfoData> Table = new Dictionary<ushort, SittingInfoData>();
+        internal static byte ResolveFacing(byte direction, SittingInfoData seat)
+        {
+            int d = direction & 7;
+            int facing = d switch
+            {
+                0 or 7 => seat.Direction1 == -1 ? (d == 7 ? seat.Direction4 : seat.Direction2) : seat.Direction1,
+                1 or 2 => seat.Direction2 == -1 ? (d == 1 ? seat.Direction1 : seat.Direction3) : seat.Direction2,
+                3 or 4 => seat.Direction3 == -1 ? (d == 3 ? seat.Direction2 : seat.Direction4) : seat.Direction3,
+                _ => seat.Direction4 == -1 ? (d == 5 ? seat.Direction3 : seat.Direction1) : seat.Direction4
+            };
+            return facing >= 0 && facing < 8 ? (byte)facing : (byte)d;
+        }
 
         public static void Load()
         {

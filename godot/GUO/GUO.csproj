@@ -62,6 +62,11 @@
     <Compile Remove="src/Platform/Web/Program.cs" />
   </ItemGroup>
 
+  <!-- UOHD body, equipment and animation GLBs. -->
+  <ItemGroup>
+    <PackageReference Include="SharpGLTF.Core" Version="1.0.7" />
+  </ItemGroup>
+
   <!-- The mod ABI (ADR-0038): the one assembly a GUO mod compiles against. -->
   <ItemGroup>
     <ProjectReference Include="..\GUO.ModApi\GUO.ModApi.csproj" />
