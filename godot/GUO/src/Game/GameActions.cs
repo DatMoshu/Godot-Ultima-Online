@@ -72,6 +72,15 @@ namespace GUO.Game
             }
         }
 
+        // PORT DEVIATION (GUO): focus existing controls without discarding pending edits.
+        public static void OpenEmotes(World world)
+        {
+            var gump = UIManager.GetGump<EmoteGump>();
+            if (gump == null) UIManager.Add(gump = new EmoteGump(world));
+            gump.SetInScreen();
+            gump.BringOnTop();
+        }
+
         public static void OpenSettings(World world, int page = 0)
         {
             OptionsGump opt = UIManager.GetGump<OptionsGump>();
@@ -84,12 +93,15 @@ namespace GUO.Game
                     Y = (Client.Game.ClientBounds.Height >> 1) - 250
                 };
 
+                if (page == OptionsGump.UohdPage) optionsGump.ShowUohd();
                 UIManager.Add(optionsGump);
-                optionsGump.ChangePage(page);
+                if (optionsGump.IsDisposed) return;
+                if (page != OptionsGump.UohdPage) optionsGump.ChangePage(page);
                 optionsGump.SetInScreen();
             }
             else
             {
+                if (page == OptionsGump.UohdPage) opt.ShowUohd();
                 opt.SetInScreen();
                 opt.BringOnTop();
             }
