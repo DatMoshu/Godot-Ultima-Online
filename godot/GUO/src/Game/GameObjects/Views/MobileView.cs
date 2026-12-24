@@ -164,6 +164,8 @@ namespace GUO.Game.GameObjects
             }
 
             ProcessSteps(out byte dir);
+            // PORT DEVIATION (GUO): face the orbit camera without changing the server direction.
+            if (batcher.WorldView != null) dir = (byte)((dir - batcher.WorldView.FacingOffset) & 7);
             byte layerDir = dir;
 
             Client.Game.UO.Animations.GetAnimDirection(ref dir, ref IsFlipped);
@@ -171,6 +173,8 @@ namespace GUO.Game.GameObjects
             ushort graphic = GetGraphicForAnimation();
             byte animGroup = GetGroupForAnimation(this, graphic, true);
             byte animIndex = AnimIndex;
+            // Submit a complete pose or continue through the existing sprite path.
+            if (batcher.WorldView?.TryDrawModel(this, animGroup, overridedHue) == true) return true;
 
             Item mount = FindItemByLayer(Layer.Mount);
             sbyte mountOffsetY = 0;
@@ -806,7 +810,11 @@ namespace GUO.Game.GameObjects
                     Vector2 pos = new Vector2(x, y);
                     Rectangle rect = spriteInfo.UV;
 
-                    if (charIsSitting)
+                    if (batcher.WorldView != null)
+                    {
+                        batcher.WorldView.LayerSprite(owner, spriteInfo, x, y, mirror, hueVec, id, animGroup, dir, weatherUop, frameIndex);
+                    }
+                    else if (charIsSitting)
                     {
                         Vector3 mod = CalculateSitAnimation(y, entity, isHuman, ref spriteInfo);
 
