@@ -33,7 +33,7 @@ internal partial class GameScene
         if(!inputs.SunEnabled || capture==null || !capture.CanAttachSpeedLight) return;
         var tiles=Client.Game.UO.FileManager.TileData.StaticData;
         bool Eligible(GameObject obj) {
-            if(obj is not (Static or Multi or Item) || obj.IsDestroyed || !obj.AllowedToDraw || obj.Z>=_maxZ || obj.Graphic>=tiles.Length) return false;
+            if(obj is not (Static or Multi or Item) || obj.IsDestroyed || !obj.AllowedToDraw || obj.Z>=_maxZ || _world.RoofPeeling.ShouldPeel(obj) || obj.Graphic>=tiles.Length) return false;
             ref var data=ref Client.Game.UO.FileManager.TileData.StaticData[obj.Graphic];
             return SunShadowProjection.Eligible(data.Flags,data.Height);
         }

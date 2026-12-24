@@ -133,6 +133,7 @@ namespace GUO.Configuration
         public bool ShowMobilesHP { get; set; }
         public int MobileHPType { get; set; }     // 0 = %, 1 = line, 2 = both
         public int MobileHPShowWhen { get; set; } // 0 = Always, 1 - <100%
+        public bool RoomAwareRoofPeeling { get; set; }
         public bool DrawRoofs { get; set; } = true;
         public bool TreeToStumps { get; set; }
         public bool EnableCaveBorder { get; set; }

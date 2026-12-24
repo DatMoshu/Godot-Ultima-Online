@@ -34,6 +34,9 @@
     <EmbeddedResource Include="src/Render/SpeedMode/Weather/speed_reflection.gdshaderinc" LogicalName="depthworld/speed_reflection.gdshaderinc" />
     <!-- UOHD collision footprints, copied from UltimateProtocol/shared/shapes by `task shared:sync`
          (never edited here). Read by Game/Movement/ClientFootprintSource on UOHD shards only. -->
+    <EmbeddedResource Include="src/Game/Enclosures/data/*/topology.uoma">
+      <LogicalName>uohd/enclosures/$([System.IO.Path]::GetFileName($([System.IO.Path]::GetDirectoryName('%(FullPath)')))).uoma</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="src/Game/Shapes/shapes.jsonl" LogicalName="uohd/shapes.jsonl" Condition="Exists('src/Game/Shapes/shapes.jsonl')" />
     <EmbeddedResource Include="src/Game/Shapes/shapes.overrides.jsonl" LogicalName="uohd/shapes.overrides.jsonl" Condition="Exists('src/Game/Shapes/shapes.overrides.jsonl')" />
   </ItemGroup>

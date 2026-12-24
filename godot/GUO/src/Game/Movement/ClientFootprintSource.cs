@@ -42,13 +42,17 @@ namespace GUO.Game.Movement
         /// </summary>
         public static void Ensure()
         {
+            EnsureShapes();
+            EnsureWorldModels();
+        }
+
+        internal static void EnsureShapes()
+        {
             if (!_shapesAttempted)
             {
                 _shapesAttempted = true;
                 LoadEmbeddedShapes();
             }
-
-            EnsureWorldModels();
         }
 
         internal static string ReadResource(string name)

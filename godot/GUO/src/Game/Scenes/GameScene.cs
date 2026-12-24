@@ -463,6 +463,7 @@ namespace GUO.Game.Scenes
 #if DEBUG
             ObserveAttributionLight(obj,"addlight-entry");
 #endif
+            if (obj != null && _world.RoofPeeling.ShouldPeel(obj)) return;
             if (
                 _lightCount >= LightsLoader.MAX_LIGHTS_DATA_INDEX_COUNT
                 || !UseLights && !UseAltLights && !UseSpeedLights // PORT DEVIATION (GUO): ADR-0048 lights by day too
@@ -497,7 +498,7 @@ namespace GUO.Game.Scenes
                         continue;
                     }
 
-                    if (o.Z < _maxZ && o.Z >= z5)
+                    if (o.Z < _maxZ && o.Z >= z5 && !_world.RoofPeeling.ShouldPeel(o))
                     {
 #if DEBUG
                         ObserveAttributionLight(obj,"addlight-neighbour-reject",o);

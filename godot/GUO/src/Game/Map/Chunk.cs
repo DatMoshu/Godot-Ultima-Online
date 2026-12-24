@@ -131,6 +131,7 @@ namespace GUO.Game.Map
         // PORT DEVIATION (GUO): ADR-0044 Depth World walk reuse
         // (GameScene.ChunkReuse.cs): bumped whenever an object enters or
         // leaves one of this chunk's tiles, and the last walk's record.
+        internal int StructureStamp;
         internal int ObjectsVersion;
         internal ulong DirtyTiles; // one bit per tile, (x << 3) | y
         internal Scenes.GameScene.ChunkWalk Walk;

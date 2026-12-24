@@ -79,6 +79,9 @@ namespace GUO.Game
 
         public const int MIN_VIEW_RANGE = 5;
         public const int MAX_VIEW_RANGE = 24;
+        // UOHD item publication radii (UltimateProtocol, section 5).
+        public const int ITEM_VIEW_RANGE = 32;
+        public const int LIGHT_RANGE_MARGIN = 6;
         public const int MAX_CONTAINER_OPENED_ON_GROUND_RANGE = 3;
 
         public const int OUT_RANGE_COLOR = 0x038B;
