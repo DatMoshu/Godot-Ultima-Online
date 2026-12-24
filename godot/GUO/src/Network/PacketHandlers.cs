@@ -4359,6 +4359,28 @@ namespace GUO.Network
 
                     break;
 
+                case Uohd.BedPose.BedWire.Subcommand:
+                {
+                    if (!GUO.Renderer.Uohd.WorldView.Available || !NetClient.Socket.PacketsTable.UsesUohdProtocol ||
+                        p.Remaining < 6 || p.ReadUInt8() != Uohd.BedPose.BedWire.Version) break;
+                    byte op = p.ReadUInt8();
+                    uint mobileSerial = p.ReadUInt32BE();
+                    if (!world.Mobiles.TryGetValue(mobileSerial, out Mobile mobile)) break;
+                    if (op == Uohd.BedPose.BedWire.Clear && p.Remaining == 0)
+                    {
+                        mobile.ClearBedPose();
+                        break;
+                    }
+                    if (op != Uohd.BedPose.BedWire.Set || p.Remaining != 13 || world.Map == null) break;
+                    uint itemSerial = p.ReadUInt32BE();
+                    ushort bedGraphic = p.ReadUInt16BE();
+                    ushort bedX = p.ReadUInt16BE(), bedY = p.ReadUInt16BE();
+                    sbyte bedZ = unchecked((sbyte)p.ReadUInt8());
+                    sbyte bedSubX = unchecked((sbyte)p.ReadUInt8()), bedSubY = unchecked((sbyte)p.ReadUInt8());
+                    mobile.SetBedPoseDescriptor(itemSerial, bedGraphic, bedX, bedY, bedZ, bedSubX, bedSubY);
+                    break;
+                }
+
                 case Uohd.Celestial.WorldClockWire.Subcommand:
                     if (p.Remaining == Uohd.Celestial.WorldClockWire.PayloadLength &&
                         Uohd.Celestial.WorldClockWire.TryDecode(p.ReadUInt8(), p.ReadUInt8(), p.ReadInt32BE(), out var clock))

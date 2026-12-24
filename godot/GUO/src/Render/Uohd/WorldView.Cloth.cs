@@ -14,7 +14,7 @@ internal sealed partial class WorldView
     private readonly MountedClothFit _mountCloth = new();
     private readonly MountedFootwearFit _footwear = new();
     private TrouserCuffs _cuffs;
-    private bool _hasCloak;
+    private bool _hasCloak, _gatherLegs;
     private readonly ClothLayerFit _layers = new();
     private readonly List<ClothLayerFit.Surface> _torso = new(), _legs = new();
     private readonly List<(GltfModel, ushort, bool, int)> _seatedLayers = new();
@@ -44,7 +44,9 @@ internal sealed partial class WorldView
         if (_sit > 0)
             foreach (var gear in _outfit)
                 _seatedLayers.Add((gear.Model, gear.Hue, gear.Partial, gear.Layer));
-        _flowing = !_riding && _sit == 0 && _outfit.Exists(g => FlowingGarmentFit.IsFlowingLayer(g.Layer))
+        _gatherLegs = !_atHelm && _sit > 0 && _outfit.Exists(g => GarmentCoverage.IsFlowingCover(g.Layer) &&
+            System.Linq.Enumerable.Any(g.Model.Meshes, SeatedLegFit.SurroundsLegs));
+        _flowing = !_riding && !Resting && _outfit.Exists(g => FlowingGarmentFit.IsFlowingLayer(g.Layer))
             && _flow.Begin(body.Skeleton, _globals, 0, null, true, action is 2 or 3);
     }
 
@@ -56,10 +58,12 @@ internal sealed partial class WorldView
             _footwear.AddSurface(_positions, mesh.Indices, mesh.Culled, mesh.Positions);
         if (layer == (int)Layer.Pants && _footwear.HasSurface)
             _footwear.Fit(_positions, _directions, mesh.Positions);
+        if (_gatherLegs && (Layer)layer is Layer.Pants or Layer.Legs or Layer.Shoes)
+            SeatedLegFit.Gather(body.Skeleton, _globals, _seatLift, mesh.Positions, _positions, mesh.VertexCount, _sit / 16f, null);
+        bool drape = _sit > 0 && !_atHelm && GarmentCoverage.IsFlowingCover(layer);
         if (_sit > 0 && mesh.SeatedCloth is { } seated && seated.Matches(body.SourceDigest.Value, layer, mesh))
-            seated.Apply(_sit, _positions, _directions, mesh.Indices, mesh.VertexCount, _seatedLayers,
-                _height > 0 && robe ? mesh.Positions : null);
-        else
+            seated.Apply(_sit, _positions, _directions, mesh.Indices, mesh.VertexCount, _seatedLayers);
+        else if (!drape && _lie == 0)
         {
             CloakBillow? motion = null;
             if (layer == (int)Layer.Cloak && !mesh.CloakBakedMotion && CloakBillow.Applies(action, _riding))
@@ -72,7 +76,6 @@ internal sealed partial class WorldView
             if (_mountFit && MountedClothFit.IsApron(gear.Model)) _mountCloth.FitApron(mesh, _positions);
             else if (_mountFit && MountedClothFit.IsGarment(gear.Model, out bool cloak))
                 _mountCloth.FitMesh(mesh, _positions, _directions, cloak, motion);
-            else if (_sit > 0 && robe && _height > 0) ChairPose.Drape(_positions, mesh.Positions, _sit);
             else if (_flowing && _flow.Accepts(mesh, layer)) _flow.Fit(mesh, _positions, _directions, layer);
             else if (robe && _legs.Count > 0)
                 _layers.FitRobe(_positions, _directions, mesh.Positions, mesh.Indices, CollectionsMarshal.AsSpan(_legs));
@@ -84,6 +87,8 @@ internal sealed partial class WorldView
             if (_torso.Count > 0 && ClothLayerFit.IsSash(gear.Model, layer))
                 _layers.FitSash(_positions, mesh.Positions, mesh.Indices, CollectionsMarshal.AsSpan(_torso), _shoulder);
         }
+        if (drape)
+            ChairClothDrape.Fit(body.Skeleton, _globals, _seatLift, mesh.Positions, _positions, _directions, mesh.Indices, mesh.VertexCount, _sit);
         if (_flowing && FlowingGarmentFit.IsSupportLayer(layer)) _flow.AddSupport(_positions);
         if (ClothLayerFit.IsRobeSupportLayer(layer)) _legs.Add(new(_positions, mesh.Indices, Rest: mesh.Positions));
         if (ClothLayerFit.IsSashSupportLayer(layer) || ClothLayerFit.IsOuterSupportLayer(layer))

@@ -145,8 +145,8 @@ internal sealed partial class WorldView
             facing = ResolveSeat(mobile, body, track);
             if (dancing) facing = mobile.DanceFacing;
             if (jumping) facing = mobile.JumpFacing;
-            if (_sit != 0) action = 4;
-            _artDirection = (facing - 6 - (int)MathF.Round((viewYaw - 45) / 22.5f)) & 15;
+            if (Resting) action = 4;
+            _artDirection = (facing + (int)MathF.Round(_pivot) - 6 - (int)MathF.Round((viewYaw - 45) / 22.5f)) & 15;
             if (!Dress(mobile, ref body, action) || !body.Clips.TryGetValue(action, out clip) || clip.FrameCount < 1) return false;
             _anatomy.Configure(mobile.IsHuman && _outfit.Count != 0);
             if (saddle != null)
@@ -166,8 +166,9 @@ internal sealed partial class WorldView
             return false;
         }
 
+        _actorCenter += _restShift;
         // glTF +Z faces the classic camera at fine heading 6 (south-east).
-        float turn = (8 - facing) * MathF.PI / 8;
+        float turn = (8 - facing - _pivot) * MathF.PI / 8;
         Basis basis = new(Vector3.Up, turn);
         if (aboard) basis = deck.Rotation * basis;
         Matrix lightView = Matrix.CreateRotationY(turn + Mathf.DegToRad(viewYaw - 90));
@@ -176,7 +177,7 @@ internal sealed partial class WorldView
         bool loop = false;
         float frame = Math.Min(mobile.AnimIndex, clip.FrameCount - 1);
         float mountFrame = 0;
-        if (_sit != 0) frame = 0;
+        if (Resting) frame = 0;
         if (global::Uohd.Dances.DanceWire.IsDance(action)) frame = danceFrame;
         else if (JumpWire.IsJumpAction(action)) frame = Math.Min(jump, clip.FrameCount - 1);
         else if (JumpWire.IsJumpAction(mountAction)) mountFrame = Math.Min(jump, mount.Clips[mountAction].FrameCount - 1);
@@ -221,7 +222,7 @@ internal sealed partial class WorldView
         }
         var key = new MobilePixels.Key(body, mount, action, frame, mountAction, mountFrame, facing, viewYaw, _mode,
             mobile.Hue, saddle?.Hue ?? 0, highlight, !_atHelm && mobile.FindItemByLayer(Layer.TwoHanded) is { ItemData.IsLight: true }, helm);
-        bool reusable = !jumping && !loop && (_sit == 0 && !aboard || helm.Boat != 0);
+        bool reusable = !jumping && !loop && (!Resting && !aboard || helm.Boat != 0);
         if (_pixels.Begin(this, mobile, key, reusable, out int height))
             return FinishPose(mobile, height, true);
         _seatLift = 0;
@@ -255,17 +256,17 @@ internal sealed partial class WorldView
                 }
             }
         }
-        if (mount == null && _sit == 0)
+        if (mount == null && !Resting)
             foreach (var gear in _outfit)
                 if (gear.Layer is 1 or 2 && gear.Model.HeldMotion is { } motion && motion.Matches(body, action))
                     clip = motion.Apply(clip, body, action);
         Pose(body, action, frame, loop, ref _globals, clip);
         if (_sit > 0)
         {
-            float lift = _atHelm ? -.85f : ChairPose.Translation(_height, body.Camera.PixelsPerMeter, _sit);
+            float lift = _height == 0 ? RestPoseMath.SeatTranslationY(_sit) : ChairPose.Translation(_height, body.Camera.PixelsPerMeter, _sit);
             if (_atHelm)
                 PoseTillerman(body.Skeleton, _relief, body.Camera.PixelsPerMeter, rudder / (float)ShipClientTrack.FullLock);
-            else ChairPose.Plant(body.Skeleton, _locals, _globals, lift, _sit);
+            else if (_height > 0) ChairPose.Plant(body.Skeleton, _locals, _globals, lift, _sit);
             _seatLift = lift;
         }
         if (saddleMotion is Matrix transform)
@@ -293,6 +294,9 @@ internal sealed partial class WorldView
     private bool FinishPose(Mobile mobile, int above, bool cached)
     {
         var owner = mobile is Crew crew ? crew.Helm : (GameObject)mobile;
+#if DEBUG
+        Host.UohdShot.CheckRest(mobile, _sit, _lie, _lie > 0 && LyingDownPoses.Available);
+#endif
         _pixels.Emit(cached, above, _target);
         foreach (var s in _skins.Values) s.Finish(owner);
         _gearCount += _outfit.Count;
@@ -382,8 +386,13 @@ internal sealed partial class WorldView
             int joints = mesh.JointNames.Length;
             if (_joints.Length < joints) _joints = new Matrix[joints];
             GltfModel.ResolveJoints(mesh, model, body.Skeleton, _globals, _joints, own,
-                inheritUnmappedJoints: clip == null, uprightHands: upright && (action is <= 4 or 15 or >= 23 and <= 25 or 28 or >= 240)
+                inheritUnmappedJoints: clip == null, uprightHands: upright && !Resting && (action is <= 4 or 15 or >= 23 and <= 25 or 28 or >= 240)
                     ? body.IdleGlobals : null);
+            if (_lie > 0 && !LyingDownPoses.Available)
+            {
+                var recline = Matrix.CreateRotationX(-MathF.PI * .5f * _lie / 16);
+                for (int j = 0; j < joints; j++) _joints[j] *= recline;
+            }
             // Cloth offsets and knee draping are authored in the seated
             // frame. Apply the support height before fitting the garment.
             if (_seatLift != 0)

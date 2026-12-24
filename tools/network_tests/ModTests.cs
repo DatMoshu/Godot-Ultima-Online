@@ -228,6 +228,7 @@ static class ModTests
             var cases = Regex.Matches(handlers.Substring(start, end - start), @"^ {16}case ([\w.]+):", RegexOptions.Multiline)
                 .Select(x => x.Groups[1].Value switch
                 {
+                    "Uohd.BedPose.BedWire.Subcommand" => WireCommand("BedPose", "BedWire.cs"),
                     "Uohd.Celestial.WorldClockWire.Subcommand" => WireCommand("Data", "WorldClock.cs"),
                     "Uohd.Enclosures.EnclosureWire.Subcommand" => WireCommand("Enclosures", "EnclosureWire.cs"),
                     "Uohd.Physics.JumpWire.Subcommand" => WireCommand("Physics", "CharacterJump.cs"),

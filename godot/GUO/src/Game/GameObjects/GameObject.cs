@@ -179,6 +179,9 @@ namespace GUO.Game.GameObjects
         // The roof solver reads across tile and chunk boundaries. Moving a
         // mobile or effect does not change any of the structural columns.
         internal static int StructureRevision;
+
+        internal sbyte GroundSubX => this is Item item ? item.SubX : (sbyte)0;
+        internal sbyte GroundSubY => this is Item item ? item.SubY : (sbyte)0;
         private void TouchStructure(Chunk chunk)
         {
             if (chunk != null && this is Land or Static or Multi or Item)
