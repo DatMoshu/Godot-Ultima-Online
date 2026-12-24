@@ -326,7 +326,7 @@ public partial class DiagnosticsFunctionalProbe : Node
             Require(!socket.HasMovementPolicy, "framing alone does not authorize a ship hello");
 
             foreach (var (flags, preference, expectedSize) in new (byte, bool, byte)[]
-                     { (1, false, 22), (1, true, 11), (0, true, 22), (0, false, 22) })
+                     { (1, false, 22), (1, true, 6), (0, true, 22), (0, false, 22) })
             {
                 socket.Disconnect();
                 socket.Connect("127.0.0.1", port);
@@ -338,13 +338,14 @@ public partial class DiagnosticsFunctionalProbe : Node
                     && socket.PacketsTable.UsesUohdProtocol && socket.HasMovementPolicy
                     && socket.ServerAllowsSubTileMovement == (flags == 1),
                     $"movement policy {flags} preserves UOHD framing");
-                bool useHalfSteps = socket.UseSubTileMovement(preference);
-                Require(useHalfSteps == (expectedSize == 11) && UohdMovement.StepSize(useHalfSteps, wholeTile: true) == 22,
+                bool useFine = socket.UseSubTileMovement(preference);
+                Require(useFine == (expectedSize == 6) && UohdMovement.StepSize(useFine, wholeTile: true) == 22
+                    && UohdMovement.StepSize(useFine, false, precise: true) == (useFine ? 2 : 22),
                     $"policy {flags}, preference {preference}: world-entry mode and whole-tile pathfinding");
                 Require(UohdMovement.ShardStatus(socket) == (flags == 1
                     ? "Current shard: UOHD, sub-tile walking allowed" : "Current shard: UOHD, whole tiles only"),
                     "shard readout is independent of the player preference");
-                socket.Send_WalkRequest(Direction.East, 1, false, 0, UohdMovement.StepSize(useHalfSteps, wholeTile: false));
+                socket.Send_WalkRequest(Direction.East, 1, false, 0, UohdMovement.StepSize(useFine, wholeTile: false));
                 socket.Flush();
                 var step = new byte[9];
                 policyPeer.GetStream().ReadExactly(step);

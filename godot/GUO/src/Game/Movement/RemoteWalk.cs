@@ -47,6 +47,13 @@ namespace Uohd.Movement
             Place = incomingOnDeck && changed;
             _heading = moving ? (byte)((int)Math.Round(Math.Atan2(dx, -dy) * FineDirection.Count / (2 * Math.PI)) & 15)
                               : FineDirection.None;
+            // A backward stride arrives with the same facing it started with.
+            // Match the grid delta exactly, including truncated one-unit odd steps.
+            if (moving && from.Facing == to.Facing)
+            {
+                var forward = FineDirection.GetDelta(to.Facing, Math.Max(Math.Abs(dx), Math.Abs(dy)));
+                if (dx == -forward.X && dy == -forward.Y) _heading = to.Facing;
+            }
             _strideIndex = moving && _heading != from.Facing ? 1 : 0;
             Count = 0;
             if (changed && !Place)

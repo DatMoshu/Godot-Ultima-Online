@@ -3805,7 +3805,7 @@ namespace GUO.Network
         }
 
         public static void Send_WalkRequest(this NetClient socket, Direction direction, byte seq, bool run, uint fastWalk,
-            byte fineStep = UohdMovement.UnitsPerTile)
+            byte fineStep = UohdMovement.UnitsPerTile, byte fineFacing = Uohd.Movement.FineDirection.None)
         {
             const byte ID = 0x02;
 
@@ -3819,8 +3819,9 @@ namespace GUO.Network
             // The shared codec (Uohd.Movement.ClassicWire): the UOHD tail is a whole tile in the 8-way
             // heading unless the shard allows sub-tile steps; a stock shard gets the classic 7 bytes.
             Uohd.Movement.ClassicFraming framing = socket.PacketsTable.Framing;
+            byte facing = Uohd.Movement.FineDirection.Resolve(fineFacing, (byte)direction);
             var fields = new Uohd.Movement.MoveRequestFields((byte) direction, seq, fastWalk,
-                socket.ServerAllowsSubTileMovement ? fineStep : UohdMovement.UnitsPerTile, UohdMovement.FineDirection(direction));
+                socket.ServerAllowsSubTileMovement ? fineStep : UohdMovement.UnitsPerTile, facing);
 
             if (TrySendClassicWire(socket, ID, Uohd.Movement.PacketDirection.ClientToServer, length, framing,
                 fields, s_writeMoveRequest))
@@ -3845,9 +3846,8 @@ namespace GUO.Network
 
             if (socket.PacketsTable.UsesUohdProtocol)
             {
-                // PORT DEVIATION (GUO): encode the step using the existing eight-way input direction.
                 writer.WriteUInt8(socket.ServerAllowsSubTileMovement ? fineStep : UohdMovement.UnitsPerTile);
-                writer.WriteUInt8(UohdMovement.FineDirection(direction));
+                writer.WriteUInt8(facing);
             }
 
             if (length < 0)
