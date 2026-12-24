@@ -241,3 +241,18 @@ Match `--window-size` to that field. Use the same `UO_CLIENT_DATA` directory
 as the reference client, a fixed frame rate and no render-scale override.
 Capture the crowd before travelling to the ship to keep all NPCs visible. Unset
 `GUO_UOHD_SHOT` and `GUO_UOHD_CASE` before a normal login.
+
+## Chairs and beds
+
+Use the command above with a `rest-` case from `uohd_world.json` and the
+installed character and furniture packs. Look for `[UOHD] Rest check passed`
+in each run. The cases cover a chair, an inn static, passing a bed, the edge,
+the foot, both axes, a four-poster, the pivot in dimetric view and a sleeper
+in perspective. The lie cases exercise the input and packet handlers offline,
+including a second double-click, an unsupported version and a server clear.
+`rest-x-remote` applies the notification to a second character.
+
+For `rest-cycle`, set `--shot-after 240` to let the animation play at normal
+speed. Expect the reversal message after the player lies down and a standing
+check after getting up. The other cases set `rest_progress` to sample a
+repeatable pose between 0 and 1.

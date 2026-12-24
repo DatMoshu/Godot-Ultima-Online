@@ -5073,6 +5073,12 @@ shard. The helm uses the existing 0xBF/0x0087 controls and the standard
 The compass follows the ship independently of camera orbit. In a 3D view,
 the pilot and relief crew follow the deck. The tiller and rudder move with
 steering. Chairs and riding poses use the loaded rig and garment fits.
+The optional `lying_down_poses.json` in the same model directory supplies
+17 skeletal samples from seated to reclining. Without it the client rotates
+the neutral rig. UOHD extended command `0xBF/0x007A` version 1 carries
+lie and clear requests and the shard's set and clear notifications.
+The pose moves the rendered figure only. Walking and collision still use
+the shard position.
 
 Use `world_models/` inside the configured UO data directory or set
 `UOHD_WORLD_MODELS_DIRECTORY` to a directory holding `models.bin` (UOWM v1),

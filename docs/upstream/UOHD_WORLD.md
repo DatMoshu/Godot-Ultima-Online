@@ -60,3 +60,16 @@ canvas sizes from ImpostorCanvas and the layer depth and coverage passes
 from MobileMeshRenderer and MobileMesh.fx. The Godot port resolves samples
 in managed code and applies the coverage curve in world.gdshader.
 WorldModels.SeatTop follows FurnitureSittingBounds.BroadTop.
+
+## Sitting and lying down
+
+ClassicUO revision `97f3978c3ff5998ca963efa7edc73714f781d9cd` supplied
+the BSD-2-Clause bed and chair behavior. The adaptations use
+`Mobile.BedPose.cs`, `Mobile.SeatSnap.cs`, `FurnitureSittingBounds.cs`,
+`WorldModelBedPlacement.cs` and `WorldModelFurnitureJoins.cs` for placement.
+The skeletal renderer uses the same revision's `RestPoseMath.cs`,
+`LyingDownPoses.cs`, `ChairPose.cs`, `ChairClothDrape.cs`, `SeatedLegFit.cs`
+and the leg coverage test from `RidingSkirt.cs`.
+`Game/BedPose/BedDefinition.cs` and `Game/BedPose/BedWire.cs` are verbatim
+copies from `UltimateProtocol/shared/bedpose/`. The pose data comes from
+the installed model pack.
