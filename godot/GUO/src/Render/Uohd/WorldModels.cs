@@ -15,7 +15,7 @@ namespace GUO.Renderer.Uohd;
 
 // The shared collision reader deliberately discards UVs, normals and atlas page IDs.
 // Use ClassicUO's visual reader on the same pack, without changing collision state.
-internal sealed class WorldModels : IDisposable
+internal sealed partial class WorldModels : IDisposable
 {
     private readonly Dictionary<ushort, WorldModelPack.Graphic> _graphics = new();
     private readonly Dictionary<(ushort Page, bool Low), ImageTexture> _pages = new();
@@ -113,14 +113,14 @@ internal sealed class WorldModels : IDisposable
                 samples = samples.Add(x, y, vertex.Z, vertex.NZ / 127f);
             }
         var seat = SurfaceSupport.ResolveSeat(samples);
-        if (seat.HasModel && SeatTop(g) is float height)
+        if (seat.HasModel && BroadTop(g, SurfaceSupport.SeatMinZ, SurfaceSupport.SeatMaxZ) is float height)
             seat = new SeatBounds(seat.MinSubX, seat.MaxSubX, seat.MinSubY, seat.MaxSubY, height,
                 seat.CenterSubX, seat.CenterSubY, true);
         return _seats[id] = seat;
     }
 
     // FurnitureSittingBounds.BroadTop: ignore narrow rails and post caps.
-    private float? SeatTop(WorldModelPack.Graphic g)
+    private float? BroadTop(WorldModelPack.Graphic g, float minZ, float maxZ)
     {
         var areas = new Dictionary<int, float>();
         WorldModelPack.Vertex Vertex(int i) => _pack.Vertices[g.FirstVertex + _pack.Indices[g.FirstIndex + i]];
@@ -133,7 +133,7 @@ internal sealed class WorldModels : IDisposable
             var c = Vertex(i + 2);
             if (a.NZ + b.NZ + c.NZ < .65f * 3 * 127) continue;
             float z = (a.Z + b.Z + c.Z) / 3;
-            if (z < SurfaceSupport.SeatMinZ || z > SurfaceSupport.SeatMaxZ) continue;
+            if (z < minZ || z > maxZ) continue;
             int bin = (int)MathF.Round(z * 4);
             float area = (Point(b) - Point(a)).Cross(Point(c) - Point(a)).Length() * .5f;
             areas[bin] = areas.GetValueOrDefault(bin) + area;
@@ -143,6 +143,26 @@ internal sealed class WorldModels : IDisposable
         foreach (var (bin, area) in areas)
             if (area >= .4f * largest) top = Math.Max(top, bin);
         return top < 0 ? null : top / 4f;
+    }
+
+    private readonly Dictionary<ushort, WorldView.MattressBounds> _mattresses = new();
+
+    internal WorldView.MattressBounds Mattress(ushort id, WorldView.MattressBounds fallback)
+    {
+        if (_mattresses.TryGetValue(id, out var bounds)) return bounds;
+        if (!_graphics.TryGetValue(id, out var g) || !TryGeometry(id, out var model)) return fallback;
+        float maxX = float.MinValue, maxY = float.MinValue, sumZ = 0;
+        int count = 0;
+        foreach (ref readonly var v in model.Vertices.AsSpan())
+        {
+            if (v.Normal.Z < .65f || v.Position.Z is < 1.5f or > 12f) continue;
+            maxX = Math.Max(maxX, v.Position.X - 11);
+            maxY = Math.Max(maxY, v.Position.Y - 11);
+            sumZ += v.Position.Z;
+            count++;
+        }
+        return _mattresses[id] = count < 4 ? fallback :
+            new(maxX, maxY, BroadTop(g, 1.5f, 12f) ?? sumZ / count, WorldModel.IsFourPoster(id) ? 2.5f : 0);
     }
 
     internal void RetireUnused(HashSet<Texture2D> live)
@@ -236,6 +256,11 @@ internal sealed class WorldModels : IDisposable
 
     internal void Append(WorldSurface surface, in WorldModelPack.Graphic g, Vector3 at, Vector2 hue, Basis rotation, int steering)
     {
+        if (WorldModel.IsFittedBed(g.Id) && TryGeometry(g.Id, out var bed))
+        {
+            Append(surface, bed, at, hue, rotation);
+            return;
+        }
         int start = surface.Count;
         for (int i = 0; i < g.VertexCount; i++)
         {
@@ -270,7 +295,7 @@ internal sealed class WorldModels : IDisposable
             surface.Index(start + _pack.Indices[g.FirstIndex + i]);
     }
 
-    internal static void Append(WorldSurface surface, WorldModel model, Vector3 at, Vector2 hue)
+    internal static void Append(WorldSurface surface, WorldModel model, Vector3 at, Vector2 hue, Basis? rotation = null)
     {
         int start = surface.Count;
         foreach (ref readonly var vertex in model.Vertices.AsSpan())
@@ -279,8 +304,15 @@ internal sealed class WorldModels : IDisposable
             if ((vertex.Flags & 1) == 0) mode.Y += WorldSurface.SingleSided;
             var p = vertex.Position;
             var n = vertex.Normal;
-            surface.Vertex(at + new Vector3(p.X / 22, p.Z * WorldView.Height, p.Y / 22),
-                new Vector3(n.X, n.Z, n.Y).Normalized(), new Vector2(vertex.UV.X, vertex.UV.Y), mode);
+            var point = new Vector3(p.X / 22, p.Z * WorldView.Height, p.Y / 22);
+            var normal = new Vector3(n.X, n.Z, n.Y);
+            if (rotation is Basis r)
+            {
+                var center = new Vector3(.5f, 0, .5f);
+                point = center + r * (point - center);
+                normal = r * normal;
+            }
+            surface.Vertex(at + point, normal.Normalized(), new Vector2(vertex.UV.X, vertex.UV.Y), mode);
         }
         foreach (ushort index in model.Indices) surface.Index(start + index);
     }

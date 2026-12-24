@@ -42,7 +42,7 @@ internal partial class Mobile
         (this is not PlayerMobile player || !player.Pathfinder.CanSwimFrom(X, Y, Z));
 
     internal bool CanDance => CanKeepDancing && Steps.Count == 0 &&
-        !JumpBlocksMovement && !TryGetSittingInfo(out _);
+        !JumpBlocksMovement && BedPose == BedPoseKind.None && !TryGetSittingInfo(out _);
 
     internal bool HasDance(int action) =>
         DanceWire.IsDance(action) && ProfileManager.CurrentProfile is { UohdMobileModels: true } profile &&
@@ -224,7 +224,7 @@ internal partial class Mobile
         {
             uint deadline = DanceStepStartTime(_danceAction) + DanceStepGraceMs;
             return (DanceStepStart(_danceAction) == 0 || position == _danceDestination || elapsed <= deadline) &&
-                !TryGetSittingInfo(out _);
+                BedPose == BedPoseKind.None && !TryGetSittingInfo(out _);
         }
 
         int firstStep = DanceStepStart(_danceAction);

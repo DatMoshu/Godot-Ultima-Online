@@ -34,6 +34,9 @@ internal static class UohdShot
     internal static float? CameraYaw, CameraPitch, CameraZoom;
     internal static double? CelestialMinutes;
     internal static bool CheckClock, CheckSeams;
+    internal static float? RestProgress;
+    private static string _expectedRest;
+    private static uint _restSerial;
     internal static ShipSnapshot CrewReplay { get; private set; }
 
     internal static bool TryStart(World world)
@@ -104,7 +107,11 @@ internal static class UohdShot
                 OrbitRegion = new Godot.Rect2I((int)region[0], (int)region[1], (int)region[2], (int)region[3]);
             OrbitDirectory = Directory.CreateDirectory(output).FullName;
         }
-        CheckingInput = Flag("check_controls", false) || Flag("check_heading", false) || Flag("check_arrows", false);
+        RestProgress = (float?)shot["rest_progress"];
+        _expectedRest = (string)shot["check_rest"];
+        _restSerial = Flag("bed_remote", false) ? 2u : 1u;
+        int? bedIndex = (int?)shot["bed_double_click_item"];
+        CheckingInput = bedIndex.HasValue || Flag("check_controls", false) || Flag("check_heading", false) || Flag("check_arrows", false);
         if (CheckingInput)
         {
             NetClient.Socket.EnableCompression();
@@ -158,6 +165,8 @@ internal static class UohdShot
                 boat.WantUpdateMulti = true;
                 boat.CheckGraphicChange();
             }
+        Item clickedBed = null;
+        int groundIndex = 0;
         foreach (var group in new[] { shot["equipment"] ?? script["equipment"], script["items"], script["extra_items"], shot["extra_items"] })
         {
             if (group == null) continue;
@@ -182,6 +191,7 @@ internal static class UohdShot
                 {
                     item.CheckGraphicChange();
                     item.SetInWorldTile((ushort)p["x"], (ushort)p["y"], (sbyte?)p["z"] ?? 0);
+                    if (groundIndex++ == bedIndex) clickedBed = item;
                     if (boat != null && group == shot["extra_items"])
                     {
                         ship.Members.Add(item.Serial);
@@ -191,6 +201,8 @@ internal static class UohdShot
             }
         }
         Client.Game.SetScene(new GameScene(world));
+        if (bedIndex.HasValue && profile.UohdMobileModels)
+            CheckBed(world, clickedBed, Flag("bed_exit", false));
         if (HidePad && UIManager.SystemChat != null) UIManager.SystemChat.IsVisible = false;
         if (boat != null && shot["ship_heading"] != null)
         {
@@ -278,6 +290,77 @@ internal static class UohdShot
         if (int.TryParse(Environment.GetEnvironmentVariable("GUO_UOHD_PERF"), out int samples) && samples > 0)
             Measure(name, Math.Clamp(samples, 30, 10000));
         return true;
+    }
+
+    // Exercise the same input and incoming packet paths as a UOHD shard.
+    private static void CheckBed(World world, Item bed, bool exit)
+    {
+        var scene = Client.Game.GetScene<GameScene>();
+        var player = world.Player;
+        if (bed == null || !player.FindReachableBedPiece(bed, out var piece))
+            throw new InvalidDataException("Expected a reachable bed component.");
+        var start = (player.X, player.Y, player.Z, player.SubTileX, player.SubTileY);
+        uint serial = piece is Item item ? item.Serial : 0;
+        byte[] Message(bool request, uint mobile) => Uohd.BedPose.BedWire.LieMessage(request, mobile,
+            serial, piece.Graphic, piece.X, piece.Y, piece.Z, piece.GroundSubX, piece.GroundSubY);
+        void Receive(byte[] packet) => PacketHandlers.Handler.ParsePackets(NetClient.Socket, world, packet);
+        void Check(bool pass, string what)
+        {
+            if (!pass) throw new InvalidDataException("Bed check failed: " + what);
+        }
+
+        Check(scene.TryDoubleClickBed(bed) && LastRequest?.SequenceEqual(Message(true, 0)) == true, "lie request");
+        Check(player.BedPose != BedPoseKind.Lying, "wait for server");
+        Receive(Message(false, player.Serial));
+        Check(player.BedPose == BedPoseKind.Lying && player.LyingBed == piece, "authoritative set");
+        Check(scene.TryDoubleClickBed(player) && LastRequest?.SequenceEqual(Uohd.BedPose.BedWire.ClearMessage(true)) == true,
+            "double-click sleeper to get up");
+        Check(player.BedPose != BedPoseKind.Lying, "local clear");
+        Receive(Message(false, player.Serial));
+        Receive(Uohd.BedPose.BedWire.ClearMessage(false, player.Serial));
+        Check(player.BedPose != BedPoseKind.Lying, "server clear");
+        var invalid = Message(false, player.Serial);
+        invalid[5]++;
+        Receive(invalid);
+        Check(player.BedPose != BedPoseKind.Lying, "ignore unknown version");
+        if (_restSerial != player.Serial)
+        {
+            var other = world.Mobiles[_restSerial];
+            Receive(Message(false, other.Serial));
+            Check(other.BedPose == BedPoseKind.Lying && player.BedPose != BedPoseKind.Lying, "remote sleeper");
+            Receive(Uohd.BedPose.BedWire.ClearMessage(false, other.Serial));
+            Check(other.BedPose != BedPoseKind.Lying, "remote clear");
+        }
+        if (!exit) Receive(Message(false, _restSerial));
+        Check(start == (player.X, player.Y, player.Z, player.SubTileX, player.SubTileY), "position unchanged");
+        CheckingInput = _expectedRest == "cycle";
+        Godot.GD.Print("[UOHD] Bed requests and notifications passed.");
+    }
+
+    internal static void CheckRest(Mobile mobile, byte sit, float lie, bool track)
+    {
+        if (_expectedRest == null || mobile.Serial != _restSerial) return;
+        string pose = lie == 16 && track ? "lying" : lie > 0 ? "transition" :
+            sit == 16 ? mobile.SittingBed == null ? "chair" : "edge" : sit == 0 ? "standing" : "transition";
+        if (_expectedRest == "cycle")
+        {
+            if (pose != "lying") return;
+            if (!Client.Game.GetScene<GameScene>().TryDoubleClickBed(mobile))
+                throw new InvalidDataException("Could not get up from the rendered bed.");
+            CheckingInput = false;
+            _expectedRest = "getting-up";
+            Godot.GD.Print("[UOHD] Reversing the completed lying pose.");
+            return;
+        }
+        if (_expectedRest == "getting-up")
+        {
+            if (pose != "standing") return;
+            _expectedRest = "standing";
+        }
+        if (_expectedRest != pose)
+            throw new InvalidDataException($"Expected {_expectedRest}, saw {pose} (sit {sit}, lie {lie}).");
+        Godot.GD.Print($"[UOHD] Rest check passed: {pose}, facing {mobile.BedPoseFacing}, offset {mobile.BedPoseOffset}.");
+        _expectedRest = null;
     }
 
     internal static bool CheckingInput { get; private set; }

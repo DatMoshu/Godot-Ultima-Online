@@ -2,6 +2,10 @@
 using System;
 using System.Collections.Generic;
 using GUO.Game;
+using GUO.Configuration;
+using GUO.Game.Scenes;
+using Uohd.WorldModels;
+using Uohd.BedPose;
 using GUO.Game.Data;
 using GUO.Game.GameObjects;
 using GUO.Renderer.Uohd.Skeletal;
@@ -14,20 +18,54 @@ namespace GUO.Renderer.Uohd;
 
 internal sealed partial class WorldView
 {
-    private readonly Dictionary<uint, (int Seen, uint Time, float Blend, float Height, int Facing)> _seats = new();
+    internal readonly record struct MattressBounds(float MaxSubX, float MaxSubY, float MattressHeight, float PillowInset, Vector3 VisualOffset = default);
+
+    internal static MattressBounds MattressFor(GameObject bed, bool alongX)
+    {
+        ushort graphic = bed.Graphic;
+        BedDefinition.CenterOffset(graphic, out int cx, out int cy);
+        var fallback = new MattressBounds(alongX ? 11 : 10, alongX ? 10 : 11, cx != 0 && cy != 0 ? 3.5f : 2.5f, 0);
+        var models = (Client.Game?.Scene as GameScene)?.WorldView?._models;
+        var profile = ProfileManager.CurrentProfile;
+        return models?.Enabled(graphic, profile.UohdWorldModels, profile.UohdProps) == true
+            ? models.Mattress(graphic, fallback) with { VisualOffset = models.BedShift(bed) } : fallback;
+    }
+
+    internal static SeatBounds ChairBounds(ushort graphic)
+    {
+        var models = (Client.Game?.Scene as GameScene)?.WorldView?._models;
+        var profile = ProfileManager.CurrentProfile;
+        return models?.Enabled(graphic, profile.UohdWorldModels, profile.UohdProps) == true
+            ? models.Seat(graphic) : SurfaceSupport.ResolveSeat(SeatSamples.Empty);
+    }
+
+    private sealed class RestState
+    {
+        internal int Seen, SeatFacing, Turn;
+        internal uint Time;
+        internal float Sit, Frame, ChairHeight;
+        internal Vector3 Seat, Lie;
+        internal bool Bed;
+    }
+
+    private readonly Dictionary<uint, RestState> _seats = new();
     private NMatrix[] _rest = [];
     private byte _sit;
-    private float _height;
-    private bool _atHelm;
-    private bool _relief;
+    private float _height, _lie, _pivot;
+    private Vector3 _restShift;
+    private bool _atHelm, _relief;
+    private bool Resting => _sit != 0 || _lie > 0;
+
+    private static Vector3 Anchor(Vector3 offset) => new(offset.X, offset.Z * Height, offset.Y);
 
     private int ResolveSeat(Mobile m, GltfModel body, ShipClientTrack track)
     {
+        _restShift = Vector3.Zero;
         _sit = 0;
-        _height = 0;
+        _height = _lie = _pivot = 0;
         _atHelm = false;
         _relief = m is Crew { Resting: true };
-        if (!m.IsHuman || m.IsMounted || m.IsDead || m.IsFlying || !body.Clips.ContainsKey(25)) return m.FineFacing;
+        if (!m.IsHuman || m.IsMounted || m.IsDead || m.IsFlying || m.IsJumping || !body.Clips.ContainsKey(25)) return m.FineFacing;
         if (m is Crew || track?.State.Pilot == m.Serial)
         {
             _atHelm = true;
@@ -36,38 +74,136 @@ internal sealed partial class WorldView
             return ((_relief ? 2 : 14) + 4 * quarter) & 15;
         }
 
-        bool seated = m.TryGetSeat(out var chair, out var seat);
-        bool seen = _seats.TryGetValue(m.Serial, out var previous) && previous.Seen == _frame - 1;
-        uint now = Time.Ticks;
-        float blend = seen ? previous.Blend : seated ? 1 : 0;
-        if (seen)
+        var kind = m.BedPose;
+        bool lying = kind == BedPoseKind.Lying;
+        bool seated = kind != BedPoseKind.None;
+        int facing = m.BedPoseFacing;
+        Vector3 anchor = Anchor(m.BedPoseOffset);
+        float height = 0;
+        if (!seated && m.TryGetSeat(out var chair, out var seat))
         {
-            float delta = unchecked(now - previous.Time) / (4f * Constants.CHARACTER_ANIMATION_DELAY);
-            blend = Math.Clamp(blend + (seated ? delta : -delta), 0, 1);
+            var bounds = ChairBounds(seat.Graphic);
+            int dx = m.SubTileX - seat.GroundSubX, dy = m.SubTileY - seat.GroundSubY;
+            seated = true;
+            facing = ChairTable.ResolveFacing((byte)m.Direction, chair) * 2;
+            float x = bounds.CenterSubX - dx, y = bounds.CenterSubY - dy;
+            if (bounds.HasModel)
+            {
+                height = bounds.SeatHeight;
+                float backX = Math.Clamp((bounds.MaxSubX - bounds.MinSubX) * .14f, 0, 2.2f);
+                float backY = Math.Clamp((bounds.MaxSubY - bounds.MinSubY) * .14f, 0, 2.2f);
+                x += facing == 4 ? -backX : facing == 12 ? backX : 0;
+                y += facing == 0 ? backY : facing == 8 ? -backY : 0;
+            }
+            anchor = new(x / 22, (seat.Z - m.Z) * Height, y / 22);
         }
-        int facing = m.FineFacing;
+
+        bool seen = _seats.TryGetValue(m.Serial, out var state) && state.Seen == _frame - 1;
+        if (!seated && (!seen || state.Bed && m.Steps.Count != 0 && m.IsClearOfBeds())) return m.FineFacing;
+        if (!seen) _seats[m.Serial] = state = new();
+        uint now = Time.Ticks;
+        float elapsed = seen ? unchecked(now - state.Time) / (float)Constants.CHARACTER_ANIMATION_DELAY : 0;
+        state.Seen = _frame;
+        state.Time = now;
+
+        // Keep both endpoints while reversing a partly completed pivot.
+        if (lying)
+        {
+            state.Lie = anchor;
+            if (!state.Bed || state.Sit < 1)
+            {
+                if (m.TryGetLieSeat(out var edge, out var dir))
+                {
+                    state.Seat = Anchor(edge);
+                    state.SeatFacing = dir;
+                }
+                else { state.Seat = anchor; state.SeatFacing = facing; }
+            }
+            state.Turn = RestPoseMath.LieTurnSteps(state.SeatFacing, facing);
+        }
+        else if (seated)
+        {
+            state.Seat = anchor;
+            state.SeatFacing = facing;
+        }
         if (seated)
         {
-            facing = ChairTable.ResolveFacing((byte)m.Direction, chair) * 2;
-            var bounds = _models?.Seat(seat.Graphic);
-            _height = bounds?.SeatHeight ?? 4;
-            _actorCenter.X = seat.X + .5f + (bounds?.CenterSubX ?? 0) / 22;
-            _actorCenter.Y = seat.Z * Height;
-            _actorCenter.Z = seat.Y + .5f + (bounds?.CenterSubY ?? 0) / 22;
+            state.Bed = kind != BedPoseKind.None;
+            state.ChairHeight = height;
         }
-        else if (blend > 0) { facing = previous.Facing; _height = previous.Height; }
-        _seats[m.Serial] = (_frame, now, blend, _height, facing);
-        _sit = (byte)MathF.Round(16 * blend * blend * (3 - 2 * blend));
-        return facing;
+
+        // A newly visible sleeper is already at rest. Otherwise finish sitting
+        // before lifting the feet, and lower them first when getting up.
+        int duration = RestPoseMath.LieDownTotalFrames(0, state.Turn);
+        if (!seen && m is not PlayerMobile)
+        {
+            state.Sit = 1;
+            state.Frame = lying ? duration : 0;
+        }
+        else if (lying)
+        {
+            float remaining = (1 - state.Sit) * RestPoseMath.SitFrames;
+            state.Sit = Math.Min(1, state.Sit + elapsed / RestPoseMath.SitFrames);
+            state.Frame = Math.Min(duration, state.Frame + Math.Max(0, elapsed - remaining));
+        }
+        else
+        {
+            const float rate = (float)RestPoseMath.LieDownFrames / RestPoseMath.GetUpFromLyingFrames;
+            float remaining = state.Frame / rate;
+            state.Frame = Math.Max(0, state.Frame - elapsed * rate);
+            state.Sit = Math.Clamp(state.Sit + (seated ? 1 : -1) * Math.Max(0, elapsed - remaining) / RestPoseMath.SitFrames, 0, 1);
+            if (state.Sit == 0 && !seated)
+            {
+                _seats.Remove(m.Serial);
+                return m.FineFacing;
+            }
+        }
+
+#if DEBUG
+        if (m is PlayerMobile && Host.UohdShot.RestProgress is float progress && seated)
+        {
+            float frames = Math.Clamp(progress, 0, 1) * (RestPoseMath.SitFrames + (lying ? duration : 0));
+            state.Sit = Math.Min(1, frames / RestPoseMath.SitFrames);
+            state.Frame = Math.Max(0, frames - RestPoseMath.SitFrames);
+        }
+#endif
+        Vector3 shift;
+        if (state.Frame > 0)
+        {
+            var (lie, pivot, slide) = RestPoseMath.BedMotion(state.Frame, state.Turn);
+            _lie = lie * 16;
+            _pivot = pivot * state.Turn;
+            shift = (state.Seat + Vector3.Up * (Mobile.SeatAboveOrigin * Height)).Lerp(state.Lie, slide);
+        }
+        else
+        {
+            float weight = RestPoseMath.Ease(state.Sit);
+            _sit = (byte)MathF.Round(16 * weight);
+            _height = state.ChairHeight;
+            shift = state.Seat * weight;
+        }
+        _restShift = _deck.TryGetValue(m, out var deck) ? deck.Rotation * shift : shift;
+        return state.SeatFacing;
     }
 
     private void BlendSeat(GltfModel model, NMatrix[] locals)
     {
-        if (_sit == 0 || !model.Clips.TryGetValue(25, out var seated)) return;
+        if (!Resting) return;
         int n = model.Skeleton.Names.Length;
         if (_rest.Length < n) _rest = new NMatrix[n];
-        seated.Sample(model.Skeleton, 0, _rest);
-        float weight = _sit / 16f;
+        float weight;
+        if (_lie > 0)
+        {
+            if (!LyingDownPoses.TryGetLocals(model.Skeleton, (byte)_lie, locals)) return;
+            weight = _lie - (int)_lie;
+            if (weight == 0 || !LyingDownPoses.TryGetLocals(model.Skeleton, (byte)(_lie + 1), _rest)) return;
+        }
+        else
+        {
+            if (!model.Clips.TryGetValue(25, out var seated)) return;
+            seated.Sample(model.Skeleton, 0, _rest);
+            weight = _sit / 16f;
+        }
         for (int i = 0; i < n; i++)
         {
             if (NMatrix.Decompose(locals[i], out var sa, out var ra, out var ta) &&

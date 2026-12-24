@@ -260,6 +260,12 @@ namespace GUO.Game.GameObjects
             }
 
             base.Update();
+            if (_bedDescriptor && ReferenceEquals(this, World.Player) && !BedPoseEnabled)
+            {
+                ClearBedPose();
+                if (Network.NetClient.Socket.PacketsTable.UsesUohdProtocol)
+                    Network.NetClient.Socket.Send(Uohd.BedPose.BedWire.ClearMessage(request: true));
+            }
             UpdateDance();
 
             if (_lastAnimationIdleDelay < Time.Ticks)
@@ -987,7 +993,10 @@ namespace GUO.Game.GameObjects
                         && Math.Abs(Z - start.Z) <= 1
                     )
                     {
-                        if (ChairTable.Table.TryGetValue(start.Graphic, out data))
+                        if (ChairTable.Table.TryGetValue(start.Graphic, out data) &&
+                            (!BedPoseEnabled || Uohd.WorldModels.SurfaceSupport.IsWithinSeatCatch(
+                                GUO.Renderer.Uohd.WorldView.ChairBounds(start.Graphic),
+                                SubTileX - start.GroundSubX, SubTileY - start.GroundSubY)))
                         {
                             seat = start;
                             return true;

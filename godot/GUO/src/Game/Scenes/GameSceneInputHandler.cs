@@ -812,6 +812,32 @@ namespace GUO.Game.Scenes
             return true;
         }
 
+        internal bool TryDoubleClickBed(GameObject selected)
+        {
+            var player = _world.Player;
+            if (player == null || !player.BedPoseEnabled || !NetClient.Socket.PacketsTable.UsesUohdProtocol ||
+                _world.Ships.Piloting || player.JumpBlocksMovement) return false;
+
+            // A seated or reclining player can cover the mattress in the pick buffer.
+            if (ReferenceEquals(selected, player))
+                selected = player.BedPose == BedPoseKind.Lying ? player.LyingBed : player.SittingBed;
+            if (!player.FindReachableBedPiece(selected, out var bed)) return false;
+
+            if (player.BedPose == BedPoseKind.Lying)
+            {
+                player.ClearBedPose();
+                NetClient.Socket.Send(Uohd.BedPose.BedWire.ClearMessage(request: true));
+            }
+            else
+            {
+                uint serial = bed is Item item ? item.Serial : 0;
+                NetClient.Socket.Send(Uohd.BedPose.BedWire.LieMessage(true, 0, serial, bed.Graphic,
+                    bed.X, bed.Y, bed.Z, bed.GroundSubX, bed.GroundSubY));
+            }
+            _world.DelayedObjectClickManager.Clear();
+            return true;
+        }
+
         private bool OnLeftMouseDoubleClick()
         {
             if (_jumpKeyHeld) return OnLeftMouseDown();
@@ -838,6 +864,8 @@ namespace GUO.Game.Scenes
                 _world.Ships.Stand();
                 return true;
             }
+
+            if (obj is GameObject target && TryDoubleClickBed(target)) return true;
 
             switch (obj)
             {

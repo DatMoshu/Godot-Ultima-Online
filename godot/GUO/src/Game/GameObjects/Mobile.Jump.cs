@@ -47,7 +47,7 @@ namespace GUO.Game.GameObjects
         // PORT DEVIATION (GUO): only negotiated UOHD connections accept jump emotes.
         internal bool JumpAvailable => this is PlayerMobile && CanJump &&
             NetClient.Socket.PacketsTable?.UsesUohdProtocol == true &&
-            !JumpBlocksMovement && !IsInWater && !TryGetSittingInfo(out _);
+            !JumpBlocksMovement && !IsInWater && BedPose == BedPoseKind.None && !TryGetSittingInfo(out _);
 
         private bool IsInWater => this is PlayerMobile player && player.Pathfinder.CanSwimFrom(X, Y, Z);
         private static bool Connected => NetClient.Socket.IsConnected

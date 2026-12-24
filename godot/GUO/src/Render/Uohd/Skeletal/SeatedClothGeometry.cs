@@ -149,7 +149,7 @@ namespace GUO.Renderer.Uohd.Skeletal
         }
 
         internal void Apply(byte blend, Vector3[] points, Vector3[] normals, int[] faces, int count,
-            IReadOnlyList<(GltfModel Model, ushort Hue, bool Partial, int Layer)> equipment = null, Vector3[] chairRobe = null)
+            IReadOnlyList<(GltfModel Model, ushort Hue, bool Partial, int Layer)> equipment = null)
         {
             if (blend is 0 or > 16)
                 return;
@@ -177,7 +177,6 @@ namespace GUO.Renderer.Uohd.Skeletal
                     points[offset.Vertex] += (1f - weight) * offset.Metres;
                 foreach (Offset offset in high.Offsets)
                     points[offset.Vertex] += weight * offset.Metres;
-                if (chairRobe != null) ChairPose.Drape(points, chairRobe, blend);
                 Accumulate(points, faces, after, count);
 
                 TransportNormals(normals, before, after, count);

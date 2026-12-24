@@ -393,6 +393,7 @@ internal sealed partial class WorldView
                 && (tile.IsRoof || WorldModelRoofSupport.IsWallPiece(id))
                 && Architecture(batch, owner, tile.IsRoof, at, hue, emitter)) return;
             var mesh = Surface(batch.Surfaces, page, emitter);
+            if (owner.Graphic == id && WorldModel.IsFittedBed(id)) at += rotation * Anchor(_models.BedShift(owner));
             _models.Append(mesh, g, at, hue, rotation, steering);
             mesh.Finish(owner);
             return;

@@ -23,7 +23,7 @@ internal sealed partial class WorldView
             _center = center - origin;
             _right = world._right;
             _back = world._back;
-            _physical = world._sit > 0;
+            _physical = world.Resting;
             Elevation = world._mode == WorldProjection.Dimetric ? MathF.PI / 6 :
                 _physical && world._mode == WorldProjection.Perspective ? Mathf.DegToRad(world._pitch) : camera.Elevation;
             (_sin, _cos) = MathF.SinCos(Elevation);
