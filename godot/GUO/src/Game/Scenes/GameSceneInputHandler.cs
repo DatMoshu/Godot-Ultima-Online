@@ -37,6 +37,32 @@ namespace GUO.Game.Scenes
             _selectionEnd;
         private int AnchorOffset => ProfileManager.CurrentProfile.DragSelectAsAnchor ? 0 : 2;
 
+        // PORT DEVIATION (GUO): claim Space before Godot forwards its Unicode
+        // character to chat. A held press can aim one jump with a world click.
+        private bool _jumpKeyHeld, _jumpClickConsumed;
+
+        private bool CanUseJumpKey()
+        {
+            var chat = UIManager.SystemChat;
+            return _world.InGame && NetClient.Socket.PacketsTable?.UsesUohdProtocol == true
+                && !UIManager.IsModalOpen && !Keyboard.Ctrl && !Keyboard.Alt && !Keyboard.Shift
+                && (UIManager.KeyboardFocusControl == null || UIManager.KeyboardFocusControl == chat?.TextBoxControl)
+                && (chat == null || chat.Mode == ChatMode.Default && string.IsNullOrEmpty(chat.TextBoxControl.Text)
+                    && !(chat.IsActive && ProfileManager.CurrentProfile.ActivateChatAfterEnter))
+                && _world.Macros.FindMacro(SDL.SDL_Keycode.SDLK_SPACE, false, false, false) == null;
+        }
+
+        internal bool TryArmJumpKey(SDL.SDL_KeyboardEvent e)
+        {
+            if ((SDL.SDL_Keycode)e.key != SDL.SDL_Keycode.SDLK_SPACE) return false;
+            if (e.repeat || _jumpKeyHeld) return _jumpKeyHeld;
+            if (!CanUseJumpKey()) return false;
+            _jumpClickConsumed = false;
+            return _jumpKeyHeld = true;
+        }
+
+        internal void CancelJumpKey() => _jumpKeyHeld = _jumpClickConsumed = false;
+
         private bool MoveCharacterByMouseInput()
         {
             if ((_rightMousePressed || _continueRunning) && _world.InGame) // && !Pathfinder.AutoWalking)
@@ -49,51 +75,60 @@ namespace GUO.Game.Scenes
                 int x = Camera.Bounds.X + (Camera.Bounds.Width >> 1);
                 int y = Camera.Bounds.Y + (Camera.Bounds.Height >> 1);
 
-                Direction direction = (Direction)
-                    GameCursor.GetMouseDirection(x, y, Mouse.Position.X, Mouse.Position.Y, 1);
-
-                double mouseRange = MathHelper.Hypotenuse(
-                    x - Mouse.Position.X,
-                    y - Mouse.Position.Y
-                );
-
-                Direction facing = direction;
-
-                if (facing == Direction.North)
+                if (_headingLock != null)
                 {
-                    facing = (Direction)8;
-                }
-
-                bool run = mouseRange >= 190;
-
-                if (_world.Ships.Piloting)
-                {
-                    int dx = Mouse.Position.X - x, dy = Mouse.Position.Y - y;
-                    int aim = Uohd.Ships.ShipClientMath.AimHeadingFromMapDelta(dx + dy, dy - dx);
-                    _world.Ships.Control(0, 0, mouseRange < 12 ? -1 : aim);
+                    SteerMouse(x, y);
                     return true;
                 }
 
+                double mouseRange = MathHelper.Hypotenuse(x - Mouse.Position.X, y - Mouse.Position.Y);
+                bool run = mouseRange >= 190;
+
+                // PORT DEVIATION (GUO): undo camera rotation and foreshortening for walking and helming.
+                var aimDelta = _worldView?.MovementVector(Mouse.Position.X - x, Mouse.Position.Y - y)
+                    ?? new Point(Mouse.Position.X - x, Mouse.Position.Y - y);
+                int heading = Uohd.Ships.ShipClientMath.AimHeadingFromMapDelta(
+                    aimDelta.X + aimDelta.Y, aimDelta.Y - aimDelta.X);
+                if (_world.Ships.Piloting)
+                {
+                    _world.Ships.Control(0, 0, mouseRange < 12 ? -1 : heading);
+                    return true;
+                }
+
+                // Pilots steer in world space. Passengers walk on the unrotated server multi.
+                heading -= DeckYawTenths();
+                Direction direction = _worldView == null
+                    ? (Direction)((GameCursor.GetMouseDirection(x, y, Mouse.Position.X, Mouse.Position.Y, 1) - 1) & 7)
+                    : (Direction)((int)MathF.Round(heading / 450f) & 7);
                 if (_world.Player.IsDrivingBoat)
                 {
-                    if (!_boatIsMoving || _boatRun != run || _lastBoatDirection != facing - 1)
-                    {
-                        _boatRun = run;
-                        _lastBoatDirection = facing - 1;
-                        _boatIsMoving = true;
-
-                        _world.BoatMovingManager.MoveRequest(facing - 1, (byte)(run ? 2 : 1));
-                    }
+                    DriveLegacyBoat(direction, run);
                 }
-                else
+                else if (_world.Player.UsesSubTileMovement)
                 {
-                    _world.Player.Walk(facing - 1, run);
+                    if (aimDelta != Point.Zero)
+                        _world.Player.WalkFine((byte)((int)MathF.Round(heading / 225f) & 15), run);
                 }
+                else _world.Player.Walk(direction, run);
 
                 return true;
             }
 
             return false;
+        }
+
+        private void WalkScreenDirection(Direction dir, bool run)
+        {
+            float angle = (int)dir * 45;
+            if (!_flags[4])
+            {
+                float yaw = _worldView?.Yaw ?? 45;
+                angle += (_headingLock?.ArrowYaw(yaw) ?? yaw) - 45 - DeckYawTenths() / 10f;
+            }
+            if (_world.Player.UsesSubTileMovement)
+                _world.Player.WalkFine((byte)((int)MathF.Round(angle / 22.5f) & 15), run);
+            else
+                _world.Player.Walk((Direction)((int)MathF.Round(angle / 45) & 7), run);
         }
 
         private bool CanDragSelectOnObject(GameObject obj)
@@ -350,6 +385,14 @@ namespace GUO.Game.Scenes
                 return false;
             }
 
+            if (_jumpKeyHeld && !_jumpClickConsumed && CanUseJumpKey() && !_world.TargetManager.IsTargeting
+                && _world.CustomHouseManager == null && !Client.Game.UO.GameCursor.ItemHold.Enabled
+                && SelectedObject.Object is GameObject tile && _world.Player.RequestJump(tile.X, tile.Y))
+            {
+                _jumpClickConsumed = true;
+                return true;
+            }
+
             if (_world.CustomHouseManager != null)
             {
                 _isMouseLeftDown = true;
@@ -394,6 +437,11 @@ namespace GUO.Game.Scenes
 
         private bool OnLeftMouseUp()
         {
+            if (_jumpClickConsumed)
+            {
+                if (!_jumpKeyHeld) _jumpClickConsumed = false;
+                return true;
+            }
             if (
                 UIManager.PopupMenu != null
                 && !UIManager.PopupMenu.Bounds.Contains(Mouse.Position.X, Mouse.Position.Y)
@@ -766,6 +814,7 @@ namespace GUO.Game.Scenes
 
         private bool OnLeftMouseDoubleClick()
         {
+            if (_jumpKeyHeld) return OnLeftMouseDown();
             bool result = false;
 
             if (!UIManager.IsMouseOverWorld)
@@ -783,7 +832,7 @@ namespace GUO.Game.Scenes
             }
 
             BaseGameObject obj = SelectedObject.Object;
-            if (_world.Ships.Piloting && obj == _world.Player)
+            if (_world.Ships.Piloting && ReferenceEquals(obj, _world.Player))
             {
                 _world.DelayedObjectClickManager.Clear();
                 _world.Ships.Stand();
@@ -852,8 +901,10 @@ namespace GUO.Game.Scenes
             }
 
             _rightMousePressed = true;
+            _headingLock?.StartMouse();
             _continueRunning = false;
             StopFollowing();
+            if (_world.Ships.Piloting) DriveShip();
 
             return true;
         }
@@ -869,6 +920,7 @@ namespace GUO.Game.Scenes
             }
 
             _rightMousePressed = false;
+            if (_world.Ships.Piloting) DriveShip();
 
             if (_boatIsMoving)
             {
@@ -881,6 +933,8 @@ namespace GUO.Game.Scenes
 
         private bool OnRightMouseDoubleClick()
         {
+            // Let GodotInput dispatch a normal down/up pair instead of starting pathfinding.
+            if (_world.Ships.Piloting) return false;
             if (!UIManager.IsMouseOverWorld)
             {
                 return false;
@@ -999,6 +1053,12 @@ namespace GUO.Game.Scenes
 
         internal override bool OnMouseWheel(bool up)
         {
+            if (_worldView != null && UIManager.IsMouseOverWorld && Keyboard.Alt)
+            {
+                _worldView.Orbit(up, Keyboard.Shift);
+                return true;
+            }
+
             if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
             {
                 if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
@@ -1377,6 +1437,15 @@ namespace GUO.Game.Scenes
                 {
                     if (string.IsNullOrEmpty(UIManager.SystemChat.TextBoxControl.Text))
                     {
+                        // PORT DEVIATION (GUO): bound macros and text fields take priority over the camera.
+                        if (_worldView != null && Keyboard.Alt && !Keyboard.Ctrl && !Keyboard.Shift &&
+                            keycode is SDL.SDL_Keycode.SDLK_LEFT or SDL.SDL_Keycode.SDLK_RIGHT or
+                                SDL.SDL_Keycode.SDLK_UP or SDL.SDL_Keycode.SDLK_DOWN or SDL.SDL_Keycode.SDLK_HOME)
+                        {
+                            (_worldView.Yaw, _worldView.Pitch) = CameraDial.KeyAngles(keycode, _worldView.Yaw,
+                                _worldView.Pitch, ProfileManager.CurrentProfile.UohdView == 3, CameraPadGump.SnapMode, 5f, e.repeat);
+                            return;
+                        }
                         switch (keycode)
                         {
                             case SDL.SDL_Keycode.SDLK_UP:
@@ -1401,11 +1470,22 @@ namespace GUO.Game.Scenes
                         }
                     }
                 }
+                // A press and release can both arrive before the next Godot update.
+                if (_world.Ships.Piloting && !e.repeat) DriveShip();
             }
         }
 
         internal override void OnKeyUp(SDL.SDL_KeyboardEvent e)
         {
+            if ((SDL.SDL_Keycode)e.key == SDL.SDL_Keycode.SDLK_SPACE && _jumpKeyHeld)
+            {
+                _jumpKeyHeld = false;
+                if (!_jumpClickConsumed && CanUseJumpKey())
+                    _world.Player.RequestJump(movementInputHeld: _rightMousePressed || _continueRunning ||
+                        _flags[0] || _flags[1] || _flags[2] || _flags[3]);
+                if (!Mouse.LButtonPressed) _jumpClickConsumed = false;
+                return;
+            }
             if (!_world.InGame)
             {
                 return;
@@ -1521,6 +1601,7 @@ namespace GUO.Game.Scenes
 
                 case SDL.SDL_Keycode.SDLK_LEFT:
                     _flags[1] = false;
+                    _turnHeld = false;
 
                     break;
 
@@ -1531,9 +1612,11 @@ namespace GUO.Game.Scenes
 
                 case SDL.SDL_Keycode.SDLK_RIGHT:
                     _flags[3] = false;
+                    _turnHeld = false;
 
                     break;
             }
+            if (_world.Ships.Piloting) DriveShip();
 
             if (
                 keycode == SDL.SDL_Keycode.SDLK_TAB

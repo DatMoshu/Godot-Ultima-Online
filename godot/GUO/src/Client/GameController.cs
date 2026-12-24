@@ -90,6 +90,8 @@ namespace GUO
             return true;
         }
         private float _displayScale;
+        internal Texture2D WorldHueTexture => _hueTexture;
+        internal Texture2D WorldLightTexture => _lightTexture;
         private Texture2D _hueTexture, _lightTexture;
 
         // PORT DEVIATION (GUO): FNA's GameTime. Godot hands _Process a delta

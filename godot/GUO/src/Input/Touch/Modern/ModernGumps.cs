@@ -106,6 +106,8 @@ internal static class ModernGumps
         }
 
         view.Open();
+        if (view is ModernOptions options && gump.ActivePage == OptionsGump.UohdPage)
+            options.Page(Game.Data.UohdMovement.OptionsSection);
         TouchInput.Note($"modern: {type.Name} opened as its Modern view");
 
         return true;

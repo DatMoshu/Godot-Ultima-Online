@@ -6850,6 +6850,25 @@ namespace GUO.Network
             Gump gump = null;
             bool mustBeAdded = true;
 
+            // PORT DEVIATION (GUO): UOHD shards can send the standard helm
+            // even without the ship-frame handshake. Its group names the tiller.
+            if (GUO.Renderer.Uohd.WorldView.Available && gumpID == Uohd.Ships.ShipSnapshot.StandardHelmGump &&
+                sender != 0 && lines.Length >= 2)
+            {
+                UIManager.GetGump<ShipHelmGump>()?.Dispose();
+                uint tiller = 0;
+                foreach (var command in cmdlist)
+                {
+                    var parts = _cmdparser.GetTokens(command, false);
+                    if (parts.Count == 2 && parts[0] == "group" && uint.TryParse(parts[1], out tiller)) break;
+                }
+                var helm = new ShipHelmGump(world, tiller, sender, lines[1], lines[0]);
+                if (UIManager.GetGumpCachePosition(gumpID, out Point position))
+                    helm.Location = position;
+                UIManager.Add(helm);
+                return helm;
+            }
+
             if (UIManager.GetGumpCachePosition(gumpID, out Point pos))
             {
                 x = pos.X;
