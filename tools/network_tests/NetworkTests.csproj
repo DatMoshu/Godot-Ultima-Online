@@ -18,6 +18,7 @@
     <Compile Include="../../godot/GUO/src/Game/Movement/FineGrid.cs" Link="FineGrid.cs" />
     <Compile Include="../../godot/GUO/src/Game/Movement/FineDirection.cs" Link="FineDirection.cs" />
     <Compile Include="../../godot/GUO/src/Game/Managers/ShipFrame.cs" Link="ShipFrame.cs" />
+    <Compile Include="../../godot/GUO/src/Render/Uohd/Skeletal/DanceWire.cs" Link="DanceWire.cs" />
     <Compile Include="../../godot/GUO/src/Game/Managers/ShipClientTrack.cs" Link="ShipClientTrack.cs" />
     <Compile Include="../../godot/GUO/src/Game/Managers/ShipClientFleet.cs" Link="ShipClientFleet.cs" />
     <Compile Include="../../godot/GUO/src/IO/StackDataReader.cs" Link="StackDataReader.cs" />

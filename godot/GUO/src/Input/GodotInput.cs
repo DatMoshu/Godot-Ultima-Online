@@ -96,6 +96,7 @@ namespace GUO.Input
         /// </remarks>
         public static void ReleaseHeldKeys()
         {
+            (Client.Game?.Scene as Game.Scenes.GameScene)?.CancelJumpKey();
             if (_held.Count == 0)
             {
                 return;
@@ -157,6 +158,8 @@ namespace GUO.Input
                 if (Plugin.ProcessHotkeys((int)ev.key, (int)ev.mod, true))
                 {
                     _ignoreNextTextInput = false;
+                    if (!e.MetaPressed && Client.Game.Scene is Game.Scenes.GameScene scene && scene.TryArmJumpKey(ev))
+                        return;
 
                     UIManager.KeyboardFocusControl?.InvokeKeyDown(
                         (SDL.SDL_Keycode)ev.key,

@@ -4359,6 +4359,55 @@ namespace GUO.Network
 
                     break;
 
+                case Uohd.Celestial.WorldClockWire.Subcommand:
+                    if (p.Remaining == Uohd.Celestial.WorldClockWire.PayloadLength &&
+                        Uohd.Celestial.WorldClockWire.TryDecode(p.ReadUInt8(), p.ReadUInt8(), p.ReadInt32BE(), out var clock))
+                        world.CelestialClock = clock;
+                    break;
+
+                case Uohd.Enclosures.EnclosureWire.Subcommand:
+                    if (GUO.Renderer.Uohd.WorldView.Available && NetClient.Socket.PacketsTable.UsesUohdProtocol
+                        && world.InGame && ProfileManager.CurrentProfile.RoomAwareRoofPeeling)
+                        world.Enclosures.Receive(p.ReadArray(p.Remaining));
+                    break;
+
+                case Uohd.Dances.DanceWire.Subcommand:
+                    if (GUO.Renderer.Uohd.WorldView.Available && NetClient.Socket.PacketsTable.UsesUohdProtocol)
+                        Mobile.ReadDance(world, ref p);
+                    break;
+
+                case Uohd.Physics.JumpWire.Subcommand:
+                {
+                    if (!NetClient.Socket.PacketsTable.UsesUohdProtocol) break;
+                    int payloadLength = p.Remaining;
+                    if (payloadLength < 5)
+                        break;
+                    byte jumpVersion = p.ReadUInt8();
+                    if (!world.Mobiles.TryGetValue(p.ReadUInt32BE(), out Mobile jumper))
+                    {
+                        break;
+                    }
+                    if (jumpVersion != Uohd.Physics.JumpWire.Version)
+                    {
+                        jumper.RejectPendingJump($"Jump protocol mismatch. Client version {Uohd.Physics.JumpWire.Version}, server version {jumpVersion}.");
+                        break;
+                    }
+                    if (payloadLength != Uohd.Physics.JumpWire.PayloadLength)
+                    {
+                        jumper.RejectPendingJump("The server sent a jump packet with an unexpected length.");
+                        break;
+                    }
+
+                    byte facing = p.ReadUInt8(), ticks = p.ReadUInt8();
+                    ushort travelMs = p.ReadUInt16BE();
+                    byte flags = p.ReadUInt8();
+                    var start = new Uohd.Physics.JumpPoint((int)p.ReadUInt32BE(), (int)p.ReadUInt32BE(), p.ReadInt8());
+                    var end = new Uohd.Physics.JumpPoint((int)p.ReadUInt32BE(), (int)p.ReadUInt32BE(), p.ReadInt8());
+                    jumper.StartJump(new Uohd.Physics.CharacterJump(start, end, facing, ticks, travelMs,
+                        (flags & Uohd.Physics.JumpWire.MountedFlag) != 0, (flags & Uohd.Physics.JumpWire.RunningFlag) != 0));
+                    break;
+                }
+
                 // PORT DEVIATION (GUO): shared 0xBF/0x0087 subtile ship snapshot handler.
                 case Uohd.Ships.ShipSnapshot.Command:
                     if (p.Remaining <= Uohd.Ships.ShipClientMath.MaxSnapshotPayloadBytes)
