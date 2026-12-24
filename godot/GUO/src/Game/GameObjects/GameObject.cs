@@ -175,11 +175,21 @@ namespace GUO.Game.GameObjects
         // PORT DEVIATION (GUO): remembered membership is independent of XYZ,
         // which SetInWorldTile changes BEFORE unlinking the previous cell.
         private Chunk _tileChunk;
+
+        // The roof solver reads across tile and chunk boundaries. Moving a
+        // mobile or effect does not change any of the structural columns.
+        internal static int StructureRevision;
+        private void TouchStructure(Chunk chunk)
+        {
+            if (chunk != null && this is Land or Static or Multi or Item)
+                chunk.StructureStamp = ++StructureRevision;
+        }
         private byte _tileCell;
 
         internal void SetTileMembership(Chunk chunk, int x, int y)
         {
             _tileChunk = chunk;
+            TouchStructure(chunk);
             _tileCell = (byte)(x + (y << 3));
         }
 
@@ -195,6 +205,7 @@ namespace GUO.Game.GameObjects
             // PORT DEVIATION (GUO): direct unlink/Destroy bypasses Chunk.RemoveGameObject.
             // Retire cached geometry and its physical-cover SurfaceData before membership is lost.
             _tileChunk?.Mesh.MarkDirtyIfNeeded(this);
+            TouchStructure(_tileChunk);
             _tileChunk = null;
             _tileCell = 0;
         }

@@ -26,20 +26,20 @@ internal partial class GameScene
 
     internal readonly struct ReuseKey
     {
-        internal readonly int MaxZ, ObjectsVersion;
+        internal readonly int MaxZ, PeelRevision;
         internal readonly sbyte MaxGroundZ;
         internal readonly bool NoDrawRoofs, HideVegetation;
         internal readonly GatherInputs Inputs;
 
-        internal ReuseKey(int maxZ, int objectsVersion,
+        internal ReuseKey(int maxZ, int peelRevision,
             sbyte maxGroundZ, bool noDrawRoofs, bool hideVegetation, in GatherInputs inputs)
         {
             MaxZ = maxZ;
-            ObjectsVersion = objectsVersion; MaxGroundZ = maxGroundZ; NoDrawRoofs = noDrawRoofs;
+            PeelRevision = peelRevision; MaxGroundZ = maxGroundZ; NoDrawRoofs = noDrawRoofs;
             HideVegetation = hideVegetation; Inputs = inputs;
         }
 
-        internal bool Same(in ReuseKey o) => MaxZ == o.MaxZ && ObjectsVersion == o.ObjectsVersion && MaxGroundZ == o.MaxGroundZ
+        internal bool Same(in ReuseKey o) => MaxZ == o.MaxZ && PeelRevision == o.PeelRevision && MaxGroundZ == o.MaxGroundZ
             && NoDrawRoofs == o.NoDrawRoofs && HideVegetation == o.HideVegetation && Inputs.SameForReuse(o.Inputs);
     }
 
@@ -71,7 +71,7 @@ internal partial class GameScene
     private List<(int Tile, GameObject Light)> _walkLights;
     internal static long TilesReused;
 
-    private ReuseKey CurrentReuseKey(in GatherInputs inputs) => new ReuseKey(_maxZ, 0, _maxGroundZ, _noDrawRoofs, ProfileManager.CurrentProfile.HideVegetation, inputs);
+    private ReuseKey CurrentReuseKey(in GatherInputs inputs) => new ReuseKey(_maxZ, _world.RoofPeeling.Revision, _maxGroundZ, _noDrawRoofs, ProfileManager.CurrentProfile.HideVegetation, inputs);
 
     /// <summary>
     /// The tiles of the chunk that must be walked this frame when its last

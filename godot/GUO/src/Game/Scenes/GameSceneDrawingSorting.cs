@@ -36,7 +36,7 @@ namespace GUO.Game.Scenes
         private Vector2 _minPixel,
             _maxPixel,
             _lastCamOffset;
-        private bool _noDrawRoofs;
+        private bool _noDrawRoofs, _oldLocalRoofPeeling, _oldDrawRoofs, _oldPeelFallback;
         private Point _offset,
             _maxTile,
             _minTile,
@@ -82,11 +82,17 @@ namespace GUO.Game.Scenes
 
             if (
                 playerX == _oldPlayerX && playerY == _oldPlayerY && playerZ == _oldPlayerZ && !force
+                && _oldLocalRoofPeeling == _world.RoofPeeling.Enabled
+                && _oldPeelFallback == _world.RoofPeeling.ClassicFallback
+                && _oldDrawRoofs == ProfileManager.CurrentProfile.DrawRoofs
             )
             {
                 return;
             }
 
+            _oldLocalRoofPeeling = _world.RoofPeeling.Enabled;
+            _oldPeelFallback = _world.RoofPeeling.ClassicFallback;
+            _oldDrawRoofs = ProfileManager.CurrentProfile.DrawRoofs;
             _oldPlayerX = playerX;
             _oldPlayerY = playerY;
             _oldPlayerZ = playerZ;
@@ -94,7 +100,8 @@ namespace GUO.Game.Scenes
             sbyte maxGroundZ = 127;
             _maxGroundZ = 127;
             _maxZ = 127;
-            _noDrawRoofs = !ProfileManager.CurrentProfile.DrawRoofs;
+            _noDrawRoofs = !_oldDrawRoofs && !_oldLocalRoofPeeling;
+            if (_world.RoofPeeling.UseLocalCut(playerX, playerY, playerZ)) return;
             int bx = playerX;
             int by = playerY;
             Chunk chunk = _world.Map.GetChunk(bx, by, false);
@@ -356,7 +363,7 @@ namespace GUO.Game.Scenes
         {
             allowSelection = true;
 
-            if (obj.Z >= _maxZ)
+            if (obj.Z >= _maxZ || _world.RoofPeeling.ShouldPeel(obj))
             {
                 bool changed;
 
@@ -521,7 +528,7 @@ namespace GUO.Game.Scenes
             }
 
             if (mob._surfaceOverheadCacheX == mob.X && mob._surfaceOverheadCacheY == mob.Y
-                && mob._surfaceOverheadCacheMaxZ == _maxZ
+                && mob._surfaceOverheadCacheMaxZ == _maxZ && mob.SurfacePeelRevision == _world.RoofPeeling.Revision
                 && mob._surfaceOverheadStepCacheX == stepX && mob._surfaceOverheadStepCacheY == stepY)
             {
                 return mob._surfaceOverheadCache;
@@ -532,6 +539,7 @@ namespace GUO.Game.Scenes
             mob._surfaceOverheadCacheX = (ushort)mob.X;
             mob._surfaceOverheadCacheY = (ushort)mob.Y;
             mob._surfaceOverheadCacheMaxZ = _maxZ;
+            mob.SurfacePeelRevision = _world.RoofPeeling.Revision;
             mob._surfaceOverheadStepCacheX = stepX;
             mob._surfaceOverheadStepCacheY = stepY;
             mob._surfaceOverheadCache = found;
@@ -554,7 +562,7 @@ namespace GUO.Game.Scenes
                     {
                         var next = tile.TNext;
 
-                        if (tile.Z > mob.Z && (tile is Static || tile is Multi))
+                        if (tile.Z > mob.Z && (tile is Static || tile is Multi) && !_world.RoofPeeling.ShouldPeel(tile))
                         {
                             ref var itemData = ref Client.Game.UO.FileManager.TileData.StaticData[tile.Graphic];
 
@@ -629,7 +637,7 @@ namespace GUO.Game.Scenes
 
                 // Objects above _maxZ (or hidden roofs) are fading out via ProcessAlpha:
                 // gradient CoT must not overwrite that alpha or they never disappear.
-                bool fadingOut = obj.Z >= _maxZ || (_noDrawRoofs && itemData.IsRoof);
+                bool fadingOut = obj.Z >= _maxZ || _world.RoofPeeling.ShouldPeel(obj) || (_noDrawRoofs && itemData.IsRoof);
 
                 if (cot && _cotGradientMode && !fadingOut)
                 {
@@ -673,7 +681,7 @@ namespace GUO.Game.Scenes
             {
                 bool cot = ProfileManager.CurrentProfile.UseCircleOfTransparency
                     && obj.TransparentTest(_world.Player.Z + 5);
-                bool fadingOut = obj.Z >= _maxZ || (_noDrawRoofs && itemData.IsRoof);
+                bool fadingOut = obj.Z >= _maxZ || _world.RoofPeeling.ShouldPeel(obj) || (_noDrawRoofs && itemData.IsRoof);
 
                 if (!fadingOut && !(cot && _cotGradientMode))
                 {
@@ -690,7 +698,7 @@ namespace GUO.Game.Scenes
             // Skip objects fading out via ProcessAlpha (above _maxZ / hidden roofs),
             // otherwise the gradient alpha overwrites the fade and they never disappear.
             if (_cotGradientMode && ProfileManager.CurrentProfile.UseCircleOfTransparency
-                && obj.Z < _maxZ && !(_noDrawRoofs && itemData.IsRoof)
+                && obj.Z < _maxZ && !_world.RoofPeeling.ShouldPeel(obj) && !(_noDrawRoofs && itemData.IsRoof)
                 && obj.TransparentTest(_world.Player.Z + 5))
             {
                 obj.AlphaHue = GetGradientCotAlpha(obj);
@@ -974,7 +982,7 @@ namespace GUO.Game.Scenes
                     // Simplified ProcessAlpha for meshed statics: skip IsFoliage branch (never true)
                     bool meshAllowSelection = true;
                     bool meshFadingOut = false;
-                    if (obj.Z >= _maxZ)
+                    if (obj.Z >= _maxZ || _world.RoofPeeling.ShouldPeel(obj))
                     {
                         bool changed = _alphaChanged
                             ? CalculateAlpha(ref obj.AlphaHue, 0)
@@ -1439,7 +1447,7 @@ namespace GUO.Game.Scenes
             int winGameCenterX = winGamePosX + (winGameWidth >> 1);
             int winGameCenterY = winGamePosY + (winGameHeight >> 1) + (_world.Player.Z << 2);
             winGameCenterX -= (int)_world.Player.Offset.X + _world.Player.BoatPresentationPixels.X;
-            winGameCenterY -= (int)(_world.Player.Offset.Y - _world.Player.Offset.Z) + _world.Player.BoatPresentationPixels.Y;
+            winGameCenterY -= (int)(_world.Player.Offset.Y - _world.Player.CameraVerticalOffset) + _world.Player.BoatPresentationPixels.Y;
 
             int tileOffX = _world.Player.X;
             int tileOffY = _world.Player.Y;

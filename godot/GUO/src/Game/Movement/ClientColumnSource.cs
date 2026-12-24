@@ -111,6 +111,44 @@ namespace GUO.Game.Movement
             return new TileColumn(x, y, flags, land.Graphic, raw, land.MinZ, land.AverageZ, top, right, bottom, left);
         }
 
+        /// <summary>A placed object for the shared placement rules: its tile, base Z, graphic and tiledata flags.</summary>
+        internal static PlacedTile Place(GameObject obj) => Place(obj, obj.Graphic);
+
+        internal static PlacedTile Place(GameObject obj, ushort graphic)
+        {
+            TileItemFlags flags = TileItemFlags.None;
+            StaticTiles[] table = Client.Game.UO.FileManager.TileData.StaticData;
+
+            if (graphic < table.Length)
+            {
+                ref StaticTiles data = ref table[graphic];
+                flags = StaticFlags(ref data);
+            }
+
+            return new PlacedTile(obj.X, obj.Y, obj.Z, graphic, flags);
+        }
+
+        /// <summary>The static or multi component a placement rule found (first in engine order), or null.</summary>
+        internal static GameObject FindPlaced(World world, in PlacedTile tile)
+        {
+            GameObject obj = world?.Map?.GetTile(tile.X, tile.Y, false);
+
+            while (obj?.TPrevious != null)
+            {
+                obj = obj.TPrevious;
+            }
+
+            for (; obj != null; obj = obj.TNext)
+            {
+                if (!obj.IsDestroyed && obj is Static or Multi && obj.Z == tile.Z && obj.Graphic == tile.Graphic)
+                {
+                    return obj;
+                }
+            }
+
+            return null;
+        }
+
         public void Visit<TVisitor>(in TileColumn column, ColumnPass pass, ref TVisitor visitor)
             where TVisitor : struct, ITileVisitor
         {
