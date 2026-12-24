@@ -92,6 +92,11 @@ Characters with missing models keep their sprite animations. Clear **3D mobiles*
 to keep sprites for everyone while using the 3D camera. **Original** restores
 the standard view. See [UOHD settings](../data_formats.md#62-experimental-uohd-world-views) for pack details.
 
+With **3D mobiles** enabled, step onto a chair or face the side or foot of a
+bed at close range to sit. On a UOHD shard, double-click the bed to lie down.
+Double-click the bed or your reclining character to sit back up. Walk away
+to stand. Other players see the sleeping pose after the shard confirms it.
+
 Choose **Lock view to heading** on the camera pad to follow your turns in
 any of the three UOHD views. Drag the compass to set your preferred angle.
 Hold the right mouse button to move straight ahead. Press near your
