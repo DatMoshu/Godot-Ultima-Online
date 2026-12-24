@@ -1177,7 +1177,7 @@ namespace GUO.Game.Scenes
             // value would have been set to, and nothing else reads it.
             _world.BoatMovingManager.EvaluatePresentationFrame();
             _world.Ships.EvaluatePresentationFrame();
-            // PORT DEVIATION (GUO): ADR-0057, an isolated depth pass in the existing world target.
+            // PORT DEVIATION (GUO): ADR-0062, an isolated depth pass in the existing world target.
             var projection = WorldView.Mode(ProfileManager.CurrentProfile);
             if (projection != WorldProjection.Original)
             {

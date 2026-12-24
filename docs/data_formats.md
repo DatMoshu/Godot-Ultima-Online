@@ -4054,15 +4054,15 @@ packet before character selection sets shard policy (flags byte, bit 0).
 Earlier UOHD shards that omit the policy retain their original support for
 fractional steps. GUO evaluates framing and policy afresh on each connection.
 
-| Shard policy | Profile preference at world entry | Direct walk |
+| Shard policy | Profile preference | Direct walk |
 |---|---|---|
-| Allows half-steps | Off | 22 units (one tile) |
-| Allows half-steps | On | 11 units (half a tile) |
+| Allows fractional steps | Off | 22 units (one tile) |
+| Allows fractional steps | On | 6 units, or 2 with Alt |
 | Whole tiles only | Either | 22 units |
 
 The character profile stores the preference in `uohd_sub_tile_movement`
-(default false). Pathfinding requests a whole tile in every mode. Classic
-art, eight-way input and the player's choice of rendering work in every row.
+(default true). Apply changes the next manual request. Mouse steering uses
+16 headings when enabled. Pathfinding requests a whole tile in every mode.
 The server confirms signed offsets in its UOHD acknowledgement. A denial
 restores the authoritative position and clears queued movement. An
 acknowledgement that disagrees with the predicted offset triggers a resync.
@@ -5009,3 +5009,77 @@ If a context section throws while it is being captured, it becomes
 `tools/feedback_reports` lists reports. Its `triage` command makes a
 visual-review page for each report that is still `new` and marks the report
 `seen`, adding the page as `review_dir`.
+
+## 62. Experimental UOHD world views
+
+Launch with `GUO_UOHD_WORLD=1`. In Options → UOHD, set World
+view and Apply. The UOHD page owns these settings in Classic and Modern Options. The scene reads
+the following character profile fields. Closing the gate restores the original
+renderer even for a character with saved 3D preferences.
+
+| Field | Meaning |
+| --- | --- |
+| `uohd_view` | 0 Original (default), 1 3D classic, 2 3D dimetric, 3 3D perspective. Invalid values use Original. |
+| `uohd_world_models` | Use the pack's world category for construction tiles. |
+| `uohd_props` | Use the props category for furnishings and other props. |
+| `uohd_mobile_models` | **3D mobiles** draws supported players, NPCs, animals and mounts with their fitted equipment. |
+| `uohd_lighting` | Apply the world ambient level, local light textures, colour ramps and shadows. Off gives unlit art. |
+| `use_celestial_cycle` | Default on in UOHD views. Requires 3D lighting. Uses world time for ambient colour and sun or moon shadows. Perspective also draws the sky. Off uses the shard light level. |
+| `uohd_follow_heading` | Ease the camera around turns in Classic, 2:1 isometric and Perspective. Hold right-click to move forward and drag horizontally to turn. Follows the ship while piloting. Defaults off and has no effect in Original. |
+| `uohd_relative_arrows` | In Perspective or with heading lock enabled, Left and Right turn, Up advances and Down backs up without turning on supporting shards. Defaults on. Turn off to move relative to the screen. Pilots always steer the ship. |
+
+Tiles, props, mobiles and lighting default on within the 3D views. Hold Alt and scroll over the world to orbit.
+Add Shift to change perspective pitch. The existing Ctrl-wheel zoom applies.
+The outer compass ring is 8° above the horizon. In free mode, drag beyond
+the outer ring or use Alt+Down to lower the camera to 0°. Alt+Home resets it.
+
+The world clock uses extended command 0xBF/0x0084. Its six-byte payload
+holds version 1, mode (0 running, 1 held) and a signed big-endian 32-bit
+minute value. Running mode adds that offset to Britannia time. Held mode
+uses the value directly. Without an override, one game minute takes five
+real seconds. Facet and longitude adjust local time. Logout clears the
+override. The separate 0x5B clock used by the original renderer is unchanged.
+
+The Camera, Emotes and Boat buttons appear on the top bar and the UOHD page.
+Camera opens automatically on entering perspective. Drag the compass to orbit,
+scroll to zoom or use Alt with the arrows or Home. Line snaps to a pitch
+ring. Spot also snaps to eight headings. The pad's live edits update open
+Classic Options. Right-click dismisses the pad. The three pad views use the
+3D renderer. To return to the original renderer choose Original in Options.
+
+Emotes sends the existing 0x12/0xC7 animation requests for bow, salute,
+lookaround and handsonhips. Run controls Always Run. Jump requests a standing
+jump on a UOHD connection. A stationary 0xBF/0x007C version 4 reply triggers
+the jump pose or sprite lift. With 3D mobiles, Emotes also shows supported
+Tavern Reel, Courtly Pavane and Tambourine Spin clips. A 0xBF/0x007B version 1
+announcement contains a big-endian mobile serial and an action byte (240–242).
+The reel moves 10 fine units forward. The pavane turns, takes one lateral
+step and restores the original facing. Travel requires the shard's fine-step
+policy and a level, clear path. The spin stays in place. Ordinary walking
+interrupts playback.
+
+The default mobile directory is `models3d/` under the configured UO install.
+Set `UOHD_MODELS_DIRECTORY` to override it. Body graphics use
+`bodies/body_<id>.glb` or an adjacent JSON alias. Optional files include
+`animations/body_<id>.glb`, body skin detail, outfit manifests, equipment
+motion tracks and `mount_seats.json`. Equipment uses the tile's animation ID
+in `equipment/<body>/anim_<four digits>.glb` with the shared equipment directory
+as a fallback. A missing visible item, body or action selects sprites for that
+character. Switch to Original and back after changing packs.
+
+Boat raises an open helm or requests the nearest tiller on a ship-enabled
+shard. The helm uses the existing 0xBF/0x0087 controls and the standard
+0x554F484D server gump replies. Standard mode has no pilot seat control.
+The compass follows the ship independently of camera orbit. In a 3D view,
+the pilot and relief crew follow the deck. The tiller and rudder move with
+steering. Chairs and riding poses use the loaded rig and garment fits.
+
+Use `world_models/` inside the configured UO data directory or set
+`UOHD_WORLD_MODELS_DIRECTORY` to a directory holding `models.bin` (UOWM v1),
+`categories.json` and `page_NNN.dds` (BC1 with mipmaps), `page_NNN.png`
+or `page_NNN_lo.png`, in that order of preference. Categories must
+cover the pack and match its SHA-256. Legacy packs without categories count
+as world tiles. Missing graphics or pages use native art. A rejected pack
+logs a warning and uses native art throughout. Reload by switching to Original
+and back. Neither the pack nor the viewport changes shard negotiation.
+See [ADR-0062](architecture/ADR-0062-uohd-world.md).

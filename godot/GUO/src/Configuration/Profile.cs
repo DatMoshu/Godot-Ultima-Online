@@ -160,7 +160,7 @@ namespace GUO.Configuration
         public int TooltipBackgroundOpacity { get; set; } = 70;
         public byte TooltipFont { get; set; } = 1;
 
-        // PORT DEVIATION (GUO): ADR-0057, inert without the explicit UOHD gate.
+        // PORT DEVIATION (GUO): ADR-0062, inert without the explicit UOHD gate.
         public int UohdView { get; set; }
         public bool UohdFollowHeading { get; set; }
         public bool UohdRelativeArrows { get; set; } = true;

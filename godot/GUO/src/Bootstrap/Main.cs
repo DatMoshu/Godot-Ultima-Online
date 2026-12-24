@@ -1385,6 +1385,18 @@ public partial class Main : Node
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
 
+#if DEBUG
+        // Archive verification and room construction span a machine-dependent
+        // number of frames. Never save a pre-verification frame as a pass.
+        for (int i = 0; i < 180 && UohdShot.RoomCheck != null; i++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (UohdShot.RoomCheck != null)
+        {
+            GD.PushError("[UOHD] Room check timed out before a matching room policy was published.");
+            Quit(1);
+            return;
+        }
+#endif
         CaptureAndQuit();
     }
 
@@ -2234,9 +2246,15 @@ public partial class Main : Node
                         o.Mode = RunMode.BatcherProbe;
                         break;
                     case "--depth-world":
+                    case "--uohd-world" when OperatingSystem.IsBrowser():
                     case "--canvas-world":
                         // Production renderer selection is read before world gathering.
                         break;
+#if DEBUG
+                    case string probe when OperatingSystem.IsBrowser() && probe.StartsWith(UohdShot.WebPrefix, StringComparison.Ordinal):
+                        UohdShot.WebCase = probe[UohdShot.WebPrefix.Length..];
+                        break;
+#endif
                     case "--depth-probe":
                         o.Mode = RunMode.DepthProbe;
                         break;

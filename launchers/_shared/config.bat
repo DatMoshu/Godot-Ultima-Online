@@ -124,6 +124,9 @@ REM --- Shard to connect to ------------------------------------------------
 if not defined UO_SHARD_HOST        set "UO_SHARD_HOST=127.0.0.1"
 if not defined UO_SHARD_PORT        set "UO_SHARD_PORT=2593"
 if not defined GUO_UOHD_ENDPOINT   set "GUO_UOHD_ENDPOINT="
+if not defined GUO_UOHD_WORLD      set "GUO_UOHD_WORLD="
+if not defined GUO_UOHD_SHOT       set "GUO_UOHD_SHOT="
+if not defined GUO_UOHD_CASE       set "GUO_UOHD_CASE="
 
 REM --- Local dev shard (ModernUO) -----------------------------------------
 REM  The server the client is developed against. See tools\modernuo\README.md.
