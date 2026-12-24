@@ -78,6 +78,9 @@ export GUO_FEEDBACK_DIR GUO_FEEDBACK_PROJECT GUO_FEEDBACK_SOURCE GUO_SETTINGS_PR
 : "${UO_SHARD_PORT:=2593}"
 # Optional host:port for the extended UOHD wire protocol.
 : "${GUO_UOHD_ENDPOINT:=}"
+: "${GUO_UOHD_WORLD:=}"
+: "${GUO_UOHD_SHOT:=}"
+: "${GUO_UOHD_CASE:=}"
 
 # --- Local dev shard (ModernUO) ----------------------------------------------
 : "${UO_SHARD_NAME:=GUO Dev}"

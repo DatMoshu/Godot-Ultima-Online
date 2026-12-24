@@ -287,6 +287,10 @@ namespace GUO.Network
 
         public void Send(Span<byte> message, bool ignorePlugin = false, bool skipEncryption = false)
         {
+#if DEBUG
+            if (!IsConnected && Host.UohdShot.CheckingInput && !message.IsEmpty && message[0] is 0xBF or 0x02 or 0x12)
+                Host.UohdShot.LastRequest = message.ToArray();
+#endif
             if (!IsConnected || message.IsEmpty)
             {
                 return;

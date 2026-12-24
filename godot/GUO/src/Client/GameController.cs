@@ -490,6 +490,10 @@ namespace GUO
                 GUO.Input.Touch.TouchInput.ApplyScreenScale(GUO.Input.Touch.TouchInput.RequestedScale);
             }
 
+#if DEBUG
+            // PORT DEVIATION (GUO): explicitly requested, isolated offline world fixture.
+            if (Host.UohdShot.TryStart(UO.World)) return;
+#endif
             SetScene(new LoginScene(UO.World));
 
             SetWindowPositionBySettings();

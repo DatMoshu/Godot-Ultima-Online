@@ -52,6 +52,32 @@ the sidecars on a static host, configure gzip negotiation (for example,
 `Vary: Accept-Encoding`. Keep the original files for clients requesting
 identity encoding. These cache settings apply only to the two runtime files.
 
+## UOHD 3D world
+
+Open `GUO.html?arg=--uohd-world` to enable **Options → UOHD → World view**.
+Choose 3D classic, dimetric or perspective there. The normal login flow and
+the default view stay unchanged. The client data folder needs real
+`world_models/` (models.bin, categories.json and atlas pages) and
+`models3d/` (bodies, equipment and animations) subdirectories. The local
+server skips directory symlinks when indexing the install. Keep the data
+outside the exported page and the checkout.
+
+For a debug export, append `&arg=--uohd-probe=street` to enter an offline
+scene without a shard. The probe accepts names from
+[the bundled scenarios](../scenarios/client/uohd_world.json). To exercise
+view switching, player picking, lighting, equipment and animation in Chrome,
+run this after `launchers/web/export.sh` from the GUO root.
+
+```sh
+launchers/web/smoke.sh --no-export --browser chrome --timeout 240 \
+  --query 'arg=--uohd-world&arg=--uohd-probe=exercise&arg=--no-splash' \
+  --wait-for '[UOHD] Checked animated pose 36'
+```
+
+Check the screenshot and console in the web output folder. Look for all
+three projections and no failed checks in the `[UOHD]` lines. A cold load
+can take over a minute with the local model packs.
+
 ## Play on a phone
 
 LAN mode lets a phone or tablet on the same network play from this PC. It is

@@ -1,0 +1,164 @@
+{
+  "offline": true,
+  "map": 0,
+  "body": 400,
+  "equipment": [
+    { "graphic": 7939, "layer": 22, "hue": 43 },
+    { "graphic": 2578, "layer": 2 }
+  ],
+  "shots": [
+    { "name": "moonglow-house", "x": 4631, "y": 1324, "z": 0, "zoom": 0.7, "player_facing": 10,
+      "orbit": [45, 95, 135, 160, 225, 315], "check_item_range": 28,
+      "equipment": [{"graphic":7939,"layer":22,"hue":5},{"graphic":2578,"layer":2},{"graphic":5912,"layer":6}],
+      "extra_items": [
+        {"graphic":2407,"x":4625,"y":1320,"z":0},{"graphic":2401,"x":4626,"y":1320,"z":0},
+        {"graphic":2353,"x":4627,"y":1320,"z":0},{"graphic":2352,"x":4628,"y":1320,"z":0},
+        {"graphic":2519,"x":4635,"y":1322,"z":4},{"graphic":2468,"x":4635,"y":1322,"z":4},
+        {"graphic":2842,"x":4634,"y":1323,"z":4},
+        {"graphic":2854,"x":4631,"y":1314,"z":0},{"graphic":2854,"x":4631,"y":1313,"z":0},
+        {"graphic":2604,"x":4631,"y":1319,"z":0}
+      ] },
+    {"name":"room-ground","x":1441,"y":1565,"z":30,"light":0,"perspective":true,"room_peeling":true,
+      "extra_items": [{"graphic":1709,"x":1441,"y":1565,"z":50}],
+      "check_room": {"type":"EnclosedRoom","floor":30,"cap":50,"tiles":778,"max_z":127,"hide_roofs":false,
+        "roof_probes": [
+          {"x":1434,"y":1548,"peeling_cap":50,"objects":[{"z":30,"graphic":53,"should_peel":false},{"z":50,"graphic":53,"should_peel":true},{"z":70,"graphic":67,"should_peel":true},{"z":75,"graphic":67,"should_peel":true},{"z":80,"graphic":64,"should_peel":true},{"z":83,"graphic":1476,"should_peel":true}]},
+          {"x":1441,"y":1565,"peeling_cap":50,"objects":[{"z":50,"graphic":1206,"should_peel":true},{"z":50,"graphic":1709,"should_peel":true},{"z":70,"graphic":1375,"should_peel":true}]}
+        ] } },
+    {"name":"room-upper","x":1445,"y":1558,"z":51,"light":0,"perspective":true,"room_peeling":true,
+      "extra_items": [{"graphic":1709,"x":1441,"y":1565,"z":50}],
+      "check_room": {"type":"EnclosedRoom","floor":51,"cap":70,"tiles":778,"max_z":127,"hide_roofs":false,
+        "roof_probes": [
+          {"x":1441,"y":1565,"peeling_cap":70,"objects":[{"z":50,"graphic":1206,"should_peel":false},{"z":50,"graphic":1709,"should_peel":false},{"z":70,"graphic":1375,"should_peel":true}]}
+        ] } },
+    {"name":"room-outside","x":1466,"y":1569,"z":30,"light":0,"perspective":true,"room_peeling":true,
+      "extra_items": [{"graphic":1709,"x":1441,"y":1565,"z":50}],
+      "check_room": {"type":"Outdoor","floor":30,"cap":32767,"tiles":0,"max_z":127,"hide_roofs":false,
+        "roof_probes": [
+          {"x":1441,"y":1565,"peeling_cap":null,"objects":[{"z":50,"graphic":1206,"should_peel":false},{"z":50,"graphic":1709,"should_peel":false},{"z":70,"graphic":1375,"should_peel":false}]}
+        ] } },
+    {"name":"room-classic","x":1441,"y":1565,"z":30,"light":0,"perspective":false,"room_peeling":true,
+      "extra_items": [{"graphic":1709,"x":1441,"y":1565,"z":50}],
+      "check_room": {"type":"EnclosedRoom","floor":30,"cap":50,"tiles":778,"max_z":127,"hide_roofs":false,
+        "roof_probes": [
+          {"x":1441,"y":1565,"peeling_cap":50,"objects":[{"z":50,"graphic":1206,"should_peel":true},{"z":50,"graphic":1709,"should_peel":true},{"z":70,"graphic":1375,"should_peel":true}]}
+        ] } },
+    {"name":"room-cellar","x":1620,"y":1581,"z":-20,"light":0,"perspective":true,"room_peeling":true,
+      "check_room": {"type":"EnclosedRoom","floor":-20,"cap":-1,"tiles":336,"max_z":-4,"hide_roofs":false,"cellar":true,
+        "roof_probes": [
+          {"x":1620,"y":1581,"peeling_cap":-1,"objects":[{"z":-20,"graphic":1206,"should_peel":false},{"z":32,"graphic":1429,"should_peel":true}]}
+        ] } },
+    {"name":"room-dimetric","x":1441,"y":1565,"z":30,"light":0,"perspective":false,"room_peeling":true,
+      "extra_items": [{"graphic":1709,"x":1441,"y":1565,"z":50}],"dimetric":true,"draw_roofs":false,
+      "check_room": {"type":"EnclosedRoom","floor":30,"cap":50,"tiles":778,"max_z":127,"hide_roofs":false,
+        "roof_probes": [
+          {"x":1434,"y":1548,"peeling_cap":50,"objects":[{"z":30,"graphic":53,"should_peel":false},{"z":50,"graphic":53,"should_peel":true},{"z":70,"graphic":67,"should_peel":true},{"z":75,"graphic":67,"should_peel":true},{"z":80,"graphic":64,"should_peel":true},{"z":83,"graphic":1476,"should_peel":true}]},
+          {"x":1441,"y":1565,"peeling_cap":50,"objects":[{"z":50,"graphic":1206,"should_peel":true},{"z":50,"graphic":1709,"should_peel":true},{"z":70,"graphic":1375,"should_peel":true}]}
+        ] } },
+    { "name": "tile-seams", "x": 2907, "y": 968, "z": 0, "dimetric": true,
+      "zoom": 0.7, "light": 26, "celestial_hour": 0, "check_seams": true },
+    { "name": "gable-trinsic", "x": 1856, "y": 2710, "z": 10, "perspective": true, "check_roof": "gable" },
+    { "name": "gable-dimetric", "x": 1856, "y": 2710, "z": 10, "dimetric": true, "check_roof": "gable" },
+    { "name": "gable-classic", "x": 1856, "y": 2710, "z": 10, "check_roof": "classic" },
+    { "name": "gable-vesper", "x": 3017, "y": 774, "z": 0, "light": 0,
+      "zoom": 0.7, "yaw": 315, "check_roof": "vesper" },
+    { "name": "roof-thatch", "x": 1486, "y": 1592, "z": 20, "perspective": true, "check_roof": "pitch" },
+    { "name": "roof-hidden", "x": 1486, "y": 1592, "z": 20, "perspective": true, "draw_roofs": false, "check_roof": "authored" },
+    { "name": "moonglow-eaves", "x": 4631, "y": 1337, "light": 0 },
+    { "name": "moonglow-eaves-perspective", "x": 4631, "y": 1337, "light": 0, "perspective": true },
+    { "name": "animal-proportions", "x": 1495, "y": 1629, "z": 10, "light": 0, "perspective": true,
+      "player_facing": 14, "mobiles": [
+        {"body":212,"x":1493,"y":1629,"z":10,"direction":4},
+        {"body":212,"x":1496,"y":1631,"z":10,"direction":2},
+        {"body":200,"x":1494,"y":1632,"z":10,"direction":6}
+      ] },
+    { "name": "forge-light", "x": 1594, "y": 1474, "light": 26, "perspective": true,
+      "equipment": [], "extra_items": [{"graphic":4017,"x":1596,"y":1474,"z":22}] },
+    { "name": "exercise", "x": 1495, "y": 1629, "z": 10, "light": 26, "exercise": true },
+    {"name":"celestial-clock","x":4459,"y":1137,"z":48,"light":26,"check_clock":true,
+      "debug_camera":{"yaw":184,"pitch":4,"zoom":1,"perspective":true}},
+    { "name": "layers-front", "x": 1495, "y": 1629, "z": 10, "light": 0, "perspective": true,
+      "zoom": 0.5, "player_facing": 6, "equipment": [
+        { "graphic": 3570, "layer": 1 }, { "graphic": 2578, "layer": 2 },
+        { "graphic": 5903, "layer": 3, "hue": 293 }, { "graphic": 5433, "layer": 4 },
+        { "graphic": 7933, "layer": 5, "hue": 1739 }, { "graphic": 5397, "layer": 20, "hue": 2413 },
+        { "graphic": 7939, "layer": 22, "hue": 293 }
+      ] },
+    { "name": "layers-back", "x": 1495, "y": 1629, "z": 10, "light": 0, "perspective": true,
+      "zoom": 0.5, "player_facing": 14, "equipment": [
+        { "graphic": 3570, "layer": 1 }, { "graphic": 2578, "layer": 2 },
+        { "graphic": 5903, "layer": 3, "hue": 293 }, { "graphic": 5433, "layer": 4 },
+        { "graphic": 7933, "layer": 5, "hue": 1739 }, { "graphic": 5397, "layer": 20, "hue": 2413 },
+        { "graphic": 7939, "layer": 22, "hue": 293 }
+      ] },
+    { "name": "window-panes", "x": 1502, "y": 1628, "z": 10, "light": 0, "perspective": true, "zoom": 0.5,
+      "orbit": [45, 45.001, 135, 135.001, 217, 217.001, 315, 315.001, 45], "orbit_max_changed_pct": 0.4 },
+    { "name": "chair", "x": 1495, "y": 1629, "z": 10, "light": 0, "perspective": true,
+      "rest_progress": 1, "extra_items": [{ "graphic": 2862, "x": 1495, "y": 1629, "z": 10 }] },
+    { "name": "turn", "x": 711, "y": 573, "z": -2, "light": 0, "perspective": true,
+      "at_helm": true, "ship_heading": 320, "ship_steering": 12,
+      "multis": [{ "graphic": 0, "x": 711, "y": 571, "z": -5 }],
+      "extra_items": [
+        { "graphic": 15950, "x": 712, "y": 575, "z": -5 },
+        { "graphic": 16046, "x": 711, "y": 567, "z": -5 },
+        { "graphic": 16050, "x": 713, "y": 571, "z": -5 },
+        { "graphic": 16049, "x": 709, "y": 571, "z": -5 }
+      ] },
+    { "name": "helm-crew", "x": 709, "y": 571, "z": -2, "light": 0, "perspective": true,
+      "check_crew": true, "ship_heading": 900, "yaw": 315, "pitch": 23, "zoom": 0.5,
+      "multis": [{ "graphic": 1, "x": 711, "y": 571, "z": -5 }],
+      "extra_items": [
+        { "graphic": 15957, "x": 707, "y": 571, "z": -5 },
+        { "graphic": 15973, "x": 715, "y": 571, "z": -5 },
+        { "graphic": 16005, "x": 711, "y": 573, "z": -5 },
+        { "graphic": 16010, "x": 711, "y": 569, "z": -5 }
+      ] },
+    { "name": "helm-east", "x": 711, "y": 571, "z": -2, "light": 0, "perspective": true,
+      "at_helm": true, "ship_heading": 900, "ship_steering": 12, "zoom": 0.5,
+      "orbit": [135, 180, 250, 315, 0, 50],
+      "multis": [{ "graphic": 1, "x": 711, "y": 571, "z": -5 }],
+      "extra_items": [
+        { "graphic": 15957, "x": 707, "y": 571, "z": -5 },
+        { "graphic": 15973, "x": 715, "y": 571, "z": -5 },
+        { "graphic": 16005, "x": 711, "y": 573, "z": -5 },
+        { "graphic": 16010, "x": 711, "y": 569, "z": -5 }
+      ] },
+    { "name": "sail", "x": 711, "y": 573, "z": -2, "light": 0, "perspective": true,
+      "at_helm": true, "ship_heading": 320, "sail": true, "follow_heading": true,
+      "multis": [{ "graphic": 0, "x": 711, "y": 571, "z": -5 }],
+      "extra_items": [
+        { "graphic": 15950, "x": 712, "y": 575, "z": -5 },
+        { "graphic": 16046, "x": 711, "y": 567, "z": -5 },
+        { "graphic": 16050, "x": 713, "y": 571, "z": -5 },
+        { "graphic": 16049, "x": 709, "y": 571, "z": -5 }
+      ] },
+    { "name": "street", "x": 1495, "y": 1629, "z": 10, "perspective": true,
+      "orbit": [45, 45.001, 68, 68.001, 90, 90.001, 135, 135.001, 217, 217.001, 315, 315.001, 45],
+      "orbit_max_changed_pct": 0.25 },
+    { "name": "orbit-tree", "x": 1495, "y": 1629, "z": 10, "light": 0, "perspective": true,
+      "orbit": [68, 68.001, 67.999, 68], "orbit_region": [38, 1, 162, 86], "orbit_max_changed_pct": 2 },
+    { "name": "orbit-2to1", "x": 1495, "y": 1629, "z": 10, "light": 0, "dimetric": true,
+      "orbit": [44.999, 45, 45.001, 68, 68.001, 135, 135.001, 315, 315.001, 45], "orbit_max_changed_pct": 3 },
+    { "name": "orbit-classic", "x": 1495, "y": 1629, "z": 10, "light": 0,
+      "orbit": [44.999, 45, 45.001, 68, 68.001, 135, 135.001, 315, 315.001, 45], "orbit_max_changed_pct": 3 },
+    { "name": "sprites", "x": 1495, "y": 1629, "z": 10, "perspective": true, "mobile_models": false },
+    { "name": "crowd", "x": 1495, "y": 1629, "z": 10, "perspective": true, "direction": 7, "mobiles": [
+      { "body": 401, "x": 1494, "y": 1630, "z": 10, "direction": 5, "hue": 33784 },
+      { "body": 200, "x": 1497, "y": 1628, "z": 10, "direction": 4 },
+      { "body": 204, "x": 1493, "y": 1632, "z": 10, "direction": 2 },
+      { "body": 212, "x": 1497, "y": 1630, "z": 10 }
+    ] },
+    { "name": "dragon", "x": 1495, "y": 1629, "z": 10, "perspective": true, "body": 12, "direction": 4, "equipment": [] },
+    { "name": "mounted", "x": 1495, "y": 1629, "z": 10, "direction": 4, "perspective": true, "equipment": [
+      { "graphic": 5422, "layer": 4 }, { "graphic": 5399, "layer": 5 }, { "graphic": 16031, "layer": 25 }
+    ] },
+    { "name": "options", "x": 1495, "y": 1629, "z": 10, "options": 15 },
+    { "name": "controls", "x": 1495, "y": 1629, "z": 10, "perspective": true, "controls": true },
+    { "name": "controls-test", "x": 1495, "y": 1629, "z": 10, "perspective": true, "controls": true, "check_controls": true },
+    { "name": "heading-test", "x": 1495, "y": 1629, "z": 10, "direction": 0, "follow_heading": true, "check_heading": true },
+    { "name": "arrow-test", "x": 1484, "y": 1624, "z": 20, "direction": 0, "yaw": 90, "follow_heading": true, "check_arrows": true },
+    { "name": "dimetric", "x": 1495, "y": 1629, "z": 10, "dimetric": true, "light": 26 },
+    { "name": "classic", "x": 1495, "y": 1629, "z": 10 },
+    { "name": "fallback", "x": 1495, "y": 1629, "z": 10, "perspective": true, "world_models": false, "props_models": false, "light3d": false }
+  ]
+}

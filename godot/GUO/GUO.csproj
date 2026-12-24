@@ -9,6 +9,9 @@
          src/Platform/Web/Program.cs, which no other build compiles.
          ADR-0008. -->
     <TargetFramework Condition="'$(GodotTargetPlatform)' == 'web'">net9.0</TargetFramework>
+    <!-- The web SDK roots the game assembly, but trimming otherwise turns off
+         the JSON reflection used for the server catalogue and player settings. -->
+    <JsonSerializerIsReflectionEnabledByDefault Condition="'$(GodotTargetPlatform)' == 'web'">true</JsonSerializerIsReflectionEnabledByDefault>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>GUO</RootNamespace>
     <AssemblyName>GUO</AssemblyName>
@@ -68,6 +71,10 @@
   -->
   <ItemGroup Condition="'$(GodotTargetPlatform)' != 'web'">
     <Compile Remove="src/Platform/Web/Program.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(GodotTargetPlatform)' == 'web' and '$(Configuration)' == 'ExportDebug'">
+    <EmbeddedResource Include="../../tools/scenarios/client/uohd_world.json" LogicalName="uohd/world-probe.json" />
   </ItemGroup>
 
   <!-- UOHD body, equipment and animation GLBs. -->
