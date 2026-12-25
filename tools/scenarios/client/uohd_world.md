@@ -14,7 +14,7 @@ GUO_UOHD_CASE=exercise GUO_ENGINE_ARGS="--fixed-fps 60" launchers/game/play.sh \
 The Debug-only fixture bypasses login and creates a disposable character
 profile. GUO ships none of the UOHD packs, so a case that checks one ends with
 exit code 77 and a line naming the missing file. `launchers/pipeline/06_uohd_assets`
-lists them. These cases need no pack: `ordinary`, `walk-*`, `switch-views`, `street`, `classic`,
+lists them. These cases need no pack: `ordinary`, `walk-*`, `switch-views`, `shard-light`, `street`, `classic`,
 `dimetric`, `fallback`, `moonglow-house`, `window-panes`, `chair`, `roof-hidden`,
 `celestial-clock`, `controls-test`, `heading-test`, `arrow-test`, `turn`, `sail`
 and `helm-east`.
@@ -24,7 +24,17 @@ checks that ClassicUO's handlers, walk and keys answer. The `walk-*` cases ask
 ClassicUO's walk and the shared solver about every step within 24 tiles of seven
 places and print any difference. `switch-views` opens and leaves the 3D views
 13 times and fails if nodes, objects or memory keep growing. Expect
-`[UOHD] View switch check passed.`
+`[UOHD] View switch check passed.` `shard-light` sends light packets and checks
+that the 3D views get as bright as ClassicUO would draw the same moment.
+
+`client.uohd.views` is the live check. It logs in on an ordinary dev shard, picks
+each 3D view from Options, walks in it, returns to Original, opens the backpack
+and logs out. The account needs a character and staff rights, because the walk starts
+from a fixed street in Britain. Put its password in `GUO_SCENARIO_PASSWORD`.
+
+```sh
+GUO_UOHD_WORLD=1 launchers/dev/scenario_run.sh client.uohd.views --var account=NAME
+```
 
 With the workspace model pack installed, `exercise` prints six checked-frame
 messages through frame 27, a checked animated pose at frame 36 and a clean exit.
