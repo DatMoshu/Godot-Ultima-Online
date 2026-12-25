@@ -35,8 +35,9 @@ internal sealed class TerrainAtlas : IDisposable
         if (!flatArt && id != 0)
         {
             // Keep the sixteen corner phases separate from normal texmaps
-            // and the flat-art keys in the second 64K range.
-            bool rock = graphic == 0x25a;
+            // and the flat-art keys in the second 64K range. The phases blend
+            // the rock with itself, so they belong to the filtered look.
+            bool rock = graphic == 0x25a && UohdAssets.SmoothArt;
             int material = rock ? id + ((TerrainPixels.Phase(x, y) + 2) << 16) : id;
             if (!_tiles.TryGetValue(material, out var square))
             {
@@ -68,6 +69,16 @@ internal sealed class TerrainAtlas : IDisposable
     {
         var tex = Client.Game.UO.FileManager.Texmaps.GetTexmap(id);
         if (tex.Pixels.IsEmpty) return null;
+        if (!UohdAssets.SmoothArt)
+        {
+            // GUO's default: the player's own texels, each repeated to fill the cell. The reconstruction
+            // below rounds edges and adds grain, and is most of the time it takes to open a 3D view.
+            var plain = new uint[128 * 128];
+            for (int y = 0; y < 128; y++)
+            for (int x = 0; x < 128; x++)
+                plain[y * 128 + x] = tex.Pixels[y * tex.Height / 128 * tex.Width + x * tex.Width / 128] | 0xff000000u;
+            return plain;
+        }
         var high = TerrainPixels.Reconstruct(id, tex.Pixels, tex.Width, tex.Height);
         // Match WorldModelMipmaps.Downsample for an opaque 2x2 block.
         // Average each channel in isolation, rounding to the nearest byte.
