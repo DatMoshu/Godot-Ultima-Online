@@ -21,7 +21,7 @@ internal sealed partial class WorldView
     private readonly List<Garment> _outfit = new();
     private readonly EquipmentCoverage _coverage = new();
     private readonly Dictionary<(Texture2D Texture, bool Emitter), WorldSurface> _skins = new();
-    private readonly Dictionary<byte[], ImageTexture> _atlases = new();
+    private readonly Dictionary<CpuBaseColorTexture, ImageTexture> _atlases = new();
     private readonly HashSet<GltfModel> _invalid = new();
     private ImageTexture _white;
     private bool _useModels;
@@ -71,8 +71,8 @@ internal sealed partial class WorldView
             _skins.Remove((texture, false), out var surface);
             surface.Dispose();
         }
-        foreach (var (bytes, texture) in _atlases)
-            if (!_live.Contains(texture)) { texture.Dispose(); _atlases.Remove(bytes); }
+        foreach (var (source, texture) in _atlases)
+            if (!_live.Contains(texture)) { texture.Dispose(); _atlases.Remove(source); }
         foreach (var (serial, state) in _strides)
             if (state.Seen != _frame) _strides.Remove(serial);
         foreach (var (serial, state) in _seats)
@@ -91,14 +91,28 @@ internal sealed partial class WorldView
     {
         var texture = mesh.BaseColorTexture;
         if (texture == null) return _white;
-        if (_atlases.TryGetValue(texture.Bytes, out var atlas)) return atlas;
+        if (_atlases.TryGetValue(texture, out var atlas)) return atlas;
         using var image = new Image();
         var bytes = texture.Bytes;
         var status = bytes.Length > 0 && bytes[0] == 0xff
             ? image.LoadJpgFromBuffer(bytes) : image.LoadPngFromBuffer(bytes);
         if (status != Error.Ok || image.GetWidth() > 1024 || image.GetHeight() > 1024)
             throw new InvalidDataException("Invalid mobile atlas");
-        return _atlases[bytes] = ImageTexture.CreateFromImage(image);
+        image.Convert(Image.Format.Rgba8);
+        var rgba = image.GetData();
+        texture.ApplyPalette(rgba);
+        if (texture.Specular != null)
+        {
+            using var finish = new Image();
+            if (finish.LoadPngFromBuffer(texture.Specular) != Error.Ok || finish.GetWidth() > 1024 || finish.GetHeight() > 1024)
+                throw new InvalidDataException("Invalid mobile finish map");
+            finish.Convert(Image.Format.Rgba8);
+            finish.Resize(image.GetWidth(), image.GetHeight(), Image.Interpolation.Bilinear);
+            var mask = finish.GetData();
+            for (int i = 3; i < rgba.Length; i += 4) rgba[i] = mask[i];
+        }
+        image.SetData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgba8, rgba);
+        return _atlases[texture] = ImageTexture.CreateFromImage(image);
     }
 
     private bool Ready(GltfModel model)
@@ -408,7 +422,14 @@ internal sealed partial class WorldView
             Texture2D atlas = Atlas(mesh);
             if (!_skins.TryGetValue((atlas, false), out var surface))
             {
-                Material(atlas).SetShaderParameter("mobile", true);
+                var material = Material(atlas);
+                material.SetShaderParameter("mobile", true);
+                if (mesh.BaseColorTexture is { Specular: not null } source)
+                {
+                    var half = mesh.LightHalf;
+                    material.SetShaderParameter("mobile_half", new Vector4(half.X, half.Y, half.Z, MathF.Max(1, mesh.Shading.SpecularExponent)));
+                    material.SetShaderParameter("mobile_finish", new Vector2(mesh.Shading.Specular, source.SpecularFactor));
+                }
                 surface = Surface(_skins, atlas);
             }
             var skin = mesh.SkinDetail;
@@ -433,11 +454,14 @@ internal sealed partial class WorldView
                     var t = texture.Uv[i];
                     uv = new(t.X, t.Y);
                     rgb *= texture.Factor;
+                    // ArrayMesh quantizes vertex colors to UNORM8. Reserve headroom
+                    // for the bright side of the diffuse lobe before modulation.
+                    if (mesh.Gloss != null) rgb *= .5f;
                 }
                 else if (mesh.SurfaceDetail is { } detail)
                     rgb = detail.Apply(rgb, detail.Uv[i], detail.Mask[i], 0);
                 _pixels.Add(vertex, point, basis * new Vector3(normal.X, normal.Y, normal.Z), uv,
-                    new Color(rgb.X, rgb.Y, rgb.Z, mesh.PaintedLight?[i] ?? 1), mesh.ShadedGrey[i]);
+                    new Color(rgb.X, rgb.Y, rgb.Z, mesh.Gloss?[i] ?? mesh.PaintedLight?[i] ?? 1), mesh.ShadedGrey[i]);
             }
             int layer = layerIndex < 0 ? 0 : _outfit[layerIndex].Layer;
             var indices = skin?.Indices ?? mesh.Indices;

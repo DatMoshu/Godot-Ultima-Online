@@ -5067,6 +5067,21 @@ in `equipment/<body>/anim_<four digits>.glb` with the shared equipment directory
 as a fallback. A missing visible item, body or action selects sprites for that
 character. Switch to Original and back after changing packs.
 
+For opaque textured mobiles, `mesh.extras.uohd.palette_regions` lists names in
+index order. The base atlas encodes the default region with alpha 255, then
+the first named region with 254, the second with 253 and so on. JSON body
+aliases can set `baseColorGain` and `regionGains` (a map from those names to
+three linear RGB multipliers in 0–4). A region override replaces the base
+gain. Resolution happens once per atlas before sampling.
+
+The UOHD mobile path shades each posed textured mesh with a 72 × 72
+light-space depth map. For a glTF specular-factor PNG sharing the base UVs,
+the alpha channel controls the broad and narrow reflection lobes. The shader
+uses the interpolated normal and attenuates reflections under occlusion.
+Separate UV layouts retain the vertex highlight. Run
+`dotnet run --project tools/mobile_shading_tests --artifacts-path <external-build-directory>`
+for the CPU palette and depth checks.
+
 Boat raises an open helm or requests the nearest tiller on a ship-enabled
 shard. The helm uses the existing 0xBF/0x0087 controls and the standard
 0x554F484D server gump replies. Standard mode has no pilot seat control.
