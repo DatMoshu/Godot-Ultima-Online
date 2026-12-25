@@ -87,13 +87,20 @@ public partial class EditorSmoke
             leasedData.AcquireStageReadLeases(stageControl);
             AiCheck("editor_stage_selected_output_identified", leasedData.IsSelectedInputStage(stageControl));
             AiCheck("editor_stage_external_mapped_output_identified", leasedData.IsSelectedInputStage(externalControl));
+            // Windows enforces FileShare.Read against writers. Unix uses advisory
+            // locks, so an exclusive open tests the lifetime of the read lease.
+            bool windows = OperatingSystem.IsWindows();
+            var sharing = windows ? FileShare.Read : FileShare.None;
             bool RefusesWrite(string path)
             {
-                try { using var writer = File.Open(path, FileMode.Open, System.IO.FileAccess.Write, FileShare.Read); return false; }
+                try { using var writer = File.Open(path, FileMode.Open, System.IO.FileAccess.Write, sharing); return false; }
                 catch (IOException) { return true; }
             }
-            AiCheck("editor_stage_mapping_and_bytes_write_refused", RefusesWrite(mapControl) && RefusesWrite(targetControl));
+            AiCheck(windows ? "editor_stage_mapping_and_bytes_write_refused" : "editor_stage_exclusive_write_refused",
+                RefusesWrite(mapControl) && RefusesWrite(targetControl));
             leasedData.Dispose();
+            AiCheck("editor_stage_outputs_released_after_retirement",
+                !leasedData.IsSelectedInputStage(stageControl) && !leasedData.IsSelectedInputStage(externalControl));
             AiCheck("editor_stage_leases_released_after_retirement", !RefusesWrite(mapControl) && !RefusesWrite(targetControl));
         }
         AiFixture("AI toggle: listener, dispatch, and audio cancellation");

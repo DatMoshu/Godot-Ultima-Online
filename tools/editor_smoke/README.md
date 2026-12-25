@@ -205,7 +205,10 @@ selected input stage, or an output folder containing an externally mapped input,
 are refused by the Multi Editor before dispatch; select
 another output stage or close/reload the consumers before replacing that input.
 Ordinary installation files and unrelated authoring output are not leased.
-The smoke checks mapping/target write refusal and release after disposal.
+The smoke checks that Windows refuses a writer on both files. On Unix, where
+locks are advisory, it checks that an exclusive writer cannot acquire the
+files. Both checks retry after disposal and verify that the editor releases
+the selected output folders.
 This guards the explicit staged bytes, not independent static tiledata caches
 or cross-platform filesystem semantics. Native resource leak acceptance and
 live-provider certification are separate gates.
