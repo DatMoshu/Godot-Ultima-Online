@@ -15,8 +15,14 @@ internal sealed partial class WorldView
 {
     private readonly record struct Entry(GameObject Owner, ushort Id, ushort Hue, Vector3 At, bool Highlight, Basis Rotation, int Steering);
     private readonly List<Entry> _scratch = new();
-    // Moving ships and camera-facing art must not invalidate the map underneath.
+    // Moving ships must not invalidate the map underneath.
     private readonly Batch _dynamic = new();
+    // Upright art turns with the camera, not with the frame. One mesh per atlas holds every visible chunk's
+    // cards, in the order the chunks are walked, until the heading or a chunk changes.
+    private readonly Batch _cards = new();
+    private readonly List<Batch> _visible = new();
+    private Vector3 _cardsRight, _cardsBack;
+    private bool _cardsStale;
     private readonly record struct Billboard(Entry Entry, SpriteInfo Sprite, Vector2 Hue, bool Emitter, Vector2 Offset);
     private bool _nativeLand;
     private Rect2I _footprint;
@@ -97,6 +103,7 @@ internal sealed partial class WorldView
             for (int y = y0; y <= y1; y++)
                 world.Map.GetChunk2(x, y);
         if (localCut) RoofCutaway.Set(maxZ, hideRoofs, world);
+        _visible.Clear();
         for (int cx = x0; cx <= x1; cx++)
         for (int cy = y0; cy <= y1; cy++)
         {
@@ -104,6 +111,7 @@ internal sealed partial class WorldView
             if (chunk == null) continue;
             if (!_chunks.TryGetValue(chunk, out var batch)) _chunks.Add(chunk, batch = new Batch());
             batch.Seen = _frame;
+            _visible.Add(batch);
             _scratch.Clear();
             for (int x = 0; x < 8; x++)
             for (int y = 0; y < 8; y++)
@@ -174,6 +182,7 @@ internal sealed partial class WorldView
                 dirty = !ReferenceEquals(_scratch[i].Owner, batch.Entries[i].Owner) || _scratch[i] != batch.Entries[i];
             if (dirty)
             {
+                _cardsStale = true;
                 batch.Dispose();
                 batch.RoofCut = cut;
                 batch.PeelRevision = peelRevision;
@@ -195,17 +204,8 @@ internal sealed partial class WorldView
                 foreach (var surface in batch.Surfaces.Values) surface.Upload();
                 batch.Waiting = _models?.Waited == true;
             }
-            foreach (var card in batch.Cards) DrawCard(card);
         }
-        foreach (var (key, surface) in _dynamic.Surfaces)
-        {
-            if (surface.Count != 0) surface.Upload();
-            else
-            {
-                _dynamic.Surfaces.Remove(key);
-                surface.Dispose();
-            }
-        }
+        Submit(_dynamic);
         foreach (var (helm, crew) in _crew)
             if (!_deck.ContainsKey(crew)) _crew.Remove(helm);
         _retired.Clear();
@@ -213,8 +213,17 @@ internal sealed partial class WorldView
             if (pair.Value.Seen != _frame) _retired.Add(pair.Key);
         foreach (var chunk in _retired)
         {
+            _cardsStale = true;
             _chunks[chunk].Dispose();
             _chunks.Remove(chunk);
+        }
+        if (_cardsStale || _cardsRight != _right || _cardsBack != _back)
+        {
+            foreach (var surface in _cards.Surfaces.Values) surface.Reset();
+            foreach (var batch in _visible)
+                foreach (var card in batch.Cards) DrawCard(_cards, card);
+            Submit(_cards);
+            (_cardsRight, _cardsBack, _cardsStale) = (_right, _back, false);
         }
 #if DEBUG
         if (Host.UohdShot.RoomCheck != null && world.RoofPeeling.CompletedBuilds > 0
@@ -224,6 +233,19 @@ internal sealed partial class WorldView
         if (_frame == 1 && Host.UohdShot.RoofCheck is { } check) CheckRoofs(check);
 #endif
         return objects;
+    }
+
+    private static void Submit(Batch batch)
+    {
+        foreach (var (key, surface) in batch.Surfaces)
+        {
+            if (surface.Count != 0) surface.Upload();
+            else
+            {
+                batch.Surfaces.Remove(key);
+                surface.Dispose();
+            }
+        }
     }
 
     private static Vector2 Hue(ushort hue, bool partial = false)
@@ -426,7 +448,7 @@ internal sealed partial class WorldView
                 hue.Y += 16;
             }
             var card = new Billboard(entry with { At = center }, sprite, hue, emitter, offset);
-            if (batch == _dynamic) DrawCard(card);
+            if (batch == _dynamic) DrawCard(_dynamic, card);
             else batch.Cards.Add(card);
             return;
         }
@@ -663,10 +685,10 @@ internal sealed partial class WorldView
         return (face == float.MinValue ? .04f : face + .02f, top == float.MinValue ? float.MaxValue : top);
     }
 
-    private void DrawCard(in Billboard card)
+    private void DrawCard(Batch batch, in Billboard card)
     {
         var sprite = card.Sprite;
-        var surface = Surface(_dynamic.Surfaces, sprite.Texture, card.Emitter);
+        var surface = Surface(batch.Surfaces, sprite.Texture, card.Emitter);
         Card(surface, card.Entry.At, sprite, -sprite.UV.Width * .5f + card.Offset.X,
             22 - sprite.UV.Height + card.Offset.Y, false, card.Hue, Vector3.Up, _back);
         surface.Finish(card.Entry.Owner, card.Entry.Id);

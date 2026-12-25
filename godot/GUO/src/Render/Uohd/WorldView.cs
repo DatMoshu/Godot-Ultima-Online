@@ -272,6 +272,7 @@ internal sealed partial class WorldView : IDisposable
         foreach (var chunk in _chunks.Values)
             foreach (var surface in chunk.Surfaces.Values)
                 surface.Pick(origin, ray, ref nearest, ref hit, rayScale);
+        foreach (var surface in _cards.Surfaces.Values) surface.Pick(origin, ray, ref nearest, ref hit, rayScale);
         foreach (var surface in _dynamic.Surfaces.Values) surface.Pick(origin, ray, ref nearest, ref hit, rayScale);
         DrawMobiles(camera, batcher, origin, ray, ref nearest, ref hit);
         if (_frame % 120 == 0) RetirePages();
@@ -308,6 +309,7 @@ internal sealed partial class WorldView : IDisposable
     {
         _live.Clear();
         foreach (var key in _dynamic.Surfaces.Keys) _live.Add(key.Texture);
+        foreach (var key in _cards.Surfaces.Keys) _live.Add(key.Texture);
         foreach (var batch in _chunks.Values)
             foreach (var key in batch.Surfaces.Keys) _live.Add(key.Texture);
         _unused.Clear();
@@ -334,6 +336,7 @@ internal sealed partial class WorldView : IDisposable
     public void Dispose()
     {
         _dynamic.Dispose();
+        _cards.Dispose();
         foreach (var chunk in _chunks.Values) chunk.Dispose();
         foreach (var surface in _actors.Values) surface.Dispose();
         DisposeModels();

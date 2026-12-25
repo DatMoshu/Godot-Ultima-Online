@@ -36,7 +36,8 @@ Original, wide overview or logout.
 
 The camera needs tiles outside the classic diagonal screen bounds. Walk a
 bounded set of live map chunks and use the scene's roof and height cutoffs.
-Reuse indexed geometry by chunk and atlas until its inputs change. The
+Reuse indexed geometry by chunk and atlas until its inputs change, and
+upright sprites until the heading or a chunk changes. The
 GPU depth test and CPU picking ray use the same triangles and texture
 coverage. This replaces the painter depth key only inside this pass.
 The existing mobile draw code supplies movement, action and hue overrides. Mouse
@@ -52,11 +53,13 @@ height of 24.853 / 1.25 tiles at the target.
 
 Packed pages use the low atlas at native parallel zoom when available.
 Sample the original art nearest-neighbour, as everywhere in GUO: at full
-size on the aligned grid and at the nearest mip level elsewhere.
+size on the aligned grid and at the nearest mip level elsewhere. Ground
+textures are the player's own texels, not the reconstruction below.
 `GUO_UOHD_FILTER=smooth` selects the UOHD project's look instead, which
 filters in display space, divides the filtered colour by its coverage and
-discards samples below half coverage. It is off until the project owner
-approves filtered art. Use the page's sidedness flag for
+discards samples below half coverage. It also redraws ground textures at four
+times the detail, with rounded edges and added grain. It is off until the
+project owner approves filtered art. Use the page's sidedness flag for
 both rendering and ray tests. The CPU picker samples the base alpha mask,
 so a minified edge can still differ by a pixel.
 
