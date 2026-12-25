@@ -158,20 +158,20 @@ public partial class DiagnosticsFunctionalProbe : Node
             byte[] validBundle = new byte[2 + 26];
             validBundle[1] = 1;
             validBundle[2] = Uohd.Movement.ClassicWire.WorldObjectId;
-            var validReader = new GUO.IO.StackDataReader(validBundle, 0, validBundle.Length);
+            var validReader = new GUO.IO.StackDataReader(validBundle);
             Require(PacketHandlers.TryValidatePacketList(ref validReader, uohdFraming, out int bundleCount) && bundleCount == 1,
                 "valid 0xF7 bundle passes pre-validation");
-            var shortReader = new GUO.IO.StackDataReader(validBundle, 0, validBundle.Length - 1);
+            var shortReader = new GUO.IO.StackDataReader(validBundle.AsSpan(0, validBundle.Length - 1));
             Require(!PacketHandlers.TryValidatePacketList(ref shortReader, uohdFraming, out _),
                 "truncated 0xF7 bundle is rejected before mutation");
             byte[] trailingBundle = new byte[validBundle.Length + 1];
             Array.Copy(validBundle, trailingBundle, validBundle.Length);
-            var trailingReader = new GUO.IO.StackDataReader(trailingBundle, 0, trailingBundle.Length);
+            var trailingReader = new GUO.IO.StackDataReader(trailingBundle);
             Require(!PacketHandlers.TryValidatePacketList(ref trailingReader, uohdFraming, out _),
                 "trailing bytes in 0xF7 bundle are rejected before mutation");
             byte[] badIdBundle = (byte[])validBundle.Clone();
             badIdBundle[2] = 0x77;
-            var badIdReader = new GUO.IO.StackDataReader(badIdBundle, 0, badIdBundle.Length);
+            var badIdReader = new GUO.IO.StackDataReader(badIdBundle);
             Require(!PacketHandlers.TryValidatePacketList(ref badIdReader, uohdFraming, out _),
                 "unknown record ID in 0xF7 bundle is rejected before mutation");
 

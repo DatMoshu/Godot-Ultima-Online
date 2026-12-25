@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // The UOHD movement framing GUO reads and writes through the shared codec (Uohd.Movement.ClassicWire,
 // copied from UltimateProtocol): PacketsTable's lengths on stock and UOHD connections, the
-// 24/26/31-byte 0xF3, the walk request, and the array-backed frame the packet handlers read in place.
+// 24/26/31-byte 0xF3, the walk request, and the pooled frame the UOHD packet handlers read.
 using GUO.IO;
 using GUO.Network;
 using GUO.Utility;
@@ -25,7 +25,7 @@ internal static class ClassicWireTests
         WorldObjectFrames();
         WalkRequests();
         LegacyEquipment();
-        ArrayBackedFrames();
+        PooledFrames();
         ShipProtocolAndTrack();
         return _checks;
     }
@@ -133,23 +133,25 @@ internal static class ClassicWireTests
             consumed == 9 && row.Graphic == 0x1F03 && row.Hue == 0x21, "legacy equipment round trip");
     }
 
-    private static void ArrayBackedFrames()
+    // The parser reuses one buffer for every packet, so a handler's frame must be its own copy.
+    private static void PooledFrames()
     {
         byte[] buffer = new byte[64];
         for (int i = 0; i < buffer.Length; i++) buffer[i] = (byte)i;
-        var reader = new StackDataReader(buffer, 10, 20);
-        Check(reader.Length == 20 && reader[0] == 10, "array reader over a slice");
-        Check(FrameInPlace(reader, buffer), "a parser frame is read in place, not copied");
+        var reader = new StackDataReader(buffer.AsSpan(10, 20));
+        Check(reader.Length == 20 && reader[0] == 10, "a reader over a slice of the parser's buffer");
+        Check(FrameIsItsOwnCopy(reader, buffer), "editing a frame leaves the parser's buffer alone");
         Check(OutOfRangeIsEmpty(reader), "a frame past the packet is empty");
-
-        byte[] copy = { 100, 101, 102, 103 };
-        Check(SpanFrameIsCopied(copy), "a span frame is copied into pooled scratch");
+        Check(WholePacketFrame(new byte[] { 100, 101, 102, 103 }), "a whole packet as one frame");
     }
 
-    private static bool FrameInPlace(StackDataReader reader, byte[] buffer)
+    private static bool FrameIsItsOwnCopy(StackDataReader reader, byte[] buffer)
     {
         using ClassicWireFrame frame = ClassicWireFrame.Of(reader, 2, 5);
-        return ReferenceEquals(frame.Data, buffer) && frame.Offset == 12 && frame.Length == 5;
+        bool copied = !ReferenceEquals(frame.Data, buffer) && frame.Length == 5 &&
+            frame.Span.SequenceEqual(buffer.AsSpan(12, 5));
+        frame.Span.Clear();
+        return copied && buffer[12] == 12 && buffer[16] == 16;
     }
 
     private static bool OutOfRangeIsEmpty(StackDataReader reader)
@@ -158,13 +160,10 @@ internal static class ClassicWireTests
         return frame.Data == null;
     }
 
-    private static bool SpanFrameIsCopied(byte[] source)
+    private static bool WholePacketFrame(byte[] source)
     {
-        var reader = new StackDataReader(source.AsSpan());
-        if (reader.TryGetArray(0, out _, out _)) return false;
-        using ClassicWireFrame frame = ClassicWireFrame.Of(reader);
-        return frame.Data != null && !ReferenceEquals(frame.Data, source) && frame.Offset == 0 && frame.Length == 4 &&
-            frame.Data.AsSpan(0, 4).SequenceEqual(source);
+        using ClassicWireFrame frame = ClassicWireFrame.Of(new StackDataReader(source));
+        return frame.Offset == 0 && frame.Length == 4 && frame.Span.SequenceEqual(source);
     }
 
     private static void ShipProtocolAndTrack()

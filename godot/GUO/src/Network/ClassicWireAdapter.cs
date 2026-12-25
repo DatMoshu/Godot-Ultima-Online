@@ -7,10 +7,10 @@ using GUO.IO;
 namespace GUO.Network
 {
     /// <summary>
-    ///     PORT DEVIATION (GUO): a packet frame as (array, offset, length) for the shared movement
-    ///     codec (Uohd.Movement.ClassicWire). A reader over the network parser's buffer is read in
-    ///     place; a reader over a bare span (a plugin or test frame) is copied into pooled scratch,
-    ///     returned by Dispose (use it with <c>using</c>, so it is returned in a finally block).
+    ///     PORT DEVIATION (GUO): a packet frame as (array, offset, length) for the shared movement codec
+    ///     (Uohd.Movement.ClassicWire): a copy of the reader's packet in pooled scratch, returned by
+    ///     Dispose (use it with <c>using</c>, so it is returned in a finally block). Only a UOHD
+    ///     connection's handlers (PacketHandlers.Uohd.cs) take one.
     /// </summary>
     internal ref struct ClassicWireFrame
     {
@@ -18,13 +18,16 @@ namespace GUO.Network
         public readonly int Offset, Length;
         private byte[] _rented;
 
-        private ClassicWireFrame(byte[] data, int offset, int length, byte[] rented)
+        private ClassicWireFrame(byte[] rented, int length)
         {
-            Data = data;
-            Offset = offset;
+            Data = rented;
+            Offset = 0;
             Length = length;
             _rented = rented;
         }
+
+        /// <summary>The frame's own bytes, writable: the copy belongs to the caller until Dispose.</summary>
+        public readonly Span<byte> Span => new Span<byte>(Data, Offset, Length);
 
         /// <summary><paramref name="length" /> bytes of <paramref name="reader" /> from <paramref name="start" />; empty when out of range.</summary>
         public static ClassicWireFrame Of(in StackDataReader reader, int start, int length)
@@ -34,15 +37,10 @@ namespace GUO.Network
                 return default;
             }
 
-            if (reader.TryGetArray(start, out byte[] array, out int offset))
-            {
-                return new ClassicWireFrame(array, offset, length, null);
-            }
-
             byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, length));
             reader.Buffer.Slice(start, length).CopyTo(rented);
 
-            return new ClassicWireFrame(rented, 0, length, rented);
+            return new ClassicWireFrame(rented, length);
         }
 
         /// <summary>The whole packet.</summary>
