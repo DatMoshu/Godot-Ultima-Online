@@ -505,6 +505,8 @@ public partial class GuoOptionsFlowProbe : Node
                     label + " appears only on UOHD");
                 if (boxes.Count == 1) boxes[0].IsChecked = !boxes[0].IsChecked;
             }
+            Check(All<Label>(page).Count(l => UohdAssets.Status(world.MapIndex).Any(i => i.Summary == l.Text)) == (WorldView.Available ? 4 : 0),
+                "the UOHD page says which optional files are installed");
             const string peeling = "Room-aware roof peeling (experimental)";
             Check(All<Checkbox>(options).Count(c => c.Text == WorldView.CycleLabel) == (WorldView.Available ? 2 : 0),
                 "celestial cycle gate");
@@ -565,6 +567,7 @@ public partial class GuoOptionsFlowProbe : Node
             Check(!rows.Any(r => r.Label == "Water"), "no Water row on Modern (moved into World panel)");
             foreach (string label in new[] { "View", WorldView.WorldModelsLabel, WorldView.PropsLabel, WorldView.MobilesLabel, WorldView.LightingLabel, WorldView.CycleLabel, WorldView.FollowLabel, "Camera", "Emotes", "Boat" })
                 Check(rows.Count(r => r.Page == "UOHD" && r.Label == label) == (WorldView.Available ? 1 : 0), "Modern UOHD setting gate " + label);
+            Check(rows.Count(r => r.Page == "UOHD" && r.Kind == "Note") == (WorldView.Available ? 5 : 0), "Modern UOHD file notes");
             _notes.Add("ModernOptions constructed headless; rows read via reflection (" + rows.Count + " rows, GUO page " + rows.Count(r => r.Page == "GUO") + ")");
         }
         finally { view?.QueueFree(); }

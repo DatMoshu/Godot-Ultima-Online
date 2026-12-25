@@ -65,16 +65,24 @@ namespace ClassicUO.Game.Enclosures
                     string path=Path.Combine(archive,MapArchive.FileName);
                     try
                     {
+                        if (!File.Exists(path))
+                        {
+                            _requested=true;
 #if GODOT
-                        if (_root == EnclosureAssets.Root) EnclosureAssets.InstallMap(map, path);
+                            // Optional, and UohdAssets.Status already says where it was looked for.
 #endif
-                        if (!File.Exists(path)) { _requested=true; return; }
+                            return;
+                        }
                         var packed=new MapArchive(archive);
                         if (packed.Map!=map) { throw new InvalidDataException("Wrong enclosure map archive."); }
                         _content=packed.Content;
                     }
                     catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidDataException)
+#if GODOT
+                    { _requested=true; Reject(e.Message); return; }
+#else
                     { _requested=true; Log.Warn("Enclosure archive unavailable: "+e.Message); return; }
+#endif
 #if GODOT
                     string assets=Client.Game.UO.FileManager.BasePath;
                     _verification=Task.Run(()=>EnclosureAssets.Verify(archive,assets));
@@ -86,8 +94,13 @@ namespace ClassicUO.Game.Enclosures
                 }
                 if (!_verification.IsCompleted) { return; }
                 _requested=true;
+#if GODOT
+                if (_verification.IsFaulted) { Reject(_verification.Exception.GetBaseException().Message); return; }
+                if (!_verification.Result.Item1) { Reject("it was baked from other files than this install's ("+_verification.Result.Item2+")."); return; }
+#else
                 if (_verification.IsFaulted) { Log.Warn("Enclosure geometry verification failed."); return; }
                 if (!_verification.Result.Item1) { Log.Warn("Enclosure geometry mismatch: "+_verification.Result.Item2); return; }
+#endif
                 _verified = true;
 
                 if (NetClient.Socket.IsConnected
@@ -105,6 +118,9 @@ namespace ClassicUO.Game.Enclosures
                 Store.Retain(map, _world.Player.X-range, _world.Player.Y-range, _world.Player.X+range, _world.Player.Y+range);
             }
         }
+#if GODOT
+        private static void Reject(string why) => GUO.Renderer.Uohd.UohdAssets.Reject(GUO.Renderer.Uohd.UohdAssets.RoomsName, "using the classic roof cut, because "+why);
+#endif
         // Changes whenever Locate may answer differently for unchanged geometry. Retain only drops
         // tables beyond view range plus the light margin, which no local query can reach.
         private int _storeVersion;

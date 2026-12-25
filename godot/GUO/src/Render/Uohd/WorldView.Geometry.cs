@@ -24,7 +24,8 @@ internal sealed partial class WorldView
     private sealed class Batch : IDisposable
     {
         internal int Seen;
-        internal bool Models, Props, Low, RegisterRoofs;
+        internal bool Models, Props, Low, RegisterRoofs, Waiting;
+        internal int PackRevision;
         internal WorldProjection Projection;
         internal int RoofCut, PeelRevision, CutawayRevision;
         internal ulong Structure;
@@ -51,7 +52,7 @@ internal sealed partial class WorldView
     private int Gather(World world, Profile profile, int maxZ, int maxGround, bool hideRoofs)
     {
         // All three cameras orbit the same modelled buildings.
-        var models = profile.UohdWorldModels && !hideRoofs ? _models : null;
+        var models = profile.UohdWorldModels && !hideRoofs && _models?.Loading == false ? _models : null;
         bool localCut = _mode == WorldProjection.Perspective && world.RoofPeeling.Enabled;
         if (!localCut) RoofCutaway.Reset();
         WorldModelRoofSupport.Begin(models, localCut ? int.MaxValue : maxZ);
@@ -165,6 +166,7 @@ internal sealed partial class WorldView
             int peelRevision = roofs ? world.RoofPeeling.Revision : 0;
             int cutawayRevision = roofs && localCut ? RoofCutaway.Revision : 0;
             bool dirty = batch.CutawayRevision != cutawayRevision || batch.PeelRevision != peelRevision || batch.RoofCut != cut || batch.Structure != structure || batch.Models != profile.UohdWorldModels || batch.Props != profile.UohdProps
+                || batch.Waiting && batch.PackRevision != _packRevision
                 || batch.RegisterRoofs != registerRoofs || batch.Low != _lowPages ||
                 batch.Projection != _mode || _scratch.Count != batch.Entries.Count;
             // A re-created entity can compare equal by serial. Picks must use the live instance.
@@ -182,6 +184,8 @@ internal sealed partial class WorldView
                 batch.Low = _lowPages;
                 batch.Projection = _mode;
                 batch.RegisterRoofs = registerRoofs;
+                batch.PackRevision = _packRevision;
+                if (_models != null) _models.Waited = _models.Loading;
                 batch.Entries.AddRange(_scratch);
                 foreach (var entry in _scratch)
                 {
@@ -189,6 +193,7 @@ internal sealed partial class WorldView
                     else Prop(batch, entry);
                 }
                 foreach (var surface in batch.Surfaces.Values) surface.Upload();
+                batch.Waiting = _models?.Waited == true;
             }
             foreach (var card in batch.Cards) DrawCard(card);
         }

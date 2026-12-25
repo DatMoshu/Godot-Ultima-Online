@@ -102,10 +102,7 @@ internal sealed partial class WorldView
 
     private static ImageTexture LoadSkyTexture(string name)
     {
-        using var stream = typeof(WorldView).Assembly.GetManifestResourceStream("uohd/" + name);
-        if (stream == null) return null;
-        var png = new byte[stream.Length];
-        stream.ReadExactly(png);
+        if (UohdAssets.ReadPanel(name) is not { } png) return null;
         using var image = new Image();
         return image.LoadPngFromBuffer(png) == Error.Ok ? ImageTexture.CreateFromImage(image) : null;
     }

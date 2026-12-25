@@ -76,6 +76,15 @@ internal sealed partial class WorldView
     private static bool Forge(ushort id) => id is 0x0fb1 or 0x426d
         or >= 0x1996 and <= 0x199d or >= 0x19a2 and <= 0x19a9;
 
+    // The way a wall sconce or wall torch faces, away from the tile edge it hangs on. Kept here rather than
+    // read from the footprint table, which is optional: without it their light would fall from mid-tile.
+    private static Vector3? Mounted(ushort id) => id switch
+    {
+        >= 0x09FB and <= 0x09FF or >= 0x0A0C and <= 0x0A0E => Vector3.Back,
+        >= 0x0A02 and <= 0x0A04 or >= 0x0A07 and <= 0x0A09 => Vector3.Right,
+        _ => null
+    };
+
     private void AddFixture(GameObject obj, ushort id, in StaticTiles tile)
     {
         Vector3 at = Position(obj);
@@ -109,9 +118,9 @@ internal sealed partial class WorldView
             if (id == 0x0b26 && shape == 29) energy = .15f;
         }
 
-        if (Shapes.GetStructure(id) is { Class: "light", Facing: "east" or "south" } mount)
+        if (Mounted(id) is { } facing)
         {
-            at += (mount.Facing == "east" ? Vector3.Right : Vector3.Back) * (3f / Shapes.Cells - .5f);
+            at += facing * (3f / Shapes.Cells - .5f);
             flame = 4;
         }
         else flame = Math.Min(flame, CeilingClearance(obj));

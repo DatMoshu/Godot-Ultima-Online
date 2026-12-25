@@ -66,6 +66,15 @@ internal static class UohdShot
             Godot.GD.PushWarning($"[UOHD] Unknown offline scene '{name}'. Continuing to login.");
             return false;
         }
+        if (Missing(shot, (int?)shot["map"] ?? (int?)script["map"] ?? 0) is { } missing)
+        {
+            Godot.GD.Print($"[UOHD] Case '{(string)shot["name"]}' not run: it checks {missing}. {Renderer.Uohd.UohdAssets.Tool} says how to get it.");
+            Client.Game.SetProcess(false); // there is no scene to draw on the way out
+            Client.Game.GetTree().Quit(MissingInput);
+            return true;
+        }
+        // The first-frame checks and captures want the pack in place, not its stand-ins.
+        Renderer.Uohd.WorldModels.Synchronous = Environment.GetEnvironmentVariable("GUO_UOHD_PERF") == null;
         Settings.GlobalSettings.ProfilesPath = Directory.CreateTempSubdirectory("guo-shot-").FullName;
         LoginScene.Account = "offline";
         world.ServerName = "offline";
@@ -300,6 +309,24 @@ internal static class UohdShot
         if (int.TryParse(Environment.GetEnvironmentVariable("GUO_UOHD_PERF"), out int samples) && samples > 0)
             Measure(name, Math.Clamp(samples, 30, 10000));
         return true;
+    }
+
+    /// <summary>Exit code of a case whose files are not installed: neither a pass nor a failure.</summary>
+    internal const int MissingInput = 77;
+
+    // GUO ships none of the files these checks look at (ADR-0062), so say which one a case is waiting for.
+    private static string Missing(JsonNode shot, int map)
+    {
+        string need = shot["check_room"] != null ? Renderer.Uohd.UohdAssets.RoomsName
+            : shot["check_rest"] != null || shot["check_crew"] != null || shot["exercise"] != null ? Renderer.Uohd.UohdAssets.CharactersName
+            : shot["check_seams"] != null || shot["check_roof"] is { } roof && (string)roof != "authored" ? Renderer.Uohd.UohdAssets.WorldModelsName
+            : null;
+        if (need == null) return null;
+        var input = Renderer.Uohd.UohdAssets.Status(map).First(i => i.Name == need);
+        if (!input.Present) return $"{need}, which is not installed (looked for {input.Path})";
+        // The pack GUO can build has walls only. Roof checks need one with roofs.
+        return need == Renderer.Uohd.UohdAssets.WorldModelsName && !Renderer.Uohd.WorldModels.HasRoofs(input.Path)
+            ? "roof models, which the installed world pack does not have" : null;
     }
 
     // Exercise the same input and incoming packet paths as a UOHD shard.

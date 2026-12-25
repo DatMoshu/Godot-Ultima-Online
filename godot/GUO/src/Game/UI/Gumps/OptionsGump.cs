@@ -1105,8 +1105,14 @@ namespace GUO.Game.UI.Gumps
                 _uohdFollow = view.Add(Option(WorldView.FollowLabel, _currentProfile.UohdFollowHeading));
                 view.Add(AddLabel(null, "Alt + wheel rotates. Add Shift to tilt perspective.", 0, 0));
 
+                var files = AddSettingsSection(box, "Files");
+                Label Note(string text) => files.Add(new Label(text, true, HUE_FONT, box.Width - 60, FONT));
+                foreach (var input in UohdAssets.Status(World.MapIndex)) Note(input.Summary);
+                Note(UohdAssets.Hint);
+
                 var controls = AddSettingsSection(box, "Controls");
-                controls.Y = view.Bounds.Bottom + 24;
+                files.Y = view.Bounds.Bottom + 24;
+                controls.Y = files.Bounds.Bottom + 24;
                 static Button Shortcut(string caption, Buttons id) =>
                     new((int)id, 0x098D, 0x098D, 0x098D, caption, 1, true, 0, 0x0036)
                 {

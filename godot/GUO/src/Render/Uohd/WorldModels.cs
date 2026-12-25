@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Uohd.Props;
 using Godot;
 using GUO.Configuration;
@@ -22,35 +23,112 @@ internal sealed partial class WorldModels : IDisposable
     private readonly Dictionary<Texture2D, Bitmap> _alpha = new();
     private readonly Dictionary<Texture2D, ImageTexture> _coverage = new();
     private readonly List<(ushort Page, bool Low)> _unused = new();
-    private readonly WorldModelPack _pack;
-    private readonly PropCategories _categories;
-    private readonly string _directory;
+    private WorldModelPack _pack;
+    private PropCategories _categories;
+    private readonly string _directory = UohdAssets.WorldModels;
+
+    // The pack and its pages are read and decoded on workers, so neither opening the view nor walking
+    // into a new street stalls a frame. Until they arrive the original art stands in.
+    private sealed record Loaded(WorldModelPack Pack, PropCategories Categories);
+    private sealed record Decoded(Image Page, Image Coverage, Bitmap Mask);
+    private Task<Loaded> _loading;
+    private readonly Dictionary<(ushort Page, bool Low), Task<Decoded>> _decoding = new();
+    private bool _arrived;
+
+    /// <summary>Set by the offline fixture, whose checks look at the first frame.</summary>
+    internal static bool Synchronous { get; set; }
+
+    /// <summary>True while the pack itself is still being read.</summary>
+    internal bool Loading => _loading != null;
+
+    /// <summary>Set when a lookup fell back to the original art only because its page is not decoded yet.</summary>
+    internal bool Waited { get; set; }
 
     internal WorldModels()
     {
-        var search = WorldModelLoader.Resolve(System.Environment.GetEnvironmentVariable("UOHD_WORLD_MODELS_DIRECTORY"),
-            Settings.GlobalSettings.UltimaOnlineDirectory, false, null);
-        if (!search.Ready) return;
-        try
+        string path = Path.Combine(_directory, "models.bin");
+        if (!File.Exists(path)) return; // UohdAssets.Report already said so
+        UohdAssets.Retry(UohdAssets.WorldModelsName);
+        _loading = Synchronous ? Task.FromResult(Try(() => Read(path))) : Task.Run(() => Read(path));
+        if (Synchronous) Poll();
+    }
+
+    private static T Try<T>(Func<T> read) where T : class
+    {
+        try { return read(); }
+        catch (Exception ex) when (Expected(ex)) { Warn(ex); return null; }
+    }
+
+    private static bool Expected(Exception ex) => ex is IOException or InvalidDataException or UnauthorizedAccessException
+        or JsonException or KeyNotFoundException or FormatException or InvalidOperationException or OverflowException;
+
+    private static void Warn(Exception ex) => UohdAssets.Reject(UohdAssets.WorldModelsName, $"using original art. {ex.Message}");
+
+    private static Loaded Read(string path)
+    {
+        UohdAssets.CheckSize(path, 1L << 30);
+        using var stream = new BufferedStream(File.OpenRead(path), 65536);
+        var pack = WorldModelPack.Load(stream);
+        PropCategories categories = null;
+        string list = Path.Combine(Path.GetDirectoryName(path), "categories.json");
+        if (File.Exists(list))
         {
-            _directory = Path.GetDirectoryName(search.Path);
-            using var stream = new BufferedStream(File.OpenRead(search.Path), 65536);
-            _pack = WorldModelPack.Load(stream);
-            string categories = Path.Combine(_directory, "categories.json");
-            if (File.Exists(categories))
-            {
-                using var metadata = File.OpenRead(categories);
-                stream.Position = 0;
-                _categories = PropCategories.Load(metadata, stream, _pack.Graphics.Select(g => g.Id));
-            }
-            foreach (var g in _pack.Graphics)
-                if (g.IndexCount > 0 && g.IndexCount % 3 == 0) _graphics.Add(g.Id, g);
-            GD.Print($"[UOHD] {_graphics.Count} world graphics from {search.Path}");
+            using var metadata = File.OpenRead(list);
+            stream.Position = 0;
+            categories = PropCategories.Load(metadata, stream, pack.Graphics.Select(g => g.Id));
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
-            or JsonException or KeyNotFoundException or FormatException or InvalidOperationException)
+        return new Loaded(pack, categories);
+    }
+
+#if DEBUG
+    /// <summary>For the offline cases: whether a pack models any roof tile.</summary>
+    internal static bool HasRoofs(string path) => Try(() => Read(path))?.Pack.Graphics.Any(g =>
+        Client.Game.UO.FileManager.TileData.StaticData[g.Id].IsRoof) == true;
+#endif
+
+    /// <summary>
+    ///     Takes in what the workers finished, on the main thread. True when batches built on stand-in art
+    ///     should be rebuilt: the pack arrived, or the last of the pages asked for did.
+    /// </summary>
+    internal bool Poll()
+    {
+        if (_loading is { IsCompleted: true } loading)
         {
-            GD.PushWarning($"[UOHD] Using original art. {ex.Message}");
+            _loading = null;
+            if (loading.Exception?.GetBaseException() is { } failure) Warn(failure);
+            else if (loading.Result is { } loaded)
+            {
+                (_pack, _categories) = (loaded.Pack, loaded.Categories);
+                foreach (var g in _pack.Graphics)
+                    if (g.IndexCount > 0 && g.IndexCount % 3 == 0) _graphics.Add(g.Id, g);
+                GD.Print($"[UOHD] {_graphics.Count} world graphics from {_directory}");
+            }
+            return true;
+        }
+        if (_decoding.Count == 0) return false;
+        foreach (var (key, task) in _decoding)
+        {
+            if (!task.IsCompleted) continue;
+            _decoding.Remove(key);
+            _arrived = true;
+            if (task.Exception?.GetBaseException() is { } failure) Warn(failure);
+            _pages[key] = task.IsCompletedSuccessfully ? Accept(task.Result) : null;
+        }
+        if (_decoding.Count != 0 || !_arrived) return false;
+        _arrived = false;
+        return true;
+    }
+
+    private ImageTexture Accept(Decoded decoded)
+    {
+        if (decoded == null) return null;
+        using (decoded.Page)
+        using (decoded.Coverage)
+        {
+            var page = ImageTexture.CreateFromImage(decoded.Page);
+            if (decoded.Coverage != null) _coverage.Add(page, ImageTexture.CreateFromImage(decoded.Coverage));
+            _alpha.Add(page, decoded.Mask);
+            return page;
         }
     }
 
@@ -64,7 +142,7 @@ internal sealed partial class WorldModels : IDisposable
     // original colour blocks and extract coverage into a black/white BC1
     // texture with the same mip chain. Both endpoints are opaque in RGB
     // and RGBA decoders. This also preserves genuinely black roof details.
-    private void AddCoverage(ImageTexture page, Image image)
+    private static Image CoverageOf(Image image)
     {
         byte[] data = image.GetData();
         bool cutout = false;
@@ -81,9 +159,41 @@ internal sealed partial class WorldModels : IDisposable
             BinaryPrimitives.WriteUInt32LittleEndian(block, 0x0000ffff);
             BinaryPrimitives.WriteUInt32LittleEndian(block[4..], holes);
         }
-        if (!cutout) return;
-        using var mask = Image.CreateFromData(image.GetWidth(), image.GetHeight(), true, Image.Format.Dxt1, data);
-        _coverage.Add(page, ImageTexture.CreateFromImage(mask));
+        return cutout ? Image.CreateFromData(image.GetWidth(), image.GetHeight(), true, Image.Format.Dxt1, data) : null;
+    }
+
+    // Runs on a worker: only Image and Bitmap work, no textures.
+    private static Decoded Decode(string stem, bool low)
+    {
+        string full = stem + ".png", small = stem + "_lo.png", packed = stem + ".dds";
+        // Use the same full-resolution BC1 chain as ClassicUO. The CPU
+        // picker needs only an uncompressed copy of its first level.
+        if (!low && File.Exists(packed))
+        {
+            var page = new Image();
+            if (page.LoadDdsFromBuffer(UohdAssets.ReadImage(packed)) == Error.Ok
+                && page.GetFormat() == Image.Format.Dxt1 && page.HasMipmaps())
+            {
+                using var plain = (Image)page.Duplicate();
+                plain.ClearMipmaps();
+                if (plain.Decompress() == Error.Ok) return new Decoded(page, CoverageOf(page), MaskOf(plain));
+            }
+            page.Dispose();
+        }
+        string path = low || !File.Exists(full) ? small : full;
+        if (!File.Exists(path)) throw new FileNotFoundException($"No page {Path.GetFileName(stem)} in {Path.GetDirectoryName(stem)}.");
+        var image = new Image();
+        if (image.LoadPngFromBuffer(UohdAssets.ReadImage(path)) != Error.Ok) throw new InvalidDataException($"Cannot read {path}.");
+        var mask = MaskOf(image);
+        image.GenerateMipmaps();
+        return new Decoded(image, null, mask);
+    }
+
+    private static Bitmap MaskOf(Image image)
+    {
+        var mask = new Bitmap();
+        mask.CreateFromImageAlpha(image, .5f);
+        return mask;
     }
 
     // The roof solver needs local triangles for nearby walls and roofs,
@@ -217,39 +327,18 @@ internal sealed partial class WorldModels : IDisposable
         var key = (number, low);
         if (!_pages.TryGetValue(key, out page))
         {
-            string stem = Path.Combine(_directory, $"page_{number:D3}");
-            low &= File.Exists(stem + "_lo.png");
-            string path = low || !File.Exists(stem + ".png") ? stem + "_lo.png" : stem + ".png";
-            using var image = new Image();
-            // Use the same full-resolution BC1 chain as ClassicUO. The CPU
-            // picker needs only an uncompressed copy of its first level.
-            if (!low && File.Exists(stem + ".dds") && image.LoadDdsFromBuffer(File.ReadAllBytes(stem + ".dds")) == Error.Ok
-                && image.GetFormat() == Image.Format.Dxt1 && image.HasMipmaps())
+            if (!_decoding.ContainsKey(key))
             {
-                page = ImageTexture.CreateFromImage(image);
-                AddCoverage(page, image);
-                image.ClearMipmaps();
-                if (image.Decompress() != Error.Ok)
+                string stem = Path.Combine(_directory, $"page_{number:D3}");
+                low &= File.Exists(stem + "_lo.png");
+                if (Synchronous)
                 {
-                    if (_coverage.Remove(page, out var coverage)) coverage.Dispose();
-                    page.Dispose();
-                    page = null;
+                    _pages[key] = page = Accept(Try(() => Decode(stem, low)));
+                    return page != null;
                 }
+                _decoding.Add(key, Task.Run(() => Decode(stem, low)));
             }
-            if (page != null || File.Exists(path) && image.Load(path) == Error.Ok)
-            {
-                var mask = new Bitmap();
-                mask.CreateFromImageAlpha(image, .5f);
-                if (page == null)
-                {
-                    image.GenerateMipmaps();
-                    page = ImageTexture.CreateFromImage(image);
-                }
-                _alpha.Add(page, mask);
-            }
-            else
-                GD.PushWarning($"[UOHD] Cannot read {path}. Using original art for this page.");
-            _pages.Add(key, page);
+            Waited = true;
         }
         return page != null;
     }

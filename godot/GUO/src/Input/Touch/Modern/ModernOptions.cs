@@ -38,7 +38,7 @@ internal sealed partial class ModernOptions : ModernGump
 
     private const int RowHeight = 26; // art pixels: 78 device pixels at 3x, 5.4 mm on the Thor
 
-    private enum Kind { Bool, Int, Choice, Action, Hue }
+    private enum Kind { Bool, Int, Choice, Action, Hue, Note }
 
     private sealed class Setting
     {
@@ -96,6 +96,8 @@ internal sealed partial class ModernOptions : ModernGump
     private void Action_(string page, string label, Action run) =>
         _settings.Add(new Setting { Page = page, Label = label, Kind = Kind.Action, Run = run });
 
+    private void Note(string page, string text) => _settings.Add(new Setting { Page = page, Label = text, Kind = Kind.Note });
+
     private void Define()
     {
 #if GUO_LABS
@@ -116,6 +118,8 @@ internal sealed partial class ModernOptions : ModernGump
             Bool(UohdMovement.OptionsSection, WorldView.CycleLabel, p => p.UseCelestialCycle, (p, v) => p.UseCelestialCycle = v, mirrorPage: "Video");
             Bool(UohdMovement.OptionsSection, WorldView.FollowLabel, p => p.UohdFollowHeading, (p, v) => p.UohdFollowHeading = v);
             Bool(UohdMovement.OptionsSection, GameScene.RelativeArrowsLabel, p => p.UohdRelativeArrows, (p, v) => p.UohdRelativeArrows = v);
+            foreach (var input in UohdAssets.Status(World.MapIndex)) Note(UohdMovement.OptionsSection, input.Summary);
+            Note(UohdMovement.OptionsSection, UohdAssets.Hint);
             Action_(UohdMovement.OptionsSection, "Camera", () => { Close(); CameraPadGump.Toggle(World); });
             Action_(UohdMovement.OptionsSection, "Emotes", () => { Close(); GameActions.OpenEmotes(World); });
             Action_(UohdMovement.OptionsSection, "Boat", () => { Close(); ShipHelmGump.OpenNearest(World); });
@@ -635,6 +639,14 @@ internal sealed partial class ModernOptions : ModernGump
                 row.AddChild(change);
                 s.Show = v => { swatch.Color = ModernHuePicker.ColourOf((ushort)(int)v); number.Text = ((int)v).ToString(); };
                 return row;
+            }
+
+            case Kind.Note:
+            {
+                Label note = Lbl(s.Label, Heading);
+                note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                note.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                return note;
             }
 
             default:

@@ -2,7 +2,7 @@
 
 using System;
 using System.IO;
-using GUO.Configuration;
+using GUO.Renderer.Uohd;
 using GUO.Utility.Logging;
 using Uohd.World;
 using Uohd.WorldModels;
@@ -11,19 +11,19 @@ namespace GUO.Game.Movement
 {
     /// <summary>
     ///     PORT DEVIATION (GUO): footprints for the shared sub-tile walker (Uohd.WorldModels.IFootprintSource):
-    ///     the Shapes collision masks embedded in GUO.dll (src/Game/Shapes, copied from UltimateProtocol)
-    ///     and, when present, the 3D world/prop collision models of models.bin. Rows are borrowed
-    ///     from the loaded Shapes table, never allocated per query.
+    ///     the shard's Shapes collision masks (UohdAssets.Footprints/shapes.jsonl, which is made from UO art
+    ///     and so never ships with GUO) and, only with GUO_UOHD_MODEL_COLLISION=1, the collision models of
+    ///     models.bin. Rows are borrowed from the loaded Shapes table, never allocated per query.
     /// </summary>
     /// <remarks>
     ///     Only UOHD movement calls <see cref="Ensure" />: a stock session never parses the shapes or
     ///     opens models.bin. A missing or corrupt models.bin falls back to Shapes footprints alone, and
-    ///     missing embedded shapes leave every footprint empty (whole-tile rules only).
+    ///     missing shapes leave every footprint empty (whole-tile rules only).
     /// </remarks>
     internal readonly struct ClientFootprintSource : IFootprintSource
     {
-        internal const string ShapesResource = "uohd/shapes.jsonl";
-        internal const string OverridesResource = "uohd/shapes.overrides.jsonl";
+        internal const string ShapesFile = "shapes.jsonl", OverridesFile = "shapes.overrides.jsonl";
+        private const string OverridesResource = "uohd/" + OverridesFile;
 
         public int WalkOverhangTiles => WorldModelCollision.WalkOverhangTiles;
 
@@ -36,14 +36,14 @@ namespace GUO.Game.Movement
         private static bool _shapesAttempted;
 
         /// <summary>
-        ///     Loads the embedded Shapes table once and resolves the models.bin search
-        ///     (UOHD_WORLD_MODELS_DIRECTORY, else the UO data directory's world_models). A changed
-        ///     search is attempted again; a failed attempt is logged once.
+        ///     Loads the Shapes table once and, when the player asked for model collision, resolves the
+        ///     models.bin search (UohdAssets.WorldModels). A changed search is attempted again; a failed
+        ///     attempt is logged once.
         /// </summary>
         public static void Ensure()
         {
             EnsureShapes();
-            EnsureWorldModels();
+            if (UohdAssets.ModelCollision) EnsureWorldModels();
         }
 
         internal static void EnsureShapes()
@@ -51,65 +51,78 @@ namespace GUO.Game.Movement
             if (!_shapesAttempted)
             {
                 _shapesAttempted = true;
-                LoadEmbeddedShapes();
+                LoadShapes();
             }
         }
 
-        internal static string ReadResource(string name)
-        {
-            using Stream stream = typeof(ClientFootprintSource).Assembly.GetManifestResourceStream(name);
+        /// <summary>The hand-made fixes to the table that GUO carries, for a folder without its own.</summary>
+        internal static Stream OwnOverrides() => typeof(ClientFootprintSource).Assembly.GetManifestResourceStream(OverridesResource);
 
-            if (stream == null)
+        /// <summary>The generated table, or null. The hand-made fixes beside it, else the ones GUO carries.</summary>
+        private static string ReadShapes(out string overrides)
+        {
+            overrides = null;
+            string path = Path.Combine(UohdAssets.Footprints, ShapesFile);
+
+            if (!File.Exists(path))
             {
                 return null;
             }
 
-            using var reader = new StreamReader(stream);
+            UohdAssets.CheckSize(path);
+            string beside = Path.Combine(UohdAssets.Footprints, OverridesFile);
 
-            return reader.ReadToEnd();
-        }
-
-        private static void LoadEmbeddedShapes()
-        {
-            string generated = ReadResource(ShapesResource);
-
-            if (generated == null)
+            if (File.Exists(beside))
             {
-                Log.Warn("UOHD shapes are not embedded in this build; sub-tile collision uses whole tiles only.");
-
-                return;
+                UohdAssets.CheckSize(beside);
+                overrides = File.ReadAllText(beside);
+            }
+            else
+            {
+                using Stream stream = OwnOverrides();
+                using var reader = stream == null ? null : new StreamReader(stream);
+                overrides = reader?.ReadToEnd();
             }
 
+            return File.ReadAllText(path);
+        }
+
+        private static void LoadShapes()
+        {
             try
             {
-                Shapes.LoadText(generated, ReadResource(OverridesResource));
+                string generated = ReadShapes(out string overrides);
+
+                if (generated == null)
+                {
+                    Log.Warn($"No UOHD footprints in {UohdAssets.Footprints}; sub-tile collision uses whole tiles. Ask the shard for its shapes.jsonl.");
+
+                    return;
+                }
+
+                Shapes.LoadText(generated, overrides);
             }
-            catch (Exception e) when (e is FormatException || e is InvalidDataException || e is ArgumentException || e is InvalidOperationException)
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is FormatException || e is InvalidDataException || e is ArgumentException || e is InvalidOperationException)
             {
-                Log.Warn($"UOHD shapes rejected; sub-tile collision uses whole tiles only: {e.Message}");
+                UohdAssets.Reject(UohdAssets.FootprintsName, $"using whole-tile collision. {e.Message}");
             }
         }
 
-        private static string _lastEnvironment, _lastClientDirectory;
-        private static bool _checked;
+        private static string _lastFolder;
 
         private static void EnsureWorldModels()
         {
-            string environment = Environment.GetEnvironmentVariable("UOHD_WORLD_MODELS_DIRECTORY");
-            string clientDirectory = Settings.GlobalSettings?.UltimaOnlineDirectory;
+            string folder = UohdAssets.WorldModels;
 
             // Cheap per-step check: only a changed search goes through the shared loader.
-            if (_checked && string.Equals(_lastEnvironment, environment, StringComparison.Ordinal) &&
-                string.Equals(_lastClientDirectory, clientDirectory, StringComparison.Ordinal))
+            if (string.Equals(_lastFolder, folder, StringComparison.Ordinal))
             {
                 return;
             }
 
-            _checked = true;
-            _lastEnvironment = environment;
-            _lastClientDirectory = clientDirectory;
+            _lastFolder = folder;
 
-            ModelSearch search = WorldModelLoader.Resolve(environment, clientDirectory, false, null);
+            ModelSearch search = WorldModelLoader.Resolve(folder, null, false, null);
 
             if (!search.Ready)
             {

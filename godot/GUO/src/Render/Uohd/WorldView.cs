@@ -51,6 +51,7 @@ internal sealed partial class WorldView : IDisposable
     private readonly List<Chunk> _retired = new();
     private readonly List<Mobile> _mobiles = new();
     private WorldModels _models;
+    private int _packRevision;
     private Basis _stretch;
     private Vector3 _right, _back, _target;
     private float _yaw = 45, _pitch = 35;
@@ -232,7 +233,9 @@ internal sealed partial class WorldView : IDisposable
             _shaded = profile.UohdLighting;
             foreach (var mat in _materials.Values) mat.SetShaderParameter("shaded", _shaded);
         }
+        if (_frame == 1) UohdAssets.Report(world.MapIndex);
         if (profile.UohdWorldModels || profile.UohdProps) _models ??= new WorldModels();
+        if (_models?.Poll() == true) _packRevision++;
         var output = targets.WorldRenderTarget;
         BeginModels();
         PrepareShips(world);

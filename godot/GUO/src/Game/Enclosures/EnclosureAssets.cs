@@ -2,47 +2,39 @@
 using System;
 using System.IO;
 using GUO.Game.Movement;
+using GUO.Renderer.Uohd;
 using Uohd.Enclosures;
 
 namespace GUO.Game.Enclosures;
 
-// RoomStore seeks individual tables by filename. Materialize only the requested
-// facet from GUO.dll, even in exports without a loose Game directory.
+// Room archives are baked from one exact set of map and art files, so GUO ships none (ADR-0062). They are
+// read from UohdAssets.Rooms, one folder per facet, and used only after they match the player's own files.
 internal static class EnclosureAssets
 {
-    internal static readonly string Root = Path.Combine(Godot.OS.GetUserDataDir(), "uohd", "enclosures");
+    internal static string Root => UohdAssets.Rooms;
 
-    internal static void InstallMap(int map, string path)
-    {
-        using var source = typeof(EnclosureAssets).Assembly.GetManifestResourceStream($"uohd/enclosures/{map}.uoma");
-        if (source == null) throw new FileNotFoundException($"No room archive for map {map}.");
-        string parent = Directory.CreateDirectory(Path.GetDirectoryName(path)).FullName;
-        string tmp = Path.Combine(parent, Path.GetRandomFileName());
-        try
-        {
-            using (var target = File.Create(tmp)) source.CopyTo(target);
-            File.Move(tmp, path, true);
-        }
-        finally { File.Delete(tmp); }
-    }
-
-    // Verify the actual embedded collision data, never a loose copy from a
-    // different build. The geometry contract also checks the installed map.
+    // Verify the collision data the client actually uses. The geometry contract also checks the installed map.
     internal static Tuple<bool,string> Verify(string archive, string assets)
     {
+        string shapes = Path.Combine(UohdAssets.Footprints, ClientFootprintSource.ShapesFile);
+        if (!File.Exists(shapes)) return Tuple.Create(false, $"no {ClientFootprintSource.ShapesFile} in {UohdAssets.Footprints}");
+        if (File.Exists(Path.Combine(UohdAssets.Footprints, ClientFootprintSource.OverridesFile))) return Check(UohdAssets.Footprints);
+
+        // The folder has no hand-made fixes of its own, so the ones GUO carries are in use. Put the two together.
         var temp = Directory.CreateTempSubdirectory("guo-enclosure-");
         try
         {
-            foreach (string name in new[] { ClientFootprintSource.ShapesResource, ClientFootprintSource.OverridesResource })
-            {
-                using var source = typeof(EnclosureAssets).Assembly.GetManifestResourceStream(name);
-                if (source == null) return Tuple.Create(false, "missing embedded " + name);
-                using var output = File.Create(Path.Combine(temp.FullName, Path.GetFileName(name)));
-                source.CopyTo(output);
-            }
-            bool verified = GeometryContract.Verify(archive, assets, temp.FullName, out string reason);
-            return Tuple.Create(verified, reason);
+            File.Copy(shapes, Path.Combine(temp.FullName, ClientFootprintSource.ShapesFile));
+            using (var own = ClientFootprintSource.OwnOverrides())
+            using (var to = File.Create(Path.Combine(temp.FullName, ClientFootprintSource.OverridesFile))) own?.CopyTo(to);
+            return Check(temp.FullName);
         }
         finally { temp.Delete(true); }
+
+        Tuple<bool,string> Check(string folder)
+        {
+            bool verified = GeometryContract.Verify(archive, assets, folder, out string reason);
+            return Tuple.Create(verified, reason);
+        }
     }
 }

@@ -19,10 +19,7 @@ internal static class UohdGumpArt
     {
         if (Textures.TryGetValue(filename, out var texture) && (texture == null || GodotObject.IsInstanceValid(texture)))
             return texture;
-        using var stream = typeof(UohdGumpArt).Assembly.GetManifestResourceStream("uohd/" + Path.GetFileName(filename));
-        if (stream == null) return Textures[filename] = null;
-        var png = new byte[stream.Length];
-        stream.ReadExactly(png);
+        if (Renderer.Uohd.UohdAssets.ReadPanel(filename) is not { } png) return Textures[filename] = null;
         using var image = new Image();
         if (image.LoadPngFromBuffer(png) != Error.Ok) return Textures[filename] = null;
         image.Convert(Image.Format.Rgba8);

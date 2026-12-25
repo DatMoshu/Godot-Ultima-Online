@@ -3,7 +3,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using SharpGLTF.Schema2;
 using Uohd.Dances;
@@ -656,8 +658,45 @@ namespace GUO.Renderer.Uohd.Skeletal
             return variant;
         }
 
+        // Far above any body or garment. A model folder can hold anyone's files, and glTF counts are only
+        // claims: an accessor without a buffer may ask for billions of zeroes, and the reader walks them all
+        // while validating. So the claims are read from the file's own JSON before the reader sees it.
+        private const long MaxModelBytes = 64L << 20;
+        private const int MaxNodes = 1024, MaxClips = 1024;
+        private const long MaxVertices = 1 << 20, MaxIndices = 6 << 20, MaxKeys = 16 << 20;
+
+        private static void CheckLimits(string path)
+        {
+            UohdAssets.CheckSize(path, MaxModelBytes);
+            using var file = new BinaryReader(File.OpenRead(path));
+            if (file.BaseStream.Length < 20 || file.ReadUInt32() != 0x46546C67 || file.ReadUInt32() != 2)
+                throw new InvalidDataException("Not a version 2 glTF binary file.");
+            file.ReadUInt32(); // whole length; the reader checks it
+            uint length = file.ReadUInt32();
+            if (file.ReadUInt32() != 0x4E4F534A || length > file.BaseStream.Length - 20)
+                throw new InvalidDataException("The glTF binary file has no JSON part.");
+            using var json = JsonDocument.Parse(file.ReadBytes((int)length));
+            JsonElement root = json.RootElement;
+            JsonElement.ArrayEnumerator List(JsonElement of, string name) =>
+                of.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray() : default;
+            var counts = List(root, "accessors").Select(a => a.TryGetProperty("count", out var n) ? n.GetInt64() : 0).ToArray();
+            long Count(JsonElement index) => index.TryGetInt32(out int i) && i >= 0 && i < counts.Length ? counts[i] : 0;
+            long vertices = 0, indices = 0;
+            foreach (var mesh in List(root, "meshes"))
+                foreach (var primitive in List(mesh, "primitives"))
+                {
+                    if (primitive.TryGetProperty("attributes", out var attributes) && attributes.TryGetProperty("POSITION", out var at))
+                        vertices += Count(at);
+                    if (primitive.TryGetProperty("indices", out var index)) indices += Count(index);
+                }
+            if (List(root, "nodes").Count() > MaxNodes || List(root, "animations").Count() > MaxClips ||
+                vertices > MaxVertices || indices > MaxIndices || counts.Any(n => n is < 0 or > MaxKeys))
+                throw new InvalidDataException("The model is larger than any mobile needs.");
+        }
+
         public static GltfModel Load(string path)
         {
+            CheckLimits(path);
             // TryFix: accept the small defects common in third-party exports (e.g. unnormalized normals).
             ModelRoot root = ModelRoot.Load(path, new ReadSettings { Validation = SharpGLTF.Validation.ValidationMode.TryFix });
             var model = new GltfModel

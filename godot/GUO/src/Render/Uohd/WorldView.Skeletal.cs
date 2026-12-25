@@ -43,9 +43,9 @@ internal sealed partial class WorldView
         foreach (var surface in _skins.Values) surface.Reset();
         _useModels = ProfileManager.CurrentProfile.UohdMobileModels;
         if (!_useModels || _white != null) return;
-        GltfAssetManager.Warn = message => GD.PushWarning("[UOHD] " + message);
-        GltfAssetManager.Root = System.Environment.GetEnvironmentVariable("UOHD_MODELS_DIRECTORY")
-            ?? Path.Combine(Settings.GlobalSettings.UltimaOnlineDirectory, "models3d");
+        UohdAssets.Retry(UohdAssets.CharactersName);
+        GltfAssetManager.Warn = message => UohdAssets.Reject(UohdAssets.CharactersName, message);
+        GltfAssetManager.Root = UohdAssets.Characters;
         using var white = Image.CreateFromData(1, 1, false, Image.Format.Rgba8, [255, 255, 255, 255]);
         _white = ImageTexture.CreateFromImage(white);
     }
@@ -94,6 +94,8 @@ internal sealed partial class WorldView
         if (_atlases.TryGetValue(texture, out var atlas)) return atlas;
         using var image = new Image();
         var bytes = texture.Bytes;
+        if (!UohdAssets.ImageFits(bytes, 1024) || texture.Specular != null && !UohdAssets.ImageFits(texture.Specular, 1024))
+            throw new InvalidDataException("Mobile images must be PNG or JPEG, at most 1024 pixels a side");
         var status = bytes.Length > 0 && bytes[0] == 0xff
             ? image.LoadJpgFromBuffer(bytes) : image.LoadPngFromBuffer(bytes);
         if (status != Error.Ok || image.GetWidth() > 1024 || image.GetHeight() > 1024)
