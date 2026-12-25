@@ -4,10 +4,12 @@ namespace GUO.Editor;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using GUO.Game;
 using GUO.Game.Data;
 using GUO.Game.GameObjects;
 using GUO.Game.Managers;
+using Uohd.Movement;
 
 public partial class EditorSmoke
 {
@@ -79,14 +81,17 @@ public partial class EditorSmoke
             world.CustomHouseManager.StartPos = new GUO.Compat.Point(tx + 1, ty + 1);
             Check(!Pass(), "customization bounds reject outside cell");
 
+            // PORT DEVIATION (GUO): the UOHD solver reuses value-only columns.
+            // A workspace still owned by a query would hand us a nested one.
             var flags = BindingFlags.NonPublic | BindingFlags.Instance;
-            foreach (string field in new[] { "_currentPathObjects", "_targetPathObjects" })
-            {
-                object list = typeof(Pathfinder).GetField(field, flags).GetValue(pf);
-                Check((int)list.GetType().GetProperty("Count").GetValue(list) == 0, field + " clears references");
-                Check((int)list.GetType().GetProperty("Capacity").GetValue(list) <= 256, field + " retains bounded capacity");
-            }
-            Check(!(bool)typeof(Pathfinder).GetField("_pathListsInUse", flags).GetValue(pf), "query ownership released");
+            if (typeof(Pathfinder).GetField("_scratch", flags)?.GetValue(pf) is not ClientSurfaceWorkspace scratch)
+                throw new InvalidOperationException("missing client surface workspace");
+            Check(!RuntimeHelpers.IsReferenceOrContainsReferences<ClientSurfaceRecord>(), "columns retain no object references");
+            Check(scratch.CurrentCapacity <= 256, "current column retains bounded capacity");
+            Check(scratch.TargetCapacity <= 256, "target column retains bounded capacity");
+            var acquired = scratch.Acquire();
+            try { Check(ReferenceEquals(acquired, scratch), "query ownership released"); }
+            finally { acquired.Release(); }
         }
         catch (Exception ex) { Check(false, ex.Message); }
         finally
