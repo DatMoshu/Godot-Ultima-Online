@@ -517,11 +517,12 @@ public partial class GuoOptionsFlowProbe : Node
                 var terrain = F<Checkbox>(options, "_terrainPeeling");
                 var lighting = F<Checkbox>(options, "_lightingCycle");
                 var cycle = Box(page, WorldView.CycleLabel);
-                cycle.IsChecked = false;
-                Check(!lighting.IsChecked && p.UseCelestialCycle, "UOHD stages the cycle on both pages");
-                lighting.IsChecked = true;
-                Check(cycle.IsChecked, "lighting page updates the UOHD cycle");
+                Check(!cycle.IsChecked && !p.UseCelestialCycle, "the shard's own light is the default");
+                cycle.IsChecked = true;
+                Check(lighting.IsChecked && !p.UseCelestialCycle, "UOHD stages the cycle on both pages");
                 lighting.IsChecked = false;
+                Check(!cycle.IsChecked, "lighting page updates the UOHD cycle");
+                lighting.IsChecked = true;
                 var local = Box(page, peeling);
                 local.IsChecked = true;
                 Check(terrain.IsChecked && !p.RoomAwareRoofPeeling, "UOHD stages room peeling on both pages");
@@ -533,12 +534,12 @@ public partial class GuoOptionsFlowProbe : Node
                     "UOHD stages changes until Apply");
                 Invoke(options, "Apply");
                 Check(p.RoomAwareRoofPeeling && p.UohdView == 3 && !p.UohdWorldModels && !p.UohdProps && !p.UohdMobileModels && !p.UohdLighting && p.UohdFollowHeading, "UOHD Apply");
-                Check(!p.UseCelestialCycle, "cycle Apply");
+                Check(p.UseCelestialCycle, "cycle Apply");
                 p.UohdView = 2;
                 options.SyncViewMode();
                 Check(views[0].SelectedIndex == 2, "Camera pad updates the open UOHD page");
                 Invoke(options, "SetDefault");
-                Check(cycle.IsChecked && lighting.IsChecked && !p.UseCelestialCycle, "cycle staged default");
+                Check(!cycle.IsChecked && !lighting.IsChecked && p.UseCelestialCycle, "cycle staged default");
                 Check(!terrain.IsChecked && !local.IsChecked && views[0].SelectedIndex == 0 && Box(page, WorldView.PropsLabel).IsChecked && Box(page, WorldView.MobilesLabel).IsChecked && p.UohdView == 2, "UOHD staged defaults");
             }
         }

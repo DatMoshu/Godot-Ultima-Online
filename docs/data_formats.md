@@ -5025,7 +5025,7 @@ renderer even for a character with saved 3D preferences.
 | `uohd_props` | Use the props category for furnishings and other props. |
 | `uohd_mobile_models` | **3D mobiles** draws supported players, NPCs, animals and mounts with their fitted equipment. |
 | `uohd_lighting` | Apply the world ambient level, local light textures, colour ramps and shadows. Off gives unlit art. |
-| `use_celestial_cycle` | Default on in UOHD views. Requires 3D lighting. Uses world time for ambient colour and sun or moon shadows. Perspective also draws the sky. Off uses the shard light level. |
+| `use_celestial_cycle` | Defaults off: the views follow the shard light level by the original view's rule, with the player's own light, custom light level, dark nights and alternative lights. On requires 3D lighting and uses world time for ambient colour and sun or moon shadows instead. Perspective also draws the sky. |
 | `uohd_follow_heading` | Ease the camera around turns in Classic, 2:1 isometric and Perspective. Hold right-click to move forward and drag horizontally to turn. Follows the ship while piloting. Defaults off and has no effect in Original. |
 | `uohd_relative_arrows` | In Perspective or with heading lock enabled, Left and Right turn, Up advances and Down backs up without turning on supporting shards. Defaults on. Turn off to move relative to the screen. Pilots always steer the ship. |
 

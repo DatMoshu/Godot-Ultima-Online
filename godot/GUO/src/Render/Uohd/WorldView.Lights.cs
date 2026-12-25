@@ -28,10 +28,20 @@ internal sealed partial class WorldView
         SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly
     };
 
+    // The shard decides how bright the world is, by the Original view's rule (GameScene.UseLights and
+    // PrepareLightsRendering): night sight, dungeons and the player's own light setting count here too.
+    private static float ShardLight(World world, Profile profile)
+    {
+        var light = world.Light;
+        bool dark = profile.UseCustomLightLevel ? light.Personal < light.Overall : light.RealPersonal < light.RealOverall;
+        if (!dark || profile.UseAlternativeLights || world.Player.IsDead && profile.EnableBlackWhiteEffect) return 1;
+        return Math.Clamp(light.IsometricLevel - (profile.UseDarkNights ? .04f : 0), 0, 1);
+    }
+
     private CelestialCycle.Frame? UpdateDaylight(World world, Profile profile)
     {
         CelestialCycle.Frame? cycle = null;
-        Vector3 ambient = Vector3.One * Math.Clamp(world.Light.IsometricLevel, 0, 1);
+        Vector3 ambient = Vector3.One * ShardLight(world, profile);
         _outside = ambient.X;
         bool direct = false;
         if (_shaded && profile.UseCelestialCycle)

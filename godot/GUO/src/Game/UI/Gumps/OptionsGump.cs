@@ -4481,7 +4481,7 @@ namespace GUO.Game.UI.Gumps
                         _uohdModels.IsChecked = _uohdProps.IsChecked = _uohdMobiles.IsChecked = _uohdLighting.IsChecked = true;
                         _uohdFollow.IsChecked = false;
                         _uohdPeeling.IsChecked = false;
-                        _uohdCycle.IsChecked = true;
+                        _uohdCycle.IsChecked = false;
                     }
                     break;
 
@@ -4509,7 +4509,7 @@ namespace GUO.Game.UI.Gumps
                     _lightLevelType.SelectedIndex = 0;
                     _useColoredLights.IsChecked = false;
                     _darkNights.IsChecked = false;
-                    if (_lightingCycle != null) _lightingCycle.IsChecked = true;
+                    if (_lightingCycle != null) _lightingCycle.IsChecked = false;
                     _enableShadows.IsChecked = true;
                     _enableShadowsStatics.IsChecked = true;
                     _terrainShadowLevel.Value = 15;

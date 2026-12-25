@@ -169,7 +169,7 @@ namespace GUO.Configuration
         public bool UohdProps { get; set; } = true;
         public bool UohdMobileModels { get; set; } = true;
         public bool UohdLighting { get; set; } = true;
-        public bool UseCelestialCycle { get; set; } = true;
+        public bool UseCelestialCycle { get; set; } // off: the 3D views are as bright as the shard says
 
         // movements
         public bool EnablePathfind { get; set; }

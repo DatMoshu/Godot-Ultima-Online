@@ -22,6 +22,8 @@ internal sealed partial class WorldView
     private int _visibleRoofs, _registeredRoofs, _liftedRoofs, _supportTriangles;
 
     // Use the live packet handler rather than the fixed screenshot hour.
+    internal float Daylight => _daylight.X;
+
     private void SetProbeTime(World world, GUO.Configuration.Profile profile)
     {
         int hour = _frame switch { 1 => 8, 5 => 16, 9 => 0, _ => -1 };

@@ -21,7 +21,14 @@ Choose **Original** to go back. That frees everything the 3D view loaded.
 - **Lock view to heading** follows your turns. Hold the right mouse button to move ahead and drag to turn.
 - In Perspective, or with the heading lock, Left and Right turn and Up walks forward. Clear **Arrow keys steer the
   player** to move by screen direction instead.
-- **Dawn and dusk cycle** needs **3D lighting**. Clear it to use the shard's own light level.
+- The views are as bright as the original view: night, dungeons, night sight and your own light level all count.
+- **Dawn and dusk cycle** (off by default) needs **3D lighting**. It draws the sky, sun and moons from world time
+  instead, and ignores the shard's light level while it is on.
+
+## Not drawn in the 3D views yet
+
+Rain and snow, the drag-select box, the circle of transparency, the highlight under the mouse on scenery, a ghost's
+grey world, and GUO's water styles and lighting modes. Choose **Original** when you need one.
 
 ## Files
 

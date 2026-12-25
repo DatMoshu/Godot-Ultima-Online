@@ -198,6 +198,11 @@ and the character rises above it.
 
 ## Scope and checks
 
+The views take their brightness from the shard's light packets, by the same
+rule as the original view, so night sight and dungeons work. The dawn and dusk
+option replaces that with world time. It is off by default because an ordinary
+shard sends no such clock: the client would guess one from the PC's.
+
 With the dawn and dusk option enabled, sample the shared world clock once
 per frame, rounding down to whole game minutes. Both clients use
 `UltimateProtocol/shared/celestial/CelestialCycle.cs` to evaluate the
