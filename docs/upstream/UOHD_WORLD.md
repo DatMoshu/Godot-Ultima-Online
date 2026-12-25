@@ -30,7 +30,7 @@ has them can put them in the `ui` folder of the UOHD files (data_formats section
 The same revision supplies the glTF loader, CPU mesh and animation routines,
 outfit validation, equipment motion, body paint, mount seats, jump clips and
 coverage contracts in `src/ClassicUO.Client/Game/Skeletal3D/`. The port under
-`Render/Uohd/Skeletal/` uses SharpGLTF.Core 1.0.7, Godot image decoding and
+`Render/Uohd/Skeletal/` uses SharpGLTF.Core 1.0.7 ([MIT](SHARPGLTF-MIT.md)), Godot image decoding and
 Godot world geometry. `EquipmentCoverage.cs` adapts the idle skin and mask
 calculations from `PoseBuilder.cs`. The draw integration follows
 `SkeletalImpostorRenderer.cs`, the horse mapping in `Game/Data/Mounts.cs`
