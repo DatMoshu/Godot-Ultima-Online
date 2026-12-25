@@ -17,6 +17,10 @@ varying float receiver;
 uniform vec3 daylight = vec3(1.0);
 uniform bool shaded = true;
 uniform bool mobile = false;
+// MobileMesh.fx textured finish. Opaque mobile atlases carry the linear
+// specular mask in alpha after resolving any regional color overrides.
+uniform vec4 mobile_half = vec4(0.0);
+uniform vec2 mobile_finish = vec2(0.0);
 
 // Resolve coincident faces along the view ray. Keep projected XY unchanged
 // so bias cannot open seams at joints or shift the silhouette while zooming.
@@ -107,7 +111,7 @@ void fragment() {
         if ((flags & 32) != 0 && dot(row, row) > 2.25) px += row * 0.125;
         texel = mix(texel, texelFetch(art, ivec2(clamp(px, vec2(0.0), size - 1.0)), 0), grid_weight);
     }
-    if (texel.a < 0.5) discard;
+    if (mobile_half.w <= 0.0 && texel.a < 0.5) discard;
     // Pixels outside a foliage cutout are transparent black in the art
     // atlas. Keep that black out of the filtered leaf colour.
     if (!packed_page && !mobile && (flags & 16) != 0)
@@ -121,6 +125,18 @@ void fragment() {
     bool neutral = spread <= (packed_page ? 8.01 / 255.0 : 0.0);
     if (mobile) {
         vec3 tint = COLOR.rgb * display;
+        if (mobile_half.w > 0.0) {
+            vec3 n = NORMAL * inversesqrt(max(dot(NORMAL, NORMAL), 0.00001));
+            float mask = texel.a * mobile_finish.y;
+            float nh = clamp(dot(n, mobile_half.xyz), 0.0, 1.0);
+            float lobe = pow(nh, max(1.0, mobile_half.w) * 0.5);
+            float reflection = lobe * (0.48 + lobe * (0.56 + 0.45 * lobe * lobe));
+            vec3 key = 2.0 * mobile_half.z * mobile_half.xyz - vec3(0.0, 0.0, 1.0);
+            float curved = 0.84 + 0.30 * smoothstep(-0.45, 0.98, dot(n, key));
+            float gloss = COLOR.a * mobile_finish.x;
+            tint *= 2.0 * mix(1.0, curved, clamp(gloss * 48.0, 0.0, 1.0));
+            tint += vec3(gloss * reflection * mask * (1.0 + 3.4 * clamp(1.0 - mask * 1.35, 0.0, 1.0)));
+        }
         bool painted = (flags & 32) != 0;
         // MobileMesh.fx resolves painted skin at full precision. Other
         // materials and their hue column share the same five-bit channels.

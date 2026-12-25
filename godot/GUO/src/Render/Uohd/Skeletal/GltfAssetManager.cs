@@ -182,15 +182,18 @@ namespace GUO.Renderer.Uohd.Skeletal
                     float scale = json["scale"]?.GetValue<float>() ?? 1f;
                     if (!float.IsFinite(scale) || scale <= 0.1f || scale > 4f)
                         throw new InvalidDataException("Model alias scale must be finite and in (0.1..4]");
-                    if (json["baseColorGain"] is JsonNode gainNode)
+                    if (json["baseColorGain"] != null || json["regionGains"] != null)
                     {
-                        var gain = gainNode.AsArray();
-                        if (gain.Count != 3 || json["color"] != null)
-                            throw new InvalidDataException("Model alias baseColorGain requires three channels and no vertex color override");
-                        var rgb = new Vector3(gain[0].GetValue<float>(), gain[1].GetValue<float>(), gain[2].GetValue<float>());
-                        if (!ValidGain(rgb.X) || !ValidGain(rgb.Y) || !ValidGain(rgb.Z))
-                            throw new InvalidDataException("Model alias baseColorGain channels must be finite and in 0..4");
-                        variant = model.WithBaseColorGain(rgb);
+                        if (json["color"] != null)
+                            throw new InvalidDataException("Texture gains cannot override vertex colors");
+                        var rgb = json["baseColorGain"] is JsonNode gain ? ReadGain(gain) : Vector3.One;
+                        Dictionary<string, Vector3> palette = null;
+                        if (json["regionGains"] is JsonNode regions)
+                        {
+                            palette = new();
+                            foreach (var pair in regions.AsObject()) palette.Add(pair.Key, ReadGain(pair.Value));
+                        }
+                        variant = model.WithBaseColorGain(rgb, palette);
                     }
                     else
                         variant = model.WithColor(json["color"]?.GetValue<string>() ?? "_COLOR");
@@ -246,6 +249,16 @@ namespace GUO.Renderer.Uohd.Skeletal
             }
 
             return variant;
+        }
+
+        internal static Vector3 ReadGain(JsonNode value)
+        {
+            if (value is not JsonArray { Count: 3 } gain || gain.Contains(null))
+                throw new InvalidDataException("A texture gain requires three channels");
+            var rgb = new Vector3(gain[0].GetValue<float>(), gain[1].GetValue<float>(), gain[2].GetValue<float>());
+            if (!ValidGain(rgb.X) || !ValidGain(rgb.Y) || !ValidGain(rgb.Z))
+                throw new InvalidDataException("Texture gain channels must be finite and in 0..4");
+            return rgb;
         }
 
         private static bool ValidGain(float channel) => float.IsFinite(channel) && channel >= 0f && channel <= 4f;
@@ -627,12 +640,12 @@ namespace GUO.Renderer.Uohd.Skeletal
             return variant;
         }
 
-        internal GltfModel WithBaseColorGain(Vector3 gain)
+        internal GltfModel WithBaseColorGain(Vector3 gain, IReadOnlyDictionary<string, Vector3> palette = null)
         {
             if (!Meshes.Exists(mesh => mesh.BaseColorTexture != null))
                 throw new InvalidDataException("Model alias baseColorGain requires a textured body");
             var variant = (GltfModel)MemberwiseClone();
-            variant.Meshes = Meshes.ConvertAll(mesh => mesh.WithBaseColorGain(gain));
+            variant.Meshes = Meshes.ConvertAll(mesh => mesh.WithBaseColorGain(gain, palette));
             return variant;
         }
 

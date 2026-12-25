@@ -165,13 +165,13 @@ namespace GUO.Renderer.Uohd.Skeletal
             return variant;
         }
 
-        internal CpuSkinnedMesh WithBaseColorGain(Vector3 gain)
+        internal CpuSkinnedMesh WithBaseColorGain(Vector3 gain, IReadOnlyDictionary<string, Vector3> palette = null)
         {
             if (BaseColorTexture == null)
                 return this;
 
             var variant = (CpuSkinnedMesh)MemberwiseClone();
-            variant.BaseColorTexture = BaseColorTexture.WithColorGain(gain);
+            variant.BaseColorTexture = BaseColorTexture.WithColorGain(gain, palette);
             return variant;
         }
 
@@ -365,7 +365,8 @@ namespace GUO.Renderer.Uohd.Skeletal
                 if (!mesh.Shading.Gouraud16 || mesh.Unlit || mesh.Shading.Material ||
                     node.Mesh.Extras?["uohd"]?["surface_detail_v1"] != null)
                     throw new ArgumentException("base_color_texture requires lit Gouraud16 without a custom material or surface detail");
-                mesh.BaseColorTexture = CpuBaseColorTexture.FromPrimitive(primitive, count);
+                mesh.BaseColorTexture = CpuBaseColorTexture.FromPrimitive(primitive, count,
+                    node.Mesh.Extras["uohd"]["palette_regions"]?.AsArray());
             }
             if (node.Mesh.Extras?["uohd"]?["surface_detail_v1"] is JsonNode detail)
             {
@@ -944,6 +945,11 @@ namespace GUO.Renderer.Uohd.Skeletal
             }
         }
 
+        private MobileSelfShadow _selfShadow;
+        private Vector3[] _cameraPoints;
+        internal float[] Gloss;
+        internal Vector3 LightHalf;
+
         internal void Light(Matrix4x4 view, Vector3[] directions, bool folds)
         {
             var positions = Positions;
@@ -951,6 +957,18 @@ namespace GUO.Renderer.Uohd.Skeletal
             float az = sh.LightAzimuth * MathF.PI / 180f, el = sh.LightElevation * MathF.PI / 180f;
             var light = new Vector3(MathF.Sin(az) * MathF.Cos(el), MathF.Sin(el), MathF.Cos(az) * MathF.Cos(el));
             Vector3 half = Vector3.Normalize(light + Vector3.UnitZ);
+            if (BaseColorTexture != null)
+            {
+                _cameraPoints ??= new Vector3[positions.Length];
+                for (int i = 0; i < positions.Length; ++i)
+                    _cameraPoints[i] = Vector3.TransformNormal(Posed[i], view);
+                (_selfShadow ??= new()).Build(_cameraPoints, positions.Length, Indices, light);
+                if (BaseColorTexture.Specular != null)
+                {
+                    Gloss ??= new float[positions.Length];
+                    LightHalf = half;
+                }
+            }
             float faz = sh.FillAzimuth * MathF.PI / 180f, fel = sh.FillElevation * MathF.PI / 180f;
             _fill = new Vector3(MathF.Sin(faz) * MathF.Cos(fel), MathF.Sin(fel), MathF.Cos(faz) * MathF.Cos(fel));
             if (ShadedRgb == null || ShadedRgb.Length < positions.Length)
@@ -1076,10 +1094,19 @@ namespace GUO.Renderer.Uohd.Skeletal
             }
             else if (sh.Gouraud16 && (Albedo != null || BaseColorTexture != null))
             {
-                float diffuse = (1f - sh.HemisphericalFill) * MathF.Max(dot, 0f) + sh.HemisphericalFill * (dot * 0.5f + 0.5f);
+                float shadow = _selfShadow?.Coverage(i, dot) ?? 0;
+                float wrap = Math.Clamp((dot + .12f) / 1.12f, 0, 1);
+                float key = BaseColorTexture == null ? MathF.Max(dot, 0) :
+                    wrap * (.65f + .59f * wrap) * (1 - .86f * shadow);
+                float diffuse = (1 - sh.HemisphericalFill) * key + sh.HemisphericalFill * (dot * .5f + .5f);
                 float fill = sh.Fill * MathF.Max(Vector3.Dot(normal, _fill), 0f);
                 float spec;
-                if (_finishIds != null && _finishIds[i] != 0)
+                if (Gloss != null)
+                {
+                    Gloss[i] = (1 - .94f * shadow) * (1 - sh.AoStrength * (1 - Ao[i]));
+                    spec = 0;
+                }
+                else if (_finishIds != null && _finishIds[i] != 0)
                 {
                     Vector2 finish = _finishProfiles[_finishIds[i]];
                     spec = finish.X * MathF.Pow(MathF.Max(Vector3.Dot(normal, half), 0f), finish.Y);
@@ -1092,7 +1119,7 @@ namespace GUO.Renderer.Uohd.Skeletal
                 // The opted-in atlas supplies full albedo at each sample. Retain the unclamped
                 // Gouraud factor so highlights reach the correct value after texture modulation.
                 Vector3 a = BaseColorTexture != null ? Vector3.One : Albedo[i];
-                float lightGain = MathF.Pow(value, 1f / sh.Gamma);
+                float lightGain = MathF.Pow(value, 1f / sh.Gamma) * (1 - .16f * shadow);
                 rgb = a * lightGain;
                 if (PaintedLight != null)
                     PaintedLight[i] = lightGain;
