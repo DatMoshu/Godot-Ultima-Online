@@ -1,9 +1,9 @@
 # UOHD sub-tile movement
 
 Use a disposable character on a UOHD shard with server-side sub-tile movement
-enabled. New profiles follow the shard by default. Turn off **Use sub-tile
-walking when allowed** under **Options → UOHD**, apply and walk across a clear
-tile to verify full-tile movement. Re-enable and apply without reconnecting.
+enabled. New profiles walk whole tiles. Walk across a clear tile to verify
+that, then turn on **Sub-tile movement** under **Options → UOHD** and apply
+without reconnecting.
 Right-click to walk in 16 directions with a 6/22 tile stride. Hold Alt while
 walking with the mouse for a 2/22 tile stride. On clear ground, turn and reverse, and
 check that position stays continuous across tile boundaries. Use a blocked
@@ -33,9 +33,9 @@ repository). On a UOHD shard, check:
 - **Footprints.** Walk with short steps beside a table, a chair and a wall
   corner. The client stops at the same place the server does: a step whose
   body disc would overlap a footprint is not sent, so no rejection follows.
-  With a `models.bin` (`UOHD_WORLD_MODELS_DIRECTORY`, or `world_models/` in
-  the UO data folder), 3D collision volumes are used; without one the log
-  stays quiet and the embedded Shapes footprints are used.
+  This needs the shard's own `shapes.jsonl` (data formats, section 62). Without
+  it the log says so once and collision uses whole tiles. A `models.bin` adds 3D
+  collision volumes only with `GUO_UOHD_MODEL_COLLISION=1`.
 - **Exact crossings.** A short step across a tile edge lands on the tile it
   crosses into; it never slides diagonally around a blocked corner.
 - **Remote movement.** With the observer's walking preference off, watch a

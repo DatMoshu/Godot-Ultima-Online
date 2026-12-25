@@ -12,7 +12,19 @@ GUO_UOHD_CASE=exercise GUO_ENGINE_ARGS="--fixed-fps 60" launchers/game/play.sh \
 ```
 
 The Debug-only fixture bypasses login and creates a disposable character
-profile. With the workspace model pack installed, expect six checked-frame
+profile. GUO ships none of the UOHD packs, so a case that checks one ends with
+exit code 77 and a line naming the missing file. `launchers/pipeline/06_uohd_assets`
+lists them. These cases need no pack: `ordinary`, `walk-*`, `street`, `classic`,
+`dimetric`, `fallback`, `moonglow-house`, `window-panes`, `chair`, `roof-hidden`,
+`celestial-clock`, `controls-test`, `heading-test`, `arrow-test`, `turn`, `sail`
+and `helm-east`.
+
+`ordinary` sends UOHD packets on a connection that never made the offer and
+checks that ClassicUO's handlers, walk and keys answer. The `walk-*` cases ask
+ClassicUO's walk and the shared solver about every step within 24 tiles of seven
+places and print any difference.
+
+With the workspace model pack installed, `exercise` prints six checked-frame
 messages through frame 27, a checked animated pose at frame 36 and a clean exit.
 The exercise verifies classic and dimetric tile steps, vertical scale, picking
 the dressed player's mesh, switching to sprite picking with the lights off,
@@ -99,7 +111,8 @@ and Perspective. The rotated Classic case `gable-vesper` also checks for
 plaster showing through the shingles at (3017, 774). Expect a passing
 `[UOHD] Gable surface check` after frame 16. The thatch in Britain must have
 pitch corrections and wall support. The hidden-roof control must report zero
-adjustments. These checks need the full local world model pack.
+adjustments. These checks need a world model pack with roofs. The one that
+`06_uohd_assets build` makes has walls, windows and doors only.
 
 Use a 1200×900 game viewport for the close comparisons (a 2400×1800 window
 at 2× display scale). In `layers-front` the blue
@@ -133,7 +146,8 @@ the stern and an unbroken rail where the rudder turns.
 Run with `GUO_UOHD_CASE=street`, `classic`, `dimetric`, `fallback` or
 `options` for individual captures. Compare street to fallback for model
 coverage. Point `UOHD_WORLD_MODELS_DIRECTORY` at an empty directory to check
-a warning and continued rendering. Unset it to recover. Run street without
+the "not installed" line and continued rendering, and at a pack with a truncated
+`models.bin` to check the warning. Unset it to recover. Run street without
 `--shot-after` to orbit, tilt, zoom, and change views with Apply. Check that
 each setting appears once under Options → UOHD, and Cancel leaves the previous view.
 Unset `GUO_UOHD_WORLD` to confirm the original view and hidden 3D controls.

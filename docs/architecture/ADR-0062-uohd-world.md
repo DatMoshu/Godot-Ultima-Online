@@ -2,10 +2,28 @@
 
 ## Status
 
-Experimental L1. The UOHD workspace requested the three ClassicUO views,
+Experimental L1, proposed. The UOHD workspace requested the three ClassicUO views,
 world tiles, props, skeletal mobiles and lighting. This exception to ADR-0001 applies only to
 a process explicitly launched with `GUO_UOHD_WORLD=1` and a character using
 a 3D view. Original remains the default.
+
+## What an ordinary player gets
+
+Nothing new. Without the launch setting the renderer, the options and the keys are ClassicUO's. A shard counts as
+UOHD only after it makes the offer (data_formats section 46). Every other connection runs ClassicUO's own walk
+(`Pathfinder.cs`), packet handlers and input, and the UOHD code sits behind one marked seam in each of them, in
+`Pathfinder.Uohd.cs`, `PacketHandlers.Uohd.cs` and `GameScene.Uohd.cs`. On a UOHD shard, sub-tile walking and the
+jump key start off. The offline cases `ordinary` and `walk-*` check this.
+
+## Optional files
+
+GUO ships no file made from UO client data and none whose owner has not licensed it. World models, characters,
+footprints, room data and panel images are read from folders the player owns (`Render/Uohd/UohdAssets.cs`). Each one
+is optional, has a stated fallback, and is named in the log and on the options page when it is missing or unusable.
+`tools/uohd_assets` checks them and builds a world pack of straight walls from the player's own art.
+
+An installed look never changes movement: the pack's collision models count only with `GUO_UOHD_MODEL_COLLISION=1`.
+Files from outside are read on workers where they are large, and their sizes are checked before anything is decoded.
 
 ## Decision
 
@@ -33,8 +51,12 @@ at 45 degrees yaw, 35 degrees pitch, 30 degrees vertical FOV and a view
 height of 24.853 / 1.25 tiles at the target.
 
 Packed pages use the low atlas at native parallel zoom when available.
-Filter in display space, divide the filtered colour by its coverage and
-discard samples below half coverage. Use the page's sidedness flag for
+Sample the original art nearest-neighbour, as everywhere in GUO: at full
+size on the aligned grid and at the nearest mip level elsewhere.
+`GUO_UOHD_FILTER=smooth` selects the UOHD project's look instead, which
+filters in display space, divides the filtered colour by its coverage and
+discards samples below half coverage. It is off until the project owner
+approves filtered art. Use the page's sidedness flag for
 both rendering and ray tests. The CPU picker samples the base alpha mask,
 so a minified edge can still differ by a pixel.
 
@@ -72,8 +94,8 @@ cut to the excavation. Retain the normal height cut while disabled or
 waiting for a verified map. The physical collision map is unchanged.
 
 Load packed topology from the installed map repair when present, otherwise
-from GUO's embedded map archives. Check the geometry contract against the
-actual UO data and embedded shapes before using the archive. Only negotiated
+from the player's room data folder. Check the geometry contract against the
+actual UO data and installed footprints before using the archive. Only negotiated
 UOHD connections subscribe to live room updates. Clear the policy on map
 changes, disconnect and opt-out.
 
@@ -165,7 +187,7 @@ announcement, the mobile update drives any travel through the existing
 collision checks, request queue and acknowledgements. The renderer only
 samples the resulting pose. Ordinary walking cancels dance playback.
 
-On UOHD shards, release Space to jump or hold Space and left-click a tile
+On UOHD shards, with **Space jumps** on, release Space to jump or hold Space and left-click a tile
 to aim. Text entry and configured Space macros take priority. GUO waits for
 pending walks to settle before requesting a jump. Only a server jump packet
 starts the shared trajectory. During flight the camera follows ground height
@@ -184,9 +206,8 @@ independent of the local light budget.
 
 The perspective dome follows the camera outside the stretched scene.
 Its horizon uses the gathered land bounds. At shallow pitches the view
-loads up to 48 extra tiles ahead. The workspace build embeds ClassicUO's
-cloud and moon textures. Standalone builds without those images retain
-the gradient, stars, sun and shaded moon discs.
+loads up to 48 extra tiles ahead. Cloud and moon images are optional
+files. Without them the sky keeps the gradient, stars, sun and shaded moon discs.
 
 The world shader applies ambient light to display colours. The nearest
 24 local lights use the original light.mul shapes and colour ramps.

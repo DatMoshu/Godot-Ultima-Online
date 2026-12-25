@@ -124,9 +124,24 @@ REM --- Shard to connect to ------------------------------------------------
 if not defined UO_SHARD_HOST        set "UO_SHARD_HOST=127.0.0.1"
 if not defined UO_SHARD_PORT        set "UO_SHARD_PORT=2593"
 if not defined GUO_UOHD_ENDPOINT   set "GUO_UOHD_ENDPOINT="
+
+REM --- UOHD 3D views (experimental, ADR-0062; docs\uohd_views.md) -----------
+REM  GUO_UOHD_WORLD=1 offers the views under Options, UOHD. Blank = off.
+REM  GUO_UOHD_FILTER=smooth blends the art between texels; blank keeps it crisp.
+REM  GUO_UOHD_MODEL_COLLISION=1 lets an installed world pack change where a UOHD
+REM  shard's walk is checked; only for a shard that uses the same pack.
+REM  GUO_UOHD_SHOT and GUO_UOHD_CASE run an offline scene in Debug builds.
 if not defined GUO_UOHD_WORLD      set "GUO_UOHD_WORLD="
+if not defined GUO_UOHD_FILTER     set "GUO_UOHD_FILTER="
+if not defined GUO_UOHD_MODEL_COLLISION set "GUO_UOHD_MODEL_COLLISION="
 if not defined GUO_UOHD_SHOT       set "GUO_UOHD_SHOT="
 if not defined GUO_UOHD_CASE       set "GUO_UOHD_CASE="
+REM  Optional files GUO cannot ship. Blank = the uohd folder of the workspace;
+REM  the two model folders can also be set on their own. pipeline\06_uohd_assets
+REM  says what is there. Keep them OFF the repo tree.
+if not defined UOHD_ASSETS_DIRECTORY       set "UOHD_ASSETS_DIRECTORY="
+if not defined UOHD_WORLD_MODELS_DIRECTORY set "UOHD_WORLD_MODELS_DIRECTORY="
+if not defined UOHD_MODELS_DIRECTORY       set "UOHD_MODELS_DIRECTORY="
 
 REM --- Local dev shard (ModernUO) -----------------------------------------
 REM  The server the client is developed against. See tools\modernuo\README.md.

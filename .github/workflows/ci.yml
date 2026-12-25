@@ -220,6 +220,7 @@ jobs:
         run: |
           dotnet run --project tools/atomic_write_tests/AtomicWriteTests.csproj -c Release --nologo
           dotnet run --project tools/server_manager/tests/ServerManager.Tests.csproj -c Release --nologo
+          dotnet run --project tools/mobile_shading_tests/MobileShadingTests.csproj -c Release --nologo
           if [ -f tools/network_tests/NetworkTests.csproj ]; then
             dotnet run --project tools/network_tests/NetworkTests.csproj -c Release --nologo
           else

@@ -4061,8 +4061,9 @@ fractional steps. GUO evaluates framing and policy afresh on each connection.
 | Whole tiles only | Either | 22 units |
 
 The character profile stores the preference in `uohd_sub_tile_movement`
-(default true). Apply changes the next manual request. Mouse steering uses
+(default false). Apply changes the next manual request. Mouse steering uses
 16 headings when enabled. Pathfinding requests a whole tile in every mode.
+`uohd_jump_key` (default false) lets Space jump on these shards.
 The server confirms signed offsets in its UOHD acknowledgement. A denial
 restores the authoritative position and clears queued movement. An
 acknowledgement that disagrees with the predicted offset triggers a resync.
@@ -5012,7 +5013,7 @@ visual-review page for each report that is still `new` and marks the report
 
 ## 62. Experimental UOHD world views
 
-Launch with `GUO_UOHD_WORLD=1`. In Options → UOHD, set World
+Player guide: [uohd_views.md](uohd_views.md). Launch with `GUO_UOHD_WORLD=1`. In Options → UOHD, set World
 view and Apply. The UOHD page owns these settings in Classic and Modern Options. The scene reads
 the following character profile fields. Closing the gate restores the original
 renderer even for a character with saved 3D preferences.
@@ -5058,8 +5059,32 @@ step and restores the original facing. Travel requires the shard's fine-step
 policy and a level, clear path. The spin stays in place. Ordinary walking
 interrupts playback.
 
-The default mobile directory is `models3d/` under the configured UO install.
-Set `UOHD_MODELS_DIRECTORY` to override it. Body graphics use
+### Optional files
+
+GUO ships none of these files and works without every one of them. The shared folder is
+`UOHD_ASSETS_DIRECTORY`, else `uohd` in the workspace (`UO_WORKSPACE_DIR`, ADR-0032). A blank setting means the
+default. The log lists what was found when a 3D view opens, and Options → UOHD → Files shows the same.
+`launchers/pipeline/06_uohd_assets` checks them all and builds the world models.
+
+| Input | Where | Read when | Without it |
+| --- | --- | --- | --- |
+| World models | `UOHD_WORLD_MODELS_DIRECTORY`, else `<shared>/world_models`, else `<UO data>/world_models` | a 3D view opens | original art |
+| Characters | `UOHD_MODELS_DIRECTORY`, else `<shared>/models3d`, else `<UO data>/models3d` | a body is first drawn | original sprites |
+| Footprints | `<shared>/shapes/shapes.jsonl`, with `shapes.overrides.jsonl` beside it or GUO's own | the first UOHD step, room check or roof fit | whole-tile collision |
+| Room data | `<UO data>/map_repair_enclosures/<facet>/topology.uoma`, else `<shared>/enclosures/<facet>/topology.uoma` | room-aware peeling | ClassicUO's roof cut |
+| Panel and sky images | `<shared>/ui/<name>.png` | the panel or sky is drawn | stock gumps, plain sky |
+
+Room data names the SHA-256 of every map, art and footprint file it was baked from and is refused when one differs.
+The world pack and its pages load on workers, and original art stands in until they arrive. Limits: pack 1 GB,
+image 8192 pixels a side (1024 for characters), model file 64 MB, 1024 nodes, 1024 clips, 1,048,576 vertices and
+6,291,456 indices.
+
+| Setting | Meaning |
+| --- | --- |
+| `GUO_UOHD_FILTER=smooth` | Blend the original art between texels. Off by default: GUO samples UO art nearest-neighbour. |
+| `GUO_UOHD_MODEL_COLLISION=1` | Let an installed world pack change where a UOHD shard's walk is checked. Off by default, so installing a look never changes movement. |
+
+Set `UOHD_MODELS_DIRECTORY` to use another character folder. Body graphics use
 `bodies/body_<id>.glb` or an adjacent JSON alias. Optional files include
 `animations/body_<id>.glb`, body skin detail, outfit manifests, equipment
 motion tracks and `mount_seats.json`. Equipment uses the tile's animation ID
@@ -5095,10 +5120,10 @@ lie and clear requests and the shard's set and clear notifications.
 The pose moves the rendered figure only. Walking and collision still use
 the shard position.
 
-Use `world_models/` inside the configured UO data directory or set
-`UOHD_WORLD_MODELS_DIRECTORY` to a directory holding `models.bin` (UOWM v1),
+A world pack is a folder holding `models.bin` (UOWM v1),
 `categories.json` and `page_NNN.dds` (BC1 with mipmaps), `page_NNN.png`
-or `page_NNN_lo.png`, in that order of preference. Categories must
+or `page_NNN_lo.png`, in that order of preference. `tools/uohd_assets/pack.py`
+documents the layout and writes one; its packs also carry `generated.json`. Categories must
 cover the pack and match its SHA-256. Legacy packs without categories count
 as world tiles. Missing graphics or pages use native art. A rejected pack
 logs a warning and uses native art throughout. Reload by switching to Original

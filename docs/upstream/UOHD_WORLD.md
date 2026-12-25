@@ -23,9 +23,9 @@ The player controls use the same ClassicUO revision. The sources under
 `src/ClassicUO.Client/Game/UI/Gumps/` are `CameraPadGump.cs`, `CameraDial.cs`,
 the key drawing and art loader from `WorldCameraGump.cs`, `EmoteGump.cs`,
 `ShipHelmGump.cs` and `TopBarGump.cs`. The standard helm interception is
-adapted from `Network/PacketHandlers.cs`. The Godot project embeds the two
-camera PNGs and two ship PNGs from the sibling client's Resources directory
-when present. Without them, the controls use native gump art.
+adapted from `Network/PacketHandlers.cs`. The controls use native gump art.
+The sibling client's camera, ship and sky images are not included. A player who
+has them can put them in the `ui` folder of the UOHD files (data_formats section 62).
 
 The same revision supplies the glTF loader, CPU mesh and animation routines,
 outfit validation, equipment motion, body paint, mount seats, jump clips and
