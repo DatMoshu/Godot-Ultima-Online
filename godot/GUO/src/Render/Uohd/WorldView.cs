@@ -173,6 +173,7 @@ internal sealed partial class WorldView : IDisposable
         bool page = _models?.Mask(texture) != null;
         material.SetShaderParameter(page ? "page_art" : "art", texture);
         material.SetShaderParameter("grid_weight", _gridWeight);
+        material.SetShaderParameter("smooth_art", UohdAssets.SmoothArt);
         if (page)
         {
             material.SetShaderParameter("packed_page", true);

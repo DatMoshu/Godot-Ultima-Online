@@ -42,6 +42,10 @@ internal static class UohdAssets
     internal static string Rooms => Path.Combine(Root, "enclosures");
     internal static string Panels => Path.Combine(Root, "ui");
 
+    /// <summary>GUO's rule is nearest-neighbour art; GUO_UOHD_FILTER=smooth shows the filtered look instead.</summary>
+    internal static readonly bool SmoothArt = string.Equals(System.Environment.GetEnvironmentVariable("GUO_UOHD_FILTER"),
+        "smooth", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     ///     Whether an installed world pack also changes where a UOHD connection lets the player walk. Off, so
     ///     that installing a look never changes movement; turn it on only for a shard that uses the same pack.

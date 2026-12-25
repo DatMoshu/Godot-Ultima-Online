@@ -7,6 +7,8 @@ uniform sampler2D page_art : filter_linear_mipmap, repeat_disable;
 uniform sampler2D page_coverage : hint_default_white, filter_linear_mipmap, repeat_disable;
 uniform bool packed_page = false;
 uniform float grid_weight = 0.0;
+// GUO samples native art one texel at a time. Filtering it is a separate choice (GUO_UOHD_FILTER, ADR-0062).
+uniform bool smooth_art = false;
 uniform sampler2D hues : source_color, filter_nearest, repeat_disable;
 uniform sampler2D light_data : filter_nearest, repeat_disable;
 uniform sampler2D light_atlas : filter_linear, repeat_disable;
@@ -74,12 +76,12 @@ vec4 page_sample(vec2 uv) {
     // A hard switch at a one-texel footprint shimmers across entire
     // faces as the orbit takes them through the minification threshold.
     float footprint = max(dot(dx, dx), dot(dy, dy));
-    float point = max(grid_weight, 1.0 - smoothstep(0.7, 1.3, footprint));
+    float point = smooth_art ? max(grid_weight, 1.0 - smoothstep(0.7, 1.3, footprint)) : 1.0;
     if (point > 0.0) {
         // Keep the texel centre sharp, but blend across its outer eighth
         // so a subpixel turn cannot flip a whole row to its neighbour.
         vec2 edge = floor(px + 0.5);
-        vec2 sharp = edge + clamp((px - edge) * 4.0, vec2(-0.5), vec2(0.5));
+        vec2 sharp = smooth_art ? edge + clamp((px - edge) * 4.0, vec2(-0.5), vec2(0.5)) : floor(px) + 0.5;
         // PointClamp in FNA still chooses a mip level when a projected
         // surface recedes, especially along the short axis of a 2:1 tile.
         float level = max(0.0, floor(0.5 * log2(max(footprint, 1.0)) + 0.5));
@@ -102,6 +104,17 @@ void fragment() {
     receiver = mobile || kind == 96 ? 0.0 : (kind != 0 ? 2.0 : 1.0);
     if (kind == 96) {
         texel = texelFetch(art, ivec2(UV * vec2(textureSize(art, 0))), 0);
+    } else if (!smooth_art && !packed_page && !mobile) {
+        vec2 size = vec2(textureSize(art, 0));
+        vec2 px = UV * size;
+        vec2 across = dFdx(px), row = dFdy(px);
+        // On the aligned grid read the full texture, as ClassicUO does. Elsewhere far ground would
+        // sparkle, so take one texel of the nearest mip level (only terrain pages carry any).
+        float reach = kind == 0 || grid_weight > 0.5 ? 1.0 : max(max(dot(across, across), dot(row, row)), 1.0);
+        int level = int(floor(0.5 * log2(reach) + 0.5));
+        if (grid_weight > 0.0 && (flags & 32) != 0 && dot(row, row) > 2.25) px += row * 0.125;
+        ivec2 mip = textureSize(art, level);
+        texel = texelFetch(art, ivec2(clamp(px / size, vec2(0.0), vec2(0.99999)) * vec2(mip)), level);
     } else if (grid_weight > 0.0 && kind != 0) {
         vec2 size = vec2(textureSize(art, 0));
         vec2 px = UV * size;
