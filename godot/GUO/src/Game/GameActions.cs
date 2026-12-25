@@ -93,15 +93,15 @@ namespace GUO.Game
                     Y = (Client.Game.ClientBounds.Height >> 1) - 250
                 };
 
+                // PORT DEVIATION (GUO): the UOHD page is picked before Add, which may hand the gump to the touch layout.
                 if (page == OptionsGump.UohdPage) optionsGump.ShowUohd();
                 UIManager.Add(optionsGump);
-                if (optionsGump.IsDisposed) return;
                 if (page != OptionsGump.UohdPage) optionsGump.ChangePage(page);
                 optionsGump.SetInScreen();
             }
             else
             {
-                if (page == OptionsGump.UohdPage) opt.ShowUohd();
+                if (page == OptionsGump.UohdPage) opt.ShowUohd(); // PORT DEVIATION (GUO)
                 opt.SetInScreen();
                 opt.BringOnTop();
             }

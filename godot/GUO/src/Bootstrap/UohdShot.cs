@@ -111,9 +111,13 @@ internal static class UohdShot
         _expectedRest = (string)shot["check_rest"];
         _restSerial = Flag("bed_remote", false) ? 2u : 1u;
         int? bedIndex = (int?)shot["bed_double_click_item"];
+        bool ordinary = Flag("check_ordinary", false);
         CheckingInput = bedIndex.HasValue || Flag("check_controls", false) || Flag("check_heading", false) || Flag("check_arrows", false);
-        if (CheckingInput)
+        // Sub-tile steps and jumping with Space are both opt-in.
+        profile.UohdSubTileMovement = profile.UohdJumpKey = CheckingInput;
+        if (CheckingInput || CheckClock || shot["ship_heading"] != null)
         {
+            // Beds, ships, the clock and fine steps belong to a UOHD connection: make its offer first.
             NetClient.Socket.EnableCompression();
             PacketHandlers.Handler.ParsePackets(NetClient.Socket, world,
                 new byte[] { 0xBF, 0, 6, 0, 0x85, 1, 0xBF, 0, 6, 0, 0x86, 3 });
@@ -277,6 +281,12 @@ internal static class UohdShot
                 Client.Game.GetTree().ProcessFrame += CheckOnce;
             }
         }
+        if (ordinary)
+        {
+            CheckingInput = true; // records outgoing requests; this case never sends the offer
+            UohdOrdinaryCheck.Run(world);
+        }
+        if (shot["compare_walk"] is JsonNode radius) CompareWalk(world, name, (int)radius);
         if (Flag("check_heading", false)) CheckHeadingLock(world);
         if (Flag("check_arrows", false)) CheckArrowTurns(world);
         if (shot["check_item_range"] is JsonNode offset) CheckItemRange(world, (int)offset);
@@ -455,6 +465,23 @@ internal static class UohdShot
             }
             if (failed > 0 || items.Length == 0) tree.Quit(1);
             else Godot.GD.Print($"[UOHD] Item range check passed for {items.Length} objects.");
+        }
+    }
+
+    // ClassicUO's walk against the shared solver's ClientStock profile, over the loaded map.
+    private static void CompareWalk(World world, string name, int radius)
+    {
+        int frames = 0;
+        var tree = Client.Game.GetTree();
+        tree.ProcessFrame += Once;
+        void Once()
+        {
+            if (++frames != 20) return;
+            tree.ProcessFrame -= Once;
+            var r = world.Player.Pathfinder.CompareStockWalk(radius);
+            Godot.GD.Print(FormattableString.Invariant($"[UOHD walk] {name}: {r.Steps} steps asked, {r.Passed} walkable, {r.Different} answered differently; ClassicUO {r.ClassicNs:F0} ns and {r.ClassicBytes} B, solver {r.SolverNs:F0} ns and {r.SolverBytes} B per step"));
+            foreach (string example in r.Examples) Godot.GD.Print("[UOHD walk]   " + example);
+            tree.Quit();
         }
     }
 

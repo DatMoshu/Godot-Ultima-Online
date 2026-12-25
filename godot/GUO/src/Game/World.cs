@@ -442,18 +442,18 @@ namespace GUO.Game
                     _toRemove.Clear();
                 }
 
-                // UOHD shards send ground items before mobiles. Dropping them
-                // at the mobile boundary loses them on the return trip because
-                // the server only resends on crossing the larger item boundary.
+                // PORT DEVIATION (GUO): UOHD shards send ground items before mobiles. Dropping them
+                // at the mobile boundary loses them on the return trip because the server only
+                // resends on crossing the larger item boundary. Other shards keep upstream's range.
                 bool extended = NetClient.Socket.PacketsTable?.UsesUohdProtocol == true;
                 int itemRange = extended ? System.Math.Max((int)ClientViewRange, Constants.ITEM_VIEW_RANGE) : ClientViewRange;
                 foreach (Item item in Items.Values)
                 {
                     item.Update();
 
-                    if (do_delete && !item.IsDestroyed && item.OnGround && item.Distance > itemRange
-                        && !(extended && !item.IsMulti && item.ItemData.IsLight
-                            && item.Distance <= itemRange + Constants.LIGHT_RANGE_MARGIN))
+                    if (do_delete && item.OnGround && item.Distance > itemRange
+                        && !(extended && (item.IsDestroyed || !item.IsMulti && item.ItemData.IsLight
+                            && item.Distance <= itemRange + Constants.LIGHT_RANGE_MARGIN)))
                     {
                         if (item.IsMulti)
                         {

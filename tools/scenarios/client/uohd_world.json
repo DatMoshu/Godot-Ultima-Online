@@ -215,6 +215,17 @@
     { "name": "rest-robed-foot", "x": 1516, "y": 1683, "z": -1, "zoom": 0.5, "check_rest": "edge", "rest_progress": 1,
       "player_facing": 12, "player_sub_x": -5, "draw_roofs": false, "light3d": false,
       "equipment": [{"graphic":5399,"layer":5,"hue":43},{"graphic":5433,"layer":4,"hue":53},{"graphic":7939,"layer":22,"hue":43}],
-      "extra_items": [{"graphic":2653,"x":1514,"y":1683,"z":-1},{"graphic":2658,"x":1515,"y":1683,"z":-1}] }
+      "extra_items": [{"graphic":2653,"x":1514,"y":1683,"z":-1},{"graphic":2658,"x":1515,"y":1683,"z":-1}] },
+    {"name":"ordinary","x":1495,"y":1629,"z":10,"check_ordinary":true},
+    {"name":"walk-street","x":1495,"y":1629,"z":10,"compare_walk":24,
+      "mobiles":[{"x":1497,"y":1629,"z":10,"body":400},{"x":1495,"y":1632,"z":10,"body":200}],
+      "extra_items":[{"graphic":2854,"x":1493,"y":1629,"z":10},{"graphic":2604,"x":1496,"y":1631,"z":10}]},
+    {"name":"walk-castle","x":1440,"y":1690,"z":20,"compare_walk":24},
+    {"name":"walk-stairs","x":1441,"y":1565,"z":30,"compare_walk":24},
+    {"name":"walk-bridge","x":2895,"y":676,"z":0,"compare_walk":24},
+    {"name":"walk-mountain","x":2460,"y":920,"z":0,"compare_walk":24},
+    {"name":"walk-dungeon","x":5456,"y":1863,"z":0,"compare_walk":24},
+    {"name":"walk-boat","x":711,"y":573,"z":-2,"compare_walk":16,
+      "multis":[{"graphic":0,"x":711,"y":571,"z":-5}]}
   ]
 }

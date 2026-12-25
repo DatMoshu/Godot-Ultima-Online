@@ -184,7 +184,8 @@ namespace GUO.Game.GameObjects
         internal sbyte GroundSubY => this is Item item ? item.SubY : (sbyte)0;
         private void TouchStructure(Chunk chunk)
         {
-            if (chunk != null && this is Land or Static or Multi or Item)
+            // Only the UOHD views and room-aware peeling read the stamps (ADR-0062).
+            if (Renderer.Uohd.WorldView.Available && chunk != null && this is Land or Static or Multi or Item)
                 chunk.StructureStamp = ++StructureRevision;
         }
         private byte _tileCell;
