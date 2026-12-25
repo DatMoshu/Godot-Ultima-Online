@@ -8,6 +8,8 @@ namespace GUO.Game.Data
     internal static class ChairTable
     {
         public static Dictionary<ushort, SittingInfoData> Table = new Dictionary<ushort, SittingInfoData>();
+        // PORT DEVIATION (GUO): the 3D seated pose needs the chair's allowed facing
+        // even when the player approaches diagonally or a seat direction is disabled.
         internal static byte ResolveFacing(byte direction, SittingInfoData seat)
         {
             int d = direction & 7;

@@ -92,8 +92,8 @@ internal static class Mounts
     // Includes nightmares and dark steeds that share a horse rig and its planted rear.
     internal static bool IsHorseBody(ushort body) => body is 200 or 204 or 226 or 228 or 114 or 116 or 177 or 178 or 179;
 
-    // New animal art uses the animal body and its own locomotion groups, not the classic
-    // mount-layer TileData.AnimID. Consume the selected rider group so fixed-pose captures
+    // PORT DEVIATION (GUO): 3D mounts need the animal body's locomotion clips.
+    // Map the selected rider group so fixed-pose captures
     // and server animations do not accidentally derive Stand from an idle movement queue.
     // Callers retain the original classic route when this route or its art/clip is absent.
     public static bool TryGetRiddenAnimation(ushort mountGraphic, byte riderAction, out ushort body, out byte action)

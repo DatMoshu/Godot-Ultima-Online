@@ -44,6 +44,8 @@ namespace GUO.Game.GameObjects
         protected override bool IsWalking => LastStepTime > Time.Ticks - Constants.PLAYER_WALKING_DELAY;
 
         internal WalkerManager Walker { get; }
+        // PORT DEVIATION (GUO): check the negotiated UOHD mode and character preference
+        // on each query so movement follows changes made after the player was created.
         internal bool UsesSubTileMovement => NetClient.Socket.UseSubTileMovement(
             ProfileManager.CurrentProfile?.UohdSubTileMovement == true);
         internal bool NeedsUohdTurn => (_serverFacing & 1) != 0 && _serverDirectionInitialized;
