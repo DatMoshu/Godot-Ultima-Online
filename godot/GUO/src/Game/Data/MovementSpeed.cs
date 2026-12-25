@@ -14,7 +14,8 @@ namespace GUO.Game.Data
         public static bool FastRotation;
         public static int TurnDelay => FastRotation ? Constants.TURN_DELAY_FAST : Constants.TURN_DELAY;
 
-        // The classic client and server rates, through the shared timing (Uohd.Movement.MoveTiming).
+        // PORT DEVIATION (GUO): share timing with the shard so swimming and partial
+        // steps use the same durations on both ends while preserving classic tile rates.
         public static readonly Uohd.Movement.MovementRates Rates =
             new(STEP_DELAY_WALK, STEP_DELAY_RUN, STEP_DELAY_MOUNT_WALK, STEP_DELAY_MOUNT_RUN);
 
