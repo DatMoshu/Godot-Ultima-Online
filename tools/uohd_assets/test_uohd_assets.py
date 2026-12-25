@@ -160,3 +160,10 @@ def test_build_never_writes_into_the_install_or_over_someone_elses_pack(folders,
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
+
+
+def test_build_names_a_configured_folder_that_is_not_there(folders, monkeypatch, capsys):
+    monkeypatch.setenv("UO_CLIENT_DATA", str(folders / "gone"))
+    assert run.build(folders / "out") == 2
+    assert f"{folders / 'gone'} does not exist" in capsys.readouterr().out
+    assert not (folders / "out").exists()

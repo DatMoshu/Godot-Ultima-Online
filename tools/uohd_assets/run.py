@@ -228,7 +228,8 @@ def build(out: Path | None) -> int:
     target = out or folders.root / "world_models"
     client = folders.client
     if not client or not client.is_dir():
-        print("No UO install. Set UO_CLIENT_DATA in launchers/_shared/config.local.bat, or in the environment.")
+        missing = f" {client} does not exist." if client else ""
+        print(f"No UO install.{missing} Set UO_CLIENT_DATA in launchers/_shared/config.local.bat, or in the environment.")
         return 2
     if client.resolve() in (target.resolve(), *target.resolve().parents):
         print("Refusing to write inside the UO install. Choose another folder with --out.")
