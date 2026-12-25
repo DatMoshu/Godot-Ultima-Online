@@ -226,6 +226,7 @@
     {"name":"walk-mountain","x":2460,"y":920,"z":0,"compare_walk":24},
     {"name":"walk-dungeon","x":5456,"y":1863,"z":0,"compare_walk":24},
     {"name":"walk-boat","x":711,"y":573,"z":-2,"compare_walk":16,
-      "multis":[{"graphic":0,"x":711,"y":571,"z":-5}]}
+      "multis":[{"graphic":0,"x":711,"y":571,"z":-5}]},
+    {"name":"switch-views","x":1495,"y":1629,"z":10,"light":20,"check_switch":13}
   ]
 }

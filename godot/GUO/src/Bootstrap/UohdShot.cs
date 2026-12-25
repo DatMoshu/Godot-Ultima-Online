@@ -296,6 +296,7 @@ internal static class UohdShot
             UohdOrdinaryCheck.Run(world);
         }
         if (shot["compare_walk"] is JsonNode radius) CompareWalk(world, name, (int)radius);
+        if (shot["check_switch"] is JsonNode rounds) UohdSwitchCheck.Run((int)rounds);
         if (Flag("check_heading", false)) CheckHeadingLock(world);
         if (Flag("check_arrows", false)) CheckArrowTurns(world);
         if (shot["check_item_range"] is JsonNode offset) CheckItemRange(world, (int)offset);
