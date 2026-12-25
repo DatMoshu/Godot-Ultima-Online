@@ -25,7 +25,7 @@ namespace GUO.Game.UI.Gumps
         internal static void Attach(OptionsGump gump)
         {
             var results = new ScrollArea(190, 20, 700 - 210, 420, true);
-            var box = new SearchBox(gump, results) { X = 10, Y = 462 };
+            var box = new SearchBox(gump, results) { X = 10, Y = OptionsGump.HasUohdPage ? 462 : 450 };
             gump.Add(results, RESULTS_PAGE);
             gump.Add(box);
         }

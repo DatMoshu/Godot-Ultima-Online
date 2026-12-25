@@ -10,6 +10,10 @@ internal static class UohdMovement
     public const byte UnitsPerTile = (byte)Uohd.Movement.FineGrid.UnitsPerTile;
     public const byte HalfTile = Uohd.Movement.FineGrid.HalfTile;
     public const string OptionsSection = "UOHD";
+    // Where the preference lives while the UOHD page is hidden (OptionsGump.HasUohdPage).
+    public const string GeneralSection = "UOHD compatibility";
+    public const string GeneralLabel = "Prefer sub-tile walking on shards that allow it";
+    public const string JumpKeyLabel = "Space jumps (hold it and click a tile to aim)";
     public const string PreferenceLabel = "Sub-tile movement: walk anywhere within a tile, in 16 directions (off = tile to tile)";
 
     public static string ShardStatus(NetClient socket)

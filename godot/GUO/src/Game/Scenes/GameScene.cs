@@ -71,8 +71,6 @@ namespace GUO.Game.Scenes
 
         // Track the previously highlighted mesh sprite so we can restore its hue
         private GameObject _prevMeshHighlight;
-        private WorldView _worldView;
-        internal WorldView WorldView => _worldView;
 
         public GameScene(World world)
         {
@@ -923,9 +921,6 @@ namespace GUO.Game.Scenes
             }
         }
 
-        private int DeckYawTenths() => _worldView != null && _world.Ships.Find(_world.Player) is { } track
-            ? (int)MathF.Round(track.Yaw * (1800f / MathF.PI)) : 0;
-
         public override void Update()
         {
             Profile currentProfile = ProfileManager.CurrentProfile;
@@ -956,7 +951,7 @@ namespace GUO.Game.Scenes
                 return;
             }
 
-            if (WorldView.Available) CameraPadGump.Sync(_world);
+            if (WorldView.Available) CameraPadGump.Sync(_world); // PORT DEVIATION (GUO): ADR-0062
 
             if (Time.Ticks > _timePing)
             {
@@ -975,19 +970,26 @@ namespace GUO.Game.Scenes
             IO.Audio.PackVoice.Update(_world);
             _animatedStaticsManager.Process();
             _world.BoatMovingManager.Update();
-            _world.Ships.Update();
-            BeginHeadingLock(currentProfile);
+            // PORT DEVIATION (GUO): ADR-0062, a 3D view or a UOHD connection moves in GameScene.Uohd.cs.
             if (WorldView.Available) _world.UpdateRooms(currentProfile.RoomAwareRoofPeeling);
-            // PORT DEVIATION (GUO): while piloting a subtile ship, arrows drive the helm.
-            if (_world.Ships.Piloting)
-            {
-                DriveShip();
-            }
-            else _world.Player.Pathfinder.ProcessAutoWalk();
-            _world.DelayedObjectClickManager.Update();
+            bool uohd = UpdateUohdControls(currentProfile);
+            if (!uohd) _world.Player.Pathfinder.ProcessAutoWalk();
+            if (!uohd) _world.DelayedObjectClickManager.Update();
 
-            MoveCharacterByArrows(currentProfile);
-            FollowHeading();
+            if (!uohd && !MoveCharacterByMouseInput() && !currentProfile.DisableArrowBtn)
+            {
+                Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
+                    _flags[0],
+                    _flags[2],
+                    _flags[1],
+                    _flags[3]
+                );
+
+                if (_world.InGame && !_world.Player.Pathfinder.AutoWalking && dir != Direction.NONE)
+                {
+                    _world.Player.Walk(dir, currentProfile.AlwaysRun);
+                }
+            }
 
             if (
                 _followingMode && SerialHelper.IsMobile(_followingTarget) && !_world.Player.Pathfinder.AutoWalking
@@ -1211,15 +1213,6 @@ namespace GUO.Game.Scenes
             DrawSpeedLights(batcher,renderTargets,ref matrix);
 
             return base.Draw(batcher, renderTargets);
-        }
-
-        private void ReleaseWorldView()
-        {
-            if (_worldView == null) return;
-            _headingLock = null;
-            _worldView.Dispose();
-            _worldView = null;
-            UpdateDrawPosition = true;
         }
 
         private void DrawWorld(UltimaBatcher2D batcher, ref Transform2D matrix, RenderTargets renderTargets)

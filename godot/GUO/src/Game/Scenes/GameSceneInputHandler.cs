@@ -37,34 +37,11 @@ namespace GUO.Game.Scenes
             _selectionEnd;
         private int AnchorOffset => ProfileManager.CurrentProfile.DragSelectAsAnchor ? 0 : 2;
 
-        // PORT DEVIATION (GUO): claim Space before Godot forwards its Unicode
-        // character to chat. A held press can aim one jump with a world click.
-        private bool _jumpKeyHeld, _jumpClickConsumed;
-
-        private bool CanUseJumpKey()
-        {
-            var chat = UIManager.SystemChat;
-            return _world.InGame && NetClient.Socket.PacketsTable?.UsesUohdProtocol == true
-                && !UIManager.IsModalOpen && !Keyboard.Ctrl && !Keyboard.Alt && !Keyboard.Shift
-                && (UIManager.KeyboardFocusControl == null || UIManager.KeyboardFocusControl == chat?.TextBoxControl)
-                && (chat == null || chat.Mode == ChatMode.Default && string.IsNullOrEmpty(chat.TextBoxControl.Text)
-                    && !(chat.IsActive && ProfileManager.CurrentProfile.ActivateChatAfterEnter))
-                && _world.Macros.FindMacro(SDL.SDL_Keycode.SDLK_SPACE, false, false, false) == null;
-        }
-
-        internal bool TryArmJumpKey(SDL.SDL_KeyboardEvent e)
-        {
-            if ((SDL.SDL_Keycode)e.key != SDL.SDL_Keycode.SDLK_SPACE) return false;
-            if (e.repeat || _jumpKeyHeld) return _jumpKeyHeld;
-            if (!CanUseJumpKey()) return false;
-            _jumpClickConsumed = false;
-            return _jumpKeyHeld = true;
-        }
-
-        internal void CancelJumpKey() => _jumpKeyHeld = _jumpClickConsumed = false;
-
         private bool MoveCharacterByMouseInput()
         {
+            // PORT DEVIATION (GUO): ADR-0062, a 3D view or a UOHD connection aims in GameScene.Uohd.cs.
+            if (UsesUohdControls) return MoveCharacterByMouseUohd();
+
             if ((_rightMousePressed || _continueRunning) && _world.InGame) // && !Pathfinder.AutoWalking)
             {
                 if (_world.Player.Pathfinder.AutoWalking)
@@ -75,60 +52,43 @@ namespace GUO.Game.Scenes
                 int x = Camera.Bounds.X + (Camera.Bounds.Width >> 1);
                 int y = Camera.Bounds.Y + (Camera.Bounds.Height >> 1);
 
-                if (_headingLock != null)
+                Direction direction = (Direction)
+                    GameCursor.GetMouseDirection(x, y, Mouse.Position.X, Mouse.Position.Y, 1);
+
+                double mouseRange = MathHelper.Hypotenuse(
+                    x - Mouse.Position.X,
+                    y - Mouse.Position.Y
+                );
+
+                Direction facing = direction;
+
+                if (facing == Direction.North)
                 {
-                    SteerMouse(x, y);
-                    return true;
+                    facing = (Direction)8;
                 }
 
-                double mouseRange = MathHelper.Hypotenuse(x - Mouse.Position.X, y - Mouse.Position.Y);
                 bool run = mouseRange >= 190;
 
-                // PORT DEVIATION (GUO): undo camera rotation and foreshortening for walking and helming.
-                var aimDelta = _worldView?.MovementVector(Mouse.Position.X - x, Mouse.Position.Y - y)
-                    ?? new Point(Mouse.Position.X - x, Mouse.Position.Y - y);
-                int heading = Uohd.Ships.ShipClientMath.AimHeadingFromMapDelta(
-                    aimDelta.X + aimDelta.Y, aimDelta.Y - aimDelta.X);
-                if (_world.Ships.Piloting)
-                {
-                    _world.Ships.Control(0, 0, mouseRange < 12 ? -1 : heading);
-                    return true;
-                }
-
-                // Pilots steer in world space. Passengers walk on the unrotated server multi.
-                heading -= DeckYawTenths();
-                Direction direction = _worldView == null
-                    ? (Direction)((GameCursor.GetMouseDirection(x, y, Mouse.Position.X, Mouse.Position.Y, 1) - 1) & 7)
-                    : (Direction)((int)MathF.Round(heading / 450f) & 7);
                 if (_world.Player.IsDrivingBoat)
                 {
-                    DriveLegacyBoat(direction, run);
+                    if (!_boatIsMoving || _boatRun != run || _lastBoatDirection != facing - 1)
+                    {
+                        _boatRun = run;
+                        _lastBoatDirection = facing - 1;
+                        _boatIsMoving = true;
+
+                        _world.BoatMovingManager.MoveRequest(facing - 1, (byte)(run ? 2 : 1));
+                    }
                 }
-                else if (_world.Player.UsesSubTileMovement)
+                else
                 {
-                    if (aimDelta != Point.Zero)
-                        _world.Player.WalkFine((byte)((int)MathF.Round(heading / 225f) & 15), run);
+                    _world.Player.Walk(facing - 1, run);
                 }
-                else _world.Player.Walk(direction, run);
 
                 return true;
             }
 
             return false;
-        }
-
-        private void WalkScreenDirection(Direction dir, bool run)
-        {
-            float angle = (int)dir * 45;
-            if (!_flags[4])
-            {
-                float yaw = _worldView?.Yaw ?? 45;
-                angle += (_headingLock?.ArrowYaw(yaw) ?? yaw) - 45 - DeckYawTenths() / 10f;
-            }
-            if (_world.Player.UsesSubTileMovement)
-                _world.Player.WalkFine((byte)((int)MathF.Round(angle / 22.5f) & 15), run);
-            else
-                _world.Player.Walk((Direction)((int)MathF.Round(angle / 45) & 7), run);
         }
 
         private bool CanDragSelectOnObject(GameObject obj)
@@ -809,32 +769,6 @@ namespace GUO.Game.Scenes
                 }
             }
 
-            return true;
-        }
-
-        internal bool TryDoubleClickBed(GameObject selected)
-        {
-            var player = _world.Player;
-            if (player == null || !player.BedPoseEnabled || !NetClient.Socket.PacketsTable.UsesUohdProtocol ||
-                _world.Ships.Piloting || player.JumpBlocksMovement) return false;
-
-            // A seated or reclining player can cover the mattress in the pick buffer.
-            if (ReferenceEquals(selected, player))
-                selected = player.BedPose == BedPoseKind.Lying ? player.LyingBed : player.SittingBed;
-            if (!player.FindReachableBedPiece(selected, out var bed)) return false;
-
-            if (player.BedPose == BedPoseKind.Lying)
-            {
-                player.ClearBedPose();
-                NetClient.Socket.Send(Uohd.BedPose.BedWire.ClearMessage(request: true));
-            }
-            else
-            {
-                uint serial = bed is Item item ? item.Serial : 0;
-                NetClient.Socket.Send(Uohd.BedPose.BedWire.LieMessage(true, 0, serial, bed.Graphic,
-                    bed.X, bed.Y, bed.Z, bed.GroundSubX, bed.GroundSubY));
-            }
-            _world.DelayedObjectClickManager.Clear();
             return true;
         }
 

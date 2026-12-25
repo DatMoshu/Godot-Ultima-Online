@@ -490,10 +490,13 @@ public partial class GuoOptionsFlowProbe : Node
                 Check(F<Control>(options, f) != null, "relocated control built: " + f);
             var views = All<Combobox>(options).Where(c => ReferenceEquals(F<string[]>(c, "_items"), WorldView.Views)).ToList();
             options.ShowUohd();
-            Check(options.ActivePage == OptionsGump.UohdPage && OptionsSearch.PageName(options.ActivePage) == "UOHD",
-                "UOHD has its own page");
-            var page = options.Children.OfType<ScrollArea>().Single(a => a.Page == OptionsGump.UohdPage);
-            Check(Has(page, Data.UohdMovement.PreferenceLabel), "UOHD owns movement");
+            Check(options.ActivePage == (OptionsGump.HasUohdPage ? OptionsGump.UohdPage : 1), "UOHD page gate");
+            Check(options.Children.OfType<ScrollArea>().Any(a => a.Page == OptionsGump.UohdPage) == OptionsGump.HasUohdPage,
+                "UOHD has its own page only with the gate or a UOHD shard");
+            var page = options.Children.OfType<ScrollArea>().Single(a => a.Page == (OptionsGump.HasUohdPage ? OptionsGump.UohdPage : 1));
+            Check(Has(page, OptionsGump.HasUohdPage ? Data.UohdMovement.PreferenceLabel : Data.UohdMovement.GeneralLabel),
+                "the walking preference has one home");
+            Check(!new Profile().UohdSubTileMovement && !new Profile().UohdJumpKey, "UOHD walking and the jump key start off");
             Check(views.Count == (WorldView.Available ? 1 : 0), "UOHD view gate");
             foreach (string label in new[] { WorldView.WorldModelsLabel, WorldView.PropsLabel, WorldView.MobilesLabel, WorldView.LightingLabel, WorldView.FollowLabel })
             {

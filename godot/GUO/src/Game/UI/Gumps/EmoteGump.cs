@@ -54,7 +54,7 @@ internal sealed class EmoteGump : Gump
             _buttons[i] = AddAction(i, _emotes[i].Caption, 10 + i % 2 * 112, 32 + i / 2 * 28, 108);
 
         _jump = AddAction(JumpButtonId, "Jump", 10, 88, 220);
-        _jump.SetTooltip("Space to jump. Hold Space and click a nearby tile to aim.");
+        _jump.SetTooltip("Turn on \"Space jumps\" in Options, UOHD to jump with Space, or hold Space and click a nearby tile to aim.");
         _dances = [AddAction(DanceWire.TavernReel, "Tavern Reel", 10, 116, 220),
             AddAction(DanceWire.CourtlyPavane, "Courtly Pavane", 10, 144, 220),
             AddAction(DanceWire.TambourineSpin, "Tambourine Spin", 10, 172, 220)];

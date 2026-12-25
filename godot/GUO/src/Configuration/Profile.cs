@@ -133,7 +133,7 @@ namespace GUO.Configuration
         public bool ShowMobilesHP { get; set; }
         public int MobileHPType { get; set; }     // 0 = %, 1 = line, 2 = both
         public int MobileHPShowWhen { get; set; } // 0 = Always, 1 - <100%
-        public bool RoomAwareRoofPeeling { get; set; }
+        public bool RoomAwareRoofPeeling { get; set; } // PORT DEVIATION (GUO): ADR-0062, inert without the explicit UOHD gate.
         public bool DrawRoofs { get; set; } = true;
         public bool TreeToStumps { get; set; }
         public bool EnableCaveBorder { get; set; }
@@ -164,6 +164,7 @@ namespace GUO.Configuration
         public int UohdView { get; set; }
         public bool UohdFollowHeading { get; set; }
         public bool UohdRelativeArrows { get; set; } = true;
+        public bool UohdJumpKey { get; set; }
         public bool UohdWorldModels { get; set; } = true;
         public bool UohdProps { get; set; } = true;
         public bool UohdMobileModels { get; set; } = true;
@@ -172,7 +173,7 @@ namespace GUO.Configuration
 
         // movements
         public bool EnablePathfind { get; set; }
-        public bool UohdSubTileMovement { get; set; } = true;
+        public bool UohdSubTileMovement { get; set; }
         public bool UseShiftToPathfind { get; set; }
         public bool AlwaysRun { get; set; }
         public bool AlwaysRunUnlessHidden { get; set; }

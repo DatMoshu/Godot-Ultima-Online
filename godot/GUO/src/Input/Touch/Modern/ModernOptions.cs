@@ -104,6 +104,8 @@ internal sealed partial class ModernOptions : ModernGump
         Bool("General", "Highlight game objects", p => p.HighlightGameObjects, (p, v) => p.HighlightGameObjects = v);
         Bool("General", "Enable pathfinding", p => p.EnablePathfind, (p, v) => p.EnablePathfind = v);
         Bool(UohdMovement.OptionsSection, UohdMovement.PreferenceLabel, p => p.UohdSubTileMovement, (p, v) => p.UohdSubTileMovement = v);
+        if (OptionsGump.HasUohdPage)
+            Bool(UohdMovement.OptionsSection, UohdMovement.JumpKeyLabel, p => p.UohdJumpKey, (p, v) => p.UohdJumpKey = v);
         if (WorldView.Available)
         {
             Choice(UohdMovement.OptionsSection, "View", WorldView.Views, p => (int)WorldView.Mode(p), (p, v) => p.UohdView = v);

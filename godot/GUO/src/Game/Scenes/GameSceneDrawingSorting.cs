@@ -36,7 +36,7 @@ namespace GUO.Game.Scenes
         private Vector2 _minPixel,
             _maxPixel,
             _lastCamOffset;
-        private bool _noDrawRoofs, _oldLocalRoofPeeling, _oldDrawRoofs, _oldPeelFallback;
+        private bool _noDrawRoofs;
         private Point _offset,
             _maxTile,
             _minTile,
@@ -82,17 +82,12 @@ namespace GUO.Game.Scenes
 
             if (
                 playerX == _oldPlayerX && playerY == _oldPlayerY && playerZ == _oldPlayerZ && !force
-                && _oldLocalRoofPeeling == _world.RoofPeeling.Enabled
-                && _oldPeelFallback == _world.RoofPeeling.ClassicFallback
-                && _oldDrawRoofs == ProfileManager.CurrentProfile.DrawRoofs
+                && !RoofPeelingChanged() // PORT DEVIATION (GUO): ADR-0062
             )
             {
                 return;
             }
 
-            _oldLocalRoofPeeling = _world.RoofPeeling.Enabled;
-            _oldPeelFallback = _world.RoofPeeling.ClassicFallback;
-            _oldDrawRoofs = ProfileManager.CurrentProfile.DrawRoofs;
             _oldPlayerX = playerX;
             _oldPlayerY = playerY;
             _oldPlayerZ = playerZ;
@@ -100,8 +95,13 @@ namespace GUO.Game.Scenes
             sbyte maxGroundZ = 127;
             _maxGroundZ = 127;
             _maxZ = 127;
-            _noDrawRoofs = !_oldDrawRoofs && !_oldLocalRoofPeeling;
-            if (_world.RoofPeeling.UseLocalCut(playerX, playerY, playerZ)) return;
+            _noDrawRoofs = !ProfileManager.CurrentProfile.DrawRoofs;
+            // PORT DEVIATION (GUO): ADR-0062, room-aware peeling lifts roofs itself instead of the height cut.
+            if (_world.RoofPeeling.Enabled)
+            {
+                _noDrawRoofs = false;
+                if (_world.RoofPeeling.UseLocalCut(playerX, playerY, playerZ)) return;
+            }
             int bx = playerX;
             int by = playerY;
             Chunk chunk = _world.Map.GetChunk(bx, by, false);

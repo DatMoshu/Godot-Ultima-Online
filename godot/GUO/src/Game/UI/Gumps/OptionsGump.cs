@@ -157,7 +157,7 @@ namespace GUO.Game.UI.Gumps
         private HSliderBar _lightBar;
         private Checkbox _buffBarTime, _uiButtonsSingleClick, _queryBeforAttackCheckbox, _queryBeforeBeneficialCheckbox, _spellColoringCheckbox, _spellFormatCheckbox, _enableFastSpellsAssign;
         private Checkbox _newTargetSystem, _showDPSCheckbox;
-        private Checkbox _uohdSubTileMovement;
+        private Checkbox _uohdSubTileMovement, _uohdJumpKey;
         private Checkbox _uohdRelativeArrows;
         private Combobox _uohdView;
         private Checkbox _uohdModels, _uohdProps, _uohdMobiles, _uohdLighting, _uohdFollow;
@@ -424,8 +424,10 @@ namespace GUO.Game.UI.Gumps
                     "GUO"
                 ) { ButtonParameter = 13 }
             );
-            Add(_uohdTab = new NiceButton(10, 10 + 30 * i, 140, 25, ButtonAction.SwitchPage,
-                UohdMovement.OptionsSection) { ButtonParameter = UohdPage });
+            // PORT DEVIATION (GUO): ADR-0062
+            if (_hasUohdPage)
+                Add(_uohdTab = new NiceButton(10, 10 + 30 * i, 140, 25, ButtonAction.SwitchPage,
+                    UohdMovement.OptionsSection) { ButtonParameter = UohdPage });
 
             Add
             (
@@ -503,7 +505,7 @@ namespace GUO.Game.UI.Gumps
             BuildContainers();
             BuildExperimental();
             BuildGuo(); // PORT DEVIATION (GUO)
-            BuildUohd();
+            if (_hasUohdPage) BuildUohd(); // PORT DEVIATION (GUO): ADR-0062
             OptionsSearch.Attach(this); // PORT DEVIATION (GUO): searchable Options (owner request 2026-11-21)
 
             ChangePage(1);
@@ -1056,11 +1058,20 @@ namespace GUO.Game.UI.Gumps
             base.Dispose();
         }
 
-        // PORT DEVIATION (GUO): keep UOHD controls on their own page. Page 14 belongs to search.
+        // PORT DEVIATION (GUO): UOHD controls have their own page, shown only when the client was launched
+        // for the UOHD views or the connected shard speaks the protocol. Page 14 belongs to search.
         internal const int UohdPage = 15;
+
+        internal static bool HasUohdPage => WorldView.Available || NetClient.Socket?.PacketsTable?.UsesUohdProtocol == true;
+        private readonly bool _hasUohdPage = HasUohdPage;
 
         internal void ShowUohd()
         {
+            if (!_hasUohdPage)
+            {
+                ChangePage(1);
+                return;
+            }
             ChangePage(UohdPage);
             _uohdTab.IsSelected = true;
         }
@@ -1075,6 +1086,7 @@ namespace GUO.Game.UI.Gumps
             var movement = AddSettingsSection(box, "Movement");
             movement.Add(AddLabel(null, UohdMovement.ShardStatus(NetClient.Socket), 0, 0));
             _uohdSubTileMovement = movement.Add(Option(UohdMovement.PreferenceLabel, _currentProfile.UohdSubTileMovement));
+            _uohdJumpKey = movement.Add(Option(UohdMovement.JumpKeyLabel, _currentProfile.UohdJumpKey));
             if (WorldView.Available)
             {
                 _uohdRelativeArrows = movement.Add(Option(GameScene.RelativeArrowsLabel, _currentProfile.UohdRelativeArrows));
@@ -1142,7 +1154,16 @@ namespace GUO.Game.UI.Gumps
             rightArea.Add(box);
 
 
+            if (!_hasUohdPage)
+            {
+                SettingsSection uohd = AddSettingsSection(box, UohdMovement.GeneralSection);
+                uohd.Add(AddLabel(null, UohdMovement.ShardStatus(NetClient.Socket), startX, startY));
+                uohd.Add(_uohdSubTileMovement = AddCheckBox(null, UohdMovement.GeneralLabel,
+                    _currentProfile.UohdSubTileMovement, startX, startY));
+            }
+
             SettingsSection section = AddSettingsSection(box, "General");
+
 
             section.Add
             (
@@ -4367,6 +4388,7 @@ namespace GUO.Game.UI.Gumps
                     _holdAltToMoveGumps.IsChecked = false;
                     _holdShiftToSplitStack.IsChecked = false;
                     _enablePathfind.IsChecked = false;
+                    if (!_hasUohdPage) _uohdSubTileMovement.IsChecked = false;
                     _useShiftPathfind.IsChecked = false;
                     _alwaysRun.IsChecked = false;
                     _alwaysRunUnlessHidden.IsChecked = false;
@@ -4445,7 +4467,7 @@ namespace GUO.Game.UI.Gumps
                     break;
 
                 case UohdPage:
-                    _uohdSubTileMovement.IsChecked = true;
+                    _uohdSubTileMovement.IsChecked = _uohdJumpKey.IsChecked = false;
                     if (_uohdView != null)
                     {
                         _uohdRelativeArrows.IsChecked = true;
@@ -4723,6 +4745,7 @@ namespace GUO.Game.UI.Gumps
             _currentProfile.ReduceFPSWhenInactive = _reduceFPSWhenInactive.IsChecked;
             _currentProfile.EnablePathfind = _enablePathfind.IsChecked;
             _currentProfile.UohdSubTileMovement = _uohdSubTileMovement.IsChecked;
+            if (_uohdJumpKey != null) _currentProfile.UohdJumpKey = _uohdJumpKey.IsChecked;
             if (_uohdView != null)
             {
                 _currentProfile.UohdView = _uohdView.SelectedIndex;
