@@ -44,6 +44,7 @@ public sealed partial class UltimaBatcher2D
                 if (state.Commands?.HasCommands != true || state.RetainedHidden) continue;
                 RenderingServer.CanvasItemSetVisible(_items[i], false);
                 CanvasHides++;
+                LocalNativeMutations++;
                 state.RetainedHidden = true;
             }
             _deferredCanvasFrameOpen = false;
@@ -91,7 +92,7 @@ public sealed partial class UltimaBatcher2D
             ref ItemState state = ref _itemStates[i];
             // Clear ALL owners, including raw/overflowed streams and unused
             // ancestors; never infer native emptiness from HasCommands alone.
-            try { RenderingServer.CanvasItemClear(_items[i]); CanvasOwnerClears++; }
+            try { RenderingServer.CanvasItemClear(_items[i]); CanvasOwnerClears++; LocalNativeMutations++; }
             catch { recovered = false; }
             state.Commands?.Reset();
             // The copy flag is native state separate from canvas commands.
@@ -100,6 +101,7 @@ public sealed partial class UltimaBatcher2D
                 try
                 {
                     RenderingServer.CanvasItemSetCopyToBackbuffer(_items[i], false, new Rect2());
+                    LocalNativeMutations++;
                     state.CopyToBackbuffer = false;
                 }
                 catch { recovered = false; }
@@ -110,6 +112,7 @@ public sealed partial class UltimaBatcher2D
                 {
                     RenderingServer.CanvasItemSetVisible(_items[i], false);
                     CanvasHides++;
+                    LocalNativeMutations++;
                     state.RetainedHidden = true;
                 }
                 catch { recovered = false; }

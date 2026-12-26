@@ -79,6 +79,7 @@ namespace GUO.Renderer
         public int Height { get; }
 
         public bool IsDisposed { get; private set; }
+        internal long ClearEpoch { get; private set; }
 
         /// <summary>The canvas item a batcher parents its draws to.</summary>
         public Rid CanvasItem => _host.GetCanvasItem();
@@ -108,6 +109,7 @@ namespace GUO.Renderer
                 }
 
                 _clearColor = value;
+                ClearEpoch++;
 
                 Rid item = _clearHost.GetCanvasItem();
 

@@ -162,8 +162,15 @@ namespace GUO.Renderer
         private readonly Vector2[] _quadUVs = new Vector2[4];
         private readonly Color[] _quadColors = new Color[4];
 
-        public UltimaBatcher2D(Rid parentCanvasItem)
+        private readonly bool _isAuxiliaryUiBatcher;
+        private Rid _lastTargetTransformRid;
+        private Transform2D _lastTargetTransform = Transform2D.Identity;
+        private int _auxSwitches, _auxItems, _auxCommands;
+        internal long LocalNativeMutations { get; private set; }
+
+        public UltimaBatcher2D(Rid parentCanvasItem, bool isAuxiliaryUiBatcher = false)
         {
+            _isAuxiliaryUiBatcher = isAuxiliaryUiBatcher;
             _parent = parentCanvasItem;
             _target = parentCanvasItem;
 
@@ -570,37 +577,47 @@ namespace GUO.Renderer
             // partially matched old stream into the next frame, even in Release.
             if (recovering)
                 RecoverDeferredCanvasFrame(throwOnFailure: true);
-            _retainCanvasFrame = RetainCanvas;
+            _retainCanvasFrame = _isAuxiliaryUiBatcher || RetainCanvas;
             int itemsToClear = _items.Count;
             // ADR-0043: every item used last frame must be cleared once. The
             // unused tail was cleared on its first idle frame and is still empty.
-            if (GUO.Renderer.DepthWorld.OrderedWorldCapture.Enabled) itemsToClear = _itemCount;
-            if (GUO.Renderer.DepthWorld.OrderedWorldCapture.Enabled) _retainCanvasFrame = false;
-            ResetOrderedWorldItems();
+            if (!_isAuxiliaryUiBatcher && GUO.Renderer.DepthWorld.OrderedWorldCapture.Enabled)
+            {
+                itemsToClear = _itemCount;
+                _retainCanvasFrame = false;
+            }
+            if (!_isAuxiliaryUiBatcher)
+            {
+                ResetOrderedWorldItems();
+            }
             EnsureNotStarted();
             FinishCanvasCommands();
             // Select the prior used prefix only after pending work is finalized.
             // Recovery and retained transitions retain the conservative full clear.
             if (ClearUsedCanvas && !recovering && !previousRetainedFrame && !_retainCanvasFrame && !GpuWorld.Enabled
-                && !GUO.Renderer.DepthWorld.OrderedWorldCapture.Enabled
+                && (_isAuxiliaryUiBatcher || !GUO.Renderer.DepthWorld.OrderedWorldCapture.Enabled)
                 ) itemsToClear = _itemCount;
             // RD owns its late visibility election; legacy GPU capture keeps
             // its existing eager lifecycle. Ordinary embedded/probe callers
             // retain the default behavior without needing an EndFrame call.
-            _deferredCanvasFrameOpen = deferRetainedHiding && _retainCanvasFrame && !GpuWorld.Enabled;
+            _deferredCanvasFrameOpen = deferRetainedHiding && _retainCanvasFrame && (_isAuxiliaryUiBatcher || !GpuWorld.Enabled);
             _canvasFrameTransaction = deferRetainedHiding;
 
-            LastFrame = (TextureSwitches, _itemCount, Commands);
-            LastNativeTextureMeasurements = NativeTextureMeasurements;
-            System.Array.Copy(_cuts, LastCuts, _cuts.Length);
+            if (!_isAuxiliaryUiBatcher)
+            {
+                LastFrame = (TextureSwitches + _auxSwitches, _itemCount + _auxItems, Commands + _auxCommands);
+                _auxSwitches = _auxItems = _auxCommands = 0;
+                LastNativeTextureMeasurements = NativeTextureMeasurements;
+                System.Array.Copy(_cuts, LastCuts, _cuts.Length);
+                LastItemsAllocated = _items.Count;
+                LastKinds = (Kinds[0], Kinds[1], Kinds[2], Kinds[3], EstimatedBatches, Kinds[4], CoverRuns);
+                System.Array.Clear(Kinds);
+                EstimatedBatches = 0;
+                CoverRuns = 0;
+                _lastKind = -1;
+                FramesBegun++;
+            }
             System.Array.Clear(_cuts);
-            LastItemsAllocated = _items.Count;
-            LastKinds = (Kinds[0], Kinds[1], Kinds[2], Kinds[3], EstimatedBatches, Kinds[4], CoverRuns);
-            System.Array.Clear(Kinds);
-            EstimatedBatches = 0;
-            CoverRuns = 0;
-            _lastKind = -1;
-            FramesBegun++;
             NextMultiMeshFrame(); // PORT DEVIATION (GUO): --multimesh-sprites
             _coverRuns.NextFrame();
             _itemCount = 0;
@@ -632,6 +649,7 @@ namespace GUO.Renderer
                     {
                         RenderingServer.CanvasItemSetVisible(_items[i], false);
                         CanvasHides++;
+                        LocalNativeMutations++;
                         state.RetainedHidden = true;
                     }
                 }
@@ -639,10 +657,30 @@ namespace GUO.Renderer
                 {
                     RenderingServer.CanvasItemClear(_items[i]);
                     CanvasOwnerClears++;
+                    LocalNativeMutations++;
                     state.Commands?.Reset();
                 }
             }
-            OrderedCanvasItemsCleared += itemsToClear;
+            if (!_isAuxiliaryUiBatcher)
+            {
+                OrderedCanvasItemsCleared += itemsToClear;
+            }
+        }
+
+        internal void IncludeAuxiliaryFrameStats(UltimaBatcher2D aux)
+        {
+            if (aux == null)
+            {
+                return;
+            }
+
+            _auxSwitches += aux.TextureSwitches;
+            _auxItems += aux._itemCount;
+            _auxCommands += aux.Commands;
+            for (int i = 0; i < _cuts.Length; i++)
+            {
+                _cuts[i] += aux._cuts[i];
+            }
         }
 
         public void Begin()
@@ -670,7 +708,16 @@ namespace GUO.Renderer
         {
             EnsureNotStarted();
 
-            RenderingServer.CanvasItemSetTransform(_target, viewTransform);
+            if (!_isAuxiliaryUiBatcher || _target != _lastTargetTransformRid || viewTransform != _lastTargetTransform)
+            {
+                RenderingServer.CanvasItemSetTransform(_target, viewTransform);
+                _lastTargetTransformRid = _target;
+                _lastTargetTransform = viewTransform;
+                if (_isAuxiliaryUiBatcher)
+                {
+                    LocalNativeMutations++;
+                }
+            }
             _viewTransform = viewTransform; // PORT DEVIATION (GUO): --gpu-world's composite
             if (_mirroring)
             {
@@ -826,10 +873,15 @@ void fragment() {
         }
         // END PORT DEVIATION (GUO)
 
-        public void SetRenderTarget(RenderTarget2D target)
+        public void SetRenderTarget(RenderTarget2D target) => SetRenderTarget(target, discardClear: true);
+
+        internal void SetRenderTarget(RenderTarget2D target, bool discardClear)
         {
             EnsureNotStarted();
-            FinalizeOrderedTargetBeforeSwitch(target);
+            if (!_isAuxiliaryUiBatcher)
+            {
+                FinalizeOrderedTargetBeforeSwitch(target);
+            }
 
             _target = target == null ? _parent : target.CanvasItem;
             _currentTarget = target;
@@ -844,7 +896,7 @@ void fragment() {
             // edge of the map, say. Left transparent, the tiled window
             // background showed through there instead (parity night
             // 2026-09-26, hythloth).
-            if (target != null)
+            if (discardClear && target != null)
             {
                 target.ClearColor = Colors.Black;
             }
@@ -2854,6 +2906,7 @@ void fragment() {
                 // earlier one. The index is the item's for life.
                 RenderingServer.CanvasItemSetDrawIndex(item, index);
                 _itemStates[index] = new ItemState { Transform = Transform2D.Identity, Filter = NoFilter };
+                LocalNativeMutations++;
             }
 
             ref ItemState state = ref _itemStates[index];
@@ -2861,24 +2914,28 @@ void fragment() {
             {
                 RenderingServer.CanvasItemSetParent(item, parent);
                 state.Parent = parent;
+                LocalNativeMutations++;
             }
 
             if (state.Transform != transform)
             {
                 RenderingServer.CanvasItemSetTransform(item, transform);
                 state.Transform = transform;
+                LocalNativeMutations++;
             }
 
             if (state.Clip)
             {
                 RenderingServer.CanvasItemSetClip(item, false);
                 state.Clip = false;
+                LocalNativeMutations++;
             }
 
             if (state.CustomRect)
             {
                 RenderingServer.CanvasItemSetCustomRect(item, false);
                 state.CustomRect = false;
+                LocalNativeMutations++;
             }
 
             // Reset whenever it differs, not only on creation: a pooled item
@@ -2888,12 +2945,14 @@ void fragment() {
             {
                 RenderingServer.CanvasItemSetMaterial(item, _nextMaterial.GetRid());
                 state.Material = _nextMaterial;
+                LocalNativeMutations++;
             }
 
             if (state.CopyToBackbuffer)
             {
                 RenderingServer.CanvasItemSetCopyToBackbuffer(item, false, new Rect2());
                 state.CopyToBackbuffer = false;
+                LocalNativeMutations++;
             }
 
             _itemMaterial = _nextMaterial;
@@ -2909,6 +2968,7 @@ void fragment() {
             {
                 RenderingServer.CanvasItemSetDefaultTextureFilter(item, _sampler.Filter);
                 state.Filter = _sampler.Filter;
+                LocalNativeMutations++;
             }
 
             _lastItem = index;
@@ -2934,6 +2994,7 @@ void fragment() {
             if (ReferenceEquals(state.Material, material)) return;
             RenderingServer.CanvasItemSetMaterial(item, material.GetRid());
             state.Material = material;
+            LocalNativeMutations++;
         }
 
         private void ItemSetCopyToBackbuffer(Rid item, bool copy)
@@ -2942,6 +3003,7 @@ void fragment() {
             if (state.CopyToBackbuffer == copy) return;
             RenderingServer.CanvasItemSetCopyToBackbuffer(item, copy, new Rect2());
             state.CopyToBackbuffer = copy;
+            LocalNativeMutations++;
         }
 
         private void ItemSetClip(Rid item, bool clip)
@@ -2950,6 +3012,7 @@ void fragment() {
             if (state.Clip == clip) return;
             RenderingServer.CanvasItemSetClip(item, clip);
             state.Clip = clip;
+            LocalNativeMutations++;
         }
 
         private void ItemSetCustomRect(Rid item, Rect2 rect)
@@ -2959,6 +3022,7 @@ void fragment() {
             RenderingServer.CanvasItemSetCustomRect(item, true, rect);
             state.CustomRect = true;
             state.CustomRectValue = rect;
+            LocalNativeMutations++;
         }
 
 
