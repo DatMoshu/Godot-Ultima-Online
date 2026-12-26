@@ -39,7 +39,7 @@ internal partial class GameScene
             var inverse=view.AffineInverse();
             for(int i=0;i<count;i++) {
                 var mobile=_renderLists.SpeedShadowMobile(capture.SpeedShadowGroup(i));
-                if(mobile==null || mobile.IsDestroyed || !mobile.AllowedToDraw || mobile.IsDead || mobile.IsHidden || mobile.Z>=_maxZ) continue;
+                if(mobile==null || mobile.IsDestroyed || !mobile.AllowedToDraw || mobile.IsDead || mobile.IsHidden || mobile.Z>=_maxZ || _world.RoofPeeling.ShouldPeel(mobile)) continue;
                 if(!capture.ReadSpeedShadowQuad(i,inverse,out var quad)) continue;
                 _speedMobileQuads.Add((mobile,quad));
                 SpeedShadowObserver?.Invoke(mobile,quad);

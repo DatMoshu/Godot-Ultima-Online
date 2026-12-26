@@ -112,6 +112,22 @@ namespace GUO.Game.Map
         }
 
 
+        // Inspect already loaded neighbours without extending their lifetime.
+        internal ulong StructureArea(int x0, int y0, int x1, int y1)
+        {
+            var sizes = Client.Game.UO.FileManager.Maps.MapBlocksSize;
+            ulong hash = 14695981039346656037UL;
+            for (int cy = y0 >> 3; cy <= y1 >> 3; cy++)
+            for (int cx = x0 >> 3; cx <= x1 >> 3; cx++)
+            {
+                Chunk chunk = (uint)cx < sizes[Index, 0] && (uint)cy < sizes[Index, 1]
+                    ? _terrainChunks[GetBlock(cx, cy)] : null;
+                int stamp = chunk is { IsDestroyed: false } ? chunk.StructureStamp : -1;
+                hash = unchecked((hash ^ (ulong)stamp) * 1099511628211UL);
+            }
+            return hash;
+        }
+
         public GameObject GetTile(int x, int y, bool load = true)
         {
             return GetChunk(x, y, load)?.GetHeadObject(x % 8, y % 8);

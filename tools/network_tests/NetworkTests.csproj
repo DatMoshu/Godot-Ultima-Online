@@ -10,6 +10,20 @@
     <Compile Include="../../godot/GUO/src/Network/CircularBuffer.cs" Link="CircularBuffer.cs" />
     <Compile Include="../../godot/GUO/src/Network/PacketLengthGuard.cs" Link="PacketLengthGuard.cs" />
     <Compile Include="../../godot/GUO/src/Network/Mods/PacketMods.cs" Link="PacketMods.cs" />
+    <!-- The UOHD movement codec (copied from UltimateProtocol by `task shared:sync`) and its GUO seams. -->
+    <Compile Include="../../godot/GUO/src/Network/ClassicWire.cs" Link="ClassicWire.cs" />
+    <Compile Include="../../godot/GUO/src/Network/ClassicWireFields.cs" Link="ClassicWireFields.cs" />
+    <Compile Include="../../godot/GUO/src/Network/ClassicWireAdapter.cs" Link="ClassicWireAdapter.cs" />
+    <Compile Include="../../godot/GUO/src/Network/PacketsTable.cs" Link="PacketsTable.cs" />
+    <Compile Include="../../godot/GUO/src/Game/Movement/FineGrid.cs" Link="FineGrid.cs" />
+    <Compile Include="../../godot/GUO/src/Game/Movement/FineDirection.cs" Link="FineDirection.cs" />
+    <Compile Include="../../godot/GUO/src/Game/Managers/ShipFrame.cs" Link="ShipFrame.cs" />
+    <Compile Include="../../godot/GUO/src/Render/Uohd/Skeletal/DanceWire.cs" Link="DanceWire.cs" />
+    <Compile Include="../../godot/GUO/src/Game/Managers/ShipClientTrack.cs" Link="ShipClientTrack.cs" />
+    <Compile Include="../../godot/GUO/src/Game/Managers/ShipClientFleet.cs" Link="ShipClientFleet.cs" />
+    <Compile Include="../../godot/GUO/src/IO/StackDataReader.cs" Link="StackDataReader.cs" />
+    <Compile Include="../../godot/GUO/src/Utility/ValueStringBuilder.cs" Link="ValueStringBuilder.cs" />
+    <Compile Include="../../godot/GUO/src/Utility/ClientVersion.cs" Link="ClientVersion.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../godot/GUO.ModApi/GUO.ModApi.csproj" />

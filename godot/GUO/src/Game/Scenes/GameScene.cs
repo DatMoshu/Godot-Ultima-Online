@@ -9,6 +9,7 @@ using GUO.Game.UI.Gumps;
 using GUO.Input;
 using GUO.Network;
 using GUO.Renderer;
+using GUO.Renderer.Uohd;
 using GUO.Resources;
 using GUO.Utility;
 using GUO.Utility.Logging;
@@ -70,6 +71,8 @@ namespace GUO.Game.Scenes
 
         // Track the previously highlighted mesh sprite so we can restore its hue
         private GameObject _prevMeshHighlight;
+        private WorldView _worldView;
+        internal WorldView WorldView => _worldView;
 
         public GameScene(World world)
         {
@@ -308,6 +311,8 @@ namespace GUO.Game.Scenes
             Client.Game.RetireSpeedScene(); // PORT DEVIATION (GUO): cancel departed frame publication first.
             ReleaseSpeedWeather(); // PORT DEVIATION (GUO): ADR-0048 lifetime.
             _overview?.Dispose(); _overview = null; _wasOverview = false; // PORT DEVIATION (GUO): ADR-0045
+            ReleaseWorldView();
+            CameraPadGump.Reset();
             ResetAmbientParticles(); // PORT DEVIATION (GUO): ADR-0042 resource lifetime
             ReleaseSpeedClouds(); // PORT DEVIATION (GUO): free above-cloud material and canvas item
             DisposeSpeedShadows(); // PORT DEVIATION (GUO): adapter queues idempotent render-thread release
@@ -463,6 +468,7 @@ namespace GUO.Game.Scenes
 #if DEBUG
             ObserveAttributionLight(obj,"addlight-entry");
 #endif
+            if (obj != null && _world.RoofPeeling.ShouldPeel(obj)) return;
             if (
                 _lightCount >= LightsLoader.MAX_LIGHTS_DATA_INDEX_COUNT
                 || !UseLights && !UseAltLights && !UseSpeedLights // PORT DEVIATION (GUO): ADR-0048 lights by day too
@@ -497,7 +503,7 @@ namespace GUO.Game.Scenes
                         continue;
                     }
 
-                    if (o.Z < _maxZ && o.Z >= z5)
+                    if (o.Z < _maxZ && o.Z >= z5 && !_world.RoofPeeling.ShouldPeel(o))
                     {
 #if DEBUG
                         ObserveAttributionLight(obj,"addlight-neighbour-reject",o);
@@ -697,7 +703,7 @@ namespace GUO.Game.Scenes
                 _world.Player.RealScreenPosition.Y
                 - _world.Player.FrameInfo.Y
                 + 22
-                + (_world.Player.Offset.Y - _world.Player.Offset.Z)
+                + (_world.Player.Offset.Y - _world.Player.CameraVerticalOffset)
             );
             _rectanglePlayer.Width = _world.Player.FrameInfo.Width;
             _rectanglePlayer.Height = _world.Player.FrameInfo.Height;
@@ -917,6 +923,9 @@ namespace GUO.Game.Scenes
             }
         }
 
+        private int DeckYawTenths() => _worldView != null && _world.Ships.Find(_world.Player) is { } track
+            ? (int)MathF.Round(track.Yaw * (1800f / MathF.PI)) : 0;
+
         public override void Update()
         {
             Profile currentProfile = ProfileManager.CurrentProfile;
@@ -947,6 +956,8 @@ namespace GUO.Game.Scenes
                 return;
             }
 
+            if (WorldView.Available) CameraPadGump.Sync(_world);
+
             if (Time.Ticks > _timePing)
             {
                 NetClient.Socket.Statistics.SendPing();
@@ -964,23 +975,19 @@ namespace GUO.Game.Scenes
             IO.Audio.PackVoice.Update(_world);
             _animatedStaticsManager.Process();
             _world.BoatMovingManager.Update();
-            _world.Player.Pathfinder.ProcessAutoWalk();
+            _world.Ships.Update();
+            BeginHeadingLock(currentProfile);
+            if (WorldView.Available) _world.UpdateRooms(currentProfile.RoomAwareRoofPeeling);
+            // PORT DEVIATION (GUO): while piloting a subtile ship, arrows drive the helm.
+            if (_world.Ships.Piloting)
+            {
+                DriveShip();
+            }
+            else _world.Player.Pathfinder.ProcessAutoWalk();
             _world.DelayedObjectClickManager.Update();
 
-            if (!MoveCharacterByMouseInput() && !currentProfile.DisableArrowBtn)
-            {
-                Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
-                    _flags[0],
-                    _flags[2],
-                    _flags[1],
-                    _flags[3]
-                );
-
-                if (_world.InGame && !_world.Player.Pathfinder.AutoWalking && dir != Direction.NONE)
-                {
-                    _world.Player.Walk(dir, currentProfile.AlwaysRun);
-                }
-            }
+            MoveCharacterByArrows(currentProfile);
+            FollowHeading();
 
             if (
                 _followingMode && SerialHelper.IsMobile(_followingTarget) && !_world.Player.Pathfinder.AutoWalking
@@ -1155,6 +1162,7 @@ namespace GUO.Game.Scenes
             // PORT DEVIATION (GUO): explicit extended zoom uses bounded overview tiles.
             if (OverviewActive)
             {
+                ReleaseWorldView();
                 DrawOverview(batcher, renderTargets);
                 return base.Draw(batcher, renderTargets);
             }
@@ -1168,6 +1176,18 @@ namespace GUO.Game.Scenes
             // screen afterwards. Camera.GetViewportRect() is what the saved
             // value would have been set to, and nothing else reads it.
             _world.BoatMovingManager.EvaluatePresentationFrame();
+            _world.Ships.EvaluatePresentationFrame();
+            // PORT DEVIATION (GUO): ADR-0062, an isolated depth pass in the existing world target.
+            var projection = WorldView.Mode(ProfileManager.CurrentProfile);
+            if (projection != WorldProjection.Original)
+            {
+                GetViewPort();
+                _worldView ??= new WorldView(renderTargets.WorldRenderTarget.Parent);
+                RenderedObjectsCount = _worldView.Draw(_world, Camera, batcher, renderTargets, projection, _maxZ, _maxGroundZ, _noDrawRoofs);
+                _lightCount = _rtSourceCount = 0;
+                return base.Draw(batcher, renderTargets);
+            }
+            ReleaseWorldView();
             Transform2D matrix = Camera.ViewTransform;
             // PORT DEVIATION (GUO): match IsometricWorld.fx's clip-space
             // (-0.5 / width, +0.5 / height) offset: -0.25 target pixels on
@@ -1191,6 +1211,15 @@ namespace GUO.Game.Scenes
             DrawSpeedLights(batcher,renderTargets,ref matrix);
 
             return base.Draw(batcher, renderTargets);
+        }
+
+        private void ReleaseWorldView()
+        {
+            if (_worldView == null) return;
+            _headingLock = null;
+            _worldView.Dispose();
+            _worldView = null;
+            UpdateDrawPosition = true;
         }
 
         private void DrawWorld(UltimaBatcher2D batcher, ref Transform2D matrix, RenderTargets renderTargets)

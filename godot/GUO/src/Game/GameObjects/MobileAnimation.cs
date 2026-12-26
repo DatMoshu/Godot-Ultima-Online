@@ -1575,7 +1575,9 @@ namespace GUO.Game.GameObjects
                     {
                         ref Step s = ref mob.Steps.Front();
 
-                        if (s.X != mob.X || s.Y != mob.Y)
+                        // PORT DEVIATION (GUO): a UOHD stride can move within one tile.
+                        // Keep the walk or ride animation active for that step.
+                        if (s.X != mob.X || s.Y != mob.Y || s.SubTileX != mob.SubTileX || s.SubTileY != mob.SubTileY)
                         {
                             return true;
                         }

@@ -9,6 +9,9 @@
          src/Platform/Web/Program.cs, which no other build compiles.
          ADR-0008. -->
     <TargetFramework Condition="'$(GodotTargetPlatform)' == 'web'">net9.0</TargetFramework>
+    <!-- The web SDK roots the game assembly, but trimming otherwise turns off
+         the JSON reflection used for the server catalogue and player settings. -->
+    <JsonSerializerIsReflectionEnabledByDefault Condition="'$(GodotTargetPlatform)' == 'web'">true</JsonSerializerIsReflectionEnabledByDefault>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>GUO</RootNamespace>
     <AssemblyName>GUO</AssemblyName>
@@ -23,15 +26,30 @@
          Keep the build readable while the port is in progress. -->
     <NoWarn>CS0169;CS0649;CA1050</NoWarn>
     <GuoLabs Condition="'$(GuoLabs)' == ''">false</GuoLabs>
+    <UohdArtRoot Condition="'$(UohdArtRoot)' == ''">../../../ClassicUO/src/ClassicUO.Client/Resources</UohdArtRoot>
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Optional workspace UI artwork. Standalone GUO builds retain the stock gump fallbacks. -->
+    <UohdArt Include="$(UohdArtRoot)/Camera/camera_case.png;$(UohdArtRoot)/Camera/orbit_marker.png" />
+    <UohdArt Include="$(UohdArtRoot)/Ships/helm.png;$(UohdArtRoot)/Ships/needle.png" />
+    <UohdArt Include="$(UohdArtRoot)/../../ClassicUO.Renderer/textures/sky_clouds.png;$(UohdArtRoot)/../../ClassicUO.Renderer/textures/moon_albedo.png" />
+    <EmbeddedResource Include="@(UohdArt->Exists())">
+      <LogicalName>uohd/%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="src/Render/SpeedMode/WindowLight/window_light.json" LogicalName="lighting/window_light.json" />
     <EmbeddedResource Include="src/Render/SpeedMode/*.glsl.txt" LogicalName="speedmode/%(Filename)%(Extension)" />
     <EmbeddedResource Include="src/Render/DepthWorld/*.glsl.txt" LogicalName="depthworld/%(Filename)%(Extension)" />
     <!-- ADR-0044 water: the RD fragment's water branch is generated from the canvas include itself. -->
     <EmbeddedResource Include="src/Render/shaders/uo_water.gdshaderinc" LogicalName="depthworld/uo_water.gdshaderinc" />
     <EmbeddedResource Include="src/Render/SpeedMode/Weather/speed_reflection.gdshaderinc" LogicalName="depthworld/speed_reflection.gdshaderinc" />
+    <!-- UOHD collision footprints, copied from UltimateProtocol/shared/shapes by `task shared:sync`
+         (never edited here). Read by Game/Movement/ClientFootprintSource on UOHD shards only. -->
+    <EmbeddedResource Include="src/Game/Enclosures/data/*/topology.uoma">
+      <LogicalName>uohd/enclosures/$([System.IO.Path]::GetFileName($([System.IO.Path]::GetDirectoryName('%(FullPath)')))).uoma</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="src/Game/Shapes/shapes.jsonl" LogicalName="uohd/shapes.jsonl" Condition="Exists('src/Game/Shapes/shapes.jsonl')" />
+    <EmbeddedResource Include="src/Game/Shapes/shapes.overrides.jsonl" LogicalName="uohd/shapes.overrides.jsonl" Condition="Exists('src/Game/Shapes/shapes.overrides.jsonl')" />
   </ItemGroup>
 
   <!-- Labs mirror TOOLS: explicit opt-in, Debug only, never an export. -->
@@ -53,6 +71,15 @@
   -->
   <ItemGroup Condition="'$(GodotTargetPlatform)' != 'web'">
     <Compile Remove="src/Platform/Web/Program.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(GodotTargetPlatform)' == 'web' and '$(Configuration)' == 'ExportDebug'">
+    <EmbeddedResource Include="../../tools/scenarios/client/uohd_world.json" LogicalName="uohd/world-probe.json" />
+  </ItemGroup>
+
+  <!-- UOHD body, equipment and animation GLBs. -->
+  <ItemGroup>
+    <PackageReference Include="SharpGLTF.Core" Version="1.0.7" />
   </ItemGroup>
 
   <!-- The mod ABI (ADR-0038): the one assembly a GUO mod compiles against. -->

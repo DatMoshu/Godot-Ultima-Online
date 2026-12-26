@@ -68,11 +68,48 @@ for setup and translation limits.
 
 ## Optional enhancements and their limits
 
-In **Options → UOHD compatibility**, **Current shard** shows whether the
-connected shard supports sub-tile walking. **Prefer sub-tile walking (next
-login)** is off by default. Enable it and sign in again to walk in half-steps
-on shards that allow them. Pathfinding uses whole tiles. You can play with
-classic art and animations in either mode.
+In **Options → UOHD**, **Current shard** shows whether the
+connected shard supports sub-tile walking. New profiles enable **Use sub-tile
+walking when allowed**. Click **Apply** to change the next manual step.
+Right-click to move in 16 directions at 6/22 of a tile per step, or hold
+Alt for 2/22. Pathfinding uses whole tiles. In Perspective or with heading
+lock on, Left and Right turn, Up moves forward and Down walks backward
+while you keep facing the same way. Walking backward requires shard support.
+Clear **Arrow keys steer the player in Perspective or with heading lock**
+to move relative to the screen.
+
+On a UOHD ship, choose **Take the till**, then **Raise anchor** if anchored.
+Use Up for forward thrust and Down to back up without turning the ship.
+If you're moving forward, Down brakes first. Release and press it again
+to reverse. Use Left and Right for the rudder or hold the right mouse
+button to aim. Release the controls to coast. Use **Stop** to halt
+and **Release the till** to walk on deck.
+
+When launched with `GUO_UOHD_WORLD=1`, **Options → UOHD → World view**
+offers 3D classic, dimetric and perspective. Choose a view and click **Apply**.
+**3D mobiles** uses the installed character, equipment and mount models.
+Characters with missing models keep their sprite animations. Clear **3D mobiles**
+to keep sprites for everyone while using the 3D camera. **Original** restores
+the standard view. See [UOHD settings](../data_formats.md#62-experimental-uohd-world-views) for pack details.
+
+With **3D mobiles** enabled, step onto a chair or face the side or foot of a
+bed at close range to sit. On a UOHD shard, double-click the bed to lie down.
+Double-click the bed or your reclining character to sit back up. Walk away
+to stand. Other players see the sleeping pose after the shard confirms it.
+
+Choose **Lock view to heading** on the camera pad to follow your turns in
+any of the three UOHD views. Drag the compass to set your preferred angle.
+Hold the right mouse button to move straight ahead. Press near your
+character to walk or farther away to run. Drag left or right to turn.
+Stop dragging to hold that course. If you reach the edge of the window,
+release and press again anywhere in the world to continue turning.
+At the helm, the cursor still sets the ship's bearing.
+
+**Dawn and dusk cycle with perspective sky** is on by default in 3D views
+with **3D lighting** enabled. The sun casts moving shadows by day and the
+brightest visible moon takes over at night. In Perspective, hold Alt+Shift
+and scroll down to see the horizon. Alt+Home resets the camera. Clear the
+cycle option to use the shard's light level with local lamps and torches.
 
 `EnhancedHD`, `ContentAudioEnabled`, `SpellLighting`, `AmbientFog`,
 `AmbientLeaves` and `AmbientDust` start off. Spell lighting requires

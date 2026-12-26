@@ -14,15 +14,18 @@ namespace GUO.Game.Data
         public static bool FastRotation;
         public static int TurnDelay => FastRotation ? Constants.TURN_DELAY_FAST : Constants.TURN_DELAY;
 
-        public static int TimeToCompleteMovement(bool run, bool mounted)
-        {
-            if (mounted)
-            {
-                return run ? STEP_DELAY_MOUNT_RUN : STEP_DELAY_MOUNT_WALK;
-            }
+        // PORT DEVIATION (GUO): share timing with the shard so swimming and partial
+        // steps use the same durations on both ends while preserving classic tile rates.
+        public static readonly Uohd.Movement.MovementRates Rates =
+            new(STEP_DELAY_WALK, STEP_DELAY_RUN, STEP_DELAY_MOUNT_WALK, STEP_DELAY_MOUNT_RUN);
 
-            return run ? STEP_DELAY_RUN : STEP_DELAY_WALK;
-        }
+        // Swimming has its own pace regardless of mount (Uohd.Movement.SwimPace).
+        public static int TimeToCompleteMovement(bool run, bool mounted, bool swimming = false) =>
+            Uohd.Movement.MoveTiming.TileDuration(Rates, run, mounted, swimming);
+
+        // A step of `distance` fine units: its share of the tile; a whole tile keeps the legacy frame lead.
+        public static int StepInterpolationDuration(int tileMs, int distance, int frameLead) =>
+            Uohd.Movement.MoveTiming.InterpolationDuration(tileMs, distance, frameLead);
 
         public static void GetPixelOffset(byte dir, ref float x, ref float y, float framesPerTile)
         {

@@ -24,6 +24,7 @@ namespace GUO.Game
         // PORT DEVIATION (GUO): ADR-0048 optional sun direction from the last
         // validated shard clock packet. No gameplay or local-clock fallback.
         internal GUO.Renderer.SpeedMode.Shadows.ShardClockState ShardClock;
+        internal Uohd.Celestial.WorldClock CelestialClock { get; set; }
 
         private readonly EffectManager _effectManager;
         private readonly List<uint> _toRemove = new List<uint>();
@@ -47,6 +48,8 @@ namespace GUO.Game
             TargetManager = new TargetManager(this);
             DelayedObjectClickManager = new DelayedObjectClickManager(this);
             BoatMovingManager = new BoatMovingManager(this);
+            Ships = new UltimateShipManager(this);
+            RoofPeeling = new Occlusion.RoomPeeling(this);
             NameOverHeadManager = new NameOverHeadManager(this);
             Macros = new MacroManager(this);
             CommandManager = new CommandManager(this);
@@ -54,6 +57,32 @@ namespace GUO.Game
             Scripts = new Scripting.ScriptRunner(new Scripting.ClientScriptHost(this));
             Weather = new Weather(this);
             InfoBars = new InfoBarManager(this);
+        }
+
+        private Enclosures.EnclosureManager _enclosures;
+        internal Enclosures.EnclosureManager Enclosures => _enclosures ??= new(this);
+        internal Occlusion.RoomPeeling RoofPeeling { get; }
+
+        internal void UpdateRooms(bool enabled)
+        {
+            if (enabled)
+            {
+                Enclosures.Update();
+                if (Enclosures.TopologyAvailable) RoofPeeling.Update();
+            }
+            else if (_enclosures != null)
+            {
+                // A later opt-in needs a fresh subscription and a complete snapshot.
+                ClearRooms();
+            }
+        }
+
+        private void ClearRooms()
+        {
+            _enclosures?.Clear();
+            _enclosures = null;
+            RoofPeeling.Invalidate();
+            Occlusion.RoofCutaway.Reset();
         }
 
         public Point RangeSize;
@@ -95,6 +124,9 @@ namespace GUO.Game
         public DelayedObjectClickManager DelayedObjectClickManager { get; }
 
         public BoatMovingManager BoatMovingManager { get; }
+
+        // PORT DEVIATION (GUO): shared 0xBF/0x0087 subtile ship manager.
+        internal UltimateShipManager Ships { get; }
 
         public NameOverHeadManager NameOverHeadManager { get; }
 
@@ -410,15 +442,22 @@ namespace GUO.Game
                     _toRemove.Clear();
                 }
 
+                // UOHD shards send ground items before mobiles. Dropping them
+                // at the mobile boundary loses them on the return trip because
+                // the server only resends on crossing the larger item boundary.
+                bool extended = NetClient.Socket.PacketsTable?.UsesUohdProtocol == true;
+                int itemRange = extended ? System.Math.Max((int)ClientViewRange, Constants.ITEM_VIEW_RANGE) : ClientViewRange;
                 foreach (Item item in Items.Values)
                 {
                     item.Update();
 
-                    if (do_delete && item.OnGround && item.Distance > ClientViewRange /*CheckToRemove(item, ClientViewRange)*/)
+                    if (do_delete && !item.IsDestroyed && item.OnGround && item.Distance > itemRange
+                        && !(extended && !item.IsMulti && item.ItemData.IsLight
+                            && item.Distance <= itemRange + Constants.LIGHT_RANGE_MARGIN))
                     {
                         if (item.IsMulti)
                         {
-                            if (HouseManager.TryToRemove(item, ClientViewRange))
+                            if (HouseManager.TryToRemove(item, itemRange))
                             {
                                 RemoveItem(item);
                             }
@@ -836,8 +875,11 @@ namespace GUO.Game
 
         public void Clear()
         {
+            ClearRooms();
             BoatMovingManager.Clear();
+            Ships.Clear();
             ShardClock = default; // PORT DEVIATION (GUO): ADR-0048; clock never crosses logout.
+            CelestialClock = default;
             Scripts.Stop("Logged out");
             _packScripts?.Dispose();
             _packScripts = null;
@@ -894,7 +936,9 @@ namespace GUO.Game
 
         private void InternalMapChangeClear(bool noplayer)
         {
+            ClearRooms();
             BoatMovingManager.Clear();
+            Ships.ClearTracks();
             // PORT DEVIATION (GUO): temporary UO+ bursts belong to the old map.
             GUO.Renderer.Lights.RealtimeLightEffects.ClearSpells();
             if (!noplayer)

@@ -212,12 +212,31 @@ static class ModTests
 
         // The subcommands the registry treats as the client's match ExtendedCommand's switch.
         {
-            string handlers = File.ReadAllText(Path.Combine(SourceDir(), "..", "..", "godot", "GUO", "src", "Network", "PacketHandlers.cs")).Replace("\r\n", "\n");
+            string src = Path.Combine(SourceDir(), "..", "..", "godot", "GUO", "src");
+            // Read wire constants for subsystems the standalone harness doesn't link.
+            ushort WireCommand(string directory, string file)
+            {
+                string source = File.ReadAllText(Path.Combine(src, "Game", directory, file));
+                var match = Regex.Match(source, @"public const ushort Subcommand\s*=\s*0x([0-9a-fA-F]+);");
+                if (!match.Success) throw new InvalidDataException($"Missing Subcommand in {file}");
+                return Convert.ToUInt16(match.Groups[1].Value, 16);
+            }
+            string handlers = File.ReadAllText(Path.Combine(src, "Network", "PacketHandlers.cs")).Replace("\r\n", "\n");
             int start = handlers.IndexOf("private static void ExtendedCommand(", StringComparison.Ordinal);
             int end = handlers.IndexOf("\n        }\n", start, StringComparison.Ordinal);
             if (end < 0) end = handlers.IndexOf("\n        }\r\n", start, StringComparison.Ordinal);
-            var cases = Regex.Matches(handlers.Substring(start, end - start), @"^ {16}case (0x[0-9A-Fa-f]+|\d+):", RegexOptions.Multiline)
-                .Select(x => (ushort)(x.Groups[1].Value.StartsWith("0x") ? Convert.ToInt32(x.Groups[1].Value, 16) : int.Parse(x.Groups[1].Value)))
+            var cases = Regex.Matches(handlers.Substring(start, end - start), @"^ {16}case ([\w.]+):", RegexOptions.Multiline)
+                .Select(x => x.Groups[1].Value switch
+                {
+                    "Uohd.BedPose.BedWire.Subcommand" => WireCommand("BedPose", "BedWire.cs"),
+                    "Uohd.Celestial.WorldClockWire.Subcommand" => WireCommand("Data", "WorldClock.cs"),
+                    "Uohd.Enclosures.EnclosureWire.Subcommand" => WireCommand("Enclosures", "EnclosureWire.cs"),
+                    "Uohd.Physics.JumpWire.Subcommand" => WireCommand("Physics", "CharacterJump.cs"),
+                    "Uohd.Dances.DanceWire.Subcommand" => Uohd.Dances.DanceWire.Subcommand,
+                    "Uohd.Ships.ShipSnapshot.Command" => Uohd.Ships.ShipSnapshot.Command,
+                    var value when value.StartsWith("0x") => Convert.ToUInt16(value, 16),
+                    var value => ushort.Parse(value)
+                })
                 .ToHashSet();
             cases.ExceptWith(PacketModRegistry.ReservedSubcommands); // reserved ones may gain a client case
             Check(cases.Count > 10 && cases.SetEquals(PacketModRegistry.ClientSubcommands),

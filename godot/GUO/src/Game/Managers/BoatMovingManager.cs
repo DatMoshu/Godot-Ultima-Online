@@ -161,33 +161,7 @@ namespace GUO.Game.Managers
                     if (!sameTile && now - track.Started < step.Duration)
                         break;
 
-                    hull.X = step.X;
-                    hull.Y = step.Y;
-                    hull.Z = step.Z;
-                    hull.UpdateScreenPosition();
-
-                    if (hull.TNext != null || hull.TPrevious != null)
-                        hull.AddToTile();
-                    if (_world.HouseManager.TryGetHouse(hull, out House house))
-                        house.Generate(true, true, true);
-
-                    foreach (BoatMember member in step.Members)
-                    {
-                        Entity entity = _world.Get(member.Serial);
-                        if (entity == null || entity.IsDestroyed)
-                            continue;
-
-                        entity.X = (ushort)(step.X + member.X);
-                        entity.Y = (ushort)(step.Y + member.Y);
-                        entity.Z = (sbyte)(step.Z + member.Z);
-                        entity.UpdateScreenPosition();
-
-                        if (entity is not Mobile { Steps.Count: > 0 })
-                            entity.Offset = Vector3.Zero;
-                        if (entity.TPrevious != null || entity.TNext != null)
-                            entity.AddToTile();
-                    }
-
+                    CommitStep(hull, step);
                     track.Facing = step.FacingDir;
                     track.Members = step.Members.ToArray();
                     track.Steps.RemoveFromFront();
@@ -200,6 +174,54 @@ namespace GUO.Game.Managers
             foreach (uint serial in _retired)
                 ClearSteps(serial);
             _retired.Clear();
+        }
+
+        private void CommitStep(Item hull, BoatStep step, bool handoff = false)
+        {
+            int dx = step.X - hull.X, dy = step.Y - hull.Y;
+            hull.X = step.X;
+            hull.Y = step.Y;
+            hull.Z = step.Z;
+            hull.UpdateScreenPosition();
+
+            if (hull.TNext != null || hull.TPrevious != null)
+                hull.AddToTile();
+            if (_world.HouseManager.TryGetHouse(hull, out House house))
+                house.Generate(true, true, true);
+
+            foreach (BoatMember member in step.Members)
+            {
+                Entity entity = _world.Get(member.Serial);
+                if (entity == null || entity.IsDestroyed)
+                    continue;
+
+                if (handoff && entity is Mobile)
+                {
+                    _world.Ships.Carry(entity, dx, dy, (ushort)(step.X + member.X),
+                        (ushort)(step.Y + member.Y), (sbyte)(step.Z + member.Z));
+                    continue;
+                }
+
+                entity.X = (ushort)(step.X + member.X);
+                entity.Y = (ushort)(step.Y + member.Y);
+                entity.Z = (sbyte)(step.Z + member.Z);
+                entity.UpdateScreenPosition();
+
+                if (entity is not Mobile { Steps.Count: > 0 })
+                    entity.Offset = Vector3.Zero;
+                if (entity.TPrevious != null || entity.TNext != null)
+                    entity.AddToTile();
+            }
+        }
+
+        // PORT DEVIATION (GUO): a first subtile snapshot takes over presentation
+        // while the last 0xF6 still owns the integer hull and member positions.
+        internal void FinishMovement(uint serial)
+        {
+            if (_tracks.TryGetValue(serial, out Track track) && track.Steps.Count != 0
+                && _world.Items.Get(serial) is { IsDestroyed: false } hull)
+                CommitStep(hull, track.Steps.Back(), handoff: true);
+            ClearSteps(serial);
         }
 
         private static float Progress(Track track, uint now)

@@ -19,6 +19,16 @@ using GUO.Compat;
 using System;
 using System.Collections.Generic;
 using System.Text;
+using ClassicFraming = Uohd.Movement.ClassicFraming;
+using ClassicWire = Uohd.Movement.ClassicWire;
+using EquipmentFields = Uohd.Movement.EquipmentFields;
+using MobileIncomingFields = Uohd.Movement.MobileIncomingFields;
+using MobileMovingFields = Uohd.Movement.MobileMovingFields;
+using MoveAckFields = Uohd.Movement.MoveAckFields;
+using MoveRejectFields = Uohd.Movement.MoveRejectFields;
+using PacketDirection = Uohd.Movement.PacketDirection;
+using PlayerUpdateFields = Uohd.Movement.PlayerUpdateFields;
+using WorldObjectFields = Uohd.Movement.WorldObjectFields;
 
 namespace GUO.Network
 {
@@ -27,6 +37,10 @@ namespace GUO.Network
         public delegate void OnPacketBufferReader(World world, ref StackDataReader p);
 
         private static uint _requestedGridLoot;
+
+        // PORT DEVIATION (GUO): the framing of the packet being parsed (PacketsTable.Framing), for the
+        // shared movement codec (Uohd.Movement.ClassicWire) the movement and object handlers read with.
+        private static ClassicFraming _framing;
 
         private static readonly TextFileParser _parser = new TextFileParser(
             string.Empty,
@@ -150,7 +164,10 @@ namespace GUO.Network
                     if (accepted)
                     {
                         using var timing = new PerfStages.Scope(PerfStages.Stage.NetworkDispatch);
-                        AnalyzePacket(world, packetBuffer.AsSpan(0, packetlength), offset);
+                        // PORT DEVIATION (GUO): the shared movement codec reads this connection's framing,
+                        // which the UOHD offer can switch, and the frame in place (an array-backed reader).
+                        _framing = socket.PacketsTable.Framing;
+                        AnalyzePacket(world, packetBuffer, packetlength, offset);
 
                         ++packetsCount;
                     }
@@ -168,8 +185,10 @@ namespace GUO.Network
             (fromPlugins ? _pluginsBuffer : _buffer).Enqueue(data);
         }
 
-        private void AnalyzePacket(World world, ReadOnlySpan<byte> data, int offset)
+        private void AnalyzePacket(World world, byte[] packet, int length, int offset)
         {
+            ReadOnlySpan<byte> data = packet.AsSpan(0, length);
+
             if (data.IsEmpty)
                 return;
 
@@ -182,7 +201,7 @@ namespace GUO.Network
 
             if (bufferReader != null)
             {
-                var buffer = new StackDataReader(data);
+                var buffer = new StackDataReader(packet, 0, length);
                 buffer.Seek(offset);
 
                 // PORT DEVIATION (GUO): one malformed packet is logged and dropped;
@@ -1205,24 +1224,25 @@ namespace GUO.Network
                 return;
             }
 
-            uint serial = p.ReadUInt32BE();
-            ushort graphic = p.ReadUInt16BE();
-            byte graphic_inc = p.ReadUInt8();
-            ushort hue = p.ReadUInt16BE();
-            Flags flags = (Flags)p.ReadUInt8();
-            ushort x = p.ReadUInt16BE();
-            ushort y = p.ReadUInt16BE();
-            ushort serverID = p.ReadUInt16BE();
-            Direction direction = (Direction)p.ReadUInt8();
-            sbyte z = p.ReadInt8();
+            // PORT DEVIATION (GUO): the shared codec reads the 19-byte frame, or 22 with the UOHD tail.
+            using ClassicWireFrame frame = ClassicWireFrame.Of(p);
 
-            if (world.Player.UsesSubTileMovement && serial == world.Player)
+            if (!ClassicWire.TryReadPlayerUpdate(frame.Data, frame.Offset, frame.Length, _framing, out PlayerUpdateFields f))
             {
-                // PORT DEVIATION (GUO): seed or correct the player's offset from the UOHD tail.
-                world.Player.SetSubTilePosition(p.ReadInt8(), p.ReadInt8());
-                direction = world.Player.UpdateFineFacing(p.ReadUInt8(), direction);
+                Log.Warn($"Malformed 0x20 ({frame.Length} bytes)");
+
+                return;
             }
-            UpdatePlayer(world, serial, graphic, graphic_inc, hue, flags, x, y, z, serverID, direction);
+
+            Direction direction = (Direction)f.Direction;
+
+            if (_framing.Extended && f.Serial == world.Player)
+            {
+                // PORT DEVIATION (GUO): seed or correct the player's offset from the UOHD tail in both modes.
+                world.Player.SetSubTilePosition(f.SubX, f.SubY);
+                direction = world.Player.UpdateFineFacing(f.Facing, direction);
+            }
+            UpdatePlayer(world, f.Serial, f.Body, f.GraphicInc, f.Hue, (Flags)f.Flags, f.X, f.Y, f.Z, f.ServerId, direction);
         }
 
         private static void DenyWalk(World world, ref StackDataReader p)
@@ -1232,20 +1252,26 @@ namespace GUO.Network
                 return;
             }
 
-            byte seq = p.ReadUInt8();
-            ushort x = p.ReadUInt16BE();
-            ushort y = p.ReadUInt16BE();
-            Direction direction = (Direction)p.ReadUInt8();
-            direction &= Direction.Up;
-            sbyte z = p.ReadInt8();
+            // PORT DEVIATION (GUO): the shared codec reads the 8-byte frame, or 11 with the UOHD tail.
+            using ClassicWireFrame frame = ClassicWireFrame.Of(p);
 
-            if (world.Player.UsesSubTileMovement)
+            if (!ClassicWire.TryReadMoveReject(frame.Data, frame.Offset, frame.Length, _framing, out MoveRejectFields f))
             {
-                world.Player.SetSubTilePosition(p.ReadInt8(), p.ReadInt8());
-                direction = world.Player.UpdateFineFacing(p.ReadUInt8(), direction);
+                Log.Warn($"Malformed 0x21 ({frame.Length} bytes)");
+
+                return;
+            }
+
+            Direction direction = (Direction)f.Direction;
+            direction &= Direction.Up;
+
+            if (_framing.Extended)
+            {
+                world.Player.SetSubTilePosition(f.SubX, f.SubY);
+                direction = world.Player.UpdateFineFacing(f.Facing, direction);
                 world.Player.Direction = direction;
             }
-            world.Player.Walker.DenyWalk(seq, x, y, z);
+            world.Player.Walker.DenyWalk(f.Sequence, f.X, f.Y, f.Z);
             world.Player.Direction = direction;
 
             world.Weather.Reset();
@@ -1258,8 +1284,18 @@ namespace GUO.Network
                 return;
             }
 
-            byte seq = p.ReadUInt8();
-            byte noto = (byte)(p.ReadUInt8() & ~0x40);
+            // PORT DEVIATION (GUO): the shared codec reads the 3-byte frame, or 5 with the UOHD tail.
+            using ClassicWireFrame frame = ClassicWireFrame.Of(p);
+
+            if (!ClassicWire.TryReadMoveAck(frame.Data, frame.Offset, frame.Length, _framing, out MoveAckFields f))
+            {
+                Log.Warn($"Malformed 0x22 ({frame.Length} bytes)");
+
+                return;
+            }
+
+            byte seq = f.Sequence;
+            byte noto = (byte)(f.Notoriety & ~0x40);
 
             if (noto == 0 || noto >= 8)
             {
@@ -1267,9 +1303,9 @@ namespace GUO.Network
             }
 
             world.Player.NotorietyFlag = (NotorietyFlag)noto;
-            if (world.Player.UsesSubTileMovement)
+            if (_framing.Extended)
             {
-                world.Player.Walker.ConfirmWalk(seq, p.ReadInt8(), p.ReadInt8());
+                world.Player.Walker.ConfirmWalk(seq, f.SubX, f.SubY);
             }
             else
             {
@@ -2309,6 +2345,9 @@ namespace GUO.Network
                 //GameActions.OpenPaperdoll(world.Player);
                 GameActions.RequestMobileStatus(world, world.Player);
                 NetClient.Socket.Send_OpenChat("");
+                // PORT DEVIATION (GUO): negotiate 0xBF/0x0087 subtile sailing on UOHD shards.
+                if (NetClient.Socket.HasMovementPolicy)
+                    UltimateShipManager.Send(Uohd.Ships.Helm.Hello);
 
                 NetClient.Socket.Send_SkillsRequest(world.Player);
                 scene.DoubleClickDelayed(world.Player);
@@ -2875,7 +2914,17 @@ namespace GUO.Network
                 return;
             }
 
-            uint serial = p.ReadUInt32BE();
+            // PORT DEVIATION (GUO): the shared codec includes the UOHD fine pose when negotiated.
+            using ClassicWireFrame frame = ClassicWireFrame.Of(p);
+
+            if (!ClassicWire.TryReadMobileMoving(frame.Data, frame.Offset, frame.Length, _framing, out MobileMovingFields f))
+            {
+                Log.Warn($"Malformed 0x77 ({frame.Length} bytes)");
+
+                return;
+            }
+
+            uint serial = f.Serial;
             Mobile mobile = world.Mobiles.Get(serial);
 
             if (mobile == null)
@@ -2883,14 +2932,14 @@ namespace GUO.Network
                 return;
             }
 
-            ushort graphic = p.ReadUInt16BE();
-            ushort x = p.ReadUInt16BE();
-            ushort y = p.ReadUInt16BE();
-            sbyte z = p.ReadInt8();
-            Direction direction = (Direction)p.ReadUInt8();
-            ushort hue = p.ReadUInt16BE();
-            Flags flags = (Flags)p.ReadUInt8();
-            NotorietyFlag notoriety = (NotorietyFlag)p.ReadUInt8();
+            ushort graphic = f.Body;
+            ushort x = f.X;
+            ushort y = f.Y;
+            sbyte z = f.Z;
+            Direction direction = (Direction)f.Direction;
+            ushort hue = f.Hue;
+            Flags flags = (Flags)f.Flags;
+            NotorietyFlag notoriety = (NotorietyFlag)f.Notoriety;
 
             mobile.NotorietyFlag = notoriety;
 
@@ -2906,7 +2955,8 @@ namespace GUO.Network
             }
             else
             {
-                UpdateGameObject(world, serial, graphic, 0, 0, x, y, z, direction, hue, flags, 0, 1, 1);
+                UpdateGameObject(world, serial, graphic, 0, 0, x, y, z, direction, hue, flags, 0, 1, 1,
+                    f.SubX, f.SubY, f.Facing, remoteFine: _framing.Extended);
             }
         }
 
@@ -2917,15 +2967,28 @@ namespace GUO.Network
                 return;
             }
 
-            uint serial = p.ReadUInt32BE();
-            ushort graphic = p.ReadUInt16BE();
-            ushort x = p.ReadUInt16BE();
-            ushort y = p.ReadUInt16BE();
-            sbyte z = p.ReadInt8();
-            Direction direction = (Direction)p.ReadUInt8();
-            ushort hue = p.ReadUInt16BE();
-            Flags flags = (Flags)p.ReadUInt8();
-            NotorietyFlag notoriety = (NotorietyFlag)p.ReadUInt8();
+            // PORT DEVIATION (GUO): a 0x78 is read by the shared codec, which validates the whole frame
+            // (header, UOHD tail, every equipment row and the terminator) first; 0xD3 keeps the reader.
+            bool incoming = p[0] == ClassicWire.MobileIncomingId;
+            using ClassicWireFrame frame = incoming ? ClassicWireFrame.Of(p) : default;
+            MobileIncomingFields header = default;
+
+            if (incoming && !ClassicWire.TryReadMobileIncoming(frame.Data, frame.Offset, frame.Length, _framing, out header, out _))
+            {
+                Log.Warn($"Malformed 0x78 ({frame.Length} bytes)");
+
+                return;
+            }
+
+            uint serial = incoming ? header.Serial : p.ReadUInt32BE();
+            ushort graphic = incoming ? header.Body : p.ReadUInt16BE();
+            ushort x = incoming ? header.X : p.ReadUInt16BE();
+            ushort y = incoming ? header.Y : p.ReadUInt16BE();
+            sbyte z = incoming ? header.Z : p.ReadInt8();
+            Direction direction = (Direction)(incoming ? header.Direction : p.ReadUInt8());
+            ushort hue = incoming ? header.Hue : p.ReadUInt16BE();
+            Flags flags = (Flags)(incoming ? header.Flags : p.ReadUInt8());
+            NotorietyFlag notoriety = (NotorietyFlag)(incoming ? header.Notoriety : p.ReadUInt8());
             bool oldDead = false;
             //bool alreadyExists =world.Get(serial) != null;
 
@@ -2939,7 +3002,8 @@ namespace GUO.Network
             }
             else
             {
-                UpdateGameObject(world, serial, graphic, 0, 0, x, y, z, direction, hue, flags, 0, 0, 1);
+                UpdateGameObject(world, serial, graphic, 0, 0, x, y, z, direction, hue, flags, 0, 0, 1,
+                    header.SubX, header.SubY, header.Facing, remoteFine: incoming && _framing.Extended, mobileIncoming: incoming);
             }
 
             Entity obj = world.Get(serial);
@@ -2974,17 +3038,19 @@ namespace GUO.Network
                 UIManager.GetGump<PaperDollGump>(serial)?.RequestUpdateContents();
             }
 
-            if (p[0] != 0x78)
+            if (incoming)
             {
-                p.Skip(6);
-            }
-            else if (NetClient.Socket.PacketsTable.UsesUohdProtocol)
-            {
-                // PORT DEVIATION (GUO): ignore sub-position and fine facing before the equipment list.
-                p.Skip(3);
+                int at = frame.Offset + ClassicWire.MobileIncomingEquipmentStart(_framing);
+                int end = frame.Offset + frame.Length;
+
+                while (ClassicWire.TryReadEquipment(frame.Data, at, end - at, _framing, out EquipmentFields row, out int consumed) && row.Serial != 0)
+                {
+                    at += consumed;
+                    AddEquipment(world, obj, serial, row.Serial, row.Graphic, row.Layer, row.Hue);
+                }
             }
 
-            uint itemSerial = p.ReadUInt32BE();
+            uint itemSerial = incoming ? 0 : ReadLegacyEquipmentStart(ref p);
 
             while (itemSerial != 0 && p.Position < p.Length)
             {
@@ -3005,17 +3071,7 @@ namespace GUO.Network
                     item_hue = p.ReadUInt16BE();
                 }
 
-                Item item = world.GetOrCreateItem(itemSerial);
-                item.Graphic = itemGraphic;
-                item.FixHue(item_hue);
-                item.Amount = 1;
-                world.RemoveItemFromContainer(item);
-                item.Container = serial;
-                item.Layer = (Layer)layer;
-
-                item.CheckGraphicChange();
-
-                obj.PushToBack(item);
+                AddEquipment(world, obj, serial, itemSerial, itemGraphic, layer, item_hue);
 
                 itemSerial = p.ReadUInt32BE();
             }
@@ -3042,6 +3098,30 @@ namespace GUO.Network
 
                 world.Player.UpdateAbilities();
             }
+        }
+
+        // PORT DEVIATION (GUO): 0xD3 skips six bytes before its equipment list.
+        private static uint ReadLegacyEquipmentStart(ref StackDataReader p)
+        {
+            p.Skip(6);
+
+            return p.ReadUInt32BE();
+        }
+
+        // PORT DEVIATION (GUO): one equipment row of a 0x78 or 0xD3, shared by the codec and the reader.
+        private static void AddEquipment(World world, Entity obj, uint serial, uint itemSerial, ushort itemGraphic, byte layer, ushort item_hue)
+        {
+            Item item = world.GetOrCreateItem(itemSerial);
+            item.Graphic = itemGraphic;
+            item.FixHue(item_hue);
+            item.Amount = 1;
+            world.RemoveItemFromContainer(item);
+            item.Container = serial;
+            item.Layer = (Layer)layer;
+
+            item.CheckGraphicChange();
+
+            obj.PushToBack(item);
         }
 
         private static void OpenMenu(World world, ref StackDataReader p)
@@ -4276,6 +4356,84 @@ namespace GUO.Network
                 //===========================================================================================
                 case 6: //party
                     world.Party.ParsePacket(ref p);
+
+                    break;
+
+                case Uohd.BedPose.BedWire.Subcommand:
+                {
+                    if (!GUO.Renderer.Uohd.WorldView.Available || !NetClient.Socket.PacketsTable.UsesUohdProtocol ||
+                        p.Remaining < 6 || p.ReadUInt8() != Uohd.BedPose.BedWire.Version) break;
+                    byte op = p.ReadUInt8();
+                    uint mobileSerial = p.ReadUInt32BE();
+                    if (!world.Mobiles.TryGetValue(mobileSerial, out Mobile mobile)) break;
+                    if (op == Uohd.BedPose.BedWire.Clear && p.Remaining == 0)
+                    {
+                        mobile.ClearBedPose();
+                        break;
+                    }
+                    if (op != Uohd.BedPose.BedWire.Set || p.Remaining != 13 || world.Map == null) break;
+                    uint itemSerial = p.ReadUInt32BE();
+                    ushort bedGraphic = p.ReadUInt16BE();
+                    ushort bedX = p.ReadUInt16BE(), bedY = p.ReadUInt16BE();
+                    sbyte bedZ = unchecked((sbyte)p.ReadUInt8());
+                    sbyte bedSubX = unchecked((sbyte)p.ReadUInt8()), bedSubY = unchecked((sbyte)p.ReadUInt8());
+                    mobile.SetBedPoseDescriptor(itemSerial, bedGraphic, bedX, bedY, bedZ, bedSubX, bedSubY);
+                    break;
+                }
+
+                case Uohd.Celestial.WorldClockWire.Subcommand:
+                    if (p.Remaining == Uohd.Celestial.WorldClockWire.PayloadLength &&
+                        Uohd.Celestial.WorldClockWire.TryDecode(p.ReadUInt8(), p.ReadUInt8(), p.ReadInt32BE(), out var clock))
+                        world.CelestialClock = clock;
+                    break;
+
+                case Uohd.Enclosures.EnclosureWire.Subcommand:
+                    if (GUO.Renderer.Uohd.WorldView.Available && NetClient.Socket.PacketsTable.UsesUohdProtocol
+                        && world.InGame && ProfileManager.CurrentProfile.RoomAwareRoofPeeling)
+                        world.Enclosures.Receive(p.ReadArray(p.Remaining));
+                    break;
+
+                case Uohd.Dances.DanceWire.Subcommand:
+                    if (GUO.Renderer.Uohd.WorldView.Available && NetClient.Socket.PacketsTable.UsesUohdProtocol)
+                        Mobile.ReadDance(world, ref p);
+                    break;
+
+                case Uohd.Physics.JumpWire.Subcommand:
+                {
+                    if (!NetClient.Socket.PacketsTable.UsesUohdProtocol) break;
+                    int payloadLength = p.Remaining;
+                    if (payloadLength < 5)
+                        break;
+                    byte jumpVersion = p.ReadUInt8();
+                    if (!world.Mobiles.TryGetValue(p.ReadUInt32BE(), out Mobile jumper))
+                    {
+                        break;
+                    }
+                    if (jumpVersion != Uohd.Physics.JumpWire.Version)
+                    {
+                        jumper.RejectPendingJump($"Jump protocol mismatch. Client version {Uohd.Physics.JumpWire.Version}, server version {jumpVersion}.");
+                        break;
+                    }
+                    if (payloadLength != Uohd.Physics.JumpWire.PayloadLength)
+                    {
+                        jumper.RejectPendingJump("The server sent a jump packet with an unexpected length.");
+                        break;
+                    }
+
+                    byte facing = p.ReadUInt8(), ticks = p.ReadUInt8();
+                    ushort travelMs = p.ReadUInt16BE();
+                    byte flags = p.ReadUInt8();
+                    var start = new Uohd.Physics.JumpPoint((int)p.ReadUInt32BE(), (int)p.ReadUInt32BE(), p.ReadInt8());
+                    var end = new Uohd.Physics.JumpPoint((int)p.ReadUInt32BE(), (int)p.ReadUInt32BE(), p.ReadInt8());
+                    jumper.StartJump(new Uohd.Physics.CharacterJump(start, end, facing, ticks, travelMs,
+                        (flags & Uohd.Physics.JumpWire.MountedFlag) != 0, (flags & Uohd.Physics.JumpWire.RunningFlag) != 0));
+                    break;
+                }
+
+                // PORT DEVIATION (GUO): shared 0xBF/0x0087 subtile ship snapshot handler.
+                case Uohd.Ships.ShipSnapshot.Command:
+                    if (p.Remaining <= Uohd.Ships.ShipClientMath.MaxSnapshotPayloadBytes)
+                        world.Ships.Receive(Uohd.Ships.ShipClientMath.TryDecodeSnapshot(p.ReadArray(p.Remaining)));
 
                     break;
 
@@ -5791,48 +5949,79 @@ namespace GUO.Network
                 return;
             }
 
-            p.Skip(2);
-            byte type = p.ReadUInt8();
-            uint serial = p.ReadUInt32BE();
-            ushort graphic = p.ReadUInt16BE();
-            byte graphicInc = p.ReadUInt8();
-            ushort amount = p.ReadUInt16BE();
-            ushort unk = p.ReadUInt16BE();
-            ushort x = p.ReadUInt16BE();
-            ushort y = p.ReadUInt16BE();
-            sbyte z = p.ReadInt8();
-            Direction dir = (Direction)p.ReadUInt8();
-            ushort hue = p.ReadUInt16BE();
-            Flags flags = (Flags)p.ReadUInt8();
-            ushort unk2 = p.ReadUInt16BE();
+            // PORT DEVIATION (GUO): a standalone 0xF3 is the whole packet, read by the shared codec: 24
+            // bytes before High Seas, 26 in High Seas and 31 with the UOHD tail (signed sub-position,
+            // model ID and fine facing). Upstream read the High Seas word from a 24-byte frame too.
+            using ClassicWireFrame frame = ClassicWireFrame.Of(p);
+
+            if (!ClassicWire.TryReadWorldObject(frame.Data, frame.Offset, frame.Length, _framing, out WorldObjectFields f))
+            {
+                Log.Warn($"Malformed 0xF3 ({frame.Length} bytes)");
+
+                return;
+            }
+
+            ApplyWorldObject(world, f, false);
+        }
+
+        // PORT DEVIATION (GUO): a 0xF3 inside a 0xF7 bundle keeps its standard size (24, or 26 in High
+        // Seas); p is just past its id. False when the bundle is too short for it.
+        private static bool ReadBundledWorldObject(World world, ref StackDataReader p)
+        {
+            ClassicFraming framing = _framing.WithBundled(true);
+            int length = ClassicWire.PacketLength(ClassicWire.WorldObjectId, PacketDirection.ServerToClient, framing);
+            int start = p.Position - 1;
+            WorldObjectFields f;
+
+            using (ClassicWireFrame frame = ClassicWireFrame.Of(p, start, length))
+            {
+                if (!ClassicWire.TryReadWorldObject(frame.Data, frame.Offset, frame.Length, framing, out f))
+                {
+                    return false;
+                }
+            }
+
+            p.Seek(start + length);
+            ApplyWorldObject(world, f, true);
+
+            return true;
+        }
+
+        private static void ApplyWorldObject(World world, in WorldObjectFields f, bool bundled)
+        {
+            uint serial = f.Serial;
+            Direction dir = (Direction)f.Direction;
+            Flags flags = (Flags)f.Flags;
 
             if (serial != world.Player)
             {
                 UpdateGameObject(
                     world,
                     serial,
-                    graphic,
-                    graphicInc,
-                    amount,
-                    x,
-                    y,
-                    z,
+                    f.Graphic,
+                    f.GraphicInc,
+                    f.Amount,
+                    f.X,
+                    f.Y,
+                    f.Z,
                     dir,
-                    hue,
+                    f.Hue,
                     flags,
-                    unk,
-                    type,
-                    unk2
+                    f.Amount2,
+                    f.Type,
+                    f.HighSeasWord,
+                    f.SubX,
+                    f.SubY
                 );
 
-                if (graphic == 0x2006 && ProfileManager.CurrentProfile.AutoOpenCorpses)
+                if (f.Graphic == 0x2006 && ProfileManager.CurrentProfile.AutoOpenCorpses)
                 {
                     world.Player.TryOpenCorpses();
                 }
             }
-            else if (p[0] == 0xF7)
+            else if (bundled)
             {
-                UpdatePlayer(world, serial, graphic, graphicInc, hue, flags, x, y, z, 0, dir);
+                UpdatePlayer(world, serial, f.Graphic, f.GraphicInc, f.Hue, flags, f.X, f.Y, f.Z, 0, dir);
             }
         }
 
@@ -5858,6 +6047,11 @@ namespace GUO.Network
                 return;
             }
 
+            // PORT DEVIATION (GUO): record integer origin delta for tracked subtile ships.
+            int boatDx = x - multi.X;
+            int boatDy = y - multi.Y;
+            bool trackedShip = world.Ships.Tracks(serial);
+
             //multi.LastX = x;
             //multi.LastY = y;
 
@@ -5872,7 +6066,8 @@ namespace GUO.Network
 
             bool smooth =
                 ProfileManager.CurrentProfile != null
-                && ProfileManager.CurrentProfile.UseSmoothBoatMovement;
+                && ProfileManager.CurrentProfile.UseSmoothBoatMovement
+                && !trackedShip;
 
             if (smooth)
             {
@@ -5949,6 +6144,12 @@ namespace GUO.Network
                 //ent.LastX = cx;
                 //ent.LastY = cy;
 
+                if (trackedShip)
+                {
+                    world.Ships.Carry(ent, boatDx, boatDy, cx, cy, (sbyte)cz);
+                    continue;
+                }
+
                 if (smooth)
                 {
                     world.BoatMovingManager.PushItemToList(
@@ -6000,6 +6201,38 @@ namespace GUO.Network
             }
         }
 
+        // PORT DEVIATION (GUO): validate count, exact size and every record ID before mutating world state.
+        internal static bool TryValidatePacketList(ref StackDataReader p, ClassicFraming framing, out int count)
+        {
+            count = 0;
+
+            if (p.Remaining < 2)
+            {
+                return false;
+            }
+
+            int start = p.Position;
+            int declared = (p[start] << 8) | p[start + 1];
+            int entryLength = ClassicWire.PacketLength(ClassicWire.WorldObjectId, PacketDirection.ServerToClient, framing.WithBundled(true));
+            int remaining = p.Remaining - 2;
+
+            if (entryLength <= 0 || (long)declared * entryLength != remaining)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < declared; i++)
+            {
+                if (p[start + 2 + i * entryLength] != ClassicWire.WorldObjectId)
+                {
+                    return false;
+                }
+            }
+
+            count = declared;
+            return true;
+        }
+
         private static void PacketList(World world, ref StackDataReader p)
         {
             if (world.Player == null)
@@ -6007,19 +6240,21 @@ namespace GUO.Network
                 return;
             }
 
-            int count = p.ReadUInt16BE();
+            if (!TryValidatePacketList(ref p, _framing, out int count))
+            {
+                Log.Warn($"Malformed 0xF7 bundle ({p.Remaining} bytes)");
+                return;
+            }
+
+            p.Seek(p.Position + 2);
 
             for (int i = 0; i < count; i++)
             {
-                byte id = p.ReadUInt8();
+                p.ReadUInt8();
 
-                if (id == 0xF3)
+                if (!ReadBundledWorldObject(world, ref p))
                 {
-                    UpdateItemSA(world, ref p);
-                }
-                else
-                {
-                    Log.Warn($"Unknown packet ID: [0x{id:X2}] in 0xF7");
+                    Log.Warn("Truncated 0xF3 in 0xF7");
 
                     break;
                 }
@@ -6273,7 +6508,13 @@ namespace GUO.Network
             Flags flagss,
             int UNK,
             byte type,
-            ushort UNK_2
+            ushort UNK_2,
+            // PORT DEVIATION (GUO): fine coordinates for 0xF3 items and 0x77/0x78 mobiles.
+            sbyte subX = 0,
+            sbyte subY = 0,
+            byte fineFacing = Uohd.Movement.FineDirection.None,
+            bool remoteFine = false,
+            bool mobileIncoming = false
         )
         {
             Mobile mobile = null;
@@ -6395,6 +6636,7 @@ namespace GUO.Network
                 item.X = x;
                 item.Y = y;
                 item.Z = z;
+                item.SetSubPosition(subX, subY);
                 item.LightID = (byte)direction;
 
                 if (graphic == 0x2006)
@@ -6423,17 +6665,14 @@ namespace GUO.Network
                     Direction cleaned_dir = direction & Direction.Up;
                     bool isrun = (direction & Direction.Running) != 0;
 
-                    if (world.Get(mobile) == null || mobile.X == 0xFFFF && mobile.Y == 0xFFFF)
+                    bool initial = created || world.Get(mobile) == null || mobile.X == 0xFFFF && mobile.Y == 0xFFFF;
+                    if (remoteFine)
                     {
-                        mobile.X = x;
-                        mobile.Y = y;
-                        mobile.Z = z;
-                        mobile.Direction = cleaned_dir;
-                        mobile.IsRunning = isrun;
-                        mobile.ClearSteps();
+                        byte facing = Uohd.Movement.FineDirection.Resolve(fineFacing, (byte)cleaned_dir);
+                        mobile.ApplyRemotePose(new Uohd.Movement.RemotePose(x, y, z, subX, subY, facing),
+                            isrun, mobileIncoming, initial);
                     }
-
-                    if (!mobile.EnqueueStep(x, y, z, cleaned_dir, isrun))
+                    else if (initial || !mobile.EnqueueStep(x, y, z, cleaned_dir, isrun))
                     {
                         mobile.X = x;
                         mobile.Y = y;
@@ -6632,6 +6871,25 @@ namespace GUO.Network
 
             Gump gump = null;
             bool mustBeAdded = true;
+
+            // PORT DEVIATION (GUO): UOHD shards can send the standard helm
+            // even without the ship-frame handshake. Its group names the tiller.
+            if (GUO.Renderer.Uohd.WorldView.Available && gumpID == Uohd.Ships.ShipSnapshot.StandardHelmGump &&
+                sender != 0 && lines.Length >= 2)
+            {
+                UIManager.GetGump<ShipHelmGump>()?.Dispose();
+                uint tiller = 0;
+                foreach (var command in cmdlist)
+                {
+                    var parts = _cmdparser.GetTokens(command, false);
+                    if (parts.Count == 2 && parts[0] == "group" && uint.TryParse(parts[1], out tiller)) break;
+                }
+                var helm = new ShipHelmGump(world, tiller, sender, lines[1], lines[0]);
+                if (UIManager.GetGumpCachePosition(gumpID, out Point position))
+                    helm.Location = position;
+                UIManager.Add(helm);
+                return helm;
+            }
 
             if (UIManager.GetGumpCachePosition(gumpID, out Point pos))
             {

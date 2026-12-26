@@ -558,6 +558,11 @@ namespace GUO.Network
 
             int length = socket.PacketsTable.GetPacketLength(ID);
 
+            if (TrySendDropRequest(socket, length, new Uohd.Movement.DropRequestFields(serial, x, y, z, 0, container, 0, 0)))
+            {
+                return;
+            }
+
             var writer = new StackDataWriter(length < 0 ? 64 : length);
             writer.WriteUInt8(ID);
 
@@ -601,6 +606,11 @@ namespace GUO.Network
 
             int length = socket.PacketsTable.GetPacketLength(ID);
 
+            if (TrySendDropRequest(socket, length, new Uohd.Movement.DropRequestFields(serial, x, y, z, slot, container, 0, 0)))
+            {
+                return;
+            }
+
             var writer = new StackDataWriter(length < 0 ? 64 : length);
             writer.WriteUInt8(ID);
 
@@ -629,6 +639,11 @@ namespace GUO.Network
             socket.Send(writer.BufferWritten);
             writer.Dispose();
         }
+
+        // The shared codec's 0x08: the pre-6017 form has no grid byte; a UOHD grid form drops at the tile's centre.
+        private static bool TrySendDropRequest(NetClient socket, int length, in Uohd.Movement.DropRequestFields fields) =>
+            TrySendClassicWire(socket, 0x08, Uohd.Movement.PacketDirection.ClientToServer, length, socket.PacketsTable.Framing,
+                fields, s_writeDropRequest);
 
         public static void Send_EquipRequest(this NetClient socket, uint serial, Layer layer, uint container)
         {
@@ -3742,6 +3757,28 @@ namespace GUO.Network
             // PORT DEVIATION (GUO): UOHD extends the server's acknowledgement only.
             int length = socket.PacketsTable.UsesUohdProtocol ? 3 : socket.PacketsTable.GetPacketLength(ID);
 
+            if (length == Uohd.Movement.ClassicWire.ResyncRequestLength)
+            {
+                var request = new StackDataWriter(length);
+
+                try
+                {
+                    byte[] data = request.AllocatedBuffer;
+
+                    if (Uohd.Movement.ClassicWire.TryWriteResyncRequest(data, 0, data.Length, out int written))
+                    {
+                        request.Seek(written, SeekOrigin.Begin);
+                        socket.Send(request.BufferWritten);
+
+                        return;
+                    }
+                }
+                finally
+                {
+                    request.Dispose();
+                }
+            }
+
             var writer = new StackDataWriter(length < 0 ? 64 : length);
 
             writer.WriteUInt8(ID);
@@ -3768,11 +3805,31 @@ namespace GUO.Network
         }
 
         public static void Send_WalkRequest(this NetClient socket, Direction direction, byte seq, bool run, uint fastWalk,
-            byte fineStep = UohdMovement.UnitsPerTile)
+            byte fineStep = UohdMovement.UnitsPerTile, byte fineFacing = Uohd.Movement.FineDirection.None)
         {
             const byte ID = 0x02;
 
             int length = socket.PacketsTable.GetPacketLength(ID);
+
+            if (run)
+            {
+                direction |= Direction.Running;
+            }
+
+            // The shared codec (Uohd.Movement.ClassicWire): the UOHD tail is a whole tile in the 8-way
+            // heading unless the shard allows sub-tile steps; a stock shard gets the classic 7 bytes.
+            Uohd.Movement.ClassicFraming framing = socket.PacketsTable.Framing;
+            byte facing = Uohd.Movement.FineDirection.Resolve(fineFacing, (byte)direction);
+            var fields = new Uohd.Movement.MoveRequestFields((byte) direction, seq, fastWalk,
+                socket.ServerAllowsSubTileMovement ? fineStep : UohdMovement.UnitsPerTile, facing);
+
+            if (TrySendClassicWire(socket, ID, Uohd.Movement.PacketDirection.ClientToServer, length, framing,
+                fields, s_writeMoveRequest))
+            {
+                return;
+            }
+
+            // An installed mod declared another length for 0x02 (ADR-0038): the legacy writer pads to it.
 
             var writer = new StackDataWriter(length < 0 ? 64 : length);
 
@@ -3783,20 +3840,14 @@ namespace GUO.Network
                 writer.WriteZero(2);
             }
 
-            if (run)
-            {
-                direction |= Direction.Running;
-            }
-
             writer.WriteUInt8((byte) direction);
             writer.WriteUInt8(seq);
             writer.WriteUInt32BE(fastWalk);
 
             if (socket.PacketsTable.UsesUohdProtocol)
             {
-                // PORT DEVIATION (GUO): encode the step using the existing eight-way input direction.
                 writer.WriteUInt8(socket.ServerAllowsSubTileMovement ? fineStep : UohdMovement.UnitsPerTile);
-                writer.WriteUInt8(UohdMovement.FineDirection(direction));
+                writer.WriteUInt8(facing);
             }
 
             if (length < 0)
@@ -3811,6 +3862,50 @@ namespace GUO.Network
 
             socket.Send(writer.BufferWritten);
             writer.Dispose();
+        }
+
+        internal delegate bool ClassicWireEncoder<TFields>(byte[] data, int offset, int size,
+            in Uohd.Movement.ClassicFraming framing, in TFields fields, out int written);
+
+        private static readonly ClassicWireEncoder<Uohd.Movement.DropRequestFields> s_writeDropRequest =
+            Uohd.Movement.ClassicWire.TryWriteDropRequest;
+        private static readonly ClassicWireEncoder<Uohd.Movement.MoveRequestFields> s_writeMoveRequest =
+            Uohd.Movement.ClassicWire.TryWriteMoveRequest;
+
+        // Writes a movement packet with the shared codec (Uohd.Movement.ClassicWire) into the writer's
+        // pooled buffer and sends it. Only when the length table agrees with the codec's frame: an
+        // installed mod's length for the packet keeps priority (ADR-0038), and the caller's legacy
+        // writer then pads to it.
+        private static bool TrySendClassicWire<TFields>(NetClient socket, byte id, Uohd.Movement.PacketDirection direction,
+            int tableLength, in Uohd.Movement.ClassicFraming framing, in TFields fields, ClassicWireEncoder<TFields> write)
+        {
+            int frame = Uohd.Movement.ClassicWire.PacketLength(id, direction, framing);
+
+            if (frame <= 0 || tableLength != frame)
+            {
+                return false;
+            }
+
+            var writer = new StackDataWriter(frame);
+
+            try
+            {
+                byte[] data = writer.AllocatedBuffer;
+
+                if (!write(data, 0, data.Length, framing, fields, out int written))
+                {
+                    return false;
+                }
+
+                writer.Seek(written, SeekOrigin.Begin);
+                socket.Send(writer.BufferWritten);
+
+                return true;
+            }
+            finally
+            {
+                writer.Dispose();
+            }
         }
 
         public static void Send_CustomHouseBackup(this NetClient socket, World world)

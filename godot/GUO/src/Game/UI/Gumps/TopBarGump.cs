@@ -10,6 +10,7 @@ using GUO.Input;
 using GUO.Assets;
 using GUO.Network;
 using GUO.Renderer;
+using GUO.Renderer.Uohd;
 using GUO.Resources;
 using GUO.Utility;
 using GUO.Utility.Logging;
@@ -56,6 +57,10 @@ namespace GUO.Game.UI.Gumps
             int[][] textTable =
             {
                 new[] { 0, (int)Buttons.Map },
+                new[] { 0, (int)Buttons.Camera },
+                new[] { 1, (int)Buttons.Emotes },
+                new[] { 0, (int)Buttons.Boat },
+                new[] { 0, (int)Buttons.Uohd },
                 new[] { 1, (int)Buttons.Paperdoll },
                 new[] { 1, (int)Buttons.Inventory },
                 new[] { 1, (int)Buttons.Journal },
@@ -74,6 +79,10 @@ namespace GUO.Game.UI.Gumps
             string[] texts =
             {
                 cliloc.GetString(3000430, ResGumps.Map),
+                "Camera",
+                "Emotes",
+                "Boat",
+                UohdMovement.OptionsSection,
                 cliloc.GetString(3000133, ResGumps.Paperdoll),
                 cliloc.GetString(3000431, ResGumps.Inventory),
                 cliloc.GetString(3000129, ResGumps.Journal),
@@ -109,13 +118,16 @@ namespace GUO.Game.UI.Gumps
             // Thor's 1920x1080 at 2x is 960 wide; the bar is about 1110), the
             // buttons wrap to another row instead of running off the right edge.
             // Off the touch layer: one false test, and the bar is upstream's.
-            int wrapAt = GUO.Input.Touch.TouchInput.Enabled ? GUO.Input.Touch.GumpPresentation.DisplayBounds(false).Width : int.MaxValue;
+            int wrapAt = CurrentWrapWidth;
             int row = 0, widest = 0;
             WrapWidth = wrapAt;
 
             for (int i = 0; i < textTable.Length; i++)
             {
-                if (!hasUOStore && i >= (int)Buttons.UOStore)
+                // PORT DEVIATION (GUO): preserve the original button IDs and order when UOHD is off.
+                var action = (Buttons)textTable[i][1];
+                if (!WorldView.Available && action >= Buttons.Camera) continue;
+                if (!hasUOStore && action == Buttons.UOStore)
                 {
                     break;
                 }
@@ -157,6 +169,7 @@ namespace GUO.Game.UI.Gumps
             }
 
             background.Width = System.Math.Max(widest, startX) + 1; // PORT DEVIATION (GUO): the widest row
+            ExpandedHeight = background.Height;
 
             //layer
             LayerOrder = UILayer.Over;
@@ -166,6 +179,18 @@ namespace GUO.Game.UI.Gumps
 
         /// <summary>PORT DEVIATION (GUO): the screen width the buttons were wrapped for (see the constructor).</summary>
         internal int WrapWidth { get; private set; }
+        internal int ExpandedHeight { get; }
+
+        private static int CurrentWrapWidth => GUO.Input.Touch.TouchInput.Enabled
+            ? GUO.Input.Touch.GumpPresentation.DisplayBounds(false).Width
+            : WorldView.Available ? Client.Game.ClientBounds.Width : int.MaxValue;
+
+        public override void Update()
+        {
+            base.Update();
+            if (WorldView.Available && !GUO.Input.Touch.TouchInput.Enabled && !IsDisposed && WrapWidth != CurrentWrapWidth)
+                Rewrap(World);
+        }
 
         /// <summary>
         /// PORT DEVIATION (GUO): the touch layer, once a frame: a screen whose
@@ -176,7 +201,7 @@ namespace GUO.Game.UI.Gumps
         {
             TopBarGump gump = UIManager.GetGump<TopBarGump>();
 
-            if (gump == null || gump.IsDisposed || gump.WrapWidth == GUO.Input.Touch.GumpPresentation.DisplayBounds(false).Width)
+            if (gump == null || gump.IsDisposed || gump.WrapWidth == CurrentWrapWidth)
             {
                 return;
             }
@@ -250,6 +275,19 @@ namespace GUO.Game.UI.Gumps
                 case Buttons.Map:
                     GameActions.OpenMiniMap(World);
 
+                    break;
+
+                case Buttons.Camera:
+                    CameraPadGump.Toggle(World);
+                    break;
+                case Buttons.Emotes:
+                    GameActions.OpenEmotes(World);
+                    break;
+                case Buttons.Boat:
+                    ShipHelmGump.OpenNearest(World);
+                    break;
+                case Buttons.Uohd:
+                    GameActions.OpenSettings(World, OptionsGump.UohdPage);
                     break;
 
                 case Buttons.Paperdoll:
@@ -349,7 +387,11 @@ namespace GUO.Game.UI.Gumps
             Debug,
             NetStats,
             UOStore,
-            GlobalChat
+            GlobalChat,
+            Camera,
+            Emotes,
+            Boat,
+            Uohd
         }
 
         private class RighClickableButton : Button

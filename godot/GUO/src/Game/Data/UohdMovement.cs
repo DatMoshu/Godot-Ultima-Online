@@ -6,10 +6,11 @@ namespace GUO.Game.Data;
 
 internal static class UohdMovement
 {
-    public const byte UnitsPerTile = 22;
-    public const byte HalfTile = UnitsPerTile / 2;
-    public const string OptionsSection = "UOHD compatibility";
-    public const string PreferenceLabel = "Prefer sub-tile walking (next login)";
+    // Match the ClassicUO manual and precision strides on the shared grid.
+    public const byte UnitsPerTile = (byte)Uohd.Movement.FineGrid.UnitsPerTile;
+    public const byte HalfTile = Uohd.Movement.FineGrid.HalfTile;
+    public const string OptionsSection = "UOHD";
+    public const string PreferenceLabel = "Sub-tile movement: walk anywhere within a tile, in 16 directions (off = tile to tile)";
 
     public static string ShardStatus(NetClient socket)
     {
@@ -20,25 +21,16 @@ internal static class UohdMovement
             : "Current shard: UOHD, whole tiles only";
     }
 
-    public static byte StepSize(bool subTileMovement, bool wholeTile) =>
-        subTileMovement && !wholeTile ? HalfTile : UnitsPerTile;
+    public static byte StepSize(bool subTileMovement, bool wholeTile, bool precise = false) =>
+        !subTileMovement || wholeTile ? UnitsPerTile :
+        precise ? Uohd.Movement.FineGrid.PreciseStep : Uohd.Movement.FineGrid.DefaultStep;
 
     public static sbyte AdvanceAxis(ref int tile, sbyte subPosition, int delta)
     {
-        int next = subPosition + delta;
-        if (next >= HalfTile)
-        {
-            ++tile;
-            next -= UnitsPerTile;
-        }
-        else if (next < -HalfTile)
-        {
-            --tile;
-            next += UnitsPerTile;
-        }
-
-        return (sbyte)next;
+        sbyte next = Uohd.Movement.FineGrid.AdvanceAxis(subPosition, delta, out int tileDelta);
+        tile += tileDelta;
+        return next;
     }
 
-    public static byte FineDirection(Direction direction) => (byte)(((byte)direction & (byte)Direction.Mask) * 2);
+    public static byte FineDirection(Direction direction) => Uohd.Movement.FineDirection.FromLegacy((byte)direction);
 }
