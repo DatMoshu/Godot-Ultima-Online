@@ -113,7 +113,7 @@ namespace GUO.Renderer
             if (_lightTargetDirty)
             {
                 batcher.SetRenderTarget(_lightRenderTarget);
-                batcher.Clear(new Color(0, 0, 0, 0));
+                batcher.Clear(new Godot.Color(0, 0, 0, 0));
                 batcher.SetRenderTarget(null);
                 // Render one clean transparent frame, then Godot switches UpdateMode to Disabled.
                 _lightRenderTarget.ViewportNode.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;

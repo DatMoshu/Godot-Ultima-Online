@@ -1349,7 +1349,7 @@ namespace GUO
                 RenderTarget2D uiTarget = _renderTargets.UiRenderTarget;
                 if (useUiBatcher && uiTarget != null && !uiTarget.IsDisposed)
                 {
-                    long atlasUploads = TextureAtlas.TotalUploads;
+                    long atlasUploads = TextureAtlas.PageUploads + TextureAtlas.PageCreations;
                     long minimapUploads = GUO.Game.UI.Gumps.MiniMapGump.OwnTextureUploads;
                     long clearEpoch = uiTarget.ClearEpoch;
                     bool canSkipUiViewport = _uiTargetRenderedOnce && uiStreamUnchanged
