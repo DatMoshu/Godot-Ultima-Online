@@ -10,7 +10,6 @@ Adapted BSD 2-Clause files in GUO:
 - godot/GUO/src/Utility/Buffers/Gen2Epoch.cs       <- src/Uo.Buffers/Gen2Epoch.cs
 - godot/GUO/src/Utility/Cp1252StringCache.cs       <- src/ClassicUO.Utility/Cp1252StringCache.cs
 - godot/GUO/src/Network/OplRequestQueue.cs         <- src/ClassicUO.Client/Network/OplRequestQueue.cs
-- godot/GUO/src/Game/EffectPool.cs                 <- src/ClassicUO.Client/Game/EffectPool.cs
 
 Note: Files listed in ModernUO-Client's THIRD-PARTY-NOTICES.md as derived from
 ModernUO server code under a private GPL-3.0 exception (SpanReader, SpanWriter,

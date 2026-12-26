@@ -12,6 +12,49 @@ namespace GUO.Utility
     {
         private static readonly char[] _dots = { '.', ',', ';', '!' };
 
+        // PORT DEVIATION (GUO): bounded two-way CP1252 string cache + single-pass
+        // char decode avoiding per-byte string allocations (GUO_STRING_CACHE=0 disables).
+        internal static readonly bool UseStringCache =
+            Environment.GetEnvironmentVariable("GUO_STRING_CACHE") != "0";
+
+        private static readonly Cp1252StringCache _cp1252Cache = new Cp1252StringCache();
+
+        internal static char Cp1252ToChar(byte codepoint) => (char)Cp1252ToUnicode(codepoint);
+
+        internal static string DecodeCp1252Uncached(ReadOnlySpan<byte> bytes)
+        {
+            if (bytes.IsEmpty)
+            {
+                return string.Empty;
+            }
+
+            if (Ascii.IsValid(bytes))
+            {
+                return Encoding.ASCII.GetString(bytes);
+            }
+
+            char[] rented = null;
+            Span<char> chars = bytes.Length <= 256
+                ? stackalloc char[bytes.Length]
+                : (rented = System.Buffers.ArrayPool<char>.Shared.Rent(bytes.Length)).AsSpan(0, bytes.Length);
+            try
+            {
+                for (int i = 0; i < bytes.Length; i++)
+                {
+                    chars[i] = (char)Cp1252ToUnicode(bytes[i]);
+                }
+
+                return new string(chars);
+            }
+            finally
+            {
+                if (rented != null)
+                {
+                    System.Buffers.ArrayPool<char>.Shared.Return(rented);
+                }
+            }
+        }
+
         public static IEnumerable<byte> StringToCp1252Bytes(string s, int length = -1)
         {
             length = length > 0 ? Math.Min(length, s.Length) : s.Length;
@@ -24,6 +67,11 @@ namespace GUO.Utility
 
         public static string Cp1252ToString(ReadOnlySpan<byte> strCp1252)
         {
+            if (UseStringCache)
+            {
+                return _cp1252Cache.GetString(strCp1252);
+            }
+
             var sb = new ValueStringBuilder(strCp1252.Length);
 
             for (int i = 0; i < strCp1252.Length; ++i)
