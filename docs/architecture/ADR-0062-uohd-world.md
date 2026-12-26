@@ -2,7 +2,12 @@
 
 ## Status
 
-Experimental L1, proposed. The UOHD workspace requested the three ClassicUO views,
+Experimental L1. Accepted by the owner, 2026-12-25, as an option that is off by default.
+Before any of it merges, the licences of the code it came from have to be settled, and it
+has to be split to fit the project's pull request size. Whether `GUO_UOHD_FILTER=smooth`
+stays is still open.
+
+The UOHD workspace requested the three ClassicUO views,
 world tiles, props, skeletal mobiles and lighting. This exception to ADR-0001 applies only to
 a process explicitly launched with `GUO_UOHD_WORLD=1` and a character using
 a 3D view. Original remains the default.
