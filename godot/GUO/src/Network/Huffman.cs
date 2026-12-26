@@ -280,7 +280,7 @@ namespace GUO.Network
         public bool Decompress(Span<byte> src, Span<byte> dest, ref int size)
         {
             var destIndex = 0;
-            // Only dest[..size] is read by callers; skip 64 KiB clear when multi-slice drain is on.
+            // PORT DEVIATION (GUO): only dest[..size] is read by callers; skip 64 KiB clear when multi-slice drain is on.
             if (!NetClient.DrainEnabled)
             {
                 dest.Clear();

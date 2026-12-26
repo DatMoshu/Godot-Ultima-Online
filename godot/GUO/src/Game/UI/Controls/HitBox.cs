@@ -54,6 +54,7 @@ namespace GUO.Game.UI.Controls
                                         true
                                     );
 
+                // PORT DEVIATION (GUO): avoid per-frame draw closure allocation via typed RenderLists command.
                 if (RenderLists.FastUiGumps)
                 {
                     renderLists.AddGumpWithAtlas(

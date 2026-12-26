@@ -219,6 +219,7 @@ namespace GUO.Game.UI.Gumps
                             int maxWidth = Value + Width;
                             bool drawOnly1 = true;
 
+                            // PORT DEVIATION (GUO): rent temporary clipped-child RenderLists instead of allocating per frame.
                             using var _ = RenderLists.RentUiTemp(out RenderLists childRenderLists);
                             foreach (Control child in Children)
                             {

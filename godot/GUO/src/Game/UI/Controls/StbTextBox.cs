@@ -893,6 +893,7 @@ namespace GUO.Game.UI.Controls
                 {
                     if (batcher.ClipBegin(x, y, Width, Height))
                     {
+                        // PORT DEVIATION (GUO): rent temporary clipped-child RenderLists instead of allocating per frame.
                         using var _ = RenderLists.RentUiTemp(out RenderLists childRenderLists);
                         base.AddToRenderLists(childRenderLists, x, y, ref layerDepth);
                         childRenderLists.DrawRenderLists(batcher, sbyte.MaxValue);

@@ -44,6 +44,7 @@ namespace GUO.Game.UI.Controls
             float layerDepth = layerDepthRef;
 
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(Hue);
+            // PORT DEVIATION (GUO): avoid per-frame draw closure allocation via typed RenderLists command.
             if (RenderLists.FastUiGumps)
             {
                 renderLists.AddGumpRect(

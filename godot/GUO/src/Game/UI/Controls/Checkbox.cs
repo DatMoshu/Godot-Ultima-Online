@@ -95,6 +95,7 @@ namespace GUO.Game.UI.Controls
             );
             var texture = gumpInfo.Texture;
             var sourceRectangle = gumpInfo.UV;
+            // PORT DEVIATION (GUO): avoid per-frame draw closure allocations via typed RenderLists commands.
             if (RenderLists.FastUiGumps)
             {
                 renderLists.AddGumpRect(

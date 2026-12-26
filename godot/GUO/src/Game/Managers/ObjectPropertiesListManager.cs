@@ -29,6 +29,7 @@ namespace GUO.Game.Managers
             prop.Data = data;
             prop.NameCliloc = namecliloc;
             prop.Clilocs = clilocs;
+            // PORT DEVIATION (GUO): notify budgeted OPL request queue when an entry arrives, is removed, or clears.
             PacketHandlers.OnOplAnswered(serial, revision);
         }
 
