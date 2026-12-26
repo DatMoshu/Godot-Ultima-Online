@@ -219,7 +219,7 @@ namespace GUO.Game.UI.Gumps
                             int maxWidth = Value + Width;
                             bool drawOnly1 = true;
 
-                            RenderLists childRenderLists = new();
+                            using var _ = RenderLists.RentUiTemp(out RenderLists childRenderLists);
                             foreach (Control child in Children)
                             {
                                 if (!child.IsVisible)

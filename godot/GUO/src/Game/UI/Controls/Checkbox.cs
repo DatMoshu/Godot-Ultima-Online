@@ -95,6 +95,19 @@ namespace GUO.Game.UI.Controls
             );
             var texture = gumpInfo.Texture;
             var sourceRectangle = gumpInfo.UV;
+            if (RenderLists.FastUiGumps)
+            {
+                renderLists.AddGumpRect(
+                    texture,
+                    new Rectangle(x, y, sourceRectangle.Width, sourceRectangle.Height),
+                    sourceRectangle,
+                    ShaderHueTranslator.GetHueVector(0),
+                    layerDepth
+                );
+                renderLists.AddGumpNoAtlas(_text, x + sourceRectangle.Width + 2, y, layerDepth);
+                return ok;
+            }
+
             renderLists.AddGumpWithAtlas
             (
                 (batcher) =>

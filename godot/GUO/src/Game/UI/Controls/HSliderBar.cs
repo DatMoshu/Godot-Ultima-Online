@@ -142,6 +142,76 @@ namespace GUO.Game.UI.Controls
         {
             float layerDepth = layerDepthRef;
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
+            if (RenderLists.FastUiGumps)
+            {
+                if (_style == HSliderBarStyle.MetalWidgetRecessedBar)
+                {
+                    ref readonly var gumpInfo0 = ref Client.Game.UO.Gumps.GetGump(213);
+                    ref readonly var gumpInfo1 = ref Client.Game.UO.Gumps.GetGump(214);
+                    ref readonly var gumpInfo2 = ref Client.Game.UO.Gumps.GetGump(215);
+                    ref readonly var gumpInfo3 = ref Client.Game.UO.Gumps.GetGump(216);
+
+                    renderLists.AddGumpRect(
+                        gumpInfo0.Texture,
+                        new Rectangle(x, y, gumpInfo0.UV.Width, gumpInfo0.UV.Height),
+                        gumpInfo0.UV,
+                        hueVector,
+                        layerDepth
+                    );
+                    renderLists.AddGumpRect(
+                        gumpInfo1.Texture,
+                        new Rectangle(
+                            x + gumpInfo0.UV.Width,
+                            y,
+                            BarWidth - gumpInfo2.UV.Width - gumpInfo0.UV.Width,
+                            gumpInfo1.UV.Height
+                        ),
+                        gumpInfo1.UV,
+                        hueVector,
+                        layerDepth,
+                        tiled: true
+                    );
+                    renderLists.AddGumpRect(
+                        gumpInfo2.Texture,
+                        new Rectangle(x + BarWidth - gumpInfo2.UV.Width, y, gumpInfo2.UV.Width, gumpInfo2.UV.Height),
+                        gumpInfo2.UV,
+                        hueVector,
+                        layerDepth
+                    );
+                    renderLists.AddGumpRect(
+                        gumpInfo3.Texture,
+                        new Rectangle(x + _sliderX, y, gumpInfo3.UV.Width, gumpInfo3.UV.Height),
+                        gumpInfo3.UV,
+                        hueVector,
+                        layerDepth
+                    );
+                }
+                else
+                {
+                    ref readonly var gumpInfo = ref Client.Game.UO.Gumps.GetGump(idx: 0x845);
+                    renderLists.AddGumpRect(
+                        gumpInfo.Texture,
+                        new Rectangle(x + _sliderX, y, gumpInfo.UV.Width, gumpInfo.UV.Height),
+                        gumpInfo.UV,
+                        hueVector,
+                        layerDepth
+                    );
+                }
+
+                if (_text != null)
+                {
+                    if (_drawUp)
+                    {
+                        renderLists.AddGumpNoAtlas(_text, x, y - _text.Height, layerDepth);
+                    }
+                    else
+                    {
+                        renderLists.AddGumpNoAtlas(_text, x + BarWidth + 2, y + (Height >> 1) - (_text.Height >> 1), layerDepth);
+                    }
+                }
+
+                return base.AddToRenderLists(renderLists, x, y, ref layerDepthRef);
+            }
 
             renderLists.AddGumpWithAtlas
             (

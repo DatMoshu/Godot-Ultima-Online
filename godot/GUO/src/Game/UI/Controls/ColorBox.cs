@@ -24,6 +24,19 @@ namespace GUO.Game.UI.Controls
         {
             float layerDepth = layerDepthRef;
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(Hue);
+            if (RenderLists.FastUiGumps)
+            {
+                renderLists.AddGumpWithAtlas(
+                    this,
+                    SolidColorTextureCache.GetTexture(Color.White),
+                    x,
+                    y,
+                    new Rectangle(0, 0, 1, 1),
+                    hueVector,
+                    layerDepth
+                );
+                return true;
+            }
 
             renderLists.AddGumpNoAtlas
             (

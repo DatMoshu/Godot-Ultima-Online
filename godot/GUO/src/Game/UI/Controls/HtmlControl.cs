@@ -230,7 +230,7 @@ namespace GUO.Game.UI.Controls
                 {
                     if (batcher.ClipBegin(x, y, Width, Height))
                     {
-                        RenderLists childRenderLists = new();
+                        using var _ = RenderLists.RentUiTemp(out RenderLists childRenderLists);
 
                         base.AddToRenderLists(childRenderLists, x, y, ref layerDepth);
 

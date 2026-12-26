@@ -245,7 +245,7 @@ namespace GUO.Game.UI.Controls
                         Vector3 hueVector = ShaderHueTranslator.GetHueVector(0, false, Alpha, true);
 
                         DrawInternal(batcher, x, y, hueVector, layerDepth);
-                        RenderLists childRenderLists = new();
+                        using var _ = RenderLists.RentUiTemp(out RenderLists childRenderLists);
                         base.AddToRenderLists(childRenderLists, x, y, ref layerDepth);
                         childRenderLists.DrawRenderLists(batcher, sbyte.MaxValue);
 

@@ -80,17 +80,22 @@ namespace GUO.Game.Scenes
         internal readonly Control SizeOwner;
         internal readonly Texture2D Texture;
         internal readonly int Y;
+        internal readonly int ExplicitWidth;
+        internal readonly int ExplicitHeight;
         internal readonly Rectangle Source;
         internal readonly Vector3 HueVector;
 
         internal GumpTextureCommand(Control sizeOwner, Texture2D texture, int y,
-            Rectangle source, Vector3 hue)
+            Rectangle source, Vector3 hue, int explicitWidth = 0, int explicitHeight = 0)
         {
             SizeOwner = sizeOwner; Texture = texture; Y = y;
+            ExplicitWidth = explicitWidth; ExplicitHeight = explicitHeight;
             Source = source; HueVector = hue;
         }
 
-        internal Rectangle Destination(int x) => new(x, Y, SizeOwner.Width, SizeOwner.Height);
+        internal Rectangle Destination(int x) => SizeOwner != null
+            ? new(x, Y, SizeOwner.Width, SizeOwner.Height)
+            : new(x, Y, ExplicitWidth, ExplicitHeight);
 
         internal void Draw(UltimaBatcher2D batcher, int x, float layerDepth, bool tiled)
         {
@@ -472,6 +477,71 @@ namespace GUO.Game.Scenes
         private readonly List<NoAtlasGumpCommand> _gumps = [];
         private List<GumpTextureCommand> _gumpTextures;
 
+        // PORT DEVIATION (GUO): pool temporary clipped-child UI RenderLists and
+        // use typed rect/text commands for hot controls; GUO_FAST_UI_GUMPS=0 disables.
+        internal static readonly bool FastUiGumps =
+            System.Environment.GetEnvironmentVariable("GUO_FAST_UI_GUMPS") != "0";
+
+        [ThreadStatic]
+        private static Stack<RenderLists> _uiTempPool;
+
+        internal readonly ref struct UiTempScope
+        {
+            private readonly RenderLists _list;
+            private readonly bool _pooled;
+
+            internal UiTempScope(RenderLists list, bool pooled)
+            {
+                _list = list;
+                _pooled = pooled;
+            }
+
+            public void Dispose()
+            {
+                if (_pooled && _list != null)
+                {
+                    _list.ClearUiTemp();
+                    var pool = _uiTempPool ??= new Stack<RenderLists>(8);
+                    if (pool.Count < 16)
+                    {
+                        pool.Push(_list);
+                    }
+                }
+            }
+        }
+
+        internal static UiTempScope RentUiTemp(out RenderLists list)
+        {
+            if (!FastUiGumps)
+            {
+                list = new RenderLists();
+                return new UiTempScope(null, false);
+            }
+
+            var pool = _uiTempPool;
+            if (pool != null && pool.Count > 0)
+            {
+                list = pool.Pop();
+                return new UiTempScope(list, true);
+            }
+
+            list = new RenderLists();
+            return new UiTempScope(list, true);
+        }
+
+        private void ClearUiTemp()
+        {
+            _tiles?.Clear();
+            _stretchedTiles?.Clear();
+            _world.Clear();
+            _depthTransparents?.Clear();
+            _transparentObjects.Clear();
+            _gumps.Clear();
+            _gumpTextures?.Clear();
+            GroundHint = null;
+            DrawDecals = null;
+        }
+
         public void Clear()
         {
             _coverCandidates?.NextFrame();
@@ -591,6 +661,15 @@ namespace GUO.Game.Scenes
             int index = payloads.Count;
             payloads.Add(new GumpTextureCommand(sizeOwner, texture, y, source, hue));
             _gumps.Add(NoAtlasGumpCommand.ForTexture(index, x, layerDepth, tiled));
+        }
+
+        public void AddGumpRect(Texture2D texture, Rectangle destination,
+            Rectangle source, Vector3 hue, float layerDepth, bool tiled = false)
+        {
+            var payloads = _gumpTextures ??= new List<GumpTextureCommand>(1);
+            int index = payloads.Count;
+            payloads.Add(new GumpTextureCommand(null, texture, destination.Y, source, hue, destination.Width, destination.Height));
+            _gumps.Add(NoAtlasGumpCommand.ForTexture(index, destination.X, layerDepth, tiled));
         }
 
         /// <summary>

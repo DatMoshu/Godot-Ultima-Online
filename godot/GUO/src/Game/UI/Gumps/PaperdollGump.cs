@@ -874,6 +874,28 @@ namespace GUO.Game.UI.Gumps
                     {
                         float layerDepth = layerDepthRef;
                         var sourceRectangle = artInfo.UV;
+                        if (RenderLists.FastUiGumps)
+                        {
+                            renderLists.AddGumpRect(
+                                texture,
+                                new Rectangle(
+                                    x + _point.X,
+                                    y + _point.Y,
+                                    _originalSize.X,
+                                    _originalSize.Y
+                                ),
+                                new Rectangle(
+                                    sourceRectangle.X + _rect.X,
+                                    sourceRectangle.Y + _rect.Y,
+                                    _rect.Width,
+                                    _rect.Height
+                                ),
+                                hueVector,
+                                layerDepth
+                            );
+                            return true;
+                        }
+
                         renderLists.AddGumpWithAtlas
                         (
                             (batcher) =>
