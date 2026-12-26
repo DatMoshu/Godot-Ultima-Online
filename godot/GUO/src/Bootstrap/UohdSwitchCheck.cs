@@ -8,9 +8,10 @@ using GUO.Configuration;
 namespace GUO.Host;
 
 /// <summary>
-///     Offline case "switch-views": opens and leaves the 3D views again and again and checks that Original
-///     gives back everything they took. Nodes must return to the same count; objects and video memory may not
-///     keep growing once every cache has been filled.
+///     Offline case "switch-views": opens and leaves the 3D views again and again, flips Smooth art in each, and
+///     checks that Original gives back everything they took. Nodes must return to the same count; objects and video memory may not
+///     keep growing once every cache has been filled. The last round ends with an error inside the view, which has to
+///     lead back to Original by itself.
 /// </summary>
 internal static class UohdSwitchCheck
 {
@@ -29,6 +30,8 @@ internal static class UohdSwitchCheck
             int step = frame++ % (2 * Frames);
             var profile = ProfileManager.CurrentProfile;
             if (step == 0) profile.UohdView = samples.Count % 3 + 1;
+            else if (step == Frames / 2) profile.UohdSmoothArt = !profile.UohdSmoothArt; // an open view rebuilds itself
+            else if (step == Frames && samples.Count == rounds - 1) UohdShot.FailView = true;
             else if (step == Frames) profile.UohdView = 0;
             if (step != 2 * Frames - 1) return;
             samples.Add(Take());
@@ -54,7 +57,12 @@ internal static class UohdSwitchCheck
         GD.Print(FormattableString.Invariant($"[UOHD switch] {samples.Count} rounds; from round {Warm + 1} to {samples.Count}: nodes {first.Nodes} to {last.Nodes}, orphans {first.Orphans} to {last.Orphans}, objects {first.Objects} to {last.Objects}, video {first.Video:F1} to {last.Video:F1} MB, managed {first.Managed / 1048576.0:F1} to {last.Managed / 1048576.0:F1} MB"));
         bool pass = rounds > 0 && last.Nodes == first.Nodes && last.Orphans <= first.Orphans
             && last.Objects - first.Objects <= rounds && last.Video - first.Video < 1 && last.Managed - first.Managed < rounds * 262144;
-        if (pass) GD.Print("[UOHD] View switch check passed.");
+        if (ProfileManager.CurrentProfile.UohdView != 0 || UohdShot.FailView)
+        {
+            GD.PushError("[UOHD] View switch check failed: an error inside the view did not lead back to Original.");
+            pass = false;
+        }
+        else if (pass) GD.Print("[UOHD] View switch check passed.");
         else GD.PushError("[UOHD] View switch check failed: something the 3D views took was not given back.");
         tree.Quit(pass ? 0 : 1);
     }

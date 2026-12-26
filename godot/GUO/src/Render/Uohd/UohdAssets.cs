@@ -42,10 +42,6 @@ internal static class UohdAssets
     internal static string Rooms => Path.Combine(Root, "enclosures");
     internal static string Panels => Path.Combine(Root, "ui");
 
-    /// <summary>GUO's rule is nearest-neighbour art; GUO_UOHD_FILTER=smooth shows the filtered look instead.</summary>
-    internal static readonly bool SmoothArt = string.Equals(System.Environment.GetEnvironmentVariable("GUO_UOHD_FILTER"),
-        "smooth", StringComparison.OrdinalIgnoreCase);
-
     /// <summary>
     ///     Whether an installed world pack also changes where a UOHD connection lets the player walk. Off, so
     ///     that installing a look never changes movement; turn it on only for a shard that uses the same pack.
@@ -93,7 +89,7 @@ internal static class UohdAssets
         string world = Path.Combine(WorldModels, "models.bin"), bodies = Path.Combine(Characters, "bodies");
         string shapes = Path.Combine(Footprints, "shapes.jsonl");
         string rooms = Path.Combine(Rooms, map.ToString(System.Globalization.CultureInfo.InvariantCulture), "topology.uoma");
-        yield return Check(WorldModelsName, File.Exists(world), world, "original art");
+        yield return Check(WorldModelsName, File.Exists(world), world, "shapes read from your UO art");
         yield return Check(CharactersName, Directory.Exists(bodies), bodies, "original sprites");
         yield return Check(FootprintsName, File.Exists(shapes), shapes, "whole-tile collision");
         yield return Check(RoomsName, File.Exists(rooms), rooms, "classic roof cut");
@@ -107,6 +103,8 @@ internal static class UohdAssets
         bool missing = false;
         foreach (var input in Status(map))
         {
+            // An ordinary player needs none of them, so only the extras name what is absent.
+            if (!input.Present && !WorldView.Extras) continue;
             missing |= !input.Present;
             Godot.GD.Print(input.Present ? $"[UOHD] {input.Name}: {input.Path}"
                 : $"[UOHD] {input.Name}: not installed, using {input.Without} (looked for {input.Path})");

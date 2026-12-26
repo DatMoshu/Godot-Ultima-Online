@@ -951,7 +951,7 @@ namespace GUO.Game.Scenes
                 return;
             }
 
-            if (WorldView.Available) CameraPadGump.Sync(_world); // PORT DEVIATION (GUO): ADR-0062
+            if (WorldView.Offered) CameraPadGump.Sync(_world); // PORT DEVIATION (GUO): ADR-0062
 
             if (Time.Ticks > _timePing)
             {
@@ -971,7 +971,7 @@ namespace GUO.Game.Scenes
             _animatedStaticsManager.Process();
             _world.BoatMovingManager.Update();
             // PORT DEVIATION (GUO): ADR-0062, a 3D view or a UOHD connection moves in GameScene.Uohd.cs.
-            if (WorldView.Available) _world.UpdateRooms(currentProfile.RoomAwareRoofPeeling);
+            if (WorldView.Offered) _world.UpdateRooms(currentProfile.RoomAwareRoofPeeling);
             bool uohd = UpdateUohdControls(currentProfile);
             if (!uohd) _world.Player.Pathfinder.ProcessAutoWalk();
             if (!uohd) _world.DelayedObjectClickManager.Update();
@@ -1181,11 +1181,9 @@ namespace GUO.Game.Scenes
             _world.Ships.EvaluatePresentationFrame();
             // PORT DEVIATION (GUO): ADR-0062, an isolated depth pass in the existing world target.
             var projection = WorldView.Mode(ProfileManager.CurrentProfile);
-            if (projection != WorldProjection.Original)
+            if (projection != WorldProjection.Original && DrawWorldView(batcher, renderTargets, projection))
             {
-                GetViewPort();
-                _worldView ??= new WorldView(renderTargets.WorldRenderTarget.Parent);
-                RenderedObjectsCount = _worldView.Draw(_world, Camera, batcher, renderTargets, projection, _maxZ, _maxGroundZ, _noDrawRoofs);
+                DrawOverWorldView(batcher, renderTargets);
                 _lightCount = _rtSourceCount = 0;
                 return base.Draw(batcher, renderTargets);
             }

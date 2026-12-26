@@ -16,16 +16,26 @@ internal enum WorldProjection { Original, Classic, Dimetric, Perspective }
 internal sealed partial class WorldView : IDisposable
 {
     internal const float Pixels = 31.1127f, Height = 4f / Pixels;
-    internal static readonly bool Available = System.Environment.GetEnvironmentVariable("GUO_UOHD_WORLD") == "1" ||
+    // GUO_UOHD_WORLD: 0 leaves the 3D views out, 1 adds the unfinished extras. Blank offers the views on Windows, the
+    // one platform they have been tested on.
+    private static readonly string Gate = System.Environment.GetEnvironmentVariable("GUO_UOHD_WORLD");
+
+    /// <summary>Whether Options offers the 3D views. The view itself starts as Original.</summary>
+    internal static readonly bool Offered = Gate == "1" || Gate != "0" && OperatingSystem.IsWindows() ||
         OperatingSystem.IsBrowser() && Array.IndexOf(OS.GetCmdlineUserArgs(), "--uohd-world") >= 0;
-    internal const string WorldModelsLabel = "3D world models (experimental)";
-    internal const string PropsLabel = "3D Props models (experimental)";
-    internal const string MobilesLabel = "Draw characters from 3D models (when installed in models3d)";
-    internal const string LightingLabel = "3D lighting (experimental)";
-    internal const string CycleLabel = "Dawn and dusk cycle with perspective sky (experimental, requires 3D lighting)";
-    internal const string FollowLabel = "Lock view to heading";
-    internal static readonly string[] Views = { "Original", "Classic", "2:1 isometric", "Perspective" };
-    internal static WorldProjection Mode(Profile p) => Available && p.UohdView is >= 1 and <= 3
+
+    /// <summary>Whether to show what needs extra files or a UOHD shard: model files, room data, the world clock, ships.</summary>
+    internal static bool Extras => Offered && (Gate == "1" || Network.NetClient.Socket?.PacketsTable?.UsesUohdProtocol == true);
+
+    internal const string WorldModelsLabel = "Walls and roofs in 3D";
+    internal const string PropsLabel = "Furniture in 3D (needs model files)";
+    internal const string MobilesLabel = "Characters in 3D (needs model files)";
+    internal const string LightingLabel = "Light and shadow in 3D";
+    internal const string CycleLabel = "Sun, moons and sky follow the world clock (Perspective)";
+    internal const string FollowLabel = "Turn the view with my character";
+    internal const string SmoothLabel = "Smooth art (off keeps the original pixels)";
+    internal static readonly string[] Views = { "Original", "Classic", "Isometric", "Perspective" };
+    internal static WorldProjection Mode(Profile p) => Offered && p.UohdView is >= 1 and <= 3
         ? (WorldProjection)p.UohdView : WorldProjection.Original;
 
     private readonly SubViewport _viewport = new()
@@ -59,7 +69,7 @@ internal sealed partial class WorldView : IDisposable
     internal int FacingOffset => (int)MathF.Round((_yaw - 45) / 45);
     internal float Pitch { get => _pitch; set => _pitch = Math.Clamp(value, 0, 80); }
     private int _frame;
-    private bool _shaded;
+    private bool _shaded, _smooth;
     private bool _lowPages;
     private float _gridWeight;
     private WorldProjection _mode;
@@ -158,9 +168,12 @@ internal sealed partial class WorldView : IDisposable
         return new Point((int)((delta.X - delta.Z) * 100), (int)((delta.X + delta.Z) * 100));
     }
 
+    /// <summary>Where the middle of an object's tile is in the picture.</summary>
+    internal Vector2 OnScreen(GameObject obj) => _camera.UnprojectPosition(_stretch * (Position(obj) - _target));
+
     private void ProjectAnchor(GameObject obj, Camera camera)
     {
-        var pixel = _camera.UnprojectPosition(_stretch * (Position(obj) - _target));
+        var pixel = OnScreen(obj);
         var pos = camera.ScreenToWorld(new Point((int)pixel.X, (int)pixel.Y));
         obj.RealScreenPosition = new Point(pos.X - 22 - (int)obj.Offset.X, pos.Y - 22 - (int)(obj.Offset.Y - obj.Offset.Z));
         obj.UpdateTextCoordsV();
@@ -173,7 +186,7 @@ internal sealed partial class WorldView : IDisposable
         bool page = _models?.Mask(texture) != null;
         material.SetShaderParameter(page ? "page_art" : "art", texture);
         material.SetShaderParameter("grid_weight", _gridWeight);
-        material.SetShaderParameter("smooth_art", UohdAssets.SmoothArt);
+        material.SetShaderParameter("smooth_art", _smooth);
         if (page)
         {
             material.SetShaderParameter("packed_page", true);
@@ -220,11 +233,28 @@ internal sealed partial class WorldView : IDisposable
         }
     }
 
+    /// <summary>
+    ///     The camera's transform, as the original view gives it to the world target. A target has one transform a
+    ///     frame, and what lies over the 3D picture (rain, the select box) needs this one, so the picture itself is
+    ///     placed by its inverse.
+    /// </summary>
+    internal static Transform2D Canvas(Camera camera)
+    {
+        var view = camera.ViewTransform;
+        view.Origin -= new Vector2(.25f, .25f);
+        return view;
+    }
+
     internal int Draw(World world, Camera camera, UltimaBatcher2D batcher, RenderTargets targets,
         WorldProjection mode, int maxZ, int maxGround, bool hideRoofs)
     {
 #if DEBUG
         long start = Host.UohdShot.Measuring ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        if (Host.UohdShot.FailView)
+        {
+            Host.UohdShot.FailView = false;
+            throw new InvalidOperationException("The view switch check asked for this error.");
+        }
 #endif
         _frame++;
         _mode = mode;
@@ -233,6 +263,15 @@ internal sealed partial class WorldView : IDisposable
         {
             _shaded = profile.UohdLighting;
             foreach (var mat in _materials.Values) mat.SetShaderParameter("shaded", _shaded);
+        }
+        if (_smooth != profile.UohdSmoothArt)
+        {
+            _terrain.Smooth = _smooth = profile.UohdSmoothArt;
+            foreach (var mat in _materials.Values) mat.SetShaderParameter("smooth_art", _smooth);
+            // Everything on screen points at the old ground textures.
+            foreach (var chunk in _chunks.Values) chunk.Dispose();
+            _chunks.Clear();
+            _cardsStale = true;
         }
         if (_frame == 1) UohdAssets.Report(world.MapIndex);
         if (profile.UohdWorldModels || profile.UohdProps) _models ??= new WorldModels();
@@ -277,6 +316,7 @@ internal sealed partial class WorldView : IDisposable
         DrawMobiles(camera, batcher, origin, ray, ref nearest, ref hit);
         if (_frame % 120 == 0) RetirePages();
         if (hit != null) ProjectAnchor(hit, camera);
+        ProjectAnchors(camera);
         SelectedObject.Object = hit;
         Illuminate();
 #if DEBUG
@@ -291,8 +331,10 @@ internal sealed partial class WorldView : IDisposable
         batcher.SetRenderTarget(targets.LightRenderTarget);
         batcher.Clear(Colors.Transparent);
         batcher.SetRenderTarget(output);
-        batcher.Begin();
-        batcher.Draw(_viewport.GetTexture(), new GUO.Compat.Rectangle(0, 0, output.Width, output.Height), Vector3.Back, 0);
+        var canvas = Canvas(camera);
+        batcher.Begin(canvas);
+        canvas = canvas.AffineInverse();
+        batcher.Draw(_viewport.GetTexture(), canvas.Origin, null, Vector3.Back, 0, Vector2.Zero, canvas.Scale, SpriteEffects.None, 0);
         batcher.End();
         batcher.SetRenderTarget(null);
 #if DEBUG

@@ -10,8 +10,10 @@ using GUO.Game.UI.Gumps;
 using GUO.Input;
 using GUO.Network;
 using GUO.Platform.Sdl;
+using GUO.Renderer;
 using GUO.Renderer.Uohd;
 using GUO.Utility;
+using GUO.Utility.Logging;
 using Uohd.Ships;
 
 namespace GUO.Game.Scenes
@@ -194,10 +196,10 @@ namespace GUO.Game.Scenes
         private bool _localRoofPeeling, _peelFallback, _peelDrawRoofs;
 
         // Room-aware peeling replaces the height cut, so a change of its policy or of the roofs setting
-        // has to redraw without a step. False unless the client was launched for the UOHD views.
+        // has to redraw without a step. False where the 3D views are not offered.
         private bool RoofPeelingChanged()
         {
-            if (!WorldView.Available) return false;
+            if (!WorldView.Offered) return false;
 
             bool enabled = _world.RoofPeeling.Enabled, fallback = _world.RoofPeeling.ClassicFallback;
             bool drawRoofs = ProfileManager.CurrentProfile.DrawRoofs;
@@ -205,6 +207,61 @@ namespace GUO.Game.Scenes
             (_localRoofPeeling, _peelFallback, _peelDrawRoofs) = (enabled, fallback, drawRoofs);
 
             return changed;
+        }
+
+        // A view that fails gives way to the original one and says so. The saved setting would otherwise leave the
+        // world black at every login.
+        private bool DrawWorldView(UltimaBatcher2D batcher, RenderTargets targets, WorldProjection projection)
+        {
+            try
+            {
+                GetViewPort();
+                _worldView ??= new WorldView(targets.WorldRenderTarget.Parent);
+                RenderedObjectsCount = _worldView.Draw(_world, Camera, batcher, targets, projection, _maxZ, _maxGroundZ, _noDrawRoofs);
+                UpdateWorldViewNames();
+                // As in DrawWorld: what the pad's radar has chosen counts as under the mouse.
+                if (GUO.Input.Gamepad.PadRadar.Highlight is BaseGameObject choice) SelectedObject.Object = choice;
+
+                return true;
+            }
+            catch (Exception error)
+            {
+                Log.Error($"[UOHD] The 3D view failed: {error}");
+                ProfileManager.CurrentProfile.UohdView = (int)WorldProjection.Original;
+                UIManager.GetGump<OptionsGump>()?.SyncViewMode();
+                GameActions.Print(_world, "The 3D view ran into an error. You are back in the original view. Please send a feedback report.", 0x21);
+                ReleaseWorldView();
+
+                return false;
+            }
+        }
+
+        // Names over people and things while Ctrl+Shift is held or names are switched on. The original does this at the
+        // start of FillGameObjectList and on its walk over the tiles, which a 3D view does not take.
+        private void UpdateWorldViewNames()
+        {
+            var manager = _world.NameOverHeadManager;
+            bool held = Keyboard.Ctrl && Keyboard.Shift, names = manager.IsToggled || held;
+            if (names != _useObjectHandles)
+            {
+                _useObjectHandles = names;
+                if (names) manager.Open();
+                else manager.Close();
+            }
+            if (names && manager.IsToggled) manager.SetMenuVisible(held);
+            foreach (var mobile in _worldView.People) UpdateObjectHandles(mobile, names);
+            foreach (var thing in _worldView.Things) UpdateObjectHandles(thing, names);
+        }
+
+        // Rain, snow and the drag-select box lie over the finished picture in every view.
+        private void DrawOverWorldView(UltimaBatcher2D batcher, RenderTargets targets)
+        {
+            batcher.SetRenderTarget(targets.WorldRenderTarget);
+            batcher.Begin(WorldView.Canvas(Camera));
+            _world.Weather.Draw(batcher, 0, 0, MAX_LAYER_DEPTH - 1);
+            DrawSelection(batcher, MAX_LAYER_DEPTH);
+            batcher.End();
+            batcher.SetRenderTarget(null);
         }
 
         private void ReleaseWorldView()

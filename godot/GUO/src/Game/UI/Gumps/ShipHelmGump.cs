@@ -70,7 +70,7 @@ namespace GUO.Game.UI.Gumps
             AcceptMouseInput = true;
             CanCloseWithEsc = sender != 0;
             IsFromServer = sender != 0;
-            if (WorldView.Available)
+            if (WorldView.Offered)
             {
                 _hull = UohdGumpArt.Load("Ships/helm.png");
                 _needle = UohdGumpArt.Load("Ships/needle.png");

@@ -343,7 +343,7 @@ namespace GUO.Network
             switch (p.ReadUInt16BE())
             {
                 case Uohd.BedPose.BedWire.Subcommand:
-                    if (WorldView.Available) ReadBedPose(world, ref p);
+                    if (WorldView.Offered) ReadBedPose(world, ref p);
                     break;
 
                 case Uohd.Celestial.WorldClockWire.Subcommand:
@@ -353,12 +353,12 @@ namespace GUO.Network
                     break;
 
                 case Uohd.Enclosures.EnclosureWire.Subcommand:
-                    if (WorldView.Available && world.InGame && ProfileManager.CurrentProfile.RoomAwareRoofPeeling)
+                    if (WorldView.Offered && world.InGame && ProfileManager.CurrentProfile.RoomAwareRoofPeeling)
                         world.Enclosures.Receive(p.ReadArray(p.Remaining));
                     break;
 
                 case Uohd.Dances.DanceWire.Subcommand:
-                    if (WorldView.Available) Mobile.ReadDance(world, ref p);
+                    if (WorldView.Offered) Mobile.ReadDance(world, ref p);
                     break;
 
                 case Uohd.Physics.JumpWire.Subcommand:
@@ -424,7 +424,7 @@ namespace GUO.Network
         // A UOHD shard can send the standard tiller gump without the ship handshake; its group names the tiller.
         private static Gump TryOpenStandardHelm(World world, uint sender, uint gumpID, List<string> layout, string[] lines)
         {
-            if (!WorldView.Available || gumpID != Uohd.Ships.ShipSnapshot.StandardHelmGump || sender == 0 || lines.Length < 2)
+            if (!WorldView.Extras || gumpID != Uohd.Ships.ShipSnapshot.StandardHelmGump || sender == 0 || lines.Length < 2)
             {
                 return null;
             }

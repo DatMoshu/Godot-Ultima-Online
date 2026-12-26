@@ -92,6 +92,12 @@ internal sealed partial class WorldModels : IDisposable
     /// </summary>
     internal bool Poll()
     {
+        bool shaped = _loading == null && PollShapes();
+        return PollPack() || shaped;
+    }
+
+    private bool PollPack()
+    {
         if (_loading is { IsCompleted: true } loading)
         {
             _loading = null;
@@ -133,7 +139,8 @@ internal sealed partial class WorldModels : IDisposable
     }
 
     internal bool Enabled(ushort id, bool world, bool props) => _graphics.ContainsKey(id)
-        && (_categories?.Enabled(id, world, props) ?? world);
+        ? _categories?.Enabled(id, world, props) ?? world
+        : world && _loading == null && TryShape(id, out _);
 
     internal Bitmap Mask(Texture2D page) => _alpha.GetValueOrDefault(page);
     internal Texture2D Coverage(Texture2D page) => _coverage.GetValueOrDefault(page);
@@ -203,7 +210,7 @@ internal sealed partial class WorldModels : IDisposable
     internal bool TryGeometry(ushort id, out WorldModel model)
     {
         if (_geometry.TryGetValue(id, out model)) return true;
-        if (!_graphics.TryGetValue(id, out var graphic)) return false;
+        if (!_graphics.TryGetValue(id, out var graphic)) return _loading == null && TryShape(id, out model);
         _geometry[id] = model = WorldModel.FromPack(_pack, graphic);
         return true;
     }
@@ -283,6 +290,7 @@ internal sealed partial class WorldModels : IDisposable
         foreach (var id in _unused)
         {
             _pages.Remove(id, out var page);
+            ForgetSheet(id.Page);
             _alpha.Remove(page, out var mask);
             mask?.Dispose();
             if (_coverage.Remove(page, out var coverage)) coverage.Dispose();
@@ -324,6 +332,7 @@ internal sealed partial class WorldModels : IDisposable
             return true;
         }
 
+        if (number >= FirstSheet) return _pages.TryGetValue((number, false), out page);
         var key = (number, low);
         if (!_pages.TryGetValue(key, out page))
         {

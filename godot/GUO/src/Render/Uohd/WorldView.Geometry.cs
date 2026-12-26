@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using Godot;
 using GUO.Configuration;
 using GUO.Game;
+using GUO.Game.Data;
 using GUO.Game.GameObjects;
 using GUO.Game.Map;
 using GUO.Game.Occlusion;
@@ -13,7 +14,7 @@ namespace GUO.Renderer.Uohd;
 
 internal sealed partial class WorldView
 {
-    private readonly record struct Entry(GameObject Owner, ushort Id, ushort Hue, Vector3 At, bool Highlight, Basis Rotation, int Steering);
+    private readonly record struct Entry(GameObject Owner, ushort Id, ushort Hue, Vector3 At, bool Highlight, Basis Rotation, int Steering, Extra Extra);
     private readonly List<Entry> _scratch = new();
     // Moving ships must not invalidate the map underneath.
     private readonly Batch _dynamic = new();
@@ -23,7 +24,7 @@ internal sealed partial class WorldView
     private readonly List<Batch> _visible = new();
     private Vector3 _cardsRight, _cardsBack;
     private bool _cardsStale;
-    private readonly record struct Billboard(Entry Entry, SpriteInfo Sprite, Vector2 Hue, bool Emitter, Vector2 Offset);
+    private readonly record struct Billboard(Entry Entry, SpriteInfo Sprite, Vector2 Hue, bool Emitter, Vector2 Offset, bool Fold);
     private bool _nativeLand;
     private Rect2I _footprint;
 
@@ -104,6 +105,10 @@ internal sealed partial class WorldView
                 world.Map.GetChunk2(x, y);
         if (localCut) RoofCutaway.Set(maxZ, hideRoofs, world);
         _visible.Clear();
+        _corpses.Clear();
+        _things.Clear();
+        _speaking.Clear();
+        bool ghost = world.Player.IsDead && profile.EnableBlackWhiteEffect, far = profile.NoColorObjectsOutOfRange;
         for (int cx = x0; cx <= x1; cx++)
         for (int cy = y0; cy <= y1; cy++)
         {
@@ -117,14 +122,17 @@ internal sealed partial class WorldView
             for (int y = 0; y < 8; y++)
             for (var o = chunk.GetHeadObject(x, y); o != null; o = o.TNext)
             {
-                if (o.IsDestroyed || !o.AllowedToDraw && o is not Land) continue;
+                if (o.IsDestroyed || !o.AllowedToDraw && o is not (Land or Mobile)) continue;
                 if (world.RoofPeeling.ShouldPeel(o)) continue;
                 if (o is Mobile mobile)
                 {
+                    // The original hides who stands under an upper floor. Here that floor does it, and the flag may be old.
+                    mobile.AllowedToDraw = true;
                     if (localCut ? !RoofCutaway.Hides(mobile) : o.Z < maxZ) _mobiles.Add(mobile);
                     continue;
                 }
-                ushort id = o is Item item ? item.DisplayedGraphic : o.Graphic;
+                ushort id = o is Item item ? item.DisplayedGraphic : o.Graphic, color = o.Hue;
+                Extra extra = Extra.None;
                 if (o is Land ground)
                 {
                     if (localCut ? RoofCutaway.HidesLand(ground) : o.Z > maxGround) continue;
@@ -135,11 +143,26 @@ internal sealed partial class WorldView
                     if (o is not (Static or Multi or Item or GameEffect) || id >= data.Length) continue;
                     if (localCut ? RoofCutaway.Hides(o) : o.Z >= maxZ) continue;
                     ref var tile = ref data[id];
+                    if (o is GameEffect effect)
+                    {
+                        if (_shaded && _daylight.X < 1 && tile.IsLight && o is not LightningEffect) AddFixture(o, id, tile);
+                        Effect(effect, far && o.Distance > world.ClientViewRange ? (ushort)Constants.OUT_RANGE_COLOR
+                            : ghost ? (ushort)Constants.DEAD_RANGE_COLOR : color);
+                        objects++;
+                        continue;
+                    }
+                    if (!Look(o, ref tile, ref color, ref extra)) continue;
                     if ((!localCut && hideRoofs && tile.IsRoof) || (profile.HideVegetation && tile.IsFoliage)
                         || !FoliageVisibility.IsVisible(id, tile.IsFoliage, tile.IsMultiMovable, world.Season)) continue;
                     if (_shaded && _daylight.X < 1 && !tile.IsWindow && (tile.IsLight || Forge(id)))
                         AddFixture(o, id, tile);
-                    if (o is GameEffect { AnimationGraphic: < 0xffff } effect) id = effect.AnimationGraphic;
+                    if (profile.TreeToStumps && !(o is Multi && tile.IsMultiMovable))
+                    {
+                        if (tile.IsFoliage) continue;
+                        if (o is Static && StaticFilters.IsTree(id, out _)) id = Constants.TREE_REPLACE_GRAPHIC;
+                    }
+                    if (profile.FieldsType == 2 && tile.IsAnimated && o is Item { OnGround: true } && FieldTile(id, ref color))
+                        id = Constants.FIELD_REPLACE_GRAPHIC;
                     else if (tile.IsAnimated && _models?.Enabled(id, profile.UohdWorldModels, profile.UohdProps) != true)
                         id = (ushort)(id + Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(id + 0x4000).AnimOffset);
                     if (id >= data.Length) continue;
@@ -147,6 +170,9 @@ internal sealed partial class WorldView
                 if (o is Item { OnGround: true, IsMulti: false, IsHidden: false } helm && id == helm.Graphic &&
                     global::Uohd.Ships.ShipClientMath.IsHelmGraphic(id) && _models?.Enabled(id, profile.UohdWorldModels, profile.UohdProps) == true)
                     GatherCrew(helm);
+                if (far && o.Distance > world.ClientViewRange) color = Constants.OUT_RANGE_COLOR;
+                else if (ghost) color = Constants.DEAD_RANGE_COLOR;
+                if (o.TextContainer is { IsEmpty: false }) _speaking.Add(o);
                 bool highlight = o is not Land && profile.HighlightGameObjects && ReferenceEquals(SelectedObject.Object, o);
                 if (_deck.TryGetValue(o, out var deck))
                 {
@@ -159,10 +185,10 @@ internal sealed partial class WorldView
                         center += rotation * new Vector3(source.X, 0, source.Y);
                         rotation *= new Basis(Vector3.Up, -deck.Quarter * Mathf.Pi / 2);
                     }
-                    Prop(_dynamic, new(o, id, o.Hue, center, highlight, rotation, deck.Steering));
+                    Prop(_dynamic, new(o, id, color, center, highlight, rotation, deck.Steering, extra));
                     objects++;
                 }
-                else _scratch.Add(new(o, id, o.Hue, Position(o), highlight, Basis.Identity, 0));
+                else _scratch.Add(new(o, id, color, Position(o), highlight, Basis.Identity, 0, extra));
             }
             objects += _scratch.Count;
             int cut = roofs ? maxZ : int.MinValue;
@@ -198,7 +224,7 @@ internal sealed partial class WorldView
                 batch.Entries.AddRange(_scratch);
                 foreach (var entry in _scratch)
                 {
-                    if (entry.Owner is Land land) Terrain(batch, land, entry.Id);
+                    if (entry.Owner is Land land) Terrain(batch, land, entry.Id, entry.Hue);
                     else Prop(batch, entry);
                 }
                 foreach (var surface in batch.Surfaces.Values) surface.Upload();
@@ -265,7 +291,7 @@ internal sealed partial class WorldView
         return 0;
     }
 
-    private void Terrain(Batch batch, Land land, ushort graphic)
+    private void Terrain(Batch batch, Land land, ushort graphic, ushort color)
     {
         bool flatArt = _nativeLand && !land.IsStretched;
         var sprite = _terrain.Get(graphic, land.IsStretched, flatArt, land.X, land.Y);
@@ -276,7 +302,7 @@ internal sealed partial class WorldView
         float inset = rect.Width == 128 ? .5f : 0;
         var origin = new Vector2(rect.X + inset, rect.Y + inset);
         float size = rect.Width - 2 * inset;
-        var hue = Hue(land.Hue);
+        var hue = Hue(color);
         // Distinguish diamond and square terrain for sampling and slope lighting.
         hue.Y += flatArt ? 32 : 64;
         float a = land.Z * Height, b = a, c = a, d = a;
@@ -323,6 +349,8 @@ internal sealed partial class WorldView
         surface.Finish(land);
     }
 
+    private readonly List<WorldModel> _gables = new();
+
     private bool Architecture(Batch batch, GameObject owner, bool roof, Vector3 at, Vector2 hue, bool emitter)
     {
         if (!WorldModelRenderer.TryGetLightGeometry(owner, out var model)) return false;
@@ -367,9 +395,14 @@ internal sealed partial class WorldView
 
     private void Prop(Batch batch, Entry entry)
     {
-        var (owner, id, color, center, highlight, rotation, steering) = entry;
+        var (owner, id, color, center, highlight, rotation, steering, extra) = entry;
+        // UO paints a stack as two pieces, the second five pixels up and to the left of the first.
+        if ((extra & Extra.Stack) != 0)
+            Prop(batch, entry with { Extra = extra & ~Extra.Stack, At = center - new Vector3(10f / 44, .002f, 0) });
         ref var tile = ref Client.Game.UO.FileManager.TileData.StaticData[id];
-        var hue = highlight ? Hue(Constants.HIGHLIGHT_CURRENT_OBJECT_HUE) : Hue(color, tile.IsPartialHue);
+        var hue = highlight ? Hue(Constants.HIGHLIGHT_CURRENT_OBJECT_HUE)
+            : Hue(color, tile.IsPartialHue && color is not (Constants.DEAD_RANGE_COLOR or Constants.OUT_RANGE_COLOR));
+        if ((extra & Extra.SeeThrough) != 0) hue.X += WorldSurface.SeeThrough;
         // Equal-depth art (notably trunk + leaves) follows the tile's draw
         // order even when split across materials. Recess slab edges behind
         // the masonry they meet. Adjacent tiles can also overlap at joints.
@@ -406,11 +439,31 @@ internal sealed partial class WorldView
             at += new Vector3(shift, lift * Height, shift);
             center = at + new Vector3(.5f, 0, .5f);
         }
+        // A piece no installed model covers has the shape its own art shows (ArtShapes).
+        if (batch.Models && _models?.Loading == false && _models.TryShape(id, out var shape) && _models.TryPage(shape.Page, false, out var sheet))
+        {
+            if (tile.IsSurface || tile.IsBridge || tile.IsRoof) at.Y += WorldModelPerspectiveGeometry.SurfaceLift;
+            _gables.Clear();
+            if (batch.RegisterRoofs && tile.IsWall && !tile.IsRoof) shape = ArtGables.Fit(owner, shape, _models, _gables);
+            else if (!batch.RegisterRoofs && shape.Vertices[0].Role == ArtShapes.RoofSlope) at.Y += ArtShapes.RoofDrop * Height;
+            Shape(shape, sheet);
+            foreach (var gable in _gables)
+                if (_models.TryPage(gable.Page, false, out var paint)) Shape(gable, paint);
+            return;
+
+            void Shape(WorldModel part, ImageTexture texture)
+            {
+                if (part.Indices.Length == 0) return;
+                var built = Surface(batch.Surfaces, texture, emitter);
+                WorldModels.Append(built, part, at, hue, rotation);
+                built.Finish(owner);
+            }
+        }
         if (_models?.Enabled(id, batch.Models, batch.Props) == true && _models.TryGet(id, batch.Low, out var g, out var page))
         {
             // Keep shared ship sections level. Floor overlays must clear the
             // surface beneath them even when the overlay is itself walkable.
-            bool ship = id is >= 0x3e3f and <= 0x3ed5 or >= 0x3edc and <= 0x3ee7;
+            bool ship = IsShip(id);
             bool overlay = WorldModelPerspectiveGeometry.IsCarpet(id) || WorldModelPerspectiveGeometry.IsFloorSymbol(id);
             at.Y += ship ? 0 : tabletop ? WorldModelPerspectiveGeometry.ContactLift
                 : overlay ? WorldModelPerspectiveGeometry.OverlayLift
@@ -434,8 +487,12 @@ internal sealed partial class WorldView
             or 0x34d2 or >= 0x55f0 and <= 0x5624 or >= 0x5633 and <= 0x564a or >= 0x5657 and <= 0x5669;
         if (!water && batch != _dynamic && owner is Static or Multi or Item { IsMulti: false, OnGround: true }
             && FixedArt(batch, entry, at, sprite, hue, emitter)) return;
-        at.Y += water ? WaterLift : tile.IsBackground ? .003f : .006f;
-        if (!water && !(tile.Height <= 1 && (tile.IsSurface || tile.IsBackground) && sprite.UV.Height <= 46))
+        // A ship's deck is painted flat, although tiledata calls it thick, and it lies on the sea.
+        bool deck = tile.IsSurface && IsShip(id);
+        // A floor is recessed behind the masonry it meets (DepthLayer), so it needs the lift of the shaped floors to stay
+        // above ground of its own height. What lies on a floor clears that lift too.
+        at.Y += water ? WaterLift : deck ? DeckLift : slab ? WorldModelPerspectiveGeometry.SurfaceLift : FlatLift;
+        if (!water && !((tile.Height <= 1 || deck) && (tile.IsSurface || tile.IsBackground) && sprite.UV.Height <= 46))
         {
             // Sails also carry the foliage flag, but use the ship's depth.
             if (FoliageVisibility.IsTreeFoliage(owner.Graphic, tile.IsFoliage))
@@ -447,7 +504,8 @@ internal sealed partial class WorldView
                 // On unpacked sprite art bit 16 denotes a filtered tree.
                 hue.Y += 16;
             }
-            var card = new Billboard(entry with { At = center }, sprite, hue, emitter, offset);
+            bool fold = offset == default && Client.Game.UO.Arts.GetRealArtBounds(id).Bottom > sprite.UV.Height - Foot;
+            var card = new Billboard(entry with { At = center }, sprite, hue, emitter, offset, fold);
             if (batch == _dynamic) DrawCard(_dynamic, card);
             else batch.Cards.Add(card);
             return;
@@ -553,7 +611,9 @@ internal sealed partial class WorldView
         }
     }
 
-    private const float WaterLift = .025f;
+    private const float FlatLift = .0145f, WaterLift = .025f, DeckLift = .032f;
+
+    private static bool IsShip(ushort id) => id is >= 0x3e3f and <= 0x3ed5 or >= 0x3edc and <= 0x3ee7;
 
     // A water static sits slightly above its placement Z to beat the
     // seabed. Cover just this step where the adjacent tile is water land.
@@ -689,9 +749,42 @@ internal sealed partial class WorldView
     {
         var sprite = card.Sprite;
         var surface = Surface(batch.Surfaces, sprite.Texture, card.Emitter);
+        if (card.Fold)
+        {
+            FoldedCard(surface, card);
+            return;
+        }
         Card(surface, card.Entry.At, sprite, -sprite.UV.Width * .5f + card.Offset.X,
-            22 - sprite.UV.Height + card.Offset.Y, false, card.Hue, Vector3.Up, _back);
+            Foot - sprite.UV.Height + card.Offset.Y, false, card.Hue, Vector3.Up, _back);
         surface.Finish(card.Entry.Owner, card.Entry.Id);
+    }
+
+    // UO paints a bed or a crate down to the near corner of its tile, this many rows below the middle it stands on.
+    // Upright, those rows would be under the floor. Here they lie on it, towards the camera: the same picture from
+    // UO's own angle, and never cut off from another. They clear water, decks and carpets, and move along UO's line
+    // of sight to do so.
+    private const int Foot = 22;
+    private const float FootLift = .04f;
+
+    private void FoldedCard(WorldSurface surface, in Billboard card)
+    {
+        var rect = card.Sprite.UV;
+        var size = surface.AtlasSize(card.Sprite.Texture);
+        int middle = rect.Height - Foot, fold = Math.Max(middle, 0);
+        for (int lying = fold > 0 ? 0 : 1; lying < 2; lying++)
+        {
+            int start = surface.Count, top = lying * fold, bottom = lying == 0 ? fold : rect.Height;
+            var down = lying == 0 ? Vector3.Down : _back;
+            var at = card.Entry.At + (Vector3.Up + _back) * (lying * FootLift);
+            for (int i = 0; i < 4; i++)
+            {
+                int u = i % 2 * rect.Width, v = i / 2 == 0 ? top : bottom;
+                var point = at + (_right * (u - rect.Width * .5f) + down * (v - middle)) / Pixels;
+                surface.Vertex(point, _back, new Vector2(rect.X + u, rect.Y + v) / size, card.Hue);
+            }
+            surface.Quad(start);
+            surface.Finish(card.Entry.Owner, card.Entry.Id);
+        }
     }
 
     private void Card(WorldSurface surface, Vector3 center, SpriteInfo sprite, float x, float y, bool flip, Vector2 hue, Vector3 up, Vector3 normal)

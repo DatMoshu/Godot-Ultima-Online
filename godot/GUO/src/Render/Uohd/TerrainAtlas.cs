@@ -25,6 +25,21 @@ internal sealed class TerrainAtlas : IDisposable
     private Page _diamonds, _squares;
 
     private uint[] _rock;
+    private bool _smooth;
+
+    /// <summary>The filtered look instead of the player's own texels. A change starts the atlas again.</summary>
+    internal bool Smooth
+    {
+        set
+        {
+            if (_smooth == value) return;
+            _smooth = value;
+            Dispose();
+            _pages.Clear();
+            _tiles.Clear();
+            (_diamonds, _squares, _rock) = (null, null, null);
+        }
+    }
 
     internal SpriteInfo Get(ushort graphic, bool slope, bool flatArt, int x, int y)
     {
@@ -37,7 +52,7 @@ internal sealed class TerrainAtlas : IDisposable
             // Keep the sixteen corner phases separate from normal texmaps
             // and the flat-art keys in the second 64K range. The phases blend
             // the rock with itself, so they belong to the filtered look.
-            bool rock = graphic == 0x25a && UohdAssets.SmoothArt;
+            bool rock = graphic == 0x25a && _smooth;
             int material = rock ? id + ((TerrainPixels.Phase(x, y) + 2) << 16) : id;
             if (!_tiles.TryGetValue(material, out var square))
             {
@@ -65,11 +80,11 @@ internal sealed class TerrainAtlas : IDisposable
         return 0xff000000u | Channel(0) | Channel(8) | Channel(16);
     }
 
-    private static uint[] Reconstruct(ushort id)
+    private uint[] Reconstruct(ushort id)
     {
         var tex = Client.Game.UO.FileManager.Texmaps.GetTexmap(id);
         if (tex.Pixels.IsEmpty) return null;
-        if (!UohdAssets.SmoothArt)
+        if (!_smooth)
         {
             // GUO's default: the player's own texels, each repeated to fill the cell. The reconstruction
             // below rounds edges and adds grain, and is most of the time it takes to open a 3D view.

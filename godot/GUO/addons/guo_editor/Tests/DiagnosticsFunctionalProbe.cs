@@ -301,7 +301,7 @@ public partial class DiagnosticsFunctionalProbe : Node
             Environment.SetEnvironmentVariable("GUO_UOHD_ENDPOINT", null);
             socket.Connect("127.0.0.1", port);
             using var standardPeer = listener.AcceptTcpClient();
-            Require(!socket.UseSubTileMovement(true) && UohdMovement.ShardStatus(socket).Contains("standard"),
+            Require(!socket.UseSubTileMovement(true) && UohdMovement.ShardStatus(socket) == UohdMovement.WholeTilesOnly,
                 "a stock shard stays whole-tile even when the player prefers half-steps");
             socket.Send_WalkRequest(Direction.East, 1, false, 0);
             socket.Flush();
@@ -342,8 +342,7 @@ public partial class DiagnosticsFunctionalProbe : Node
                 Require(useFine == (expectedSize == 6) && UohdMovement.StepSize(useFine, wholeTile: true) == 22
                     && UohdMovement.StepSize(useFine, false, precise: true) == (useFine ? 2 : 22),
                     $"policy {flags}, preference {preference}: world-entry mode and whole-tile pathfinding");
-                Require(UohdMovement.ShardStatus(socket) == (flags == 1
-                    ? "Current shard: UOHD, sub-tile walking allowed" : "Current shard: UOHD, whole tiles only"),
+                Require(UohdMovement.ShardStatus(socket) == (flags == 1 ? UohdMovement.FineStepsAllowed : UohdMovement.WholeTilesOnly),
                     "shard readout is independent of the player preference");
                 socket.Send_WalkRequest(Direction.East, 1, false, 0, UohdMovement.StepSize(useFine, wholeTile: false));
                 socket.Flush();

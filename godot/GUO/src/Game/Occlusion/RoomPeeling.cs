@@ -101,7 +101,7 @@ namespace ClassicUO.Game.Occlusion
         public int Revision { get; private set; }
         internal int WeatherRevision { get; private set; }
 #if GODOT
-        public bool Enabled => GUO.Renderer.Uohd.WorldView.Available && ProfileManager.CurrentProfile?.RoomAwareRoofPeeling == true
+        public bool Enabled => GUO.Renderer.Uohd.WorldView.Offered && ProfileManager.CurrentProfile?.RoomAwareRoofPeeling == true
             && _world.Enclosures.TopologyAvailable;
 #else
         public bool Enabled => ProfileManager.CurrentProfile?.RoomAwareRoofPeeling == true;

@@ -126,7 +126,7 @@ namespace GUO.Game.UI.Gumps
             {
                 // PORT DEVIATION (GUO): preserve the original button IDs and order when UOHD is off.
                 var action = (Buttons)textTable[i][1];
-                if (!WorldView.Available && action >= Buttons.Camera) continue;
+                if (!WorldView.Extras && action >= Buttons.Camera) continue;
                 if (!hasUOStore && action == Buttons.UOStore)
                 {
                     break;
@@ -183,12 +183,12 @@ namespace GUO.Game.UI.Gumps
 
         private static int CurrentWrapWidth => GUO.Input.Touch.TouchInput.Enabled
             ? GUO.Input.Touch.GumpPresentation.DisplayBounds(false).Width
-            : WorldView.Available ? Client.Game.ClientBounds.Width : int.MaxValue;
+            : WorldView.Extras ? Client.Game.ClientBounds.Width : int.MaxValue;
 
         public override void Update()
         {
             base.Update();
-            if (WorldView.Available && !GUO.Input.Touch.TouchInput.Enabled && !IsDisposed && WrapWidth != CurrentWrapWidth)
+            if (WorldView.Extras && !GUO.Input.Touch.TouchInput.Enabled && !IsDisposed && WrapWidth != CurrentWrapWidth)
                 Rewrap(World);
         }
 

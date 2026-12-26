@@ -150,9 +150,12 @@ namespace GUO.Game.UI.Gumps
             }
         }
 
+        // Clicking the lit view again goes back to the original one, so one spot flips between the two.
         private CameraButton Mode(string text, int mode) =>
             new(text, () => ProfileManager.CurrentProfile.UohdView == mode,
-                () => SelectView(mode), mode == 3 ? "Drag inward to look down. Scroll to zoom." : "Turn the camera at a fixed elevation.");
+                () => SelectView(ProfileManager.CurrentProfile.UohdView == mode ? 0 : mode),
+                (mode == 3 ? "Drag inward to look down. Scroll to zoom." : "Turn the camera at a fixed elevation.")
+                + " Click again for the original view.");
 
         private static CameraButton Snap(string text, CameraDial.Snap snap, string tooltip) =>
             new(text, () => _snap == snap, () =>

@@ -105,22 +105,28 @@ internal sealed partial class ModernOptions : ModernGump
 #endif
         Bool("General", "Highlight game objects", p => p.HighlightGameObjects, (p, v) => p.HighlightGameObjects = v);
         Bool("General", "Enable pathfinding", p => p.EnablePathfind, (p, v) => p.EnablePathfind = v);
-        Bool(UohdMovement.OptionsSection, UohdMovement.PreferenceLabel, p => p.UohdSubTileMovement, (p, v) => p.UohdSubTileMovement = v);
-        if (OptionsGump.HasUohdPage)
-            Bool(UohdMovement.OptionsSection, UohdMovement.JumpKeyLabel, p => p.UohdJumpKey, (p, v) => p.UohdJumpKey = v);
-        if (WorldView.Available)
+        if (WorldView.Offered)
         {
             Choice(UohdMovement.OptionsSection, "View", WorldView.Views, p => (int)WorldView.Mode(p), (p, v) => p.UohdView = v);
             Bool(UohdMovement.OptionsSection, WorldView.WorldModelsLabel, p => p.UohdWorldModels, (p, v) => p.UohdWorldModels = v);
-            Bool(UohdMovement.OptionsSection, WorldView.PropsLabel, p => p.UohdProps, (p, v) => p.UohdProps = v);
-            Bool(UohdMovement.OptionsSection, WorldView.MobilesLabel, p => p.UohdMobileModels, (p, v) => p.UohdMobileModels = v);
             Bool(UohdMovement.OptionsSection, WorldView.LightingLabel, p => p.UohdLighting, (p, v) => p.UohdLighting = v);
-            Bool(UohdMovement.OptionsSection, WorldView.CycleLabel, p => p.UseCelestialCycle, (p, v) => p.UseCelestialCycle = v, mirrorPage: "Video");
+            Bool(UohdMovement.OptionsSection, WorldView.SmoothLabel, p => p.UohdSmoothArt, (p, v) => p.UohdSmoothArt = v);
             Bool(UohdMovement.OptionsSection, WorldView.FollowLabel, p => p.UohdFollowHeading, (p, v) => p.UohdFollowHeading = v);
             Bool(UohdMovement.OptionsSection, GameScene.RelativeArrowsLabel, p => p.UohdRelativeArrows, (p, v) => p.UohdRelativeArrows = v);
+            Action_(UohdMovement.OptionsSection, "Camera", () => { Close(); CameraPadGump.Toggle(World); });
+        }
+        if (OptionsGump.HasUohdPage && (WorldView.Extras || !WorldView.Offered))
+        {
+            Bool(UohdMovement.OptionsSection, UohdMovement.PreferenceLabel, p => p.UohdSubTileMovement, (p, v) => p.UohdSubTileMovement = v);
+            Bool(UohdMovement.OptionsSection, UohdMovement.JumpKeyLabel, p => p.UohdJumpKey, (p, v) => p.UohdJumpKey = v);
+        }
+        if (WorldView.Extras)
+        {
+            Bool(UohdMovement.OptionsSection, WorldView.PropsLabel, p => p.UohdProps, (p, v) => p.UohdProps = v);
+            Bool(UohdMovement.OptionsSection, WorldView.MobilesLabel, p => p.UohdMobileModels, (p, v) => p.UohdMobileModels = v);
+            Bool(UohdMovement.OptionsSection, WorldView.CycleLabel, p => p.UseCelestialCycle, (p, v) => p.UseCelestialCycle = v, mirrorPage: "Video");
             foreach (var input in UohdAssets.Status(World.MapIndex)) Note(UohdMovement.OptionsSection, input.Summary);
             Note(UohdMovement.OptionsSection, UohdAssets.Hint);
-            Action_(UohdMovement.OptionsSection, "Camera", () => { Close(); CameraPadGump.Toggle(World); });
             Action_(UohdMovement.OptionsSection, "Emotes", () => { Close(); GameActions.OpenEmotes(World); });
             Action_(UohdMovement.OptionsSection, "Boat", () => { Close(); ShipHelmGump.OpenNearest(World); });
         }
@@ -396,8 +402,9 @@ internal sealed partial class ModernOptions : ModernGump
 
         foreach (string page in Pages)
         {
+            if (page == UohdMovement.OptionsSection && !OptionsGump.HasUohdPage) continue;
             string p = page;
-            var b = Row(new Button { Text = page == UohdMovement.OptionsSection ? "UOHD" : page, Alignment = HorizontalAlignment.Center });
+            var b = Row(new Button { Text = page, Alignment = HorizontalAlignment.Center });
             b.AddThemeStyleboxOverride("normal", Flat(Colors.Transparent));
             b.AddThemeStyleboxOverride("hover", Flat(Colors.Transparent));
             b.AddThemeStyleboxOverride("pressed", Flat(Selected));
@@ -430,12 +437,13 @@ internal sealed partial class ModernOptions : ModernGump
 
         foreach (string page in Pages)
         {
+            if (page == UohdMovement.OptionsSection && !OptionsGump.HasUohdPage) continue;
             var rows = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Visible = false };
             rows.AddThemeConstantOverride("separation", 2);
             pages.AddChild(rows);
             _pageRows[page] = rows;
 
-            if (page == UohdMovement.OptionsSection)
+            if (page == UohdMovement.OptionsSection && (WorldView.Extras || !WorldView.Offered))
             {
                 var status = Lbl(UohdMovement.ShardStatus(GUO.Network.NetClient.Socket), Text);
                 status.AutowrapMode = TextServer.AutowrapMode.WordSmart;

@@ -138,7 +138,7 @@ namespace ClassicUO.Game.Scenes
             _world.BoatMovingManager.MoveRequest(direction, (byte)(run ? 2 : 1));
         }
 
-        internal const string RelativeArrowsLabel = "Arrow keys steer the player in Perspective or with heading lock";
+        internal const string RelativeArrowsLabel = "Arrow keys steer the player in Perspective or when the view turns along";
 
         // A locked parallel view needs the same turn commands as Perspective.
         // A walk macro already specifies its direction and must bypass steering.

@@ -173,6 +173,8 @@ namespace GUO.Game.GameObjects
             posY += 22;
 
             byte direction = (byte)((byte)Layer & 0x7F & 7);
+            // PORT DEVIATION (GUO): ADR-0062, a turned camera sees the body from another side.
+            if (batcher.WorldView != null) direction = (byte)((direction - batcher.WorldView.FacingOffset) & 7);
             Client.Game.UO.Animations.GetAnimDirection(ref direction, ref IsFlipped);
 
             byte animIndex = (byte)AnimIndex;
@@ -312,7 +314,7 @@ namespace GUO.Game.GameObjects
                 animGroup,
                 dir,
                 out var newHue,
-                out _,
+                out bool uop, // PORT DEVIATION (GUO): ADR-0062, the 3D views look up the pixel under the mouse
                 isEquip: layer != Layer.Invalid,
                 isCorpse: layer == Layer.Invalid
             );
@@ -408,6 +410,14 @@ namespace GUO.Game.GameObjects
                     }
 
                     hueVec = ShaderHueTranslator.GetHueVector(color, ispartialhue, alpha);
+                }
+
+                // PORT DEVIATION (GUO): ADR-0062, the 3D views lay the body on the ground.
+                if (batcher.WorldView != null)
+                {
+                    Client.Game.UO.Animations.ConvertBodyIfNeeded(ref graphic, isCorpse: IsCorpse);
+                    batcher.WorldView.LayerSprite(owner, spriteInfo, posX, posY, flipped, hueVec, graphic, animGroup, dir, uop, animIndex);
+                    return;
                 }
 
                 Vector2 pos = new Vector2(posX, posY);

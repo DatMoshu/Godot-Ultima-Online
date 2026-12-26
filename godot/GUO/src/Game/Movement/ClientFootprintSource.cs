@@ -95,7 +95,9 @@ namespace GUO.Game.Movement
 
                 if (generated == null)
                 {
-                    Log.Warn($"No UOHD footprints in {UohdAssets.Footprints}; sub-tile collision uses whole tiles. Ask the shard for its shapes.jsonl.");
+                    // The 3D views ask for them too and do without. Only a UOHD shard's walk is poorer for it.
+                    if (Network.NetClient.Socket?.PacketsTable?.UsesUohdProtocol == true)
+                        Log.Warn($"No UOHD footprints in {UohdAssets.Footprints}; sub-tile collision uses whole tiles. Ask the shard for its shapes.jsonl.");
 
                     return;
                 }

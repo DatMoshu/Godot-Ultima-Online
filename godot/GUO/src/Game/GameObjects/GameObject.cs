@@ -185,7 +185,7 @@ namespace GUO.Game.GameObjects
         private void TouchStructure(Chunk chunk)
         {
             // Only the UOHD views and room-aware peeling read the stamps (ADR-0062).
-            if (Renderer.Uohd.WorldView.Available && chunk != null && this is Land or Static or Multi or Item)
+            if (Renderer.Uohd.WorldView.Offered && chunk != null && this is Land or Static or Multi or Item)
                 chunk.StructureStamp = ++StructureRevision;
         }
         private byte _tileCell;

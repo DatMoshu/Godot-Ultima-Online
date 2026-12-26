@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Godot;
 using GUO.Game.GameObjects;
+using GUO.Game.Managers;
 
 namespace GUO.Renderer.Uohd;
 
@@ -37,6 +38,8 @@ internal sealed class WorldSurface : IDisposable
     // trunk follows the leaves in the tile chain.
     private const int CanopyRank = 200;
     internal const int CanopyLead = CanopyRank * DepthCode;
+    // Above the hue in UV2.x: what UO blends. Nothing here does, so the shader leaves pixels out instead.
+    internal const int SeeThrough = 1 << 15, LightOnly = 1 << 16;
 
     internal static int DepthLayer(GameObject owner, bool slab)
     {
@@ -195,13 +198,22 @@ internal sealed class WorldSurface : IDisposable
         if (_mask == null) _hues.Clear();
     }
 
+    // The original's CheckMouseSelection rules: the mouse goes through effects and through a house that is being placed.
+    private static bool Ignored(GameObject owner) => owner switch
+    {
+        GameEffect => true,
+        Multi piece => piece.IsHousePreview || (piece.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PREVIEW) != 0,
+        Item item => item.World.TargetManager.TargetingState == CursorTarget.MultiPlacement,
+        _ => false
+    };
+
     internal void Pick(Vector3 origin, Vector3 ray, ref float nearest, ref GameObject hit, float rayScale = 1)
     {
         var end = origin + ray * MathF.Min(320, nearest + (CanopyRank + MaxRank) * DepthStep * rayScale);
         if (!_bounds.IntersectsSegment(origin, end)) return;
         foreach (var part in _parts)
         {
-            if (!part.Bounds.IntersectsSegment(origin, end)) continue;
+            if (!part.Bounds.IntersectsSegment(origin, end) || Ignored(part.Owner)) continue;
             for (int i = part.Start; i < part.End; i += 3)
             {
                 int a = _indices[i], b = _indices[i + 1], c = _indices[i + 2];

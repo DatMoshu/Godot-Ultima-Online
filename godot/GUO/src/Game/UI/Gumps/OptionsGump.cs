@@ -160,7 +160,7 @@ namespace GUO.Game.UI.Gumps
         private Checkbox _uohdSubTileMovement, _uohdJumpKey;
         private Checkbox _uohdRelativeArrows;
         private Combobox _uohdView;
-        private Checkbox _uohdModels, _uohdProps, _uohdMobiles, _uohdLighting, _uohdFollow;
+        private Checkbox _uohdModels, _uohdProps, _uohdMobiles, _uohdLighting, _uohdSmooth, _uohdFollow;
         private Checkbox _uohdPeeling, _terrainPeeling;
         private Checkbox _uohdCycle, _lightingCycle;
         private const string PeelingLabel = "Room-aware roof peeling (experimental)";
@@ -1058,11 +1058,11 @@ namespace GUO.Game.UI.Gumps
             base.Dispose();
         }
 
-        // PORT DEVIATION (GUO): UOHD controls have their own page, shown only when the client was launched
-        // for the UOHD views or the connected shard speaks the protocol. Page 14 belongs to search.
+        // PORT DEVIATION (GUO): the 3D view has its own page, and a UOHD shard's walking is on it (ADR-0062).
+        // Page 14 belongs to search.
         internal const int UohdPage = 15;
 
-        internal static bool HasUohdPage => WorldView.Available || NetClient.Socket?.PacketsTable?.UsesUohdProtocol == true;
+        internal static bool HasUohdPage => WorldView.Offered || NetClient.Socket?.PacketsTable?.UsesUohdProtocol == true;
         private readonly bool _hasUohdPage = HasUohdPage;
 
         internal void ShowUohd()
@@ -1083,44 +1083,60 @@ namespace GUO.Game.UI.Gumps
             area.Add(box);
             Checkbox Option(string text, bool value) =>
                 new(0x00D2, 0x00D3, text, FONT, HUE_FONT, maxWidth: box.Width - 70) { IsChecked = value };
-            var movement = AddSettingsSection(box, "Movement");
-            movement.Add(AddLabel(null, UohdMovement.ShardStatus(NetClient.Socket), 0, 0));
-            _uohdSubTileMovement = movement.Add(Option(UohdMovement.PreferenceLabel, _currentProfile.UohdSubTileMovement));
-            _uohdJumpKey = movement.Add(Option(UohdMovement.JumpKeyLabel, _currentProfile.UohdJumpKey));
-            if (WorldView.Available)
+            int bottom = 0;
+            SettingsSection Section(string title)
             {
-                _uohdRelativeArrows = movement.Add(Option(GameScene.RelativeArrowsLabel, _currentProfile.UohdRelativeArrows));
-                var view = AddSettingsSection(box, "View");
-                view.Y = movement.Bounds.Bottom + 24;
+                var section = AddSettingsSection(box, title);
+                section.Y = bottom;
+                return section;
+            }
+            void Close(SettingsSection section) => bottom = section.Bounds.Bottom + 24;
+            static Button Shortcut(string caption, Buttons id) =>
+                new((int)id, 0x098D, 0x098D, 0x098D, caption, 1, true, 0, 0x0036)
+            {
+                ButtonAction = ButtonAction.Activate, FontCenter = true, ContainsByBounds = true
+            };
+            bool extras = WorldView.Extras;
+            if (WorldView.Offered)
+            {
+                var view = Section("3D view (experimental)");
                 view.Add(AddLabel(null, "View", 0, 0));
                 view.AddRight(_uohdView = AddCombobox(null, WorldView.Views, (int)WorldView.Mode(_currentProfile), 0, 0, 190));
                 _uohdModels = view.Add(Option(WorldView.WorldModelsLabel, _currentProfile.UohdWorldModels));
-                _uohdProps = view.Add(Option(WorldView.PropsLabel, _currentProfile.UohdProps));
-                _uohdMobiles = view.Add(Option(WorldView.MobilesLabel, _currentProfile.UohdMobileModels));
                 _uohdLighting = view.Add(Option(WorldView.LightingLabel, _currentProfile.UohdLighting));
-                _uohdCycle = view.Add(Option(WorldView.CycleLabel, _currentProfile.UseCelestialCycle));
-                _uohdCycle.ValueChanged += (_, _) => _lightingCycle.IsChecked = _uohdCycle.IsChecked;
-                _uohdPeeling = view.Add(Option(PeelingLabel, _currentProfile.RoomAwareRoofPeeling));
-                _uohdPeeling.ValueChanged += (_, _) => _terrainPeeling.IsChecked = _uohdPeeling.IsChecked;
+                _uohdSmooth = view.Add(Option(WorldView.SmoothLabel, _currentProfile.UohdSmoothArt));
                 _uohdFollow = view.Add(Option(WorldView.FollowLabel, _currentProfile.UohdFollowHeading));
-                view.Add(AddLabel(null, "Alt + wheel rotates. Add Shift to tilt perspective.", 0, 0));
+                _uohdRelativeArrows = view.Add(Option(GameScene.RelativeArrowsLabel, _currentProfile.UohdRelativeArrows));
+                view.Add(AddLabel(null, "Alt + wheel turns the camera. Add Shift to tilt it in Perspective.", 0, 0));
+                view.Add(Shortcut("Camera", Buttons.Camera));
+                Close(view);
+            }
+            if (extras || !WorldView.Offered)
+            {
+                var movement = Section("Walking on this shard");
+                movement.Add(AddLabel(null, UohdMovement.ShardStatus(NetClient.Socket), 0, 0));
+                _uohdSubTileMovement = movement.Add(Option(UohdMovement.PreferenceLabel, _currentProfile.UohdSubTileMovement));
+                _uohdJumpKey = movement.Add(Option(UohdMovement.JumpKeyLabel, _currentProfile.UohdJumpKey));
+                Close(movement);
+            }
+            if (extras)
+            {
+                var more = Section("Extras (experimental)");
+                _uohdProps = more.Add(Option(WorldView.PropsLabel, _currentProfile.UohdProps));
+                _uohdMobiles = more.Add(Option(WorldView.MobilesLabel, _currentProfile.UohdMobileModels));
+                _uohdCycle = more.Add(Option(WorldView.CycleLabel, _currentProfile.UseCelestialCycle));
+                _uohdCycle.ValueChanged += (_, _) => _lightingCycle.IsChecked = _uohdCycle.IsChecked;
+                _uohdPeeling = more.Add(Option(PeelingLabel, _currentProfile.RoomAwareRoofPeeling));
+                _uohdPeeling.ValueChanged += (_, _) => _terrainPeeling.IsChecked = _uohdPeeling.IsChecked;
+                more.Add(Shortcut("Emotes", Buttons.Emotes));
+                more.AddRight(Shortcut("Boat", Buttons.Boat), 8);
+                Close(more);
 
-                var files = AddSettingsSection(box, "Files");
+                var files = Section("Files");
                 Label Note(string text) => files.Add(new Label(text, true, HUE_FONT, box.Width - 60, FONT));
                 foreach (var input in UohdAssets.Status(World.MapIndex)) Note(input.Summary);
                 Note(UohdAssets.Hint);
-
-                var controls = AddSettingsSection(box, "Controls");
-                files.Y = view.Bounds.Bottom + 24;
-                controls.Y = files.Bounds.Bottom + 24;
-                static Button Shortcut(string caption, Buttons id) =>
-                    new((int)id, 0x098D, 0x098D, 0x098D, caption, 1, true, 0, 0x0036)
-                {
-                    ButtonAction = ButtonAction.Activate, FontCenter = true, ContainsByBounds = true
-                };
-                controls.Add(Shortcut("Camera", Buttons.Camera));
-                controls.AddRight(Shortcut("Emotes", Buttons.Emotes), 8);
-                controls.AddRight(Shortcut("Boat", Buttons.Boat), 8);
+                Close(files);
             }
             Add(area, UohdPage);
         }
@@ -1159,14 +1175,6 @@ namespace GUO.Game.UI.Gumps
             box.WantUpdateSize = true;
             rightArea.Add(box);
 
-
-            if (!_hasUohdPage)
-            {
-                SettingsSection uohd = AddSettingsSection(box, UohdMovement.GeneralSection);
-                uohd.Add(AddLabel(null, UohdMovement.ShardStatus(NetClient.Socket), startX, startY));
-                uohd.Add(_uohdSubTileMovement = AddCheckBox(null, UohdMovement.GeneralLabel,
-                    _currentProfile.UohdSubTileMovement, startX, startY));
-            }
 
             SettingsSection section = AddSettingsSection(box, "General");
 
@@ -2088,7 +2096,7 @@ namespace GUO.Game.UI.Gumps
                 )
             );
 
-            if (WorldView.Available)
+            if (WorldView.Extras)
             {
                 _terrainPeeling = section5.Add(AddCheckBox(null, PeelingLabel, _currentProfile.RoomAwareRoofPeeling, startX, startY));
                 _terrainPeeling.ValueChanged += (_, _) => _uohdPeeling.IsChecked = _terrainPeeling.IsChecked;
@@ -2564,7 +2572,7 @@ namespace GUO.Game.UI.Gumps
                 )
             );
 
-            if (WorldView.Available)
+            if (WorldView.Extras)
             {
                 _lightingCycle = section3.Add(AddCheckBox(null, WorldView.CycleLabel, _currentProfile.UseCelestialCycle, startX, startY));
                 _lightingCycle.ValueChanged += (_, _) => _uohdCycle.IsChecked = _lightingCycle.IsChecked;
@@ -4394,7 +4402,6 @@ namespace GUO.Game.UI.Gumps
                     _holdAltToMoveGumps.IsChecked = false;
                     _holdShiftToSplitStack.IsChecked = false;
                     _enablePathfind.IsChecked = false;
-                    if (!_hasUohdPage) _uohdSubTileMovement.IsChecked = false;
                     _useShiftPathfind.IsChecked = false;
                     _alwaysRun.IsChecked = false;
                     _alwaysRunUnlessHidden.IsChecked = false;
@@ -4473,15 +4480,17 @@ namespace GUO.Game.UI.Gumps
                     break;
 
                 case UohdPage:
-                    _uohdSubTileMovement.IsChecked = _uohdJumpKey.IsChecked = false;
+                    if (_uohdSubTileMovement != null) _uohdSubTileMovement.IsChecked = _uohdJumpKey.IsChecked = false;
                     if (_uohdView != null)
                     {
-                        _uohdRelativeArrows.IsChecked = true;
                         _uohdView.SelectedIndex = 0;
-                        _uohdModels.IsChecked = _uohdProps.IsChecked = _uohdMobiles.IsChecked = _uohdLighting.IsChecked = true;
-                        _uohdFollow.IsChecked = false;
-                        _uohdPeeling.IsChecked = false;
-                        _uohdCycle.IsChecked = false;
+                        _uohdModels.IsChecked = _uohdLighting.IsChecked = _uohdRelativeArrows.IsChecked = true;
+                        _uohdFollow.IsChecked = _uohdSmooth.IsChecked = false;
+                    }
+                    if (_uohdProps != null)
+                    {
+                        _uohdProps.IsChecked = _uohdMobiles.IsChecked = true;
+                        _uohdPeeling.IsChecked = _uohdCycle.IsChecked = false;
                     }
                     break;
 
@@ -4750,19 +4759,26 @@ namespace GUO.Game.UI.Gumps
             _currentProfile.HighlightGameObjects = _highlightObjects.IsChecked;
             _currentProfile.ReduceFPSWhenInactive = _reduceFPSWhenInactive.IsChecked;
             _currentProfile.EnablePathfind = _enablePathfind.IsChecked;
-            _currentProfile.UohdSubTileMovement = _uohdSubTileMovement.IsChecked;
-            if (_uohdJumpKey != null) _currentProfile.UohdJumpKey = _uohdJumpKey.IsChecked;
+            if (_uohdSubTileMovement != null)
+            {
+                _currentProfile.UohdSubTileMovement = _uohdSubTileMovement.IsChecked;
+                _currentProfile.UohdJumpKey = _uohdJumpKey.IsChecked;
+            }
             if (_uohdView != null)
             {
                 _currentProfile.UohdView = _uohdView.SelectedIndex;
-                _currentProfile.UohdRelativeArrows = _uohdRelativeArrows.IsChecked;
                 _currentProfile.UohdWorldModels = _uohdModels.IsChecked;
+                _currentProfile.UohdLighting = _uohdLighting.IsChecked;
+                _currentProfile.UohdSmoothArt = _uohdSmooth.IsChecked;
+                _currentProfile.UohdFollowHeading = _uohdFollow.IsChecked;
+                _currentProfile.UohdRelativeArrows = _uohdRelativeArrows.IsChecked;
+            }
+            if (_uohdProps != null)
+            {
                 _currentProfile.UohdProps = _uohdProps.IsChecked;
                 _currentProfile.UohdMobileModels = _uohdMobiles.IsChecked;
-                _currentProfile.UohdLighting = _uohdLighting.IsChecked;
                 _currentProfile.UseCelestialCycle = _uohdCycle.IsChecked;
                 _currentProfile.RoomAwareRoofPeeling = _uohdPeeling.IsChecked;
-                _currentProfile.UohdFollowHeading = _uohdFollow.IsChecked;
             }
             _currentProfile.UseShiftToPathfind = _useShiftPathfind.IsChecked;
             _currentProfile.AlwaysRun = _alwaysRun.IsChecked;

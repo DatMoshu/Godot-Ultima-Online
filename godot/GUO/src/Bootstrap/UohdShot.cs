@@ -27,6 +27,7 @@ internal static class UohdShot
     internal const string WebPrefix = "--uohd-probe=";
     internal static string WebCase { get; set; }
     internal static JsonNode RoomCheck { get; set; }
+    internal static bool FailView { get; set; }
     internal static string RoofCheck { get; private set; }
     internal static bool Exercise { get; private set; }
     internal static bool HidePad { get; private set; }
@@ -44,7 +45,7 @@ internal static class UohdShot
         string file = Environment.GetEnvironmentVariable("GUO_UOHD_SHOT");
         string name = Environment.GetEnvironmentVariable("GUO_UOHD_CASE");
         JsonNode script;
-        if (OperatingSystem.IsBrowser() && Renderer.Uohd.WorldView.Available)
+        if (OperatingSystem.IsBrowser() && Renderer.Uohd.WorldView.Offered)
         {
             // Web exports have no shell environment. Only allow bundled
             // offline scenes, never a file path from the page URL.
@@ -96,8 +97,9 @@ internal static class UohdShot
         CameraYaw = (float?)(camera?["yaw"] ?? shot["yaw"]);
         CameraPitch = (float?)(camera?["pitch"] ?? shot["pitch"]);
         CameraZoom = camera == null ? null : (float?)camera["zoom"] ?? 1;
-        profile.UohdView = ((bool?)camera?["perspective"] ?? Flag("perspective", false)) ? 3 : Flag("dimetric", false) ? 2 : 1;
+        profile.UohdView = Flag("original", false) ? 0 : ((bool?)camera?["perspective"] ?? Flag("perspective", false)) ? 3 : Flag("dimetric", false) ? 2 : 1;
         profile.UohdLighting = Flag("light3d");
+        profile.UohdSmoothArt = Flag("smooth_art", false);
         CelestialMinutes = (double?)shot["celestial_hour"] * 60;
         CheckClock = Flag("check_clock", false);
         CheckSeams = Flag("check_seams", false);
@@ -295,16 +297,19 @@ internal static class UohdShot
             CheckingInput = true; // records outgoing requests; this case never sends the offer
             UohdOrdinaryCheck.Run(world);
         }
+        if (shot["weather"] is { } weather) world.Weather.Generate((WeatherType)(int)weather, 70, 0);
         if (shot["compare_walk"] is JsonNode radius) CompareWalk(world, name, (int)radius);
         if (shot["check_switch"] is JsonNode rounds) UohdSwitchCheck.Run((int)rounds);
         if (Flag("check_light", false)) UohdLightCheck.Run(world);
+        if (Flag("check_select", false)) UohdSelectCheck.Run(world);
+        if (Flag("check_play", false)) UohdPlayCheck.Run(world);
         if (Flag("check_heading", false)) CheckHeadingLock(world);
         if (Flag("check_arrows", false)) CheckArrowTurns(world);
         if (shot["check_item_range"] is JsonNode offset) CheckItemRange(world, (int)offset);
         if (shot["options"] is JsonNode page) GameActions.OpenSettings(world, (int)page);
         if ((bool?)shot["exercise"] == true)
         {
-            if (!Renderer.Uohd.WorldView.Available) throw new InvalidOperationException("Enable the UOHD world for the exercise.");
+            if (!Renderer.Uohd.WorldView.Offered) throw new InvalidOperationException("Enable the UOHD world for the exercise.");
             Exercise = true;
             Client.Game.GetTree().ProcessFrame += Advance;
         }
@@ -691,6 +696,10 @@ internal static class UohdShot
         Check(follow.IsVisible, "dimetric heading lock");
         Click(pad, 216, 34);
         Check(p.UohdView == 3, "perspective");
+        Click(pad, 216, 34);
+        Check(p.UohdView == 0, "back to the original view");
+        Click(pad, 216, 34);
+        Check(p.UohdView == 3, "perspective again");
         Click(follow, 6, 6);
         Check(p.UohdFollowHeading, "follow heading");
         Click(follow, 6, 6);

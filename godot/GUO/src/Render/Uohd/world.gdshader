@@ -7,7 +7,7 @@ uniform sampler2D page_art : filter_linear_mipmap, repeat_disable;
 uniform sampler2D page_coverage : hint_default_white, filter_linear_mipmap, repeat_disable;
 uniform bool packed_page = false;
 uniform float grid_weight = 0.0;
-// GUO samples native art one texel at a time. Filtering it is a separate choice (GUO_UOHD_FILTER, ADR-0062).
+// GUO samples native art one texel at a time. Filtering it is the player's choice (UohdSmoothArt, ADR-0062).
 uniform bool smooth_art = false;
 uniform sampler2D hues : source_color, filter_nearest, repeat_disable;
 uniform sampler2D light_data : filter_nearest, repeat_disable;
@@ -125,6 +125,11 @@ void fragment() {
         texel = mix(texel, texelFetch(art, ivec2(clamp(px, vec2(0.0), size - 1.0)), 0), grid_weight);
     }
     if (mobile_half.w <= 0.0 && texel.a < 0.5) discard;
+    // UO blends these. Here a see-through piece shows every second pixel, and lightning loses the dark rim that
+    // vanishes when its light is added (WorldSurface.SeeThrough, LightOnly).
+    int blend = int(round(UV2.x)) >> 15;
+    if ((blend & 1) != 0 && ((int(FRAGCOORD.x) + int(FRAGCOORD.y)) & 1) == 0) discard;
+    if ((blend & 2) != 0 && max(texel.r, max(texel.g, texel.b)) < 0.25) discard;
     // Pixels outside a foliage cutout are transparent black in the art
     // atlas. Keep that black out of the filtered leaf colour.
     if (!packed_page && !mobile && (flags & 16) != 0)

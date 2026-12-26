@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
+using System;
 using System.Collections.Generic;
 using Godot;
 using GUO.Game.Data;
@@ -11,8 +12,9 @@ internal sealed partial class WorldView
     private readonly Dictionary<(Texture2D Texture, bool Emitter), WorldSurface> _actors = new();
     private Vector3 _actorCenter, _origin, _ray;
     private float _distance;
-    private Mobile _picked;
+    private GameObject _picked;
     private int _layer;
+    private bool _lying;
 
     private void DrawMobiles(Camera camera, UltimaBatcher2D batcher, Vector3 origin, Vector3 ray,
         ref float nearest, ref GameObject hit)
@@ -27,6 +29,14 @@ internal sealed partial class WorldView
         batcher.WorldView = this;
         try
         {
+            _lying = true;
+            foreach (var corpse in _corpses)
+            {
+                _actorCenter = Position(corpse) + (Vector3.Up + _back) * (FootLift + GroundAbove(corpse));
+                _layer = 0;
+                corpse.Draw(batcher, -22, -22, 0);
+            }
+            _lying = false;
             foreach (var mobile in _mobiles)
             {
                 _actorCenter = Position(mobile);
@@ -51,7 +61,23 @@ internal sealed partial class WorldView
         FinishModels(ref nearest, ref hit);
     }
 
-    internal void LayerSprite(Mobile owner, SpriteInfo sprite, int x, int y, bool flip, Vector3 hue,
+    // A body lies level, and the ground around it may not. UO draws the body over its hill all the same, so it moves
+    // towards the camera, along UO's line of sight, by as much as the ground rises above it. A bank higher than a tile
+    // is not what it lies on.
+    private static float GroundAbove(GameObject body)
+    {
+        const int Bank = 8;
+        int rise = 0;
+        for (int x = body.X - 1; x <= body.X + 2; x++)
+        for (int y = body.Y - 1; y <= body.Y + 2; y++)
+        {
+            int above = body.World.Map.GetTileZ(x, y) - body.Z;
+            if (above <= Bank) rise = Math.Max(rise, above);
+        }
+        return rise * Height;
+    }
+
+    internal void LayerSprite(GameObject owner, SpriteInfo sprite, int x, int y, bool flip, Vector3 hue,
         ushort id, byte group, byte dir, bool uop, int frame)
     {
         // ClassicUO renders fallback mobiles on the camera plane. Keeping
@@ -59,14 +85,16 @@ internal sealed partial class WorldView
         bool perspective = _mode == WorldProjection.Perspective;
         Vector3 up = perspective ? _camera.Basis.Y : Vector3.Up;
         Vector3 normal = perspective ? _camera.Basis.Z : _back;
-        if (perspective) y += 3; // undo the walking sprite's ground inset
+        if (perspective && !_lying) y += 3; // undo the walking sprite's ground inset
+        // A body lies on the ground, where UO's own angle shows it.
+        if (_lying) (up, normal) = (-_back, Vector3.Up);
         var center = _actorCenter + normal * (++_layer * .0015f);
         var surface = Surface(_actors, sprite.Texture);
         // Set both terrain sample bits together to select a point-sampled
         // sprite with no directional surface normal for local lighting.
         Card(surface, center, sprite, x, y, flip, new Vector2(hue.X, hue.Y + 96), up, normal);
         float depth = (center - _origin).Dot(normal) / _ray.Dot(normal);
-        if (depth <= 0 || depth >= _distance) return;
+        if (!(depth > 0 && depth < _distance)) return;
         Vector3 point = (_origin + _ray * depth - center) * Pixels;
         int px = Mathf.FloorToInt(point.Dot(_right) - x);
         int py = Mathf.FloorToInt(-point.Dot(up) - y);
