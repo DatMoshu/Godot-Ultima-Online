@@ -3086,6 +3086,24 @@ namespace GUO.Network
 
         public static void Send_MegaClilocRequest(this NetClient socket, List<uint> serials)
         {
+            int count = Math.Min(15, serials.Count);
+            Span<uint> batch = stackalloc uint[count];
+            for (int i = 0; i < count; ++i)
+            {
+                batch[i] = serials[i];
+            }
+
+            serials.RemoveRange(0, count);
+            socket.Send_MegaClilocRequest((ReadOnlySpan<uint>)batch);
+        }
+
+        public static void Send_MegaClilocRequest(this NetClient socket, ReadOnlySpan<uint> serials)
+        {
+            if (serials.IsEmpty)
+            {
+                return;
+            }
+
             const byte ID = 0xD6;
 
             int length = socket.PacketsTable.GetPacketLength(ID);
@@ -3099,14 +3117,12 @@ namespace GUO.Network
                 writer.WriteZero(2);
             }
 
-            int count = Math.Min(15, serials.Count);
+            int count = Math.Min(15, serials.Length);
 
             for (int i = 0; i < count; ++i)
             {
                 writer.WriteUInt32BE(serials[i]);
             }
-
-            serials.RemoveRange(0, count);
 
             if (length < 0)
             {

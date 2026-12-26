@@ -29,6 +29,7 @@ namespace GUO.Game.Managers
             prop.Data = data;
             prop.NameCliloc = namecliloc;
             prop.Clilocs = clilocs;
+            PacketHandlers.OnOplAnswered(serial, revision);
         }
 
 
@@ -42,7 +43,7 @@ namespace GUO.Game.Managers
             // if we don't have the OPL of this item, let's request it to the server.
             // Original client seems asking for OPL when character is not running.
             // We'll ask OPL when mouse is over an object.
-            PacketHandlers.AddMegaClilocRequest(serial);
+            PacketHandlers.AddMegaClilocRequest(serial, OplRequestKind.Hover);
 
             return false;
         }
@@ -110,11 +111,13 @@ namespace GUO.Game.Managers
         public void Remove(uint serial)
         {
             _itemsProperties.Remove(serial);
+            PacketHandlers.OnOplRemoved(serial);
         }
 
         public void Clear()
         {
             _itemsProperties.Clear();
+            PacketHandlers.OnOplCleared();
         }
     }
 

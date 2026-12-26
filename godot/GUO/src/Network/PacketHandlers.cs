@@ -42,6 +42,8 @@ namespace GUO.Network
         );
 
         private List<uint> _clilocRequests = new List<uint>();
+        private readonly OplRequestQueue _oplQueue = new OplRequestQueue { DistanceOf = OplDistanceOf };
+        private static readonly OplBatchSink _oplBatchSink = SendOplBatch;
         private List<uint> _customHouseRequests = new List<uint>();
         private readonly OnPacketBufferReader[] _handlers = new OnPacketBufferReader[0x100];
 
@@ -382,9 +384,62 @@ namespace GUO.Network
             Handler.Add(0xFD, LoginDelay);
         }
 
+        private static void SendOplBatch(ReadOnlySpan<uint> serials)
+        {
+            if (Client.Game.UO.Version >= Utility.ClientVersion.CV_5090)
+            {
+                NetClient.Socket.Send_MegaClilocRequest(serials);
+            }
+            else
+            {
+                for (int i = 0; i < serials.Length; i++)
+                {
+                    NetClient.Socket.Send_MegaClilocRequest_Old(serials[i]);
+                }
+            }
+        }
+
+        private static int OplDistanceOf(uint serial)
+        {
+            World world = Client.Game?.UO?.World;
+            PlayerMobile player = world?.Player;
+            if (player == null)
+            {
+                return -1;
+            }
+
+            if (SerialHelper.IsMobile(serial))
+            {
+                Mobile m = world.Mobiles.Get(serial);
+                return m == null ? -1 : Math.Max(Math.Abs(m.X - player.X), Math.Abs(m.Y - player.Y));
+            }
+
+            Item item = world.Items.Get(serial);
+            if (item == null)
+            {
+                return -1;
+            }
+
+            Entity root = world.Get(item.RootContainer);
+            if (root != null)
+            {
+                return Math.Max(Math.Abs(root.X - player.X), Math.Abs(root.Y - player.Y));
+            }
+
+            return item.OnGround ? Math.Max(Math.Abs(item.X - player.X), Math.Abs(item.Y - player.Y)) : -1;
+        }
+
         public static void SendMegaClilocRequests(World world)
         {
-            if (world.ClientFeatures.TooltipsEnabled && Handler._clilocRequests.Count != 0)
+            int oplBudget = OplRequestQueue.Budget;
+            if (oplBudget > 0)
+            {
+                if (world.ClientFeatures.TooltipsEnabled && Handler._oplQueue.PendingCount != 0)
+                {
+                    Handler._oplQueue.Drain(Time.Ticks, oplBudget, _oplBatchSink, out _);
+                }
+            }
+            else if (world.ClientFeatures.TooltipsEnabled && Handler._clilocRequests.Count != 0)
             {
                 if (Client.Game.UO.Version >= Utility.ClientVersion.CV_5090)
                 {
@@ -416,7 +471,16 @@ namespace GUO.Network
         }
 
         public static void AddMegaClilocRequest(uint serial)
+            => AddMegaClilocRequest(serial, OplRequestKind.Hover, 0);
+
+        internal static void AddMegaClilocRequest(uint serial, OplRequestKind kind, uint revision = 0)
         {
+            if (OplRequestQueue.Budget > 0)
+            {
+                Handler._oplQueue.Request(serial, kind, revision, Time.Ticks);
+                return;
+            }
+
             foreach (uint s in Handler._clilocRequests)
             {
                 if (s == serial)
@@ -426,6 +490,28 @@ namespace GUO.Network
             }
 
             Handler._clilocRequests.Add(serial);
+        }
+
+        internal static void OnOplAnswered(uint serial, uint revision)
+        {
+            if (OplRequestQueue.Budget > 0)
+            {
+                Handler._oplQueue.Answered(serial, revision);
+            }
+        }
+
+        internal static void OnOplRemoved(uint serial)
+        {
+            if (OplRequestQueue.Budget > 0)
+            {
+                Handler._oplQueue.Remove(serial);
+            }
+        }
+
+        internal static void OnOplCleared()
+        {
+            Handler._oplQueue.Clear();
+            Handler._clilocRequests.Clear();
         }
 
         private static void TargetCursor(World world, ref StackDataReader p)
@@ -5468,7 +5554,7 @@ namespace GUO.Network
 
                 if (!world.OPL.IsRevisionEquals(serial, revision))
                 {
-                    AddMegaClilocRequest(serial);
+                    AddMegaClilocRequest(serial, OplRequestKind.Revision, revision);
                 }
             }
         }
@@ -7173,7 +7259,7 @@ namespace GUO.Network
                             && (!world.OPL.TryGetRevision(s, out uint rev) || rev == 0)
                         )
                         {
-                            AddMegaClilocRequest(s);
+                            AddMegaClilocRequest(s, OplRequestKind.Gump);
                         }
                     }
                 }
