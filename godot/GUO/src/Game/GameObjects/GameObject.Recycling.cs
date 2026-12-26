@@ -100,8 +100,8 @@ namespace GUO.Game.GameObjects
 
     internal sealed partial class Land
     {
-        /// <summary>A plain new Land, for MapObjectRecycler's own checks.</summary>
-        internal static Land NewForCheck(World world) => new(world);
+        /// <summary>A plain new Land, for MapObjectRecycler.</summary>
+        internal static Land NewForRecycler(World world) => new(world);
 
         internal override void ResetForReuse()
         {

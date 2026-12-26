@@ -1146,6 +1146,9 @@ namespace GUO.Game.Scenes
                 return false;
             }
 
+            bool firstWorldFrame = !_worldDrawn; // PORT DEVIATION (GUO): GameScene.MapWarmup.cs
+            _worldDrawn = true;
+
             if (CheckDeathScreen(batcher))
             {
                 return true;
@@ -1190,6 +1193,8 @@ namespace GUO.Game.Scenes
 
             // PORT DEVIATION (GUO): ADR-0048 queues this frame's bounded GPU lights.
             DrawSpeedLights(batcher,renderTargets,ref matrix);
+
+            if (firstWorldFrame) WarmMap(); // PORT DEVIATION (GUO): before this frame is shown
 
             return base.Draw(batcher, renderTargets);
         }

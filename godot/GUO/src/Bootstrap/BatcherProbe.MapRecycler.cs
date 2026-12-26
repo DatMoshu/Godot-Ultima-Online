@@ -34,6 +34,7 @@ public partial class BatcherProbe
             VerifyRecyclerQuarantine();
             VerifyChunkRetiresItsOwn();
             VerifyHoldersForgetReusedObjects();
+            VerifyMapWarmup(pool);
         }
         catch (Exception ex)
         {
@@ -52,7 +53,7 @@ public partial class BatcherProbe
     }
 
     private static GameObject NewMapObject(World world, Type type) =>
-        type == typeof(Land) ? Land.NewForCheck(world) : new Static(world);
+        type == typeof(Land) ? Land.NewForRecycler(world) : new Static(world);
 
     /// <summary>As Chunk.Destroy leaves one: made by a load, destroyed, in no tile list.</summary>
     private static T RetiredMapObject<T>(World world) where T : GameObject
@@ -148,7 +149,7 @@ public partial class BatcherProbe
             CheckThat("map-recycler refuses " + what, !obj.InRecycler && recycler.PooledLands == 0 && recycler.PooledStatics == 0, "taken");
         }
 
-        var live = Land.NewForCheck(world);
+        var live = Land.NewForRecycler(world);
         live.FromMap = true;
         Refused("a live land", live);
         Land linked = RetiredMapObject<Land>(world);
@@ -187,7 +188,7 @@ public partial class BatcherProbe
 
     private static Land MapLand(World world, Chunk chunk, int x, int y)
     {
-        Land land = Land.NewForCheck(world);
+        Land land = Land.NewForRecycler(world);
         land.FromMap = true;
         chunk.AddGameObject(land, x, y);
         return land;
@@ -197,7 +198,7 @@ public partial class BatcherProbe
     {
         World world = RecyclerWorld(out MapObjectRecycler recycler);
         var chunk = new Chunk(world);
-        Land own = MapLand(world, chunk, 2, 5), probe = Land.NewForCheck(world);
+        Land own = MapLand(world, chunk, 2, 5), probe = Land.NewForRecycler(world);
         chunk.AddGameObject(probe, 6, 1);
         chunk.Walk = new GUO.Game.Scenes.GameScene.ChunkWalk { Reusable = true };
         chunk.Walk.Lights.Add((0, own));
@@ -237,6 +238,43 @@ public partial class BatcherProbe
         CheckThat("map-recycler off is the old path", old.IsDestroyed && !old.InRecycler && plain.ObjectsVersion == version
             && ReferenceEquals(SelectedObject.Object, old), "something changed");
         SelectedObject.Object = null;
+    }
+
+    /// <summary>GameScene.MapWarmup.cs: what a login puts in the pools is ready at once and like new.</summary>
+    private void VerifyMapWarmup(Queue<Chunk> pool)
+    {
+        World world = RecyclerWorld(out MapObjectRecycler recycler);
+        recycler.Prefill(10, 3, 500); // earlier than the quarantine is long, so the clock wraps
+        CheckThat("map-warmup fills both pools", recycler.PooledLands == 10 && recycler.PooledStatics == 3, $"{recycler.PooledLands} and {recycler.PooledStatics}");
+        Land land = recycler.TakeLand(500);
+        Static st = recycler.TakeStatic(500);
+        CheckThat("map-warmup objects need no quarantine", land != null && st != null, "none came");
+        if (land != null && st != null)
+        {
+            string left = MapObjectRecycler.Difference(Land.NewForRecycler(world), land) ?? MapObjectRecycler.Difference(new Static(world), st);
+            CheckThat("map-warmup objects are like new", left == null, left);
+        }
+
+        recycler.Prefill(4, 1, 500);
+        CheckThat("map-warmup leaves a full enough pool", recycler.PooledLands == 9 && recycler.PooledStatics == 2, $"{recycler.PooledLands} and {recycler.PooledStatics}");
+        recycler.Prefill(int.MaxValue, int.MaxValue, 500);
+        CheckThat("map-warmup stops at a full pool", recycler.PooledLands == MapObjectRecycler.MaxLands
+            && recycler.PooledStatics == MapObjectRecycler.MaxStatics, $"{recycler.PooledLands} and {recycler.PooledStatics}");
+
+        var hold = new MapObjectRecycler(world, reuse: false);
+        hold.Prefill(10, 10, 500);
+        CheckThat("map-warmup leaves hold mode empty", hold.PooledLands == 0 && hold.PooledStatics == 0, "filled");
+
+        pool.Clear();
+        Chunk.Prefill(world, 3, 100);
+        Chunk.Prefill(world, 2, 100);
+        CheckThat("map-warmup fills the chunk pool", pool.Count == 3, $"{pool.Count} chunks");
+        Chunk chunk = Chunk.Create(world, 5, 6);
+        CheckThat("map-warmup chunks are taken", pool.Count == 2 && !chunk.IsDestroyed && chunk.X == 5 && chunk.Y == 6
+            && chunk.Mesh.Statics.Vertices.Length >= 100, "not taken, or not usable");
+        Chunk.Prefill(world, int.MaxValue, 1);
+        CheckThat("map-warmup stops at a full chunk pool", pool.Count == Constants.PREDICTABLE_CHUNKS, $"{pool.Count} chunks");
+        pool.Clear();
     }
 
     private void VerifyHoldersForgetReusedObjects()

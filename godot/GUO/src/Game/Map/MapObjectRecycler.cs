@@ -108,6 +108,35 @@ namespace GUO.Game.Map
             }
         }
 
+        /// <summary>
+        /// Fills the pools up to these counts with new objects that need no
+        /// quarantine, for the first arrivals after a login (GameScene.MapWarmup.cs).
+        /// </summary>
+        internal void Prefill(int lands, int statics, uint now)
+        {
+            if (!_reuse)
+            {
+                return;
+            }
+
+            for (int i = _lands.Count; i < Math.Min(lands, MaxLands); i++)
+            {
+                Add(_lands, Land.NewForRecycler(_world), now);
+            }
+
+            for (int i = _statics.Count; i < Math.Min(statics, MaxStatics); i++)
+            {
+                Add(_statics, new Static(_world), now);
+            }
+        }
+
+        private void Add<T>(Queue<Entry<T>> pool, T obj, uint now) where T : GameObject
+        {
+            obj.Destroy();
+            obj.InRecycler = true;
+            pool.Enqueue(new Entry<T>(obj, now - QuarantineMs, _frame - QuarantineFrames));
+        }
+
         /// <summary>A retired Land in a new one's state, or null: make a new one.</summary>
         internal Land TakeLand(uint now) => Take(_lands, now);
 
@@ -132,7 +161,7 @@ namespace GUO.Game.Map
 
             if (Check)
             {
-                GameObject fresh = oldest.Object is Land ? Land.NewForCheck(_world) : new Static(_world);
+                GameObject fresh = oldest.Object is Land ? Land.NewForRecycler(_world) : new Static(_world);
 
                 if (Difference(fresh, oldest.Object) is string field)
                 {

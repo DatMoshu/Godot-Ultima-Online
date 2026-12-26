@@ -158,6 +158,20 @@ namespace GUO.Game.Map
             return c;
         }
 
+        // PORT DEVIATION (GUO): fills the pool with new chunks, as Create would
+        // make them, for the first arrivals after a login (GameScene.MapWarmup.cs).
+        internal static void Prefill(World world, int count, int staticsCapacity)
+        {
+            count = Math.Min(count, Constants.PREDICTABLE_CHUNKS);
+
+            while (_pool.Count < count)
+            {
+                var chunk = new Chunk(world);
+                chunk.Mesh.Statics.EnsureCapacity(staticsCapacity);
+                _pool.Enqueue(chunk);
+            }
+        }
+
         public static void ClearPool()
         {
             while (_pool.Count > 0)
