@@ -142,10 +142,16 @@ public partial class BatcherProbe
             for (int i = 0; i < 3; i++) { Frame(quiet, false); quiet.Uploaded(); }
             Func<int, byte> still = i => i % 9 == 0 ? (byte)120 : (byte)255;
             Walk(still); Frame(quiet, false); quiet.Uploaded();
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 300; i++) { Walk(still); quiet.BeginFrame(); quiet.Add(layer, false, hue, hue, out _); quiet.Merge(); quiet.Uploaded(); }
-            long spent = GC.GetAllocatedBytesForCurrentThread() - before;
-            CheckThat("resident recolouring allocates nothing", spent == 0, $"{spent} bytes in 300 frames");
+            // An optimised build is compiled in stages, and the runtime sometimes makes an array of its own meanwhile.
+            // Garbage of ours would be there in every round.
+            long spent = long.MaxValue;
+            for (int round = 0; round < 3 && spent != 0; round++)
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 300; i++) { Walk(still); quiet.BeginFrame(); quiet.Add(layer, false, hue, hue, out _); quiet.Merge(); quiet.Uploaded(); }
+                spent = Math.Min(spent, GC.GetAllocatedBytesForCurrentThread() - before);
+            }
+            CheckThat("resident recolouring allocates nothing", spent == 0, $"{spent} bytes in 300 frames, the least of three rounds");
         }
         finally
         {

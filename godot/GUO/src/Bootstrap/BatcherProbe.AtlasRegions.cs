@@ -122,9 +122,15 @@ public partial class BatcherProbe
                     SamePage(kept) && TextureAtlas.PartialUploads == parts + 1, "two atlases on one sheet");
             }
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1000; i++) TextureAtlas.FlushAll();
-            CheckThat("clean flushes allocate nothing", GC.GetAllocatedBytesForCurrentThread() == before, "1000 flushes");
+            // The least of three rounds: while it compiles, the runtime itself sometimes makes an array.
+            long spent = long.MaxValue;
+            for (int round = 0; round < 3 && spent != 0; round++)
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 1000; i++) TextureAtlas.FlushAll();
+                spent = Math.Min(spent, GC.GetAllocatedBytesForCurrentThread() - before);
+            }
+            CheckThat("clean flushes allocate nothing", spent == 0, $"{spent} bytes in 1000 flushes");
 
             TextureAtlas.RegionUploads = false;
             using var off = new TextureAtlas(2048, 2048);
