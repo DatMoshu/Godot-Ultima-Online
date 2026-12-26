@@ -1517,10 +1517,13 @@ namespace ClassicUO.Game.Occlusion
             return hash;
         }
 
-        public bool ShouldPeel(GameObject obj)
+        // Called for every visible object, often more than once per frame. Without a committed
+        // policy, which is every frame unless room-aware peeling is on, it costs one inlined test.
+        public bool ShouldPeel(GameObject obj) => _gridW != 0 && Peels(obj);
+
+        private bool Peels(GameObject obj)
         {
-            // Called for every visible object, often more than once per frame: the committed
-            // policy's dense column grid rejects untouched columns with a single array read.
+            // The policy's dense column grid rejects untouched columns with a single array read.
             int i = GridIndex(obj.X, obj.Y);
             if (i < 0 || _gridKind[i] == 0 || !Enabled
                 || obj is Land || obj is GameEffect || ReferenceEquals(obj,_world?.Player)) return false;
