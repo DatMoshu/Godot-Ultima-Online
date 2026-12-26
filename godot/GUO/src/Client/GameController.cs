@@ -65,6 +65,8 @@ namespace GUO
         private long _lastUiClearEpoch = -1;
         private long _uiPaletteEpoch;
         private long _lastUiPaletteEpoch = -1;
+        /// <summary>Frames that showed the interface's last picture again, for the perf probe.</summary>
+        internal static long UiPassesReused;
         private bool _uiTargetRenderedOnce;
         private readonly RenderTargets _renderTargets = new();
         private readonly RenderLists _renderLists = new();
@@ -1367,6 +1369,7 @@ namespace GUO
                         uiTarget.ViewportNode.RenderTargetUpdateMode = desiredUiMode;
                     }
 
+                    if (canSkipUiViewport) UiPassesReused++;
                     if (!canSkipUiViewport)
                     {
                         _lastCachedUiTarget = uiTarget;
