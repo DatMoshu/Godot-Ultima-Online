@@ -414,6 +414,9 @@ namespace GUO
             // the 640x480 it started at. The viewport's size_changed signal is
             // the one that actually arrives.
             GetViewport().SizeChanged += OnViewportSizeChanged;
+#if DEBUG
+            RenderingServer.FramePreDraw += VerifyAtlasCleanPreDraw;
+#endif
 
             Initialize();
             LoadContent();
@@ -535,6 +538,9 @@ namespace GUO
 
         public override void _ExitTree()
         {
+#if DEBUG
+            RenderingServer.FramePreDraw -= VerifyAtlasCleanPreDraw;
+#endif
             GetViewport().SizeChanged -= OnViewportSizeChanged;
 
             _renderTargets.ClearCloudFrame(); // PORT DEVIATION (GUO): revoke before scene/controller disposal.
@@ -957,6 +963,20 @@ namespace GUO
         // once offscreen after palette setup; GUO_WARM_BLEND=0 disables.
         private bool _lightingWarmupStarted;
         private uint _poolTrimTick;
+#if DEBUG
+        private bool _verifyAtlasAtPreDraw;
+
+        private void VerifyAtlasCleanPreDraw()
+        {
+            if (!_verifyAtlasAtPreDraw)
+            {
+                return;
+            }
+
+            _verifyAtlasAtPreDraw = false;
+            System.Diagnostics.Debug.Assert(TextureAtlas.PendingPages == 0, "Pending atlas pages remained unuploaded at FramePreDraw.");
+        }
+#endif
 
         public override void _Process(double delta)
         {
@@ -1254,7 +1274,7 @@ namespace GUO
                 // blank this frame. Upload them before the frame is rendered.
                 TextureAtlas.FlushAll();
 #if DEBUG
-                System.Diagnostics.Debug.Assert(TextureAtlas.PendingPages == 0, "Pending atlas pages remained unuploaded at presentation.");
+                _verifyAtlasAtPreDraw = true;
 #endif
                 // The land array copies the pages as well; bring it up to date
                 // for the same frame. A no-op when no page changed.

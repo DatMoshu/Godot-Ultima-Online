@@ -28,7 +28,10 @@ internal static partial class PerfProbe
         internal void Uncap()
         {
             DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
-            Engine.MaxFps = 0;
+            int cap = int.TryParse(System.Environment.GetEnvironmentVariable("GUO_PERF_MAX_FPS"), out int parsedCap) && parsedCap > 0
+                ? parsedCap
+                : 0;
+            Engine.MaxFps = cap;
             // Not zero: upstream wraps elapsed time with %=; x % 0 is NaN.
             if (_interval != null) Array.Fill(_interval, 0.001f);
         }

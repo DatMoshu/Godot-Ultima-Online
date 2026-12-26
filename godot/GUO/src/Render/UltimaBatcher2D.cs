@@ -1535,10 +1535,14 @@ void fragment() {
                 material.SetShaderParameter("alpha_blend_function", (int)blend.AlphaBlendFunction);
             }
 
-            // The hue tables are global state living on the plain material, and
-            // a blend material draws the same sprites, so it needs them too.
+            // The hue tables and world lighting/transparency parameters are
+            // global state living on the plain material, and a blend material
+            // draws the same sprites, so copy all of them on creation.
             material.SetShaderParameter("hue_texture", _material.GetShaderParameter("hue_texture"));
             material.SetShaderParameter("light_texture", _material.GetShaderParameter("light_texture"));
+            material.SetShaderParameter("brightlight", _material.GetShaderParameter("brightlight"));
+            material.SetShaderParameter("circle_of_transparency_radius", _material.GetShaderParameter("circle_of_transparency_radius"));
+            material.SetShaderParameter("circle_of_transparency_center", _material.GetShaderParameter("circle_of_transparency_center"));
 
             // PORT DEVIATION (GUO): the water uniforms are global state too (ADR-0037).
             foreach (KeyValuePair<string, Variant> w in _waterUniforms)
