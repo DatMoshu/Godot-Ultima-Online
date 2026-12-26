@@ -1019,11 +1019,8 @@ namespace GUO
 
             // PORT DEVIATION (GUO): opt-in diagnostics for work outside UPDATE_WORLD.
             // Receive and parse are inclusive; nested network stages must not be added.
+            var packetsCount = NetClient.Socket.Drain(UO.World);
             long networkStage = PerfStages.Now();
-            var data = NetClient.Socket.CollectAvailableData();
-            networkStage = PerfStages.Add(PerfStages.Stage.NetworkReceive, networkStage);
-            var packetsCount = PacketHandlers.Handler.ParsePackets(NetClient.Socket, UO.World, data);
-            networkStage = PerfStages.Add(PerfStages.Stage.NetworkParse, networkStage);
 
             NetClient.Socket.Statistics.TotalPacketsReceived += (uint)packetsCount;
             NetClient.Socket.Flush();

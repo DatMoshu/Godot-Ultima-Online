@@ -57,9 +57,23 @@ namespace GUO.Network
         private readonly PacketLogger _packetLogger = new PacketLogger();
         private readonly CircularBuffer _buffer = new CircularBuffer();
         private readonly CircularBuffer _pluginsBuffer = new CircularBuffer();
+        private int _bufferGeneration;
 
         public int ParsePackets(NetClient socket, World world, Span<byte> data)
         {
+            if (NetClient.DrainEnabled)
+            {
+                int currentGen = socket.ConnectionGeneration;
+                if (_bufferGeneration != currentGen)
+                {
+                    lock (_buffer)
+                    {
+                        _buffer.Clear();
+                    }
+                    _bufferGeneration = currentGen;
+                }
+            }
+
             Append(data, false);
 
             return ParsePackets(socket, world, _buffer, true) + ParsePackets(socket, world, _pluginsBuffer, false);
@@ -149,10 +163,17 @@ namespace GUO.Network
                     }
                     if (accepted)
                     {
+                        int beforeGen = socket.ConnectionGeneration;
                         using var timing = new PerfStages.Scope(PerfStages.Stage.NetworkDispatch);
                         AnalyzePacket(world, packetBuffer.AsSpan(0, packetlength), offset);
 
                         ++packetsCount;
+                        if (NetClient.DrainEnabled && allowPlugins && socket.ConnectionGeneration != beforeGen)
+                        {
+                            stream.Clear();
+                            _bufferGeneration = socket.ConnectionGeneration;
+                            break;
+                        }
                     }
                 }
             }
