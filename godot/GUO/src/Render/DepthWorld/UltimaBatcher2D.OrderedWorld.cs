@@ -15,6 +15,9 @@ public sealed partial class UltimaBatcher2D
     internal static bool DirectDepthWorld =
         System.Environment.GetEnvironmentVariable("GUO_DIRECT_DEPTH_WORLD") != "0";
 
+    /// <summary>Frames recorded without drawing the world target, for the perf probe.</summary>
+    internal static long DirectWorldFrames;
+
     private OrderedWorldCapture _orderedWorld;
     private Action _openOrderedRawGroupDelegate;
     private RenderTarget2D _orderedTarget;
@@ -266,6 +269,7 @@ public sealed partial class UltimaBatcher2D
         _orderedWorld.DirectWorldClassicCompose = _directWorldClassicCompose;
         _orderedWorld.DirectWorldCompose = _directWorldCompose;
         _orderedWorld.DirectWorldViewport = worldTarget.ViewportNode.GetViewportRid();
+        DirectWorldFrames++;
         return true;
     }
 
@@ -292,6 +296,10 @@ public sealed partial class UltimaBatcher2D
         _orderedStackDepth = 0;
         _orderedWorld?.AbortFrame();
     }
+
+    /// <summary>Room for the land and statics of several views; see <see cref="DepthWorldResident.Reserve(int)"/>.</summary>
+    internal void ReserveResidentWorld(int quads) =>
+        _orderedWorld?.Resident?.Reserve((int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)quads));
 
     internal OrderedWorldCapture OrderedWorldProbe => _orderedWorld; // Probe only.
 

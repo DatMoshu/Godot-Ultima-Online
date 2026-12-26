@@ -22,6 +22,15 @@ internal partial class GameScene
     /// </summary>
     private const int WarmViews = 2;
 
+    /// <summary>
+    /// Views the resident Depth World holds at once: the current one, and those it
+    /// keeps for 600 frames, which is ten seconds of walking at 60 fps.
+    /// </summary>
+    private const int WarmResidentViews = 4;
+
+    /// <summary>At most 27 MB for them; a very large window grows further as before.</summary>
+    private const int MaxWarmQuads = 131072;
+
     /// <summary>Statics a prefilled chunk has room for; almost every block fits, and a busier one grows as before.</summary>
     private const int WarmStaticsCapacity = 256;
 
@@ -41,7 +50,7 @@ internal partial class GameScene
     /// GUO_MAP_WARMUP=0 turns it off, GUO_MAP_WARMUP=fill skips the collection.
     /// It needs the recycler, so GUO_MAP_RECYCLE=0 turns it off as well.
     /// </remarks>
-    private void WarmMap()
+    private void WarmMap(GUO.Renderer.UltimaBatcher2D batcher)
     {
         if (_mapWarmupMode == "0" || _world.MapRecycler == null)
         {
@@ -64,6 +73,7 @@ internal partial class GameScene
             }
         }
 
+        batcher.ReserveResidentWorld(Math.Clamp((chunks * 64 + statics) * WarmResidentViews, 1, MaxWarmQuads));
         Chunk.Prefill(_world, chunks * WarmViews, WarmStaticsCapacity);
         _world.MapRecycler.Prefill(chunks * 64 * WarmViews, statics * WarmViews, Time.Ticks);
         double filled = Stopwatch.GetElapsedTime(start).TotalMilliseconds;

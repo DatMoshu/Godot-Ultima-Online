@@ -265,6 +265,16 @@ public partial class BatcherProbe
         hold.Prefill(10, 10, 500);
         CheckThat("map-warmup leaves hold mode empty", hold.PooledLands == 0 && hold.PooledStatics == 0, "filled");
 
+        var resident = new GUO.Renderer.DepthWorld.DepthWorldResident();
+        int room = resident.Quads.Length;
+        resident.Quads[room - 1].Aux = new GUO.Renderer.DepthWorld.OrderedWorldDevice.Float4(1, 2, 3, 4);
+        resident.Visible[room - 1] = 5;
+        resident.Reserve(room * 4);
+        bool grown = resident.Quads.Length == room * 4 && resident.Visible.Length == room * 4 && resident.Merged.Length == room * 4;
+        resident.Reserve(room);
+        CheckThat("map-warmup makes room in the resident world and keeps what it holds", grown && resident.Quads.Length == room * 4
+            && resident.Quads[room - 1].Aux.W == 4 && resident.Visible[room - 1] == 5, $"{resident.Quads.Length} quads");
+
         pool.Clear();
         Chunk.Prefill(world, 3, 100);
         Chunk.Prefill(world, 2, 100);

@@ -1194,7 +1194,7 @@ namespace GUO.Game.Scenes
             // PORT DEVIATION (GUO): ADR-0048 queues this frame's bounded GPU lights.
             DrawSpeedLights(batcher,renderTargets,ref matrix);
 
-            if (firstWorldFrame) WarmMap(); // PORT DEVIATION (GUO): before this frame is shown
+            if (firstWorldFrame) WarmMap(batcher); // PORT DEVIATION (GUO): before this frame is shown
 
             return base.Draw(batcher, renderTargets);
         }

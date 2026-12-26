@@ -314,6 +314,17 @@ internal sealed class DepthWorldResident
 
     private readonly List<(int Quad, int Visible, int Size)> _free = new();
 
+    /// <summary>
+    /// Room for this many quads at once. Growing later copies them all, and the
+    /// device sends them all again, in a frame that is travelling.
+    /// </summary>
+    internal void Reserve(int quads)
+    {
+        if (quads > Quads.Length) Array.Resize(ref Quads, quads);
+        if (quads > Visible.Length) Array.Resize(ref Visible, quads);
+        if (quads > Merged.Length) Array.Resize(ref Merged, quads);
+    }
+
     private static int Reserve<T>(ref T[] array, ref int used, int size)
     {
         int at = used;

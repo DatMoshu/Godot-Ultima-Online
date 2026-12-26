@@ -477,14 +477,22 @@ internal sealed partial class OrderedWorldDevice
 
     private void UploadResidentChunksRT(DepthWorldResident resident)
     {
-        uint quadBytes = checked((uint)Math.Max(resident.QuadCount, 1) * DepthWorldResident.QuadBytes);
-        uint visibleBytes = checked((uint)Math.Max(resident.MergedCount, 1) * 4);
+        // As much room as the arrays have, so that both grow in the same frame.
+        uint quadBytes = checked((uint)resident.Quads.Length * DepthWorldResident.QuadBytes);
+        uint visibleBytes = checked((uint)resident.Merged.Length * 4);
         if (quadBytes > _residentQuadCapacity || visibleBytes > _residentVisibleCapacity)
         {
             Free(ref _residentSet);
-            if (quadBytes > _residentQuadCapacity) GrowBuffer(ref _residentQuads, ref _residentQuadCapacity, quadBytes);
-            if (visibleBytes > _residentVisibleCapacity) GrowBuffer(ref _residentVisible, ref _residentVisibleCapacity, visibleBytes);
-            resident.Invalidate();
+            if (quadBytes > _residentQuadCapacity)
+            {
+                GrowBuffer(ref _residentQuads, ref _residentQuadCapacity, quadBytes);
+                resident.Invalidate();
+            }
+            if (visibleBytes > _residentVisibleCapacity)
+            {
+                GrowBuffer(ref _residentVisible, ref _residentVisibleCapacity, visibleBytes);
+                resident.MergedDirty = true; // the quads are still there
+            }
         }
         if (!_residentSet.IsValid)
         {
