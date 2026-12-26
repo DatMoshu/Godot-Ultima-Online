@@ -1401,7 +1401,13 @@ namespace GUO
             finally
             {
                 // Abort cleanup never replaces the original draw exception.
-                if (!canvasFrameCompleted) _renderTargets.ClearCloudFrame(); // PORT DEVIATION (GUO): abort publication.
+                if (!canvasFrameCompleted)
+                {
+                    // PORT DEVIATION (GUO): the interface it recorded was not drawn. The next frame would find
+                    // nothing new in it and show the picture from before.
+                    _lastCachedUiTarget = null;
+                    _renderTargets.ClearCloudFrame(); // PORT DEVIATION (GUO): abort publication.
+                }
                 if (uiFrameOpen) _uiSpriteBatch.EndFrame(canvasFrameCompleted);
                 _uoSpriteBatch.EndFrame(canvasFrameCompleted);
             }
