@@ -24,7 +24,8 @@ internal sealed partial class WorldModels
     private readonly Dictionary<ushort, WorldModel> _shapes = new();    // null: looked at, and it stays a picture
     private readonly Dictionary<ushort, List<ushort>> _sheets = new();
     private readonly Queue<ushort> _unread = new();
-    private readonly HashSet<ushort> _asked = new();
+    private readonly HashSet<ushort> _asked = new();                    // unread, or in the batch below
+    private readonly List<ushort> _batch = new();                       // read, and with the worker
     private readonly List<Source> _sources = new();
     private Task<List<Made>> _making;
     private ushort _lastSheet = FirstSheet - 1;
@@ -48,28 +49,33 @@ internal sealed partial class WorldModels
             && !tile.IsFoliage && !tile.IsAnimated && !tile.IsWet;
     }
 
-    /// <summary>Moves the work along. True once everything asked for has arrived.</summary>
+    /// <summary>
+    ///     Moves the work along. True when a batch has arrived, even while the next one is waiting: a sheet that
+    ///     nothing shows is released (RetireUnused), so its pieces have to come into the picture at once.
+    /// </summary>
     private bool PollShapes()
     {
+        bool arrived = false;
         if (_making is { IsCompleted: true } done)
         {
             _making = null;
+            arrived = true;
             if (done.Exception?.GetBaseException() is { } failure) GD.PushWarning($"[UOHD] Building shapes: {failure.Message}");
             else foreach (var made in done.Result) Take(made);
-            if (_unread.Count == 0)
+            foreach (ushort id in _batch)
             {
-                // Whatever has no shape by now stays a picture.
-                foreach (ushort id in _asked) _shapes.TryAdd(id, null);
-                _asked.Clear();
-                return true;
+                _shapes.TryAdd(id, null);   // no shape came for it, so it stays a picture
+                _asked.Remove(id);
             }
+            _batch.Clear();
         }
-        if (_unread.Count == 0 || _making != null) return false;
+        if (_unread.Count == 0 || _making != null) return arrived;
         long start = Stopwatch.GetTimestamp();
         var art = Client.Game.UO.FileManager.Arts;
         var data = Client.Game.UO.FileManager.TileData.StaticData;
         while (_unread.TryDequeue(out ushort id))
         {
+            _batch.Add(id);
             var info = art.GetArt(0x4000u + id);
             ref readonly var tile = ref data[id];
             if (info.Width > 0 && info.Height > 0 && !info.Pixels.IsEmpty)
@@ -78,11 +84,11 @@ internal sealed partial class WorldModels
                         tile.Height, tile.IsBridge, (tile.Flags & GUO.Assets.TileFlag.StairBack) != 0)));
             if (!Synchronous && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= ReadMilliseconds) break;
         }
-        if (_unread.Count != 0) return false;
+        if (_unread.Count != 0) return arrived;
         var sources = _sources.ToArray();
         _sources.Clear();
         _making = Synchronous ? Task.FromResult(Make(sources)) : Task.Run(() => Make(sources));
-        return Synchronous && PollShapes();
+        return Synchronous ? PollShapes() : arrived;
     }
 
     // Runs on a worker.

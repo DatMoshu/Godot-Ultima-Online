@@ -303,6 +303,7 @@ internal static class UohdShot
         if (Flag("check_light", false)) UohdLightCheck.Run(world);
         if (Flag("check_select", false)) UohdSelectCheck.Run(world);
         if (Flag("check_play", false)) UohdPlayCheck.Run(world);
+        if (Flag("check_shapes", false)) UohdShapeCheck.Run();
         if (Flag("check_heading", false)) CheckHeadingLock(world);
         if (Flag("check_arrows", false)) CheckArrowTurns(world);
         if (shot["check_item_range"] is JsonNode offset) CheckItemRange(world, (int)offset);
