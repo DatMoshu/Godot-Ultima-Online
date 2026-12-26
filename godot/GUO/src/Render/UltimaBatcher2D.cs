@@ -80,9 +80,10 @@ namespace GUO.Renderer
         private readonly ShaderMaterial _plainSpriteMaterial;
 
         // One material per distinct non-default blend state. There are five in
-        // the whole client, so this never grows.
-        private readonly Dictionary<string, ShaderMaterial> _blendMaterials =
-            new Dictionary<string, ShaderMaterial>();
+        // the whole client, so this never grows. Value-tuple key avoids per-frame
+        // string interpolation on every lit/dark draw.
+        private readonly Dictionary<(Blend, Blend, BlendFunction, Blend, Blend, BlendFunction), ShaderMaterial> _blendMaterials =
+            new Dictionary<(Blend, Blend, BlendFunction, Blend, Blend, BlendFunction), ShaderMaterial>();
 
         private Shader _blendShader;
         private Shader _addShader;
@@ -359,6 +360,7 @@ namespace GUO.Renderer
 
         public void Dispose()
         {
+            FinishLightingWarmup();
             RetireCloudOverlayDraws(null, null, 0); // PORT DEVIATION (GUO): drop cloud texture borrows.
             _orderedWorld?.Dispose();
             _orderedPresentMaterial?.Dispose();
@@ -1360,11 +1362,72 @@ void fragment() {
             Cut(CutReason.Material);
         }
 
+        // PORT DEVIATION (GUO): warm additive and darkness blend pipelines once
+        // in a 4x4 nearest-filtered offscreen SubViewport so the first dark area
+        // or dungeon transition does not stall ~190 ms compiling shaders and
+        // screen-copy pipelines. GUO_WARM_BLEND=0 disables; GUO_WARM_BLEND=load
+        // creates materials without the offscreen draw.
+        private SubViewport _lightingWarmViewport;
+
+        internal void WarmLightingMaterials(Node host)
+        {
+            string mode = System.Environment.GetEnvironmentVariable("GUO_WARM_BLEND") ?? "draw";
+            if (mode != "load" && mode != "draw")
+            {
+                return;
+            }
+
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            ShaderMaterial add = GetBlendMaterial(BlendState.Additive);
+            ShaderMaterial dark = GetBlendMaterial(GUO.Game.Scenes.GameScene.DarknessForWarmup());
+            double materialsMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            GD.Print($"[perf] lighting warmup={mode} materials_ms={materialsMs:F3}");
+
+            if (mode != "draw" || DisplayServer.GetName() == "headless")
+            {
+                return;
+            }
+
+            _lightingWarmViewport = new SubViewport
+            {
+                Size = new Vector2I(4, 4),
+                Disable3D = true,
+                TransparentBg = true,
+                CanvasItemDefaultTextureFilter = Viewport.DefaultCanvasItemTextureFilter.Nearest,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Once
+            };
+            host.AddChild(_lightingWarmViewport);
+            _lightingWarmViewport.AddChild(new ColorRect { Size = new Vector2(4, 4), Material = add });
+            _lightingWarmViewport.AddChild(new ColorRect { Size = new Vector2(4, 4), Material = dark });
+            RenderingServer.FramePostDraw += FinishLightingWarmup;
+        }
+
+        private void FinishLightingWarmup()
+        {
+            if (_lightingWarmViewport == null)
+            {
+                return;
+            }
+
+            RenderingServer.FramePostDraw -= FinishLightingWarmup;
+            if (GodotObject.IsInstanceValid(_lightingWarmViewport))
+            {
+                _lightingWarmViewport.QueueFree();
+            }
+
+            _lightingWarmViewport = null;
+        }
+
         private ShaderMaterial GetBlendMaterial(BlendState blend)
         {
-            string key = $"{(int)blend.ColorSourceBlend}.{(int)blend.ColorDestinationBlend}"
-                + $".{(int)blend.ColorBlendFunction}.{(int)blend.AlphaSourceBlend}"
-                + $".{(int)blend.AlphaDestinationBlend}.{(int)blend.AlphaBlendFunction}";
+            var key = (
+                blend.ColorSourceBlend,
+                blend.ColorDestinationBlend,
+                blend.ColorBlendFunction,
+                blend.AlphaSourceBlend,
+                blend.AlphaDestinationBlend,
+                blend.AlphaBlendFunction
+            );
 
             if (_blendMaterials.TryGetValue(key, out ShaderMaterial cached))
             {

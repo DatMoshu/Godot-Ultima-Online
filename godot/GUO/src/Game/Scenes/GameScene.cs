@@ -24,25 +24,26 @@ namespace GUO.Game.Scenes
 {
     internal partial class GameScene : Scene
     {
-        private static readonly Func<BlendState> _darknessBlend = new(() =>
+        private static readonly BlendState _darknessBlendState = new BlendState
         {
-            return new BlendState
-            {
-                ColorSourceBlend = Blend.Zero,
-                ColorDestinationBlend = Blend.SourceColor,
-                ColorBlendFunction = BlendFunction.Add
-            };
-        });
+            ColorSourceBlend = Blend.Zero,
+            ColorDestinationBlend = Blend.SourceColor,
+            ColorBlendFunction = BlendFunction.Add
+        };
 
-        private static readonly Func<BlendState> _altLightsBlend = new(() =>
+        private static readonly BlendState _altLightsBlendState = new BlendState
         {
-            return new BlendState
-            {
-                ColorSourceBlend = Blend.DestinationColor,
-                ColorDestinationBlend = Blend.One,
-                ColorBlendFunction = BlendFunction.Add
-            };
-        });
+            ColorSourceBlend = Blend.DestinationColor,
+            ColorDestinationBlend = Blend.One,
+            ColorBlendFunction = BlendFunction.Add
+        };
+
+        private static readonly Func<BlendState> _darknessBlend = static () => _darknessBlendState;
+
+        // PORT DEVIATION (GUO): expose exact in-game darkness blend for startup warmup.
+        internal static BlendState DarknessForWarmup() => _darknessBlendState;
+
+        private static readonly Func<BlendState> _altLightsBlend = static () => _altLightsBlendState;
 
         private const float MAX_LAYER_DEPTH = 0x8000;
         private uint _time_cleanup = Time.Ticks + 5000;

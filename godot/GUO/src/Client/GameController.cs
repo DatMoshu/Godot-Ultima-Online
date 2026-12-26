@@ -953,8 +953,18 @@ namespace GUO
             return false;
         }
 
+        // PORT DEVIATION (GUO): warm additive and darkness blend pipelines once
+        // offscreen after palette setup; GUO_WARM_BLEND=0 disables.
+        private bool _lightingWarmupStarted;
+
         public override void _Process(double delta)
         {
+            if (!_lightingWarmupStarted && !_embedded && _hueTexture != null && _uoSpriteBatch != null)
+            {
+                _lightingWarmupStarted = true;
+                _uoSpriteBatch.WarmLightingMaterials(this);
+            }
+
             // PORT DEVIATION (GUO): optional main-thread wall-time attribution.
             long processAt = RuntimeTimings.Now();
 #if GUO_LABS
