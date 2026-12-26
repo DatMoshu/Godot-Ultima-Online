@@ -3,19 +3,22 @@
 ## Status
 
 Experimental L1. Accepted by the owner, 2026-12-25, as an option that is off by default.
-Before any of it merges, the licences of the code it came from have to be settled, and it
-has to be split to fit the project's pull request size. Whether `GUO_UOHD_FILTER=smooth`
-stays is still open.
+The shared code has been under BSD 2-Clause since 2026-12-26. Before any of it merges it has
+to be split to fit the project's pull request size. The owner answered two questions on
+2026-12-26, to be confirmed at the merge: the client may shape buildings from the player's own
+art (below), and filtered art is a player's switch on the 3D view page. Still open: whether the
+first merge offers the page or keeps it behind `GUO_UOHD_WORLD=1`.
 
 The UOHD workspace requested the three ClassicUO views,
 world tiles, props, skeletal mobiles and lighting. This exception to ADR-0001 applies only to
-a process explicitly launched with `GUO_UOHD_WORLD=1` and a character using
-a 3D view. Original remains the default.
+a character using a 3D view. Original remains the default.
 
 ## What an ordinary player gets
 
-Nothing new. Without the launch setting the renderer, the options and the keys are ClassicUO's. A shard counts as
-UOHD only after it makes the offer (data_formats section 46). Every other connection runs ClassicUO's own walk
+One page in Options, 3D view, on Windows, with the view set to Original. Other platforms offer it only with
+`GUO_UOHD_WORLD=1` until they have been tested, and `0` removes it everywhere. In Original the renderer and the keys are
+ClassicUO's. What needs extra files or a UOHD shard shows only on such a shard or with `GUO_UOHD_WORLD=1`. A shard counts
+as UOHD only after it makes the offer (data_formats section 46). Every other connection runs ClassicUO's own walk
 (`Pathfinder.cs`), packet handlers and input, and the UOHD code sits behind one marked seam in each of them, in
 `Pathfinder.Uohd.cs`, `PacketHandlers.Uohd.cs` and `GameScene.Uohd.cs`. On a UOHD shard, sub-tile walking and the
 jump key start off. The offline cases `ordinary` and `walk-*` check this.
@@ -25,7 +28,20 @@ jump key start off. The offline cases `ordinary` and `walk-*` check this.
 GUO ships no file made from UO client data and none whose owner has not licensed it. World models, characters,
 footprints, room data and panel images are read from folders the player owns (`Render/Uohd/UohdAssets.cs`). Each one
 is optional, has a stated fallback, and is named in the log and on the options page when it is missing or unusable.
-`tools/uohd_assets` checks them and builds a world pack of straight walls from the player's own art.
+`tools/uohd_assets` checks them.
+
+## Shapes read from the player's art
+
+A 3D view with flat walls and roofs does not hold together: turned away from UO's angle they come apart into cards. Models
+for them either belong to someone else or are made from UO client data, so GUO cannot ship any. UO's art, though, is painted
+to one fixed projection, and the outline of a wall, roof, floor or stair says where its faces stand. The client reads them
+(`ArtShapes.cs`, data_formats section 62) and maps the same pixels back on, so from UO's own angle the picture is the
+original one and from any other angle neighbouring pieces meet.
+
+This stays within the rule that generation belongs in the editor: nothing is invented, stored, downloaded or run outside
+the client. It is a second way to draw art the player has, like the lighting's wall planes (ADR-0039). The sides UO never
+painted repeat the ones it did. Arches are cut-outs without an inner side, and people, plants and small things stay
+pictures. An installed model wins over a shape.
 
 An installed look never changes movement: the pack's collision models count only with `GUO_UOHD_MODEL_COLLISION=1`.
 Files from outside are read on workers where they are large, and their sizes are checked before anything is decoded.
@@ -60,11 +76,12 @@ Packed pages use the low atlas at native parallel zoom when available.
 Sample the original art nearest-neighbour, as everywhere in GUO: at full
 size on the aligned grid and at the nearest mip level elsewhere. Ground
 textures are the player's own texels, not the reconstruction below.
-`GUO_UOHD_FILTER=smooth` selects the UOHD project's look instead, which
-filters in display space, divides the filtered colour by its coverage and
-discards samples below half coverage. It also redraws ground textures at four
-times the detail, with rounded edges and added grain. It is off until the
-project owner approves filtered art. Use the page's sidedness flag for
+**Smooth art** (`UohdSmoothArt`, off by default) selects the UOHD project's
+look instead, which filters in display space, divides the filtered colour by
+its coverage and discards samples below half coverage. It also redraws ground
+textures at four times the detail, with rounded edges and added grain, which
+makes a view slower to open. It is the one place GUO filters UO art, it applies
+to the 3D views only, and it changes nothing in Original. Use the page's sidedness flag for
 both rendering and ray tests. The CPU picker samples the base alpha mask,
 so a minified edge can still differ by a pixel.
 
@@ -92,6 +109,8 @@ Load the visible chunks before looking up adjacent roof pieces. A change
 to the nearby structural tiles or the scene height cutoff invalidates the
 affected batches. The same mesh supplies drawing, picking and shadows.
 The original sprite view keeps the authored positions. Hiding roofs suppresses fills.
+Walls shaped from art have their own gables (`ArtGables.cs`): a wall ends at the roof above it, and where UO left the
+north or west end of a house open, the wall's paint carries on up to the roof.
 With the launch gate active, room-aware roof peeling is an opt-in profile
 setting under UOHD and Terrain & Statics. Both controls stage the same
 value. The shared policy in `UltimateProtocol/shared/occlusion` publishes
@@ -150,6 +169,8 @@ equipment and paint. Resolve the complete outfit and mount before submitting
 geometry. Missing assets or an unsupported pose keep the existing sprite path
 for the entire character. The model switch is independent of the tile pack.
 The world view owns texture and pose buffers. Leaving it clears the model cache.
+A view that throws gives way to the original one, resets the saved setting and says
+so in the journal, because it would otherwise fail again at every login.
 
 The actor faces the server's fine heading. The model's positive Z axis faces
 the camera at heading 6 and default yaw. Ground travel advances locomotion
@@ -170,11 +191,10 @@ and resume drawing when they stand. The relief crew picks its helm.
 
 ## Player controls
 
-The dedicated UOHD page owns movement preferences, world view, tile, prop and
-mobile switches, lighting and heading lock. Only the existing movement settings
-remain visible without the launch gate. The player camera pad edits live
+The 3D view page owns the view, buildings, lighting and heading lock, and with the
+extras the walking preferences, model switches and file list. The player camera pad edits live
 view state and preserves the relative yaw while heading lock is enabled.
-Classic, 2:1 isometric and Perspective use the camera controls from
+Classic, Isometric and Perspective use the camera controls from
 `UltimateProtocol/shared/camera`. Run heading lock in the scene update after
 movement input so the renderer sees the eased yaw. On foot, take speed from
 the press distance and turn relative to the player's initial heading by
@@ -236,8 +256,13 @@ with authored mipmaps. A page with cutouts also carries a compressed
 black-and-white coverage texture because some backends decode BC1 as RGB.
 Unsupported characters use point-sampled sprites.
 In perspective the sprite and its pick plane follow camera pitch together.
-Custom join repairs, animated mesh sequences,
-weather, water effects and lying on beds remain outside this pass.
+Rain, snow and the drag-select box are the original view's, drawn over the finished
+picture. The view skips the original's walk over the tiles, so what that walk does besides
+drawing has its own place here: names over people and things (`GameScene.Uohd.cs`), item
+tints, stacks, houses being placed or edited and the player's options for trees and fields
+(`WorldView.Items.cs`), effects (`WorldView.Effects.cs`) and corpses (`WorldView.Mobiles.cs`).
+Nothing is blended: see-through pieces show every second pixel. Custom join repairs, animated mesh sequences, water effects and lying on
+beds remain outside this pass.
 There is no claim of identical output, mobile export support or performance
 parity. Use the [offline scenario](../../tools/scenarios/client/uohd_world.md)
 for projection, movement, picking, light and recovery checks.

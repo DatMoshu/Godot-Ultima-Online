@@ -25,6 +25,14 @@ atlas uploads or targeting. See [Architecture](Architecture.md),
 
 Terrain overlays use the Depth World decal pass. The canvas fallback can hide overlays where raised cover terrain is redrawn. Use Depth World when checking terrain overlays. See [ADR-0048](../architecture/ADR-0048-lighting-speed-mode.md#addendum-2026-12-05-terrain-overlays-as-a-decal-category).
 
+## The experimental 3D view
+
+The [3D view](3D-View.md) is a separate way to draw the world, chosen in
+**Options → 3D view** and off by default. It replaces Depth World and canvas
+while it is on. Styled water, Enhanced lighting and HD art apply to the
+original view only. It costs more per frame. Choose **Original** to go back,
+which also frees what the 3D view loaded. Design: [ADR-0062](../architecture/ADR-0062-uohd-world.md).
+
 ## Recover with canvas
 
 From a source checkout:

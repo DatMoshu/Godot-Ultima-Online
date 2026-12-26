@@ -14,7 +14,7 @@ GUO_UOHD_CASE=exercise GUO_ENGINE_ARGS="--fixed-fps 60" launchers/game/play.sh \
 The Debug-only fixture bypasses login and creates a disposable character
 profile. GUO ships none of the UOHD packs, so a case that checks one ends with
 exit code 77 and a line naming the missing file. `launchers/pipeline/06_uohd_assets`
-lists them. These cases need no pack: `ordinary`, `walk-*`, `switch-views`, `shard-light`, `street`, `classic`,
+lists them. These cases need no pack: `ordinary`, `walk-*`, `switch-views`, `shard-light`, `drag-select`, `play-*`, `street`, `classic`,
 `dimetric`, `fallback`, `moonglow-house`, `window-panes`, `chair`, `roof-hidden`,
 `celestial-clock`, `controls-test`, `heading-test`, `arrow-test`, `turn`, `sail`
 and `helm-east`.
@@ -23,9 +23,16 @@ and `helm-east`.
 checks that ClassicUO's handlers, walk and keys answer. The `walk-*` cases ask
 ClassicUO's walk and the shared solver about every step within 24 tiles of seven
 places and print any difference. `switch-views` opens and leaves the 3D views
-13 times and fails if nodes, objects or memory keep growing. Expect
-`[UOHD] View switch check passed.` `shard-light` sends light packets and checks
-that the 3D views get as bright as ClassicUO would draw the same moment.
+13 times, flips Smooth art in each, and fails if nodes, objects or memory keep growing. The
+last view gets an error on purpose, so one `The 3D view failed` line belongs there: the client
+has to go back to Original by itself. Expect `[UOHD] View switch check passed.` `shard-light` sends light packets and checks
+that the 3D views get as bright as ClassicUO would draw the same moment. `drag-select` drags a box with the mouse
+in Perspective and checks that it opens a health bar for exactly the people inside. Run it for 60 frames or more.
+`play-classic` and `play-perspective` are a street after a fight. Names have to appear over people, a corpse and a stack
+and stay there when the camera turns. The mouse has to find the corpse and go through a flying arrow. A house that is
+being placed has to stay under the mouse, and its hidden pieces have to be gone. `play-original` asks the same of the
+original view, so a fault in the check itself shows. Run them for 240 frames: they end with a name, a corpse, a stack, an
+arrow and lightning in the picture. Expect `[UOHD] Play check passed`.
 
 `client.uohd.views` is the live check. It logs in on an ordinary dev shard, picks
 each 3D view from Options, walks in it, returns to Original, opens the backpack
@@ -33,8 +40,10 @@ and logs out. The account needs a character and staff rights, because the walk s
 from a fixed street in Britain. Put its password in `GUO_SCENARIO_PASSWORD`.
 
 ```sh
-GUO_UOHD_WORLD=1 launchers/dev/scenario_run.sh client.uohd.views --var account=NAME
+launchers/dev/scenario_run.sh client.uohd.views --var account=NAME
 ```
+
+On Windows run it with `GUO_UOHD_WORLD` unset, as a player starts GUO. Elsewhere set it to `1` first.
 
 With the workspace model pack installed, `exercise` prints six checked-frame
 messages through frame 27, a checked animated pose at frame 36 and a clean exit.
@@ -161,8 +170,9 @@ coverage. Point `UOHD_WORLD_MODELS_DIRECTORY` at an empty directory to check
 the "not installed" line and continued rendering, and at a pack with a truncated
 `models.bin` to check the warning. Unset it to recover. Run street without
 `--shot-after` to orbit, tilt, zoom, and change views with Apply. Check that
-each setting appears once under Options → UOHD, and Cancel leaves the previous view.
-Unset `GUO_UOHD_WORLD` to confirm the original view and hidden 3D controls.
+each setting appears once under Options → 3D view, and Cancel leaves the previous view.
+Unset `GUO_UOHD_WORLD` to confirm that a character starts in the original view and the extras are hidden, and set it to `0`
+to confirm that the page is gone.
 
 For the gumps, use the same exports as above and run
 
@@ -191,7 +201,7 @@ GUO_UOHD_CASE=heading-test GUO_ENGINE_ARGS="--fixed-fps 60" launchers/game/play.
 ```
 
 Expect `[UOHD] Heading lock passed in all three views.` The test holds one
-right-click through Classic, 2:1 isometric and Perspective. An off-center
+right-click through Classic, Isometric and Perspective. An off-center
 press must leave the heading unchanged. The test drags 80 pixels right,
 then 80 pixels left of the press (across the player), then back to the
 original X. It checks easing and verifies that vertical movement leaves

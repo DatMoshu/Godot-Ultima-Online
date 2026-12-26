@@ -232,14 +232,14 @@
         "kind": "ui.click",
         "control": {
           "gump": "OptionsGump",
-          "text": "UOHD"
+          "text": "3D view"
         }
       },
-      "say": "Open the UOHD page.",
+      "say": "Open the 3D view page.",
       "expect": {
         "ui.exists": {
           "gump": "OptionsGump",
-          "contains": "Current shard: standard, whole tiles only"
+          "contains": "3D view (experimental)"
         },
         "within_s": 10
       }
@@ -336,14 +336,14 @@
         "kind": "ui.click",
         "control": {
           "gump": "OptionsGump",
-          "text": "UOHD"
+          "text": "3D view"
         }
       },
-      "say": "Open the UOHD page.",
+      "say": "Open the 3D view page.",
       "expect": {
         "ui.exists": {
           "gump": "OptionsGump",
-          "contains": "Current shard: standard, whole tiles only"
+          "contains": "3D view (experimental)"
         },
         "within_s": 10
       }
@@ -370,10 +370,10 @@
         "control": {
           "type": "HoveredLabel",
           "gump": "ComboboxGump",
-          "contains": "2:1 isometric"
+          "contains": "Isometric"
         }
       },
-      "say": "Pick 2:1 isometric.",
+      "say": "Pick Isometric.",
       "shot": true
     },
     {
@@ -399,7 +399,7 @@
         "kind": "wait",
         "seconds": 5
       },
-      "say": "The street in the 2:1 isometric 3D view.",
+      "say": "The street in the Isometric 3D view.",
       "expect": {
         "ui.exists": "WorldViewportGump"
       },
@@ -440,14 +440,14 @@
         "kind": "ui.click",
         "control": {
           "gump": "OptionsGump",
-          "text": "UOHD"
+          "text": "3D view"
         }
       },
-      "say": "Open the UOHD page.",
+      "say": "Open the 3D view page.",
       "expect": {
         "ui.exists": {
           "gump": "OptionsGump",
-          "contains": "Current shard: standard, whole tiles only"
+          "contains": "3D view (experimental)"
         },
         "within_s": 10
       }
@@ -544,14 +544,14 @@
         "kind": "ui.click",
         "control": {
           "gump": "OptionsGump",
-          "text": "UOHD"
+          "text": "3D view"
         }
       },
-      "say": "Open the UOHD page.",
+      "say": "Open the 3D view page.",
       "expect": {
         "ui.exists": {
           "gump": "OptionsGump",
-          "contains": "Current shard: standard, whole tiles only"
+          "contains": "3D view (experimental)"
         },
         "within_s": 10
       }

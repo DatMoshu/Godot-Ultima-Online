@@ -2,7 +2,7 @@
 
 Use a disposable character on a UOHD shard with server-side sub-tile movement
 enabled. New profiles walk whole tiles. Walk across a clear tile to verify
-that, then turn on **Sub-tile movement** under **Options → UOHD** and apply
+that, then turn on **Fine steps** under **Options → 3D view** and apply
 without reconnecting.
 Right-click to walk in 16 directions with a 6/22 tile stride. Hold Alt while
 walking with the mouse for a 2/22 tile stride. On clear ground, turn and reverse, and
@@ -14,7 +14,7 @@ animations should still play normally.
 
 Restart the UOHD shard with server-side sub-tile movement disabled. Keep the
 client preference enabled, connect again, and verify that the readout changes
-to **Current shard: UOHD, whole tiles only** and the character walks
+to **This shard walks tile by tile** and the character walks
 one full tile per step while the connection still uses UOHD framing.
 
 With the same profile option enabled on a stock shard, verify that login

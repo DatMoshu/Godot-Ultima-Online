@@ -228,6 +228,15 @@
     {"name":"walk-boat","x":711,"y":573,"z":-2,"compare_walk":16,
       "multis":[{"graphic":0,"x":711,"y":571,"z":-5}]},
     {"name":"switch-views","x":1495,"y":1629,"z":10,"light":20,"check_switch":13},
-    {"name":"shard-light","x":1495,"y":1629,"z":10,"check_light":true}
+    {"name":"shard-light","x":1495,"y":1629,"z":10,"check_light":true},
+    {"name":"drag-select","x":1495,"y":1629,"z":10,"perspective":true,"check_select":true,
+      "mobiles":[{"body":401,"x":1493,"y":1631,"z":10,"direction":2},{"body":400,"x":1491,"y":1629,"z":10,"direction":2},
+        {"body":400,"x":1498,"y":1627,"z":10,"direction":4},{"body":200,"x":1499,"y":1630,"z":10,"direction":4}]},
+    {"name":"play-original","x":1495,"y":1629,"z":10,"original":true,"check_play":true,
+      "mobiles":[{"body":401,"x":1498,"y":1627,"z":10,"direction":4},{"body":400,"x":1491,"y":1629,"z":10,"direction":2}]},
+    {"name":"play-classic","x":1495,"y":1629,"z":10,"check_play":true,
+      "mobiles":[{"body":401,"x":1498,"y":1627,"z":10,"direction":4},{"body":400,"x":1491,"y":1629,"z":10,"direction":2}]},
+    {"name":"play-perspective","x":1495,"y":1629,"z":10,"perspective":true,"check_play":true,
+      "mobiles":[{"body":401,"x":1498,"y":1627,"z":10,"direction":4},{"body":400,"x":1491,"y":1629,"z":10,"direction":2}]}
   ]
 }

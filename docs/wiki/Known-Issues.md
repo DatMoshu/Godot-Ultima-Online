@@ -22,6 +22,17 @@ or implemented by that branch. Do not interpret its zero exit as a warmed cache.
 - The Windows assistant plugin host omits overlay drawing and window-event forwarding.
 - ServUO passed two of the three wired server cases on 2026-10-19. Case 1 failed and awaits triage. See [Server Compatibility](Server-Compatibility.md).
 
+## In the 3D view (experimental)
+
+- People, animals, trees and small things are flat pictures that turn to face you.
+- The circle of transparency, the aura under people's feet and the highlight under the mouse on the ground are missing.
+- Glass, energy fields and other things you can partly see through are solid.
+- When you turn the view, ships come apart.
+- Shapes are read from flat art, so some gable ends, arches and odd pieces look rough.
+- It has been tested on one fast Windows PC. It isn't offered on other systems yet.
+
+[3D View](3D-View.md) says how to go back to the original view.
+
 ## On phones and handhelds (Android)
 
 - **The lower screen is crowded.** On a dual-screen handheld such as the AYN
