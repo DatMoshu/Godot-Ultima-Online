@@ -12,9 +12,18 @@ namespace GUO.Renderer
 {
     public partial class RenderTargets
     {
+        // PORT DEVIATION (GUO): skip LightRenderTarget SubViewport pass and
+        // full-screen transparent light composite when classic lights are off
+        // and no realtime/speed light override is active; GUO_SKIP_INACTIVE_LIGHT_PASS=0 disables.
+        internal static readonly bool SkipInactiveLightPass =
+            System.Environment.GetEnvironmentVariable("GUO_SKIP_INACTIVE_LIGHT_PASS") != "0";
+
         private RenderTarget2D _uiRenderTarget;
         private RenderTarget2D _lightRenderTarget;
         private RenderTarget2D _worldRenderTarget;
+        private RenderTarget2D _lastTrackedLightTarget;
+        private bool _lightTargetDirty = true;
+        private bool _classicLightsActive = true;
 
         private Rectangle _gameWindowOnScreen;
         private Rectangle _gameWindowAfterDPI;
@@ -57,6 +66,56 @@ namespace GUO.Renderer
             _lightsHue = lightsHue;
         }
 
+        internal void ResetScenePassState()
+        {
+            _classicLightsActive = true;
+            _lightTargetDirty = true;
+            if (_lightRenderTarget != null && !_lightRenderTarget.IsDisposed)
+            {
+                _lightRenderTarget.ViewportNode.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+            }
+
+            if (_worldRenderTarget != null && !_worldRenderTarget.IsDisposed)
+            {
+                _worldRenderTarget.ViewportNode.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+            }
+
+            if (_uiRenderTarget != null && !_uiRenderTarget.IsDisposed)
+            {
+                _uiRenderTarget.ViewportNode.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+            }
+        }
+
+        internal void ActivateClassicLights()
+        {
+            _classicLightsActive = true;
+            _lightTargetDirty = true;
+            if (_lightRenderTarget != null && !_lightRenderTarget.IsDisposed
+                && _lightRenderTarget.ViewportNode.RenderTargetUpdateMode != SubViewport.UpdateMode.Always)
+            {
+                _lightRenderTarget.ViewportNode.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+            }
+        }
+
+        internal void DeactivateClassicLights(UltimaBatcher2D batcher)
+        {
+            _classicLightsActive = false;
+            if (_lightRenderTarget == null || _lightRenderTarget.IsDisposed)
+            {
+                return;
+            }
+
+            if (_lightTargetDirty)
+            {
+                batcher.SetRenderTarget(_lightRenderTarget);
+                batcher.Clear(new Color(0, 0, 0, 0));
+                batcher.SetRenderTarget(null);
+                // Render one clean transparent frame, then Godot switches UpdateMode to Disabled.
+                _lightRenderTarget.ViewportNode.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+                _lightTargetDirty = false;
+            }
+        }
+
         /// <remarks>
         /// PORT DEVIATION (GUO): upstream's first parameter is a
         /// <c>GraphicsDevice</c>, which is what an XNA render target is created
@@ -75,6 +134,12 @@ namespace GUO.Renderer
             EnsureSize(host, ref _uiRenderTarget, _gameWindowAfterDPI.Width, _gameWindowAfterDPI.Height);
             EnsureSize(host, ref _lightRenderTarget, _gameWorldSceneAfterDPI.Width, _gameWorldSceneAfterDPI.Height);
             EnsureSize(host, ref _worldRenderTarget, _gameWorldSceneAfterDPI.Width, _gameWorldSceneAfterDPI.Height);
+            if (!ReferenceEquals(_lightRenderTarget, _lastTrackedLightTarget))
+            {
+                _lastTrackedLightTarget = _lightRenderTarget;
+                _lightTargetDirty = true;
+                _classicLightsActive = true;
+            }
 
             if (dpiScale == Math.Floor(dpiScale))
             {
@@ -205,14 +270,17 @@ namespace GUO.Renderer
             );
 
             // draw lights
-            batcher.SetBlendState(_lightsBlendState?.Invoke());
+            if (!SkipInactiveLightPass || _classicLightsActive || LightOverride != null || SpeedLightBlend != null)
+            {
+                batcher.SetBlendState(_lightsBlendState?.Invoke());
 
-            var lightHue=_lightsHue?.Invoke() ?? Vector3.Up;
-            if(SpeedLightBlend==null || !batcher.TryDrawSpeedLight(LightRenderTarget,LightOverride,
-                _gameWorldSceneOnScreen,lightHue,SpeedLightBlend()))
-                batcher.Draw(LightOverride ?? (Texture2D)LightRenderTarget,_gameWorldSceneOnScreen,lightHue,0f);
+                var lightHue=_lightsHue?.Invoke() ?? Vector3.Up;
+                if(SpeedLightBlend==null || !batcher.TryDrawSpeedLight(LightRenderTarget,LightOverride,
+                    _gameWorldSceneOnScreen,lightHue,SpeedLightBlend()))
+                    batcher.Draw(LightOverride ?? (Texture2D)LightRenderTarget,_gameWorldSceneOnScreen,lightHue,0f);
 
-            batcher.SetBlendState(null);
+                batcher.SetBlendState(null);
+            }
 
 #if GUO_LABS
             if (GUO.Labs.Sparks.SparksLab.Active)

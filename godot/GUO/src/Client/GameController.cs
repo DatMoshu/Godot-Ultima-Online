@@ -647,6 +647,7 @@ namespace GUO
         public void SetScene(Scene scene)
         {
             Scene?.Dispose();
+            _renderTargets.ResetScenePassState();
             Scene = scene;
             Scene?.Load();
         }

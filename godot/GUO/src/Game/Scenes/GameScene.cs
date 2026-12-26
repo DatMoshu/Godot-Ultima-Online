@@ -1403,17 +1403,27 @@ namespace GUO.Game.Scenes
 
             PrepareSpellLights(); // PORT DEVIATION (GUO): ADR-0039 spell bursts follow their option
 
+            bool noLighting = !UseLights && !UseAltLights;
             if (
-                !UseLights && !UseAltLights
+                noLighting
                 || _world.Player.IsDead && ProfileManager.CurrentProfile.EnableBlackWhiteEffect
             )
             {
+                if (noLighting && RenderTargets.SkipInactiveLightPass)
+                {
+                    renderTargets.DeactivateClassicLights(batcher);
+                    return false;
+                }
+
+                renderTargets.ActivateClassicLights();
                 batcher.SetRenderTarget(renderTargets.LightRenderTarget);
                 batcher.Clear(new Godot.Color(0, 0, 0, 0));
                 batcher.SetRenderTarget(null);
 
                 return false;
             }
+
+            renderTargets.ActivateClassicLights();
 
             batcher.SetRenderTarget(renderTargets.LightRenderTarget);
             batcher.Clear(Godot.Colors.Black);
