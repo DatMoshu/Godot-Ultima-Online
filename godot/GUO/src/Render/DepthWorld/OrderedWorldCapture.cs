@@ -230,6 +230,8 @@ internal sealed partial class OrderedWorldCapture : IDisposable
     private int _cameraX, _cameraY, _maxGroundZ = 127;
     internal bool CanBegin => !_disposed && Volatile.Read(ref _sceneRetiring) == 0
         && Volatile.Read(ref _pending) == 0 && !_queued && !Recording;
+    internal bool IsReadyForDirectPresent(int width, int height) => _queued && _unsupported == null
+        && LastFrameOnPass && InjectFailure == 0 && _device.Size == new Vector2I(width, height);
     internal bool Recording { get; private set; }
     internal bool Deferring => Recording && _unsupported == null;
     internal Texture2Drd Texture => _device.Presenter;

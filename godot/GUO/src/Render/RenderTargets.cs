@@ -18,6 +18,11 @@ namespace GUO.Renderer
         internal static readonly bool SkipInactiveLightPass =
             System.Environment.GetEnvironmentVariable("GUO_SKIP_INACTIVE_LIGHT_PASS") != "0";
 
+        // PORT DEVIATION (GUO): skip tiled window background draw when the opaque
+        // world rectangle covers the full window; GUO_SKIP_OCCLUDED_BG=0 disables.
+        internal static readonly bool SkipOccludedBackground =
+            System.Environment.GetEnvironmentVariable("GUO_SKIP_OCCLUDED_BG") != "0";
+
         private RenderTarget2D _uiRenderTarget;
         private RenderTarget2D _lightRenderTarget;
         private RenderTarget2D _worldRenderTarget;
@@ -236,8 +241,14 @@ namespace GUO.Renderer
             );
             // PORT DEVIATION (GUO): skipped when the profile's canvas
             // background is drawing on the layer below (ADR-0016). In the
-            // default builtin-grey mode this draw runs exactly as upstream.
-            if (!(_backgroundReplaced?.Invoke() ?? false))
+            // default builtin-grey mode this draw runs unless the opaque world
+            // target completely covers the window.
+            bool worldCoversWindow = WorldRenderTarget != null && !WorldRenderTarget.IsDisposed
+                && _gameWorldSceneOnScreen.Width > 0 && _gameWorldSceneOnScreen.Height > 0
+                && _gameWorldSceneOnScreen.X <= 0 && _gameWorldSceneOnScreen.Y <= 0
+                && _gameWorldSceneOnScreen.Right >= _gameWindowOnScreen.Width
+                && _gameWorldSceneOnScreen.Bottom >= _gameWindowOnScreen.Height;
+            if (!(_backgroundReplaced?.Invoke() ?? false) && !(SkipOccludedBackground && worldCoversWindow))
             {
                 batcher.DrawTiled(
                     _background,
@@ -256,6 +267,24 @@ namespace GUO.Renderer
                 SpeedLightBlend == null ? LightOverride : null, LightOverrideAmbient);
             if (SpeedLightBlend != null && PostFx.PostFxStack.Instance.TryGetLightElection(out var glowMaterials))
                 batcher.PublishGlowLight(glowMaterials, SpeedLightAmbient);
+
+            bool postFxPassthrough = WorldRenderTarget != null
+                && ReferenceEquals(glowOutput, WorldRenderTarget.Texture)
+                && !PostFx.PostFxStack.Instance.IdCanvas.IsValid;
+            if (postFxPassthrough && batcher.TryGetDirectOrderedWorld(WorldRenderTarget, out Texture2D directWorldTexture))
+            {
+                if (WorldRenderTarget.ViewportNode.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled)
+                {
+                    WorldRenderTarget.ViewportNode.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+                }
+
+                glowOutput = directWorldTexture;
+            }
+            else if (WorldRenderTarget != null && !WorldRenderTarget.IsDisposed
+                && WorldRenderTarget.ViewportNode.RenderTargetUpdateMode != SubViewport.UpdateMode.Always)
+            {
+                WorldRenderTarget.ViewportNode.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+            }
 
             batcher.Draw(
                 // PORT DEVIATION (GUO): the world goes through the post-processing

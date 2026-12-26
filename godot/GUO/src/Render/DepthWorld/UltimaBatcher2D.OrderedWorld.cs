@@ -7,8 +7,17 @@ namespace GUO.Renderer;
 
 public sealed partial class UltimaBatcher2D
 {
+    internal static readonly bool DirectDepthWorld =
+        System.Environment.GetEnvironmentVariable("GUO_DIRECT_DEPTH_WORLD") != "0";
+
     private OrderedWorldCapture _orderedWorld;
     private Action _openOrderedRawGroupDelegate;
+    private RenderTarget2D _orderedTarget;
+    private int _commandsAtTargetSet;
+    private int _commandsAtOrderedEnd;
+    private bool _orderedCleanPrePass;
+    private bool _orderedEndedCleanly;
+    private bool _orderedCleanTarget;
     internal SpeedMode.SurfaceRow OrderedSurface;
     internal Vector2I OrderedSurfaceOrigin;
     private Rid _orderedCanvas, _orderedPresenter;
@@ -95,6 +104,8 @@ public sealed partial class UltimaBatcher2D
     internal void BeginOrderedWorld(bool supported, Vector2I probeSize = default)
     {
         OrderedWorldCapture.LastFrameOnPass = false;
+        _orderedTarget = null;
+        _orderedCleanPrePass = _orderedEndedCleanly = _orderedCleanTarget = false;
         _orderedWorld?.ClearSurfaceBinding();
         if (!OrderedWorldCapture.Enabled) return;
         if (_retainCanvasFrame)
@@ -159,6 +170,9 @@ public sealed partial class UltimaBatcher2D
             cotRadius)) return;
         if (styledWater && !_orderedWorld.BeginWater(_waterUniforms)) return;
         _orderedWorld.SurfaceOrigin=OrderedSurfaceOrigin;
+        _orderedTarget = _currentTarget;
+        _orderedCleanPrePass = _currentTarget != null && Commands == _commandsAtTargetSet
+            && _runPoints.Count == 0 && _mmCount == 0;
         FlushRun();
         _orderedCanvas = NewItem(CurrentParent, Transform2D.Identity);
         _orderedWorld.SetCanvas(_orderedCanvas);
@@ -197,6 +211,36 @@ public sealed partial class UltimaBatcher2D
         RenderingServer.CanvasItemAddTextureRect(_orderedPresenter, new Rect2(Vector2.Zero, size), _orderedWorld.Texture.GetRid());
         _orderedWorld.End(_orderedCanvas, _orderedPresenter);
         Cut();
+        _commandsAtOrderedEnd = Commands;
+        _orderedEndedCleanly = !surfaceDebug;
+    }
+
+    internal bool TryGetDirectOrderedWorld(RenderTarget2D worldTarget, out Texture2D orderedTexture)
+    {
+        orderedTexture = null;
+        if (!DirectDepthWorld || !_orderedCleanTarget || worldTarget == null || worldTarget.IsDisposed
+            || !ReferenceEquals(_orderedTarget, worldTarget)
+            || worldTarget.ViewportNode.GetChildCount() != 2
+            || _orderedWorld == null
+            || !_orderedWorld.IsReadyForDirectPresent(worldTarget.Width, worldTarget.Height))
+        {
+            return false;
+        }
+
+        orderedTexture = _orderedWorld.Texture;
+        return orderedTexture != null;
+    }
+
+    private void FinalizeOrderedTargetBeforeSwitch(RenderTarget2D nextTarget)
+    {
+        if (_orderedTarget != null && ReferenceEquals(_currentTarget, _orderedTarget))
+        {
+            _orderedCleanTarget = _orderedCleanPrePass && _orderedEndedCleanly
+                && Commands == _commandsAtOrderedEnd
+                && _runPoints.Count == 0 && _mmCount == 0;
+        }
+
+        _commandsAtTargetSet = Commands;
     }
 
     private Vector2I _orderedProbeSize;
@@ -204,6 +248,8 @@ public sealed partial class UltimaBatcher2D
     {
         // The pool clear that follows empties and hides these items.
         _orderedCanvas = _orderedPresenter = default;
+        _orderedTarget = null;
+        _orderedCleanPrePass = _orderedEndedCleanly = _orderedCleanTarget = false;
         _orderedRawGroup = false;
         _orderedStackDepth = 0;
         _orderedWorld?.AbortFrame();
@@ -225,6 +271,8 @@ public sealed partial class UltimaBatcher2D
         if (_orderedCanvas.IsValid) RenderingServer.CanvasItemSetVisible(_orderedCanvas, true);
         if (_orderedPresenter.IsValid) RenderingServer.CanvasItemSetVisible(_orderedPresenter, true);
         _orderedCanvas = _orderedPresenter = default;
+        _orderedTarget = null;
+        _orderedCleanPrePass = _orderedEndedCleanly = _orderedCleanTarget = false;
     }
 
     /// <summary>ADR-0044: chunk land and statics from resident GPU buffers; nothing per quad here.</summary>

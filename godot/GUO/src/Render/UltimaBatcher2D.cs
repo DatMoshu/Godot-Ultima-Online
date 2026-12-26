@@ -829,6 +829,7 @@ void fragment() {
         public void SetRenderTarget(RenderTarget2D target)
         {
             EnsureNotStarted();
+            FinalizeOrderedTargetBeforeSwitch(target);
 
             _target = target == null ? _parent : target.CanvasItem;
             _currentTarget = target;

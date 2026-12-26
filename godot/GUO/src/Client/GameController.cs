@@ -644,10 +644,19 @@ namespace GUO
             return Scene as T;
         }
 
+        // PORT DEVIATION (GUO): disable 3D scene pass setup on the root window
+        // viewport while GameScene is active; GUO_ROOT_2D_ONLY=0 disables.
+        internal static readonly bool Root2DOnly =
+            System.Environment.GetEnvironmentVariable("GUO_ROOT_2D_ONLY") != "0";
+
         public void SetScene(Scene scene)
         {
             Scene?.Dispose();
             _renderTargets.ResetScenePassState();
+            if (Root2DOnly && IsInsideTree())
+            {
+                GetViewport().Disable3D = scene is GameScene;
+            }
             Scene = scene;
             Scene?.Load();
         }
