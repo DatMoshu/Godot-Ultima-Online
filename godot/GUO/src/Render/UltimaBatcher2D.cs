@@ -490,11 +490,18 @@ namespace GUO.Renderer
         /// Resetting the pool in Begin would erase the previous pass, so the
         /// reset lives here and Begin only sets up its own batch.
         /// </remarks>
-        public void BeginFrame() => BeginFrame(deferRetainedHiding: false);
+        // PORT DEVIATION (GUO): when true (default; GUO_SINGLE_ATLAS_FLUSH=0 disables),
+        // GameController.DrawFrame skips BeginFrame's early TextureAtlas.FlushAll() and
+        // uploads dirty pages once after Update + Draw have finished packing sprites,
+        // avoiding two 16 MiB whole-page uploads of the same page on region arrival.
+        internal static readonly bool SingleAtlasFlush =
+            System.Environment.GetEnvironmentVariable("GUO_SINGLE_ATLAS_FLUSH") != "0";
+
+        public void BeginFrame() => BeginFrame(deferRetainedHiding: false, deferAtlasFlush: false);
 
         /// <summary>Opt into deferred retained hiding only when a complete
         /// synchronous frame will call <see cref="EndFrame"/> in a finally block.</summary>
-        public void BeginFrame(bool deferRetainedHiding)
+        public void BeginFrame(bool deferRetainedHiding, bool deferAtlasFlush = false)
         {
             RetireCloudOverlayDraws(null, null, 0); // PORT DEVIATION (GUO): before pool reuse.
             bool previousRetainedFrame = _retainCanvasFrame;
@@ -543,11 +550,14 @@ namespace GUO.Renderer
             FlushesDone = 0;
             Commands = 0;
 
-            // Once a frame, before anything draws. Godot cannot upload part of
-            // a texture, so TextureAtlas blits sprites into a CPU-side page as
-            // they decode and defers the upload to here; see its remarks for
-            // what the alternative costs.
-            TextureAtlas.FlushAll();
+            // Once a frame, before anything renders. When the main DrawFrame
+            // defers the flush to its final boundary (after Scene.Draw and UI
+            // draw), skip the early upload here so pages touched in both Update
+            // and Draw upload once per frame instead of twice.
+            if (!deferAtlasFlush)
+            {
+                TextureAtlas.FlushAll();
+            }
 
             // Include every item that could still hold previous commands,
             // even when this frame ends up using fewer items.

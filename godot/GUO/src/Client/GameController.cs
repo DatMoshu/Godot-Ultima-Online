@@ -1170,7 +1170,10 @@ namespace GUO
             bool canvasFrameCompleted = false;
             try
             {
-                _uoSpriteBatch.BeginFrame(deferRetainedHiding: true);
+                _uoSpriteBatch.BeginFrame(
+                    deferRetainedHiding: true,
+                    deferAtlasFlush: UltimaBatcher2D.SingleAtlasFlush
+                );
 
                 if (Scene != null && Scene.IsLoaded && !Scene.IsDestroyed)
                 {
