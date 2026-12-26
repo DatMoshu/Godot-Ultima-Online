@@ -608,6 +608,10 @@ namespace GUO.Game.UI.Gumps
             LinkedListNode<ChatLineTime> last = _textEntries.Last;
 
             var depth = layerDepthRef;
+            if (RenderLists.FastUiGumps && last == null)
+            {
+                return base.AddToRenderLists(renderLists, x, y, ref layerDepthRef);
+            }
 
             renderLists.AddGumpNoAtlas(batcher =>
             {
