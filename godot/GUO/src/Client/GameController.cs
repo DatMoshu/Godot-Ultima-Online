@@ -65,8 +65,6 @@ namespace GUO
         private long _lastUiClearEpoch = -1;
         private long _uiPaletteEpoch;
         private long _lastUiPaletteEpoch = -1;
-        /// <summary>Frames that showed the interface's last picture again, for the perf probe.</summary>
-        internal static long UiPassesReused;
         private bool _uiTargetRenderedOnce;
         private readonly RenderTargets _renderTargets = new();
         private readonly RenderLists _renderLists = new();
@@ -1328,16 +1326,16 @@ namespace GUO
 
                 uiBatcher.SetRenderTarget(null, discardClear: false);
 
-                bool uiStreamUnchanged = false;
+                bool uiItemsChanged = true, uiCommandsChanged = true;
                 if (uiFrameOpen)
                 {
                     _uiSpriteBatch.EndFrame(completed: true);
                     uiFrameOpen = false;
                     _uoSpriteBatch.IncludeAuxiliaryFrameStats(_uiSpriteBatch);
-                    uiStreamUnchanged = _uiSpriteBatch.LocalNativeMutations == uiMutBefore
-                        && RetainedCanvasCommands.Submitted == uiSubBefore
-                        && RetainedCanvasCommands.Clears == uiClrBefore
-                        && RetainedCanvasCommands.Uncached == uiUncBefore;
+                    uiItemsChanged = _uiSpriteBatch.LocalNativeMutations != uiMutBefore;
+                    uiCommandsChanged = RetainedCanvasCommands.Submitted != uiSubBefore
+                        || RetainedCanvasCommands.Clears != uiClrBefore
+                        || RetainedCanvasCommands.Uncached != uiUncBefore;
                 }
 
                 _renderTargets.Draw(_uoSpriteBatch);
@@ -1354,14 +1352,16 @@ namespace GUO
                     long atlasUploads = TextureAtlas.PageUploads + TextureAtlas.PageCreations;
                     long minimapUploads = GUO.Game.UI.Gumps.MiniMapGump.OwnTextureUploads;
                     long clearEpoch = uiTarget.ClearEpoch;
-                    bool canSkipUiViewport = _uiTargetRenderedOnce && uiStreamUnchanged
+                    bool uiTexturesChanged = atlasUploads != _lastUiAtlasUploads || minimapUploads != _lastUiMinimapUploads;
+                    bool canSkipUiViewport = _uiTargetRenderedOnce && !uiItemsChanged && !uiCommandsChanged && !uiTexturesChanged
+                        && LastUiPictureWasDrawn
                         && !GUO.Game.Managers.ScreenSaver.Active
                         && ReferenceEquals(uiTarget, _lastCachedUiTarget)
-                        && atlasUploads == _lastUiAtlasUploads
-                        && minimapUploads == _lastUiMinimapUploads
                         && clearEpoch == _lastUiClearEpoch
                         && _uiPaletteEpoch == _lastUiPaletteEpoch;
-                    SubViewport.UpdateMode desiredUiMode = canSkipUiViewport
+                    CountUiPass(canSkipUiViewport, uiItemsChanged, uiCommandsChanged, uiTexturesChanged);
+                    bool verifyUi = canSkipUiViewport && VerifyUiReuse(uiTarget);
+                    SubViewport.UpdateMode desiredUiMode = canSkipUiViewport && !verifyUi
                         ? SubViewport.UpdateMode.Disabled
                         : SubViewport.UpdateMode.Always;
                     if (uiTarget.ViewportNode.RenderTargetUpdateMode != desiredUiMode)
@@ -1369,9 +1369,9 @@ namespace GUO
                         uiTarget.ViewportNode.RenderTargetUpdateMode = desiredUiMode;
                     }
 
-                    if (canSkipUiViewport) UiPassesReused++;
                     if (!canSkipUiViewport)
                     {
+                        _uiRecordedAtFrame = Engine.GetFramesDrawn();
                         _lastCachedUiTarget = uiTarget;
                         _lastUiAtlasUploads = atlasUploads;
                         _lastUiMinimapUploads = minimapUploads;

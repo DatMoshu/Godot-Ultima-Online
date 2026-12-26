@@ -653,11 +653,17 @@ namespace GUO.Renderer
                         state.RetainedHidden = true;
                     }
                 }
+                // PORT DEVIATION (GUO): nothing to remove. A clip's own item never holds a command, and clearing it in every
+                // frame kept the interface from ever counting as unchanged (GameController.UiPass).
+                else if (_retainCanvasFrame && previousRetainedFrame && !recovering && state.Commands?.IsEmpty == true)
+                {
+                }
                 else
                 {
                     RenderingServer.CanvasItemClear(_items[i]);
                     CanvasOwnerClears++;
                     LocalNativeMutations++;
+                    state.Clip = false; // Godot's clear takes the clip off as well
                     state.Commands?.Reset();
                 }
             }
@@ -742,6 +748,7 @@ namespace GUO.Renderer
             FlushRun();
             if (InjectEndFailure) { InjectEndFailure = false; throw new InvalidOperationException("injected End failure"); }
             FinishCanvasCommands();
+            SettleItem();
 
             _started = false;
         }
@@ -2403,6 +2410,8 @@ void fragment() {
                 else
                 {
                     NativeTextureMeasurements++;
+                    // PORT DEVIATION (GUO): a viewport's picture changes under the same RID.
+                    if (_isAuxiliaryUiBatcher && texture is ViewportTexture) LocalNativeMutations++;
                     _sizedWidth = texture.GetWidth();
                     _sizedHeight = texture.GetHeight();
                     _sizedRid = texture.GetRid();
@@ -2885,6 +2894,7 @@ void fragment() {
         {
             FlushRun();
             FinishCanvasCommands();
+            SettleItem();
             Rid item;
             int index = _itemCount;
 
@@ -2924,19 +2934,12 @@ void fragment() {
                 LocalNativeMutations++;
             }
 
-            if (state.Clip)
-            {
-                RenderingServer.CanvasItemSetClip(item, false);
-                state.Clip = false;
-                LocalNativeMutations++;
-            }
-
-            if (state.CustomRect)
-            {
-                RenderingServer.CanvasItemSetCustomRect(item, false);
-                state.CustomRect = false;
-                LocalNativeMutations++;
-            }
+            // PORT DEVIATION (GUO): what the item was last used for comes off
+            // in SettleItem, not here. A text box clips again at once: its item
+            // was switched off and on in every frame, four calls for nothing.
+            _staleClip = state.Clip;
+            _staleRect = state.CustomRect;
+            _staleCopy = state.CopyToBackbuffer;
 
             // Reset whenever it differs, not only on creation: a pooled item
             // may have last been used under a different blend, or as a
@@ -2945,13 +2948,6 @@ void fragment() {
             {
                 RenderingServer.CanvasItemSetMaterial(item, _nextMaterial.GetRid());
                 state.Material = _nextMaterial;
-                LocalNativeMutations++;
-            }
-
-            if (state.CopyToBackbuffer)
-            {
-                RenderingServer.CanvasItemSetCopyToBackbuffer(item, false, new Rect2());
-                state.CopyToBackbuffer = false;
                 LocalNativeMutations++;
             }
 
@@ -2979,6 +2975,36 @@ void fragment() {
             return item;
         }
 
+        // What the newest item still carries from its last use and has not been given again.
+        private bool _staleClip, _staleRect, _staleCopy;
+
+        /// <summary>The newest item is finished: takes off what it was not given again.</summary>
+        private void SettleItem()
+        {
+            if (!_staleClip && !_staleRect && !_staleCopy) return;
+            ref ItemState state = ref _itemStates[_lastItem];
+            Rid item = _items[_lastItem];
+            if (_staleClip)
+            {
+                RenderingServer.CanvasItemSetClip(item, false);
+                state.Clip = false;
+                LocalNativeMutations++;
+            }
+            if (_staleRect)
+            {
+                RenderingServer.CanvasItemSetCustomRect(item, false);
+                state.CustomRect = false;
+                LocalNativeMutations++;
+            }
+            if (_staleCopy)
+            {
+                RenderingServer.CanvasItemSetCopyToBackbuffer(item, false, new Rect2());
+                state.CopyToBackbuffer = false;
+                LocalNativeMutations++;
+            }
+            _staleClip = _staleRect = _staleCopy = false;
+        }
+
         // The pooled item's state the server holds, kept beside every change
         // so NewItem can skip what is already set. Only the item NewItem gave
         // out last is ever changed after the fact.
@@ -3000,6 +3026,7 @@ void fragment() {
         private void ItemSetCopyToBackbuffer(Rid item, bool copy)
         {
             ref ItemState state = ref StateOf(item);
+            _staleCopy = false;
             if (state.CopyToBackbuffer == copy) return;
             RenderingServer.CanvasItemSetCopyToBackbuffer(item, copy, new Rect2());
             state.CopyToBackbuffer = copy;
@@ -3009,6 +3036,7 @@ void fragment() {
         private void ItemSetClip(Rid item, bool clip)
         {
             ref ItemState state = ref StateOf(item);
+            _staleClip = false;
             if (state.Clip == clip) return;
             RenderingServer.CanvasItemSetClip(item, clip);
             state.Clip = clip;
@@ -3018,6 +3046,7 @@ void fragment() {
         private void ItemSetCustomRect(Rid item, Rect2 rect)
         {
             ref ItemState state = ref StateOf(item);
+            _staleRect = false;
             if (state.CustomRect && state.CustomRectValue == rect) return;
             RenderingServer.CanvasItemSetCustomRect(item, true, rect);
             state.CustomRect = true;

@@ -683,6 +683,7 @@ internal static partial class PerfProbe
         var cp1252Before = GUO.Utility.StringHelper.GetStringCacheStats();
         long residentPackedBefore = GUO.Renderer.DepthWorld.DepthWorldResident.Packed, residentRecolouredBefore = GUO.Renderer.DepthWorld.DepthWorldResident.Recoloured;
         long directWorldBefore = UltimaBatcher2D.DirectWorldFrames, uiReusedBefore = GameController.UiPassesReused;
+        long uiItemsBefore = GameController.UiDrawnForItems, uiCommandsBefore = GameController.UiDrawnForCommands, uiTexturesBefore = GameController.UiDrawnForTextures;
         long allocatedBefore = System.GC.GetTotalAllocatedBytes();
         System.TimeSpan pausedBefore = System.GC.GetTotalPauseDuration();
         PerfHostLoad.Enter(PerfHostLoad.Phase.Sample);
@@ -986,6 +987,11 @@ internal static partial class PerfProbe
             ["rd_recolour_mismatches_total"] = GUO.Renderer.DepthWorld.DepthWorldResident.RecolourMismatches,
             ["direct_world_frames"] = UltimaBatcher2D.DirectWorldFrames - directWorldBefore,
             ["ui_pass_reused_frames"] = GameController.UiPassesReused - uiReusedBefore,
+            ["ui_drawn_for_items_frames"] = GameController.UiDrawnForItems - uiItemsBefore,
+            ["ui_drawn_for_commands_frames"] = GameController.UiDrawnForCommands - uiCommandsBefore,
+            ["ui_drawn_for_textures_frames"] = GameController.UiDrawnForTextures - uiTexturesBefore,
+            ["ui_reuse_checks_total"] = GameController.UiReuseChecks,
+            ["ui_reuse_mismatches_total"] = GameController.UiReuseMismatches,
             ["cp1252_hits"] = GUO.Utility.StringHelper.GetStringCacheStats().Hits - cp1252Before.Hits,
             ["cp1252_misses"] = GUO.Utility.StringHelper.GetStringCacheStats().Misses - cp1252Before.Misses,
             ["cp1252_bypassed"] = GUO.Utility.StringHelper.GetStringCacheStats().Bypassed - cp1252Before.Bypassed,

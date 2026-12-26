@@ -32,6 +32,7 @@ public sealed partial class UltimaBatcher2D
             RenderingServer.CanvasItemClear(item);
             CanvasOwnerClears++;
             LocalNativeMutations++;
+            state.Clip = false; // Godot's clear takes the clip off as well
             state.Commands.Reset();
         }
         if (state.RetainedHidden)

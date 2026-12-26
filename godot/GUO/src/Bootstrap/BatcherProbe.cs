@@ -89,6 +89,8 @@ public partial class BatcherProbe : Node
             Stage("Depth World frame abort recovery");
             await VerifyDirectWorld(palette);
             Stage("direct Depth World presentation");
+            batcher.Dispose();
+            TextureAtlas.DisposeAll();
             GD.Print($"[batcher-probe] {(_failures == 0 ? "PASS" : "FAIL")}");
             GetTree().Quit(_failures == 0 ? 0 : 1);
             return;
@@ -168,6 +170,8 @@ public partial class BatcherProbe : Node
         Stage("active-prefix canvas clear");
         await VerifyDeferredVisibility(batcher, viewport);
         Stage("deferred retained visibility");
+        await VerifyUiReuse(palette);
+        Stage("interface shown again");
         await VerifyFrameAbort(batcher, viewport);
         Stage("main frame abort recovery");
         await VerifyUiTextureCommands(batcher, viewport);

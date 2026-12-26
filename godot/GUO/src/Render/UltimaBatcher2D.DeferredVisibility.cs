@@ -75,6 +75,7 @@ public sealed partial class UltimaBatcher2D
         _clipStack.Clear();
         _started = false;
         _current = default; _lastItem = -1;
+        _staleClip = _staleRect = _staleCopy = false;
         _worldOffset = _itemOffset = Vector2.Zero;
         _sizedTexture = null;
         _target = _parent; _currentTarget = null;
@@ -92,7 +93,7 @@ public sealed partial class UltimaBatcher2D
             ref ItemState state = ref _itemStates[i];
             // Clear ALL owners, including raw/overflowed streams and unused
             // ancestors; never infer native emptiness from HasCommands alone.
-            try { RenderingServer.CanvasItemClear(_items[i]); CanvasOwnerClears++; LocalNativeMutations++; }
+            try { RenderingServer.CanvasItemClear(_items[i]); CanvasOwnerClears++; LocalNativeMutations++; state.Clip = false; }
             catch { recovered = false; }
             state.Commands?.Reset();
             // The copy flag is native state separate from canvas commands.
