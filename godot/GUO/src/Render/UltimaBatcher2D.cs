@@ -188,6 +188,19 @@ namespace GUO.Renderer
         /// hues.mul as a texture: 16 palettes across, 1024 down, 32 entries
         /// each. Until this is set every hued sprite samples nothing.
         /// </summary>
+        internal static readonly bool FastOrderedBegin =
+            System.Environment.GetEnvironmentVariable("GUO_FAST_ORDERED_BEGIN") != "0";
+
+        private Texture2D _cachedHueTexture;
+        private Texture2D _cachedLightTexture;
+        private float _cachedBrightlight;
+        private bool _brightlightInitialized;
+        private float _cachedCotRadius;
+        private bool _cotRadiusInitialized;
+        private Vector2 _cachedCotCenter;
+        private bool _cotCenterInitialized;
+        private int _cachedWaterModel;
+
         public Texture2D HueTexture
         {
             set => SetOnAllMaterials("hue_texture", value);
@@ -206,7 +219,17 @@ namespace GUO.Renderer
         /// </summary>
         public Vector2 CircleOfTransparencyCenter
         {
-            set => SetOnAllMaterials("circle_of_transparency_center", value);
+            set
+            {
+                if (FastOrderedBegin && _cotCenterInitialized
+                    && BitConverter.SingleToInt32Bits(value.X) == BitConverter.SingleToInt32Bits(_cachedCotCenter.X)
+                    && BitConverter.SingleToInt32Bits(value.Y) == BitConverter.SingleToInt32Bits(_cachedCotCenter.Y))
+                {
+                    return;
+                }
+
+                SetOnAllMaterials("circle_of_transparency_center", value);
+            }
         }
 
         public int TextureSwitches, FlushesDone;
@@ -404,11 +427,23 @@ namespace GUO.Renderer
 
         public void SetBrightlight(float f)
         {
+            if (FastOrderedBegin && _brightlightInitialized
+                && BitConverter.SingleToInt32Bits(f) == BitConverter.SingleToInt32Bits(_cachedBrightlight))
+            {
+                return;
+            }
+
             SetOnAllMaterials("brightlight", f);
         }
 
         public void SetCircleOfTransparencyRadius(float radius)
         {
+            if (FastOrderedBegin && _cotRadiusInitialized
+                && BitConverter.SingleToInt32Bits(radius) == BitConverter.SingleToInt32Bits(_cachedCotRadius))
+            {
+                return;
+            }
+
             SetOnAllMaterials("circle_of_transparency_radius", radius);
         }
 
@@ -452,6 +487,31 @@ namespace GUO.Renderer
 
         private void SetOnAllMaterials(string name, Variant value)
         {
+            switch (name)
+            {
+                case "hue_texture":
+                    _cachedHueTexture = value.AsGodotObject() as Texture2D;
+                    break;
+                case "light_texture":
+                    _cachedLightTexture = value.AsGodotObject() as Texture2D;
+                    break;
+                case "brightlight":
+                    _cachedBrightlight = value.AsSingle();
+                    _brightlightInitialized = true;
+                    break;
+                case "circle_of_transparency_radius":
+                    _cachedCotRadius = value.AsSingle();
+                    _cotRadiusInitialized = true;
+                    break;
+                case "circle_of_transparency_center":
+                    _cachedCotCenter = value.AsVector2();
+                    _cotCenterInitialized = true;
+                    break;
+                case "water_model":
+                    _cachedWaterModel = value.AsInt32();
+                    break;
+            }
+
             StringName param = UniformName(name);
             // Canvas materials are shared: a changed global must also affect the
             // already captured prefix instead of leaving an older RD snapshot.

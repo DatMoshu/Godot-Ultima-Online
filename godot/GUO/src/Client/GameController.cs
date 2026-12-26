@@ -1249,6 +1249,9 @@ namespace GUO
                 // a new action or direction, a new gump or glyph) would show as
                 // blank this frame. Upload them before the frame is rendered.
                 TextureAtlas.FlushAll();
+#if DEBUG
+                System.Diagnostics.Debug.Assert(TextureAtlas.PendingPages == 0, "Pending atlas pages remained unuploaded at presentation.");
+#endif
                 // The land array copies the pages as well; bring it up to date
                 // for the same frame. A no-op when no page changed.
                 LandPages.Sync();

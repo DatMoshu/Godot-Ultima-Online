@@ -8,6 +8,7 @@ namespace GUO.Renderer;
 public sealed partial class UltimaBatcher2D
 {
     private OrderedWorldCapture _orderedWorld;
+    private Action _openOrderedRawGroupDelegate;
     internal SpeedMode.SurfaceRow OrderedSurface;
     internal Vector2I OrderedSurfaceOrigin;
     private Rid _orderedCanvas, _orderedPresenter;
@@ -121,16 +122,41 @@ public sealed partial class UltimaBatcher2D
         _orderedProbeSize = size;
         // PORT DEVIATION (GUO): ADR-0044 water. A water style no longer refuses
         // the frame: the capture draws it with its water programs (BeginWater).
-        bool styledWater = _material.GetShaderParameter(ParamWaterModel).AsInt32() != 0;
+        bool styledWater;
+        Texture2D hueTex;
+        Texture2D lightTex;
+        float brightlight;
+        Vector2 cotCenter;
+        float cotRadius;
+        if (FastOrderedBegin)
+        {
+            styledWater = _cachedWaterModel != 0;
+            hueTex = _cachedHueTexture;
+            lightTex = _cachedLightTexture;
+            brightlight = _cachedBrightlight;
+            cotCenter = _cachedCotCenter;
+            cotRadius = _cachedCotRadius;
+        }
+        else
+        {
+            styledWater = _material.GetShaderParameter(ParamWaterModel).AsInt32() != 0;
+            hueTex = _material.GetShaderParameter(ParamHueTexture).AsGodotObject() as Texture2D;
+            lightTex = _material.GetShaderParameter(ParamLightTexture).AsGodotObject() as Texture2D;
+            brightlight = _material.GetShaderParameter(ParamBrightlight).AsSingle();
+            cotCenter = _material.GetShaderParameter(ParamCircleOfTransparencyCenter).AsVector2();
+            cotRadius = _material.GetShaderParameter(ParamCircleOfTransparencyRadius).AsSingle();
+        }
         try { _orderedWorld ??= new OrderedWorldCapture(_material, _meshMaterial); }
         catch (InvalidOperationException error) { OrderedWorldCapture.Fallback(error.Message); return; }
-        _orderedWorld.Rejected = OpenOrderedRawGroup;
+        _orderedWorld.Rejected = FastOrderedBegin
+            ? (_openOrderedRawGroupDelegate ??= OpenOrderedRawGroup)
+            : OpenOrderedRawGroup;
         if (!_orderedWorld.Begin(size, _viewTransform,
-            _material.GetShaderParameter(ParamHueTexture).AsGodotObject() as Texture2D,
-            _material.GetShaderParameter(ParamLightTexture).AsGodotObject() as Texture2D,
-            _material.GetShaderParameter(ParamBrightlight).AsSingle(),
-            _material.GetShaderParameter(ParamCircleOfTransparencyCenter).AsVector2(),
-            _material.GetShaderParameter(ParamCircleOfTransparencyRadius).AsSingle())) return;
+            hueTex,
+            lightTex,
+            brightlight,
+            cotCenter,
+            cotRadius)) return;
         if (styledWater && !_orderedWorld.BeginWater(_waterUniforms)) return;
         _orderedWorld.SurfaceOrigin=OrderedSurfaceOrigin;
         FlushRun();
