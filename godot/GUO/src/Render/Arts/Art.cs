@@ -234,7 +234,7 @@ namespace GUO.Renderer.Arts
 
             if (spriteInfo.Texture == null)
             {
-                var artInfo = _artLoader.GetArt(idx);
+                using var artInfo = _artLoader.GetArt(idx, pooled: true);
 
                 if (artInfo.Pixels.IsEmpty && idx > 0)
                 {

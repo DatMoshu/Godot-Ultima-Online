@@ -102,6 +102,7 @@ namespace GUO.Renderer
 
         private Packer _packer;
         private int _packingPageIndex = -1;
+        private Image _scratchSprite;
 
         public TextureAtlas(int width, int height) : this(width, height, "unclassified") { }
 
@@ -238,21 +239,32 @@ namespace GUO.Renderer
                 return false;
             }
 
-            var rgba = new byte[region.Width * region.Height * 4];
+            ReadOnlySpan<byte> bytes = System.Runtime.InteropServices.MemoryMarshal
+                .AsBytes(src.Slice(0, region.Width * region.Height));
 
-            System.Runtime.InteropServices.MemoryMarshal
-                .AsBytes(src.Slice(0, region.Width * region.Height))
-                .CopyTo(rgba);
-
-            Image part = Image.CreateFromData(
-                region.Width, region.Height, false, Image.Format.Rgba8, rgba
-            );
-
-            atlas._pages[index].BlitRect(
-                part,
-                new Rect2I(0, 0, region.Width, region.Height),
-                new Vector2I(region.X, region.Y)
-            );
+            if (GUO.Utility.Buffers.BufferPool.Enabled)
+            {
+                (atlas._scratchSprite ??= Image.CreateEmpty(1, 1, false, Image.Format.Rgba8))
+                    .SetData(region.Width, region.Height, false, Image.Format.Rgba8, bytes);
+                atlas._pages[index].BlitRect(
+                    atlas._scratchSprite,
+                    new Rect2I(0, 0, region.Width, region.Height),
+                    new Vector2I(region.X, region.Y)
+                );
+            }
+            else
+            {
+                var rgba = new byte[region.Width * region.Height * 4];
+                bytes.CopyTo(rgba);
+                using Image part = Image.CreateFromData(
+                    region.Width, region.Height, false, Image.Format.Rgba8, rgba
+                );
+                atlas._pages[index].BlitRect(
+                    part,
+                    new Rect2I(0, 0, region.Width, region.Height),
+                    new Vector2I(region.X, region.Y)
+                );
+            }
 
             atlas._dirty[index] = true;
             atlas._versions[index]++;
@@ -319,8 +331,10 @@ namespace GUO.Renderer
             // fit even on a fresh page; retain it as a dedicated texture instead.
             if (width > _width - 2 || height > _height - 2)
             {
-                var data = System.Runtime.InteropServices.MemoryMarshal.AsBytes(pixels.Slice(0, pixelCount)).ToArray();
-                Image page = Image.CreateFromData(width, height, false, Image.Format.Rgba8, data);
+                ReadOnlySpan<byte> overBytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(pixels.Slice(0, pixelCount));
+                Image page = GUO.Utility.Buffers.BufferPool.Enabled
+                    ? Image.CreateFromData(width, height, false, Image.Format.Rgba8, overBytes)
+                    : Image.CreateFromData(width, height, false, Image.Format.Rgba8, overBytes.ToArray());
                 long uploadAt = GUO.Utility.RuntimeTimings.Now();
                 var texture = CreatePage(page);
                 long uploadTicks = GUO.Utility.RuntimeTimings.Elapsed(uploadAt);
@@ -351,16 +365,29 @@ namespace GUO.Renderer
             // A uint here is 0xAABBGGRR, so its bytes in memory are already
             // R,G,B,A -- the order Rgba8 wants. Same reasoning as the art
             // decoder in UoDataProbe and SolidColorTextureCache.
-            var rgba = new byte[byteCount];
-            System.Runtime.InteropServices.MemoryMarshal.AsBytes(pixels.Slice(0, pixelCount))
-                .CopyTo(rgba);
+            ReadOnlySpan<byte> spriteBytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(pixels.Slice(0, pixelCount));
+            if (GUO.Utility.Buffers.BufferPool.Enabled)
+            {
+                (_scratchSprite ??= Image.CreateEmpty(1, 1, false, Image.Format.Rgba8))
+                    .SetData(width, height, false, Image.Format.Rgba8, spriteBytes);
 
-            using Image sprite = Image.CreateFromData(width, height, false, Image.Format.Rgba8, rgba);
+                _pages[index].BlitRect(
+                    _scratchSprite,
+                    new Rect2I(0, 0, width, height),
+                    new Vector2I(pr.X, pr.Y));
+            }
+            else
+            {
+                var rgba = new byte[byteCount];
+                spriteBytes.CopyTo(rgba);
 
-            _pages[index].BlitRect(
-                sprite,
-                new Rect2I(0, 0, width, height),
-                new Vector2I(pr.X, pr.Y));
+                using Image sprite = Image.CreateFromData(width, height, false, Image.Format.Rgba8, rgba);
+
+                _pages[index].BlitRect(
+                    sprite,
+                    new Rect2I(0, 0, width, height),
+                    new Vector2I(pr.X, pr.Y));
+            }
 
             // Not uploaded here. See the remarks: the upload is the expensive
             // half and it happens once a frame, in Flush.
@@ -454,6 +481,8 @@ namespace GUO.Renderer
 
             _packer?.Dispose();
             _packer = null;
+            _scratchSprite?.Dispose();
+            _scratchSprite = null;
             _packingPageIndex = -1;
         }
     }

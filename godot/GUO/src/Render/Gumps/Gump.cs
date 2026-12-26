@@ -34,7 +34,7 @@ namespace GUO.Renderer.Gumps
 
             if (spriteInfo.Texture == null)
             {
-                var gumpInfo = _gumpsLoader.GetGump(idx);
+                using var gumpInfo = _gumpsLoader.GetGump(idx, pooled: true);
                 if (!gumpInfo.Pixels.IsEmpty)
                 {
                     spriteInfo.Texture = _atlas.AddSprite(

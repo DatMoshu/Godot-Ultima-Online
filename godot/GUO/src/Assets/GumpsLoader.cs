@@ -2,6 +2,7 @@
 
 using GUO.IO;
 using GUO.Utility;
+using GUO.Utility.Buffers;
 using GUO.Utility.Logging;
 using System;
 using System.Collections.Generic;
@@ -200,10 +201,12 @@ namespace GUO.Assets
                 return default;
             }
 
-            return Decode(ref reader, w, h, 0);
+            return Decode(ref reader, w, h, 0, pooled: false);
         }
 
-        public GumpInfo GetGump(uint index)
+        public GumpInfo GetGump(uint index) => GetGump(index, pooled: false);
+
+        internal GumpInfo GetGump(uint index, bool pooled)
         {
             // PORT DEVIATION (GUO): verified pack overlay; rendering remains unchanged.
             if (FileManager.Content != null && FileManager.Content.TryImage("gump", (int)index, out var packed))
@@ -238,38 +241,54 @@ namespace GUO.Assets
 
             file.Seek(entry.Offset, SeekOrigin.Begin);
 
-            var buf = new byte[entry.Length];
-            file.Read(buf);
-
-            var reader = new StackDataReader(buf);
-            var w = (uint)entry.Width;
-            var h = (uint)entry.Height;
-
-            if (entry.CompressionFlag >= CompressionType.Zlib)
+            byte[] rentedBuf = BufferPool.Rent<byte>(entry.Length);
+            byte[] rentedDbuf = null;
+            try
             {
-                var dbuf = new byte[entry.DecompressedLength];
-                var result = GUO.Utility.ZLib.Decompress(reader.Buffer.Slice(reader.Position), dbuf);
-                if (result != Utility.ZLib.ZLibError.Ok)
+                Span<byte> bufSpan = rentedBuf.AsSpan(0, entry.Length);
+                file.Read(bufSpan);
+
+                var reader = new StackDataReader(bufSpan);
+                var w = (uint)entry.Width;
+                var h = (uint)entry.Height;
+
+                if (entry.CompressionFlag >= CompressionType.Zlib)
                 {
-                    return default;
+                    rentedDbuf = BufferPool.Rent<byte>(entry.DecompressedLength);
+                    Span<byte> dbufSpan = rentedDbuf.AsSpan(0, entry.DecompressedLength);
+                    var result = GUO.Utility.ZLib.Decompress(reader.Buffer.Slice(reader.Position), dbufSpan);
+                    if (result != Utility.ZLib.ZLibError.Ok)
+                    {
+                        return default;
+                    }
+
+                    if (entry.CompressionFlag == CompressionType.ZlibBwt)
+                    {
+                        byte[] bwtInput = dbufSpan.ToArray();
+                        byte[] bwtOut = GUO.Utility.BwtDecompress.Decompress(bwtInput);
+                        reader = new StackDataReader(bwtOut);
+                    }
+                    else
+                    {
+                        reader = new StackDataReader(dbufSpan);
+                    }
+
+                    w = reader.ReadUInt32LE();
+                    h = reader.ReadUInt32LE();
+
+                    if (entry.Width <= 0)
+                        entry.Width = (int)w;
+                    if (entry.Height <= 0)
+                        entry.Height = (int)h;
                 }
 
-                if (entry.CompressionFlag == CompressionType.ZlibBwt)
-                {
-                    dbuf = GUO.Utility.BwtDecompress.Decompress(dbuf);
-                }
-
-                reader = new StackDataReader(dbuf);
-                w = reader.ReadUInt32LE();
-                h = reader.ReadUInt32LE();
-
-                if (entry.Width <= 0)
-                    entry.Width = (int)w;
-                if (entry.Height <= 0)
-                    entry.Height = (int)h;
+                return Decode(ref reader, w, h, color, pooled);
             }
-
-            return Decode(ref reader, w, h, color);
+            finally
+            {
+                BufferPool.Return(rentedDbuf);
+                BufferPool.Return(rentedBuf);
+            }
         }
 
         /// <summary>
@@ -279,61 +298,78 @@ namespace GUO.Assets
         /// units of four bytes - and then pairs of (colour, run), the colour being 16-bit with
         /// zero meaning transparent, which is why a mostly-empty gump costs so little.
         /// </summary>
-        private GumpInfo Decode(scoped ref StackDataReader reader, uint w, uint h, ushort color)
+        private GumpInfo Decode(scoped ref StackDataReader reader, uint w, uint h, ushort color, bool pooled)
         {
-            Span<uint> pixels = new uint[w * h];
+            int pixelCount = checked((int)(w * h));
+            uint[] rentedPixels = pooled && BufferPool.Enabled ? BufferPool.Rent<uint>(pixelCount) : null;
+            Span<uint> pixels = rentedPixels != null ? rentedPixels.AsSpan(0, pixelCount) : new uint[pixelCount];
+            if (rentedPixels != null)
+            {
+                pixels.Clear();
+            }
+
             var len = reader.Remaining;
             var halfLen = len >> 2;
 
             var start = reader.Position;
-            var rowLookup = new int[h];
-            reader.Read(MemoryMarshal.AsBytes<int>(rowLookup.AsSpan()));
-
-            for (var y = 0; y < h; ++y)
+            int rowCount = checked((int)h);
+            int[] rentedRows = BufferPool.Rent<int>(rowCount);
+            try
             {
-                reader.Seek(start + (rowLookup[y] << 2));
-                var pixelIndex = (int)(y * w);
-                var gsize = (y < h - 1) ? rowLookup[y + 1] - rowLookup[y] : halfLen - rowLookup[y];
-                for (var i = 0; i < gsize; ++i)
+                Span<int> rowLookup = rentedRows.AsSpan(0, rowCount);
+                reader.Read(MemoryMarshal.AsBytes(rowLookup));
+
+                for (var y = 0; y < rowCount; ++y)
                 {
-                    var value = reader.ReadUInt16LE();
-                    var run = reader.ReadUInt16LE();
-                    var rbga = 0u;
-
-                    if (color != 0 && value != 0)
+                    reader.Seek(start + (rowLookup[y] << 2));
+                    var pixelIndex = (int)(y * w);
+                    var gsize = (y < rowCount - 1) ? rowLookup[y + 1] - rowLookup[y] : halfLen - rowLookup[y];
+                    for (var i = 0; i < gsize; ++i)
                     {
-                        value = FileManager.Hues.GetColor16(value, color);
-                    }
+                        var value = reader.ReadUInt16LE();
+                        var run = reader.ReadUInt16LE();
+                        var rbga = 0u;
 
-                    if (value != 0)
-                    {
-                        rbga = HuesHelper.Color16To32(value) | 0xFF_00_00_00;
-                    }
-
-                    // A run that would spill past the end of the row means the file disagrees
-                    // with its own header. Trusting it walks off the end of the picture, and an
-                    // IndexOutOfRange thrown from inside the drawing code is a long way from the
-                    // file that caused it.
-                    if (pixelIndex + run > pixels.Length)
-                    {
-                        run = (ushort)Math.Max(0, pixels.Length - pixelIndex);
-
-                        if (run == 0)
+                        if (color != 0 && value != 0)
                         {
-                            break;
+                            value = FileManager.Hues.GetColor16(value, color);
                         }
-                    }
 
-                    pixels.Slice(pixelIndex, run).Fill(rbga);
-                    pixelIndex += run;
+                        if (value != 0)
+                        {
+                            rbga = HuesHelper.Color16To32(value) | 0xFF_00_00_00;
+                        }
+
+                        // A run that would spill past the end of the row means the file disagrees
+                        // with its own header. Trusting it walks off the end of the picture, and an
+                        // IndexOutOfRange thrown from inside the drawing code is a long way from the
+                        // file that caused it.
+                        if (pixelIndex + run > pixels.Length)
+                        {
+                            run = (ushort)Math.Max(0, pixels.Length - pixelIndex);
+
+                            if (run == 0)
+                            {
+                                break;
+                            }
+                        }
+
+                        pixels.Slice(pixelIndex, run).Fill(rbga);
+                        pixelIndex += run;
+                    }
                 }
+            }
+            finally
+            {
+                BufferPool.Return(rentedRows);
             }
 
             return new GumpInfo()
             {
                 Pixels = pixels,
                 Width = (int)w,
-                Height = (int)h
+                Height = (int)h,
+                RentedPixels = rentedPixels
             };
         }
     }
@@ -343,5 +379,15 @@ namespace GUO.Assets
         public Span<uint> Pixels;
         public int Width;
         public int Height;
+        internal uint[] RentedPixels;
+
+        public void Dispose()
+        {
+            if (RentedPixels != null)
+            {
+                BufferPool.Return(RentedPixels);
+                RentedPixels = null;
+            }
+        }
     }
 }

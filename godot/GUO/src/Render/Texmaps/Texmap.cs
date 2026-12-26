@@ -27,7 +27,7 @@ namespace GUO.Renderer.Texmaps
 
             if (spriteInfo.Texture == null)
             {
-                var texmapInfo = _texmapsLoader.GetTexmap(idx);
+                using var texmapInfo = _texmapsLoader.GetTexmap(idx, pooled: true);
                 if (!texmapInfo.Pixels.IsEmpty)
                 {
                     spriteInfo.Texture = _atlas.AddSprite(

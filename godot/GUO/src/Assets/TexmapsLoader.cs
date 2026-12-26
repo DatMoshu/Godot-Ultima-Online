@@ -2,6 +2,7 @@
 
 using GUO.IO;
 using GUO.Utility;
+using GUO.Utility.Buffers;
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -66,7 +67,9 @@ namespace GUO.Assets
             }
         }
 
-        public TexmapInfo GetTexmap(uint idx)
+        public TexmapInfo GetTexmap(uint idx) => GetTexmap(idx, pooled: false);
+
+        internal TexmapInfo GetTexmap(uint idx, bool pooled)
         {
             // PORT DEVIATION (GUO): verified pack overlay for sloped terrain.
             if (FileManager.Content != null && FileManager.Content.TryImage("texmap", (int)idx, out var packed))
@@ -79,24 +82,34 @@ namespace GUO.Assets
             }
 
             _file.Seek(entry.Offset, SeekOrigin.Begin);
-            var size = entry.Length == 0x2000 ? 64 : 128;
-            var data = new uint[size * size];
+            int size = entry.Length == 0x2000 ? 64 : 128;
+            int count = size * size;
+            int byteLen = count * 2;
+            uint[] rented = pooled && BufferPool.Enabled ? BufferPool.Rent<uint>(count) : null;
+            Span<uint> data = rented != null ? rented.AsSpan(0, count) : new uint[count];
 
-            for (int i = 0; i < size; ++i)
+            byte[] raw = BufferPool.Rent<byte>(byteLen);
+            try
             {
-                int pos = i * size;
-
-                for (int j = 0; j < size; ++j)
+                Span<byte> rawSpan = raw.AsSpan(0, byteLen);
+                _file.Read(rawSpan);
+                for (int i = 0, at = 0; i < count; i++, at += 2)
                 {
-                    data[pos + j] = HuesHelper.Color16To32(_file.ReadUInt16()) | 0xFF_00_00_00;
+                    ushort c16 = (ushort)(rawSpan[at] | (rawSpan[at + 1] << 8));
+                    data[i] = HuesHelper.Color16To32(c16) | 0xFF_00_00_00;
                 }
+            }
+            finally
+            {
+                BufferPool.Return(raw);
             }
 
             return new TexmapInfo()
             {
                 Pixels = data,
                 Width = size,
-                Height = size
+                Height = size,
+                RentedPixels = rented
             };
         }
     }
@@ -106,5 +119,15 @@ namespace GUO.Assets
         public Span<uint> Pixels;
         public int Width;
         public int Height;
+        internal uint[] RentedPixels;
+
+        public void Dispose()
+        {
+            if (RentedPixels != null)
+            {
+                BufferPool.Return(RentedPixels);
+                RentedPixels = null;
+            }
+        }
     }
 }
