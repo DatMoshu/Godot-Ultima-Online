@@ -21,7 +21,7 @@ namespace GUO.Renderer.Uohd;
 internal static class UohdAssets
 {
     internal const string Tool = "launchers/pipeline/06_uohd_assets";
-    internal const string Hint = "All of these are optional. " + Tool + " checks and builds them.";
+    internal const string Hint = "All of these are optional. " + Tool + " in the GUO source checks and builds them.";
     internal const string WorldModelsName = "World models", CharactersName = "Characters",
         FootprintsName = "Footprints", RoomsName = "Room data";
     internal const int MaxImageSide = 8192;

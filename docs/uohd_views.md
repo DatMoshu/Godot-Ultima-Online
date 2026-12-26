@@ -34,7 +34,7 @@ grey world, and GUO's water styles and lighting modes. Choose **Original** when 
 
 The client says in its log and under **Options → UOHD → Files** which of these it found. All are optional.
 `launchers/pipeline/06_uohd_assets` explains each one, names what is wrong with a broken one and says where it would
-come from.
+come from. It is part of the GUO source, not of a packaged client; what it builds works in both.
 
 | File | Without it |
 |---|---|
