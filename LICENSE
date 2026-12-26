@@ -36,3 +36,6 @@ Parts of this repository are under other licences:
 
 Ported ClassicUO files keep their upstream SPDX headers. ClassicUO's own
 licence text and the reviewed upstream commit are in docs/upstream/.
+
+The UOHD shared code from UltimateProtocol is also BSD-2-Clause. Include
+docs/upstream/LICENSE-UltimateProtocol-BSD-2 with redistributions.

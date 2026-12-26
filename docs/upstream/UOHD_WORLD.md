@@ -1,5 +1,30 @@
 # UOHD visual pack sources
 
+## Code and asset provenance
+
+Both ClassicUO revisions cited below are commits by Alex Yankov in the
+private [Ultimate Dream fork](https://github.com/ultimate-dream/ClassicUO).
+They are not revisions of the public upstream ClassicUO repository. The
+Ultimate Dream team used AI coding agents to develop the UOHD extensions
+and the GUO port. The existing ClassicUO code retains its original notices.
+
+The shared implementation comes from
+[UltimateProtocol](https://github.com/ultimate-dream/UltimateProtocol)
+under the [BSD 2-Clause license](LICENSE-UltimateProtocol-BSD-2).
+It was developed independently of ModernUO and ServUO. Both servers consume
+the shared implementation. No code from either server was used as its source.
+
+[UltimateAssets](https://github.com/ultimate-dream/UltimateAssets) contains
+the pipeline and source models. The team used generative AI for the original
+building, prop, character and clothing models and textures. GUO may ship
+or offer the team's original assets for download under BSD-2-Clause, subject
+to the notices and third-party exclusions in that repository. The bake uses
+original UO art and data. The grant does not authorize redistribution of
+UO material embedded in a recipe or baked pack. Build locally from the
+player's own UO installation unless separate distribution rights are in place.
+
+## World and mobile rendering
+
 The workspace ClassicUO checkout at 8240469817d4cd84e643ddfb52e4704ee4b1aec8
 supplied the BSD-2-Clause sources under
 `src/ClassicUO.Client/Game/WorldModels/`. The [ClassicUO licence](LICENSE-ClassicUO-BSD-2)
