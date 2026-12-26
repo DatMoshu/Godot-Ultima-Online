@@ -95,6 +95,8 @@ internal sealed partial class WorldView
     private static bool IsTree(string name) => name != null &&
         (name.Contains("tree", StringComparison.OrdinalIgnoreCase) ||
          name.Contains("leaves", StringComparison.OrdinalIgnoreCase) ||
+         name.Contains("needles", StringComparison.OrdinalIgnoreCase) ||
+         name.Contains("blossoms", StringComparison.OrdinalIgnoreCase) ||
          name.Contains("palm", StringComparison.OrdinalIgnoreCase) ||
          name.Equals("sapling", StringComparison.OrdinalIgnoreCase));
 

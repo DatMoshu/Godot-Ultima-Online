@@ -369,7 +369,10 @@ public partial class McpHost : Node
             height = size.Y,
             player = player == null ? null : new { map = Client.Game.UO.World.MapIndex, x = (int)player.X, y = (int)player.Y, z = (int)player.Z,
                 serial = player.Serial, warMode = player.InWarMode, hits = (int)player.Hits, hitsMax = (int)player.HitsMax,
-                equipped = Worn(player), backpack = InBackpack(player) },
+                equipped = Worn(player), backpack = InBackpack(player),
+                // A UOHD connection (ADR-0060): where in its tile the player stands, and the two poses only such a shard has.
+                fine = Network.NetClient.Socket.PacketsTable?.UsesUohdProtocol != true ? null : new { subX = (int)player.SubTileX, subY = (int)player.SubTileY,
+                    walks = player.UsesSubTileMovement, jumping = player.IsJumping, bed = player.BedPose.ToString().ToLowerInvariant() } },
             targeting = player != null && Client.Game.UO.World.TargetManager.IsTargeting,
             // Read-only facts the new-player gate checks (data_formats section 29): what is worn, who is fought, who is near.
             combat = player == null ? null : new { lastAttack = Client.Game.UO.World.TargetManager.LastAttack },

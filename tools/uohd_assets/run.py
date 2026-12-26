@@ -190,7 +190,7 @@ def check(as_json: bool) -> int:
         if row["state"] != "ok":
             print(f"{'':25}without it: {row['without']}")
             print(f"{'':25}get it:     {row['source']}")
-    print("Nothing here is required. Turn the views on with GUO_UOHD_WORLD=1.")
+    print("Nothing here is required. The views are under Options, 3D view; GUO_UOHD_WORLD=1 shows their extras.")
     return 1 if broken else 0
 
 
