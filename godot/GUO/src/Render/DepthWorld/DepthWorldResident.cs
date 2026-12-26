@@ -45,7 +45,9 @@ internal sealed class DepthWorldResident
 
     private sealed class Layer
     {
-        public int Stamp = int.MinValue, Count = -1, LastFrame, VisibilityStamp = int.MinValue;
+        public int Stamp = int.MinValue, Geometry, Count = -1, LastFrame, VisibilityStamp = int.MinValue;
+        // Each quad's colour as last packed; see Recolour.
+        public Vector3[] Hues = Array.Empty<Vector3>();
         // The quad and visible-index ranges this layer owns; a repack that
         // fits reuses them, so a fade's repeated repacks leave no waste.
         public int QuadBase, VisibleBase, Reserved;
@@ -76,6 +78,12 @@ internal sealed class DepthWorldResident
     private int _frame;
     internal static long Packed, VisibleRebuilds, ResidentDraws, Resets;
 
+    /// <summary>A layer whose colours alone changed is recoloured in place. GUO_DW_RECOLOUR=0 packs all of it again, as before.</summary>
+    internal static bool Recolouring = System.Environment.GetEnvironmentVariable("GUO_DW_RECOLOUR") != "0";
+    /// <summary>GUO_DW_RECOLOUR_VERIFY=1 compares every quad of a recoloured layer with a fresh one.</summary>
+    internal static bool RecolourVerify = System.Environment.GetEnvironmentVariable("GUO_DW_RECOLOUR_VERIFY") == "1";
+    internal static long Recoloured, RecolourChecks, RecolourMismatches;
+
     internal void BeginFrame()
     {
         _frameGroups.Clear();
@@ -105,8 +113,13 @@ internal sealed class DepthWorldResident
         if (!_layers.TryGetValue(layer, out var entry))
             _layers.Add(layer, entry = new Layer());
         entry.LastFrame = _frame;
-        if (entry.Stamp != layer.ContentStamp || entry.Count != layer.Count
-            || (entry.HasHd && HdFiltersChanged(entry)))
+        bool stale = entry.Stamp != layer.ContentStamp || entry.Count != layer.Count;
+        if (stale && Recolouring && entry.Count == layer.Count && entry.Geometry == layer.GeometryStamp)
+        {
+            Recolour(layer, land, entry);
+            stale = false;
+        }
+        if (stale || (entry.HasHd && HdFiltersChanged(entry)))
         {
             if (!Pack(layer, land, entry, hue, light, out reason)) return false;
         }
@@ -150,7 +163,9 @@ internal sealed class DepthWorldResident
         entry.Groups.Clear();
         entry.HasHd = false;
         entry.HdFilters.Clear();
+        entry.Count = -1; // until it is complete
         int count = layer.Count;
+        if (entry.Hues.Length < count) entry.Hues = new Vector3[count];
         if (entry.Reserved < count) Allocate(entry, count);
         // One interop call per texture run (the layer is texture-sorted), not two per quad.
         if (_rids.Length < count) _rids = new Rid[Math.Max(count, _rids.Length * 2)];
@@ -209,6 +224,7 @@ internal sealed class DepthWorldResident
                 int slot = 0;
                 for (int a = 0; a < group.ArtCount; a++) if (group.Arts[a].ArtRs == rid) { slot = a; break; }
                 int selector = (int)OrderedWorldDevice.Selector(slot, group.Arts[slot].Filter);
+                entry.Hues[index] = m.Hue0;
                 Quads[group.Base + q] = PackQuad(m, land, layer.Depths[index], selector, land ? (sbyte)-128 : layer.ObjectZ[index]);
                 Quads[group.Base + q].Aux.W = BitConverter.UInt32BitsToSingle(layer.SurfaceData[index]);
             }
@@ -218,10 +234,56 @@ internal sealed class DepthWorldResident
         }
         _mergeNeeded = true;
         entry.Stamp = layer.ContentStamp;
+        entry.Geometry = layer.GeometryStamp;
         entry.Count = count;
         if (entry.HasHd) entry.HdKey = HdKey();
         entry.VisibilityStamp = int.MinValue; // fresh groups: compare once
         return true;
+    }
+
+    /// <summary>
+    /// Fades and hues leave the geometry alone, and the walk of a moving view
+    /// writes every fade again, mostly with the value it had. Only the quads whose
+    /// colour differs from the packed one are sent; the groups and their visible
+    /// lists stay. Every writer gives a quad's four corners one colour.
+    /// </summary>
+    private void Recolour(MeshLayer layer, bool land, Layer entry)
+    {
+        int from = -1, to = -1;
+        for (int i = 0; i < entry.Count; i++)
+        {
+            Vector3 hue = layer.Vertices[i].Hue0;
+            if (hue == entry.Hues[i]) continue;
+            entry.Hues[i] = hue;
+            ref Quad quad = ref Quads[entry.QuadBase + i];
+            quad.A.PackedHue = quad.B.PackedHue = quad.C.PackedHue = quad.D.PackedHue =
+                OrderedWorldCapture.PackHue(UltimaBatcher2D.Encode(hue), land);
+            Recoloured++;
+            // Quads close to each other go in one update: a call costs more than a few unchanged quads.
+            if (from >= 0 && i - to > 16)
+            {
+                DirtyQuads.Add((entry.QuadBase + from, to - from + 1));
+                from = -1;
+            }
+            if (from < 0) from = i;
+            to = i;
+        }
+        if (from >= 0) DirtyQuads.Add((entry.QuadBase + from, to - from + 1));
+        entry.Stamp = layer.ContentStamp;
+        if (RecolourVerify) VerifyRecolour(layer, land, entry);
+    }
+
+    private void VerifyRecolour(MeshLayer layer, bool land, Layer entry)
+    {
+        for (int i = 0; i < entry.Count; i++)
+        {
+            ref Quad quad = ref Quads[entry.QuadBase + i];
+            Quad fresh = PackQuad(layer.Vertices[i], land, layer.Depths[i], (int)quad.Aux.Y, land ? (sbyte)-128 : layer.ObjectZ[i]);
+            fresh.Aux.W = BitConverter.UInt32BitsToSingle(layer.SurfaceData[i]);
+            RecolourChecks++;
+            if (!MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref fresh, 1))
+                .SequenceEqual(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref quad, 1)))) RecolourMismatches++;
+        }
     }
 
     private static readonly Comparer<OrderedWorldDevice.Textures> ArtOrder =

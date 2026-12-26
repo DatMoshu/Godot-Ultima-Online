@@ -542,20 +542,22 @@ internal sealed partial class OrderedWorldCapture : IDisposable
     internal static OrderedWorldDevice.Vertex PackVertex(Vector2 p, Vector2 uv, Color color,
         Vector3 normal, bool meshColor, bool rectangle)
     {
-        // ArrayMesh colors travel through UNORM8; rect/triangle canvas colors are floats.
-        if (meshColor)
-        {
-            color.R = ByteColor(color.R); color.G = ByteColor(color.G);
-            color.B = ByteColor(color.B); color.A = ByteColor(color.A);
-        }
         // Keep the original addition of positive zero, including signed-zero/NaN
         // arithmetic, without calling the Debug GodotSharp Vector2 operator.
         return new OrderedWorldDevice.Vertex
         {
             PositionUv = new OrderedWorldDevice.Float4(p.X + 0f, p.Y + 0f, uv.X, uv.Y),
-            PackedHue = new OrderedWorldDevice.Float4(color.R, color.G, color.B, color.A),
+            PackedHue = PackHue(color, meshColor),
             Normal = new OrderedWorldDevice.Float4(normal.X, normal.Y, normal.Z, rectangle ? 1 : 0)
         };
+    }
+
+    internal static OrderedWorldDevice.Float4 PackHue(Color color, bool meshColor)
+    {
+        // ArrayMesh colors travel through UNORM8; rect/triangle canvas colors are floats.
+        return meshColor
+            ? new OrderedWorldDevice.Float4(ByteColor(color.R), ByteColor(color.G), ByteColor(color.B), ByteColor(color.A))
+            : new OrderedWorldDevice.Float4(color.R, color.G, color.B, color.A);
     }
 
     // Godot's ArrayMesh packer truncates channel*255; Color.ToRgba32 rounds instead.

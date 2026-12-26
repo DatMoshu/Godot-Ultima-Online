@@ -150,6 +150,7 @@ public partial class BatcherProbe : Node
         Stage("atlas 1024 dynamic pages");
         VerifyAtlasProfiling();
         VerifyAtlasRegions();
+        VerifyResidentRecolour();
         VerifyPerfIntervals();
         VerifyPerfWalkReplay();
         VerifyIncidentalAllocations();
@@ -197,6 +198,7 @@ public partial class BatcherProbe : Node
 
         await VerifySplats(host, viewport);
         Stage("splats");
+        TextureAtlas.DisposeAll(); // as the client does when it closes
 
         GD.Print($"[batcher-probe] {(_failures == 0 ? "PASS" : "FAIL")}");
         GetTree().Quit(_failures == 0 ? 0 : 1);
