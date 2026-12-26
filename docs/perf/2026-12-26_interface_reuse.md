@@ -45,10 +45,11 @@ The dual-screen, embedded, multimesh and batched-world modes do not use the reus
   compares it with the picture that was kept.
 
 In a release export, reused interfaces were drawn again and compared: 3,639 at ten
-places, 587 while running, 1,331 on a route that teleports every two seconds and 4,701 in
-a scripted session (login, walking, the backpack, skills and status). None differed. Ten
-places also look the same with every change of the branch on and off in the same exe: 0 of
-921,600 pixels differ in each picture.
+places, 587 while running, 1,331 on a route that teleports every two seconds and 9,119 in
+two scripted sessions (login, walking, the backpack, skills, the journal, the options, the
+maps, a window that changes its size). None differed. Ten places also look the same with
+every change of the branch on and off in the same exe: 0 of 921,600 pixels differ in each
+picture.
 
 ## Measurement
 
@@ -77,8 +78,12 @@ about 60 times a second, two runs each in turn:
 | Running across a field | 0.632, 0.629 | 0.504, 0.509 | 91%, 97% |
 
 These runs drew 690 to 1,950 frames a second. At 60 frames a second every frame sees a
-moved mouse, and nothing is reused for as long as it moves.
+moved mouse, and nothing is reused for as long as it moves. That costs nothing extra:
+with a mouse that moved in every single frame the reuse was 0% and the medians were 2.51
+and 2.52 ms on against 2.60 and 2.78 ms off at the bank, 2.58 and 2.51 against 2.62 and
+2.91 across the field. (4,000 posted movements a second are what makes these frames long.)
 
 Other programs used 91 to 95% of the processor. In one of the field runs with the reuse
-on, 173 frames took longer than 10 ms; its repeat had one. They came in bursts 15 to 30 ms
-apart, which fits other programs taking the processor, but the cause is not proven.
+on, 173 frames took longer than 10 ms; its repeat had one. Such stretches hit runs with
+and without the changes of the branch alike on that day. During one of them another
+program was seen using up to 76% of the graphics card.

@@ -77,6 +77,10 @@ Other programs used 59 to 93% of the processor. The bytes copied do not depend o
 that, the pauses do a little. One earlier lap with everything on still had a
 generation 2 collection, with 5.0 MB copied.
 
+One lap in seven with everything on had a pause of 12 ms. The warm-up collects twice, so
+that its pools reach the oldest generation at login. In that lap 19 MB were still one
+generation short, and the next collection moved them. It can happen once a session.
+
 The collector runs less often on a processor with a large cache: it waits for 64 MB
 of new memory on this machine. Limited to 16 MB, as with a 20 MB cache, it copied 18.5
 and 20.0 MB on a lap instead of 47.9. There the recycler without its warm-up did not
