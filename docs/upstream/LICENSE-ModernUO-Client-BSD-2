@@ -8,6 +8,8 @@ Adapted BSD 2-Clause files in GUO:
 - godot/GUO/src/Utility/Buffers/BufferPool.cs      <- src/Uo.Buffers/BufferPool.cs
 - godot/GUO/src/Utility/Buffers/LargeBufferPool.cs <- src/Uo.Buffers/LargeBufferPool.cs
 - godot/GUO/src/Utility/Buffers/Gen2Epoch.cs       <- src/Uo.Buffers/Gen2Epoch.cs
+- godot/GUO/src/Game/Map/MapObjectRecycler.cs      <- src/ClassicUO.Client/Game/Map/MapObjectRecycler.cs
+- godot/GUO/src/Game/GameObjects/GameObject.Recycling.cs <- src/ClassicUO.Client/Game/Map/MapObjectRecycler.cs (the reset of an object)
 - godot/GUO/src/Utility/Cp1252StringCache.cs       <- src/ClassicUO.Utility/Cp1252StringCache.cs
 - godot/GUO/src/Network/OplRequestQueue.cs         <- src/ClassicUO.Client/Network/OplRequestQueue.cs
 

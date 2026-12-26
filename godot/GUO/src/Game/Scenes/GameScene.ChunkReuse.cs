@@ -62,6 +62,14 @@ internal partial class GameScene
         // Z changes with a mesh rebuild or a tile walk, both of which widen it.
         internal int ZMin = sbyte.MinValue, ZMax = sbyte.MaxValue;
         internal readonly List<(int Tile, GameObject Light)> Lights = new();
+
+        /// <summary>The chunk was destroyed: its lights may stand on other tiles later (MapObjectRecycler).</summary>
+        internal void Forget()
+        {
+            Reusable = false;
+            Key = null;
+            Lights.Clear();
+        }
     }
 
     // Set by AddTileToRenderList while a tile is walked; _walkTile names the tile.

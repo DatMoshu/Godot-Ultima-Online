@@ -156,6 +156,8 @@ public partial class BatcherProbe : Node
         Stage("first-land identity cache");
         VerifyCoverCandidates();
         Stage("incremental cover candidates");
+        VerifyMapRecycler();
+        Stage("map object recycler");
         await VerifyRetainedCanvas(batcher, viewport);
         Stage("retained canvas commands");
         await VerifyCanvasClearPrefix(batcher, viewport);

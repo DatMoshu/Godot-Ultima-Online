@@ -43,7 +43,14 @@ namespace GUO.Game.UI.Gumps
         private float _scale = 44f;
         private float _yaw = 180f;
         private ushort _targetGraphic;
-        private GameObject _targetObj;
+        // Null once the picked land or static stands on another tile (Map.MapObjectRecycler).
+        private GameObject _targetObj
+        {
+            get => _targetRef.Object;
+            set => _targetRef = new MapObjectRef(value);
+        }
+
+        private MapObjectRef _targetRef;
         private readonly List<PlacedEntry> _placed = new List<PlacedEntry>();
         private sealed class PlacedEntry
         {

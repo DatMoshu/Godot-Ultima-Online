@@ -1198,6 +1198,7 @@ namespace GUO.Game.Scenes
         {
             batcher.SetRenderTarget(renderTargets.WorldRenderTarget);
             SelectedObject.Object = null;
+            _world.MapRecycler?.NextFrame(); // PORT DEVIATION (GUO): its quarantine counts drawn frames
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
             PrepareGpuWorld(batcher, matrix, renderTargets); // PORT DEVIATION (GUO): --gpu-world (ADR-0007)
             // PORT DEVIATION (GUO): admit before static gather suppression.
@@ -1329,6 +1330,7 @@ namespace GUO.Game.Scenes
             // the statics (RenderLists.DrawDecals); underlays draw here, below
             // even the land.
             QueueTerrainLayers();
+            if (Map.MapObjectRecycler.Check) CheckMapObjects(); // PORT DEVIATION (GUO): proof runs only
 #if GUO_LABS
             // PORT DEVIATION (GUO): owner-requested UO+ weather; absent from exports.
             QueueWeatherLab();

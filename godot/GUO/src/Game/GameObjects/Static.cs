@@ -37,9 +37,10 @@ namespace GUO.Game.GameObjects
         public int Index;
 
 
-        public static Static Create(World world, ushort graphic, ushort hue, int index)
+        // PORT DEVIATION (GUO): a retired static from Map.MapObjectRecycler, already like a new one.
+        public static Static Create(World world, ushort graphic, ushort hue, int index, Static reused = null)
         {
-            Static s = new Static(world); // _pool.GetOne();
+            Static s = reused ?? new Static(world); // _pool.GetOne();
             s.Graphic = s.OriginalGraphic = graphic;
             s.Hue = hue;
             s.UpdateGraphicBySeason();
