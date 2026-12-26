@@ -47,6 +47,12 @@ public partial class BatcherProbe
             CheckThat("a partial upload counts as a page upload", TextureAtlas.PageUploads - pages == 1
                 && TextureAtlas.PartialUploads - parts == 1, "the UI cache watches this");
             CheckThat("a blank page is blank around its first tile", SamePage(first), "cleared page");
+            // The gamepad overlay, the touch theme and the mannequin cut their art out of this.
+            using (Image whole = first.GetImage())
+            {
+                CheckThat("a device page can be read as an image", whole != null && whole.GetFormat() == Image.Format.Rgba8
+                    && TextureAtlas.TryGetPage(first, out Image kept, out _) && whole.GetData().AsSpan().SequenceEqual(kept.GetData()), "GetImage");
+            }
 
             bytes = TextureAtlas.UploadedBytes;
             atlas.Flush();
