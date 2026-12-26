@@ -953,9 +953,10 @@ namespace GUO
             return false;
         }
 
-        // PORT DEVIATION (GUO): warm additive and darkness blend pipelines once
-        // offscreen after palette setup; GUO_WARM_BLEND=0 disables.
+        // PORT DEVIATION (GUO): warm additive, darkness, and aura blend pipelines
+        // once offscreen after palette setup; GUO_WARM_BLEND=0 disables.
         private bool _lightingWarmupStarted;
+        private uint _poolTrimTick;
 
         public override void _Process(double delta)
         {
@@ -1013,6 +1014,12 @@ namespace GUO
 
             Time.Ticks = (uint)(_totalGameTime * 1000.0);
             Time.Delta = (float)(elapsedMilliseconds / 1000.0);
+
+            if (GUO.Utility.Buffers.BufferPool.Enabled && Time.Ticks - _poolTrimTick >= 5000)
+            {
+                _poolTrimTick = Time.Ticks;
+                GUO.Utility.Buffers.LargeBufferPool.TrimIdle(GUO.Utility.Buffers.LargeBufferPool.DefaultIdleMs);
+            }
 
             Mouse.Refresh();
             runtimeAt = RuntimeTimings.Add(RuntimeTimings.Stage.Input, runtimeAt);

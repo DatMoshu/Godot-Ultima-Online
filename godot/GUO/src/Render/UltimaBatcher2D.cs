@@ -184,10 +184,6 @@ namespace GUO.Renderer
             _currentMaterial = _nextMaterial = _material;
         }
 
-        /// <summary>
-        /// hues.mul as a texture: 16 palettes across, 1024 down, 32 entries
-        /// each. Until this is set every hued sprite samples nothing.
-        /// </summary>
         internal static readonly bool FastOrderedBegin =
             System.Environment.GetEnvironmentVariable("GUO_FAST_ORDERED_BEGIN") != "0";
 
@@ -201,6 +197,10 @@ namespace GUO.Renderer
         private bool _cotCenterInitialized;
         private int _cachedWaterModel;
 
+        /// <summary>
+        /// hues.mul as a texture: 16 palettes across, 1024 down, 32 entries
+        /// each. Until this is set every hued sprite samples nothing.
+        /// </summary>
         public Texture2D HueTexture
         {
             set => SetOnAllMaterials("hue_texture", value);
@@ -535,6 +535,13 @@ namespace GUO.Renderer
         // === Frame ================
         // ==========================
 
+        // PORT DEVIATION (GUO): when true (default; GUO_SINGLE_ATLAS_FLUSH=0 disables),
+        // GameController.DrawFrame skips BeginFrame's early TextureAtlas.FlushAll() and
+        // uploads dirty pages once after Update + Draw have finished packing sprites,
+        // avoiding two 16 MiB whole-page uploads of the same page on region arrival.
+        internal static readonly bool SingleAtlasFlush =
+            System.Environment.GetEnvironmentVariable("GUO_SINGLE_ATLAS_FLUSH") != "0";
+
         /// <summary>
         /// Opens a frame. Everything drawn until the next <c>BeginFrame</c>
         /// paints in submission order, across as many Begin/End batches as the
@@ -550,13 +557,6 @@ namespace GUO.Renderer
         /// Resetting the pool in Begin would erase the previous pass, so the
         /// reset lives here and Begin only sets up its own batch.
         /// </remarks>
-        // PORT DEVIATION (GUO): when true (default; GUO_SINGLE_ATLAS_FLUSH=0 disables),
-        // GameController.DrawFrame skips BeginFrame's early TextureAtlas.FlushAll() and
-        // uploads dirty pages once after Update + Draw have finished packing sprites,
-        // avoiding two 16 MiB whole-page uploads of the same page on region arrival.
-        internal static readonly bool SingleAtlasFlush =
-            System.Environment.GetEnvironmentVariable("GUO_SINGLE_ATLAS_FLUSH") != "0";
-
         public void BeginFrame() => BeginFrame(deferRetainedHiding: false, deferAtlasFlush: false);
 
         /// <summary>Opt into deferred retained hiding only when a complete
@@ -1450,6 +1450,7 @@ void fragment() {
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             ShaderMaterial add = GetBlendMaterial(BlendState.Additive);
             ShaderMaterial dark = GetBlendMaterial(GUO.Game.Scenes.GameScene.DarknessForWarmup());
+            ShaderMaterial atten = GetBlendMaterial(BlendState.DestinationAttenuation);
             double materialsMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             GD.Print($"[perf] lighting warmup={mode} materials_ms={materialsMs:F3}");
 
@@ -1469,6 +1470,7 @@ void fragment() {
             host.AddChild(_lightingWarmViewport);
             _lightingWarmViewport.AddChild(new ColorRect { Size = new Vector2(4, 4), Material = add });
             _lightingWarmViewport.AddChild(new ColorRect { Size = new Vector2(4, 4), Material = dark });
+            _lightingWarmViewport.AddChild(new ColorRect { Size = new Vector2(4, 4), Material = atten });
             RenderingServer.FramePostDraw += FinishLightingWarmup;
         }
 

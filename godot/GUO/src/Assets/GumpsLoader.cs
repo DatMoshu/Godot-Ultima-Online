@@ -246,7 +246,11 @@ namespace GUO.Assets
             try
             {
                 Span<byte> bufSpan = rentedBuf.AsSpan(0, entry.Length);
-                file.Read(bufSpan);
+                int read = file.Read(bufSpan);
+                if (read < bufSpan.Length)
+                {
+                    bufSpan.Slice(read).Clear();
+                }
 
                 var reader = new StackDataReader(bufSpan);
                 var w = (uint)entry.Width;
@@ -254,22 +258,28 @@ namespace GUO.Assets
 
                 if (entry.CompressionFlag >= CompressionType.Zlib)
                 {
-                    rentedDbuf = BufferPool.Rent<byte>(entry.DecompressedLength);
-                    Span<byte> dbufSpan = rentedDbuf.AsSpan(0, entry.DecompressedLength);
-                    var result = GUO.Utility.ZLib.Decompress(reader.Buffer.Slice(reader.Position), dbufSpan);
-                    if (result != Utility.ZLib.ZLibError.Ok)
-                    {
-                        return default;
-                    }
-
                     if (entry.CompressionFlag == CompressionType.ZlibBwt)
                     {
-                        byte[] bwtInput = dbufSpan.ToArray();
+                        byte[] bwtInput = new byte[entry.DecompressedLength];
+                        var result = GUO.Utility.ZLib.Decompress(reader.Buffer.Slice(reader.Position), bwtInput);
+                        if (result != Utility.ZLib.ZLibError.Ok)
+                        {
+                            return default;
+                        }
+
                         byte[] bwtOut = GUO.Utility.BwtDecompress.Decompress(bwtInput);
                         reader = new StackDataReader(bwtOut);
                     }
                     else
                     {
+                        rentedDbuf = BufferPool.Rent<byte>(entry.DecompressedLength);
+                        Span<byte> dbufSpan = rentedDbuf.AsSpan(0, entry.DecompressedLength);
+                        var result = GUO.Utility.ZLib.Decompress(reader.Buffer.Slice(reader.Position), dbufSpan);
+                        if (result != Utility.ZLib.ZLibError.Ok)
+                        {
+                            return default;
+                        }
+
                         reader = new StackDataReader(dbufSpan);
                     }
 

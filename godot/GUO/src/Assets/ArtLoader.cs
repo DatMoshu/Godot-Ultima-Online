@@ -259,7 +259,12 @@ namespace GUO.Assets
             try
             {
                 Span<byte> rawSpan = raw.AsSpan(0, 2024);
-                file.Read(rawSpan);
+                int read = file.Read(rawSpan);
+                if (read < rawSpan.Length)
+                {
+                    rawSpan.Slice(read).Clear();
+                }
+
                 return Diamond(rawSpan, pooled, out rented);
             }
             finally
@@ -359,7 +364,12 @@ namespace GUO.Assets
             try
             {
                 Span<byte> bufSpan = buf.AsSpan(0, entry.Length);
-                file.Read(bufSpan);
+                int read = file.Read(bufSpan);
+                if (read < bufSpan.Length)
+                {
+                    bufSpan.Slice(read).Clear();
+                }
+
                 return Runs(bufSpan, width, height, pooled, out rented);
             }
             finally

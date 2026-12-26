@@ -237,6 +237,32 @@ internal static class LargeBufferPool
         Evicted++;
     }
 
+    public static void TrimIdle(long maxIdleMs)
+    {
+        long cutoff = Environment.TickCount64 - maxIdleMs;
+
+        lock (_lock)
+        {
+            for (int u = 0; u < UseCount; u++)
+            {
+                if (u == (int)LargeUse.Region)
+                {
+                    continue;
+                }
+
+                int end = (u + 1) * SlotsPerUse;
+
+                for (int i = u * SlotsPerUse; i < end; i++)
+                {
+                    while (_count[i] > 0 && _stamp[i][0] < cutoff)
+                    {
+                        RemoveBottomLocked(i);
+                    }
+                }
+            }
+        }
+    }
+
     public static void Trim()
     {
         lock (_lock)

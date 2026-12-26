@@ -92,7 +92,12 @@ namespace GUO.Assets
             try
             {
                 Span<byte> rawSpan = raw.AsSpan(0, byteLen);
-                _file.Read(rawSpan);
+                int read = _file.Read(rawSpan);
+                if (read < rawSpan.Length)
+                {
+                    rawSpan.Slice(read).Clear();
+                }
+
                 for (int i = 0, at = 0; i < count; i++, at += 2)
                 {
                     ushort c16 = (ushort)(rawSpan[at] | (rawSpan[at + 1] << 8));
