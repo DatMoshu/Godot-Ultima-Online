@@ -720,6 +720,7 @@ namespace GUO.Game.UI.Gumps
             private ItemGumpFixed _itemGump;
             private readonly PaperDollGump _paperDollGump;
             private readonly Label _touchEmpty;
+            private string _emptyTooltip; // PORT DEVIATION (GUO): see Update
 
             public EquipmentSlot(
                 uint serial,
@@ -766,7 +767,8 @@ namespace GUO.Game.UI.Gumps
                 {
                     _itemGump?.Dispose();
                     _itemGump = null;
-                    SetTooltip($"{Layer} slot");
+                    // PORT DEVIATION (GUO): the name never changes, and upstream builds it again in every frame.
+                    SetTooltip(RenderLists.FastUiGumps ? _emptyTooltip ??= $"{Layer} slot" : $"{Layer} slot");
                 }
 
                 Mobile mobile = _paperDollGump.World.Mobiles.Get(_paperDollGump.LocalSerial);

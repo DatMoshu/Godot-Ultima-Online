@@ -261,6 +261,9 @@ internal sealed partial class OrderedWorldCapture : IDisposable
         RenderingServer.FramePreDraw += BeforeDraw;
     }
 
+    // Fixed while the client runs. Asking Godot makes about 240 bytes of garbage, and this was asked in every frame.
+    private static readonly bool OnCompatibility = RenderingServer.GetCurrentRenderingMethod() == "gl_compatibility";
+
     internal bool Begin(Vector2I size, Transform2D transform, Texture2D hue, Texture2D light,
         float brightness, Vector2 circle, float radius)
     {
@@ -271,7 +274,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
             Fallback("previous frame ticket still pending or capture disposed");
             return false;
         }
-        if (RenderingServer.GetCurrentRenderingMethod() == "gl_compatibility")
+        if (UltimaBatcher2D.FastOrderedBegin ? OnCompatibility : RenderingServer.GetCurrentRenderingMethod() == "gl_compatibility")
         {
             Fallback("RenderingDevice unavailable on Compatibility");
             return false;
