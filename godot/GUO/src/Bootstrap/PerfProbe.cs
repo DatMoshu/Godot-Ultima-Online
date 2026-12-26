@@ -639,6 +639,7 @@ internal static partial class PerfProbe
         int uploadsBefore = LandPages.Uploads, uploadsMax = 0, uploadFrames = 0, uploadsLast = LandPages.Uploads;
         long atlasUploadsBefore = TextureAtlas.PageUploads, atlasCreationsBefore = TextureAtlas.PageCreations;
         long pageUploadsLast = atlasUploadsBefore;
+        long atlasBytesBefore = TextureAtlas.UploadedBytes, atlasPartsBefore = TextureAtlas.PartialUploads;
         int rebuildsBefore = LandPages.Rebuilds, bumpsBefore = LandPages.Bumps;
         long terrainRebuildsBefore = CachedLand.TotalRebuilds;
         long terrainSpritesBefore = CachedLand.TotalRebuiltSprites;
@@ -1006,6 +1007,8 @@ internal static partial class PerfProbe
             ["sort_input_capture"] = sortInput,
             ["atlas_page_uploads"] = TextureAtlas.PageUploads - atlasUploadsBefore,
             ["atlas_page_creations"] = TextureAtlas.PageCreations - atlasCreationsBefore,
+            ["atlas_partial_uploads"] = TextureAtlas.PartialUploads - atlasPartsBefore,
+            ["atlas_upload_bytes"] = TextureAtlas.UploadedBytes - atlasBytesBefore,
             ["atlas_uploads_max_in_a_frame"] = pageUploadsMax,
             ["frames_with_atlas_upload"] = pageUploadFrames,
             ["atlas_upload_frames_mean_ms"] = pageUploadMs.Count > 0 ? System.Math.Round(pageUploadMs.Average(), 3) : 0.0,

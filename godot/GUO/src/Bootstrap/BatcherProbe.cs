@@ -147,6 +147,7 @@ public partial class BatcherProbe : Node
         VerifyAtlasPages1024();
         Stage("atlas 1024 dynamic pages");
         VerifyAtlasProfiling();
+        VerifyAtlasRegions();
         VerifyPerfIntervals();
         VerifyPerfWalkReplay();
         VerifyIncidentalAllocations();

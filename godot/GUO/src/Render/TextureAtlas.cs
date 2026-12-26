@@ -23,7 +23,10 @@ namespace GUO.Renderer
     /// <c>SetDataPointerEXT</c>. Godot has no partial texture upload at all:
     /// <c>ImageTexture.Update</c> and <c>RenderingServer.Texture2DUpdate</c>
     /// both replace the whole image. Uploading per sprite would therefore mean
-    /// rewriting the entire page every time one 44x44 tile is decoded.
+    /// rewriting the entire page every time one 44x44 tile is decoded. Where
+    /// there is a rendering device, a page is made with it instead and only the
+    /// new sprites are sent: see TextureAtlas.Regions.cs. The table below is what
+    /// a whole page costs, which is still how the other renderers work.
     /// </para>
     /// <para>
     /// Measured by <c>launchers\dev\atlas_probe.bat</c>, cost of adding one
@@ -91,7 +94,7 @@ namespace GUO.Renderer
         private readonly string _diagnosticOwner;
 
         private readonly List<Image> _pages = new List<Image>();
-        private readonly List<ImageTexture> _textures = new List<ImageTexture>();
+        private readonly List<Texture2D> _textures = new List<Texture2D>();
         private readonly List<bool> _dirty = new List<bool>();
 
         // PORT DEVIATION (GUO): not upstream's. How many times each page's
@@ -127,9 +130,10 @@ namespace GUO.Renderer
         internal int PageWidth => _width;
 
         /// <summary>
-        /// PORT DEVIATION (GUO): whole pages re-sent to the GPU by
-        /// <see cref="Flush"/>, and pages created, since start; the perf probe
-        /// reports their deltas (review item G). Main thread only.
+        /// PORT DEVIATION (GUO): pages brought up to date on the GPU by
+        /// <see cref="Flush"/>, whole or in part, and pages created, since
+        /// start; the perf probe reports their deltas (review item G), and the
+        /// UI cache compares them to see a page change. Main thread only.
         /// </summary>
         internal static long PageUploads, PageCreations;
 
@@ -171,9 +175,9 @@ namespace GUO.Renderer
                 if (_dirty[i])
                 {
                     long uploadAt = GUO.Utility.RuntimeTimings.Now();
-                    _textures[i].Update(_pages[i]);
+                    long bytes = Upload(i);
                     long uploadTicks = GUO.Utility.RuntimeTimings.Elapsed(uploadAt);
-                    ObserveUpload(i, uploadTicks, false);
+                    ObserveUpload(i, uploadTicks, false, bytes);
                     PageUploads++;
                     _dirty[i] = false;
                 }
@@ -268,6 +272,7 @@ namespace GUO.Renderer
 
             atlas._dirty[index] = true;
             atlas._versions[index]++;
+            atlas.Stage(index, src, region.Width, region.Height, region.X, region.Y);
 
             return true;
         }
@@ -295,7 +300,7 @@ namespace GUO.Renderer
         {
             for (int i = 0; i < _live.Count; i++)
             {
-                int page = _live[i]._textures.IndexOf(texture as ImageTexture);
+                int page = texture == null ? -1 : _live[i]._textures.IndexOf(texture);
 
                 if (page >= 0)
                 {
@@ -339,11 +344,12 @@ namespace GUO.Renderer
                 var texture = CreatePage(page);
                 long uploadTicks = GUO.Utility.RuntimeTimings.Elapsed(uploadAt);
                 _pages.Add(page);
+                _devicePages.Add(null);
                 _textures.Add(texture);
                 _metadata.Add(texture, new PageMetadata(width, height, texture.GetRid()));
                 _dirty.Add(false);
                 _versions.Add(0);
-                ObserveUpload(_textures.Count - 1, uploadTicks, true);
+                ObserveUpload(_textures.Count - 1, uploadTicks, true, PageBytes(page));
                 pr = new Rectangle(0, 0, width, height);
                 return texture;
             }
@@ -393,6 +399,7 @@ namespace GUO.Renderer
             // half and it happens once a frame, in Flush.
             _dirty[index] = true;
             _versions[index]++;
+            Stage(index, pixels, width, height, pr.X, pr.Y);
 
             return _textures[index];
         }
@@ -400,6 +407,7 @@ namespace GUO.Renderer
         private static ImageTexture CreatePage(Image page)
         {
             PageCreations++;
+            UploadedBytes += PageBytes(page);
             return ImageTexture.CreateFromImage(page);
         }
 
@@ -411,14 +419,15 @@ namespace GUO.Renderer
 
             _pages.Add(page);
             long uploadAt = GUO.Utility.RuntimeTimings.Now();
-            var texture = CreatePage(page);
+            Texture2D texture = CreateDevicePage(out DevicePage devicePage) ?? CreatePage(page);
             long uploadTicks = GUO.Utility.RuntimeTimings.Elapsed(uploadAt);
+            _devicePages.Add(devicePage);
             _textures.Add(texture);
             _metadata.Add(texture, new PageMetadata(_width, _height, texture.GetRid()));
             _dirty.Add(false);
             _versions.Add(0);
             _packingPageIndex = _textures.Count - 1;
-            ObserveUpload(_packingPageIndex, uploadTicks, true);
+            ObserveUpload(_packingPageIndex, uploadTicks, true, devicePage == null ? PageBytes(page) : 0);
 
             _packer?.Dispose();
             _packer = new Packer(_width, _height);
@@ -454,6 +463,7 @@ namespace GUO.Renderer
             }
 
             _live.Clear();
+            DisposeSheets();
 
             // PORT DEVIATION (GUO): the land-array layers (LandPages, B4) hold
             // these pages; forget them with the atlases.
@@ -471,12 +481,14 @@ namespace GUO.Renderer
             for (int i = 0; i < _textures.Count; i++)
             {
                 _metadata.Remove(_textures[i]);
+                FreeDevicePage(i);
                 _textures[i]?.Dispose();
             }
             for (int i = 0; i < _pages.Count; i++)
                 _pages[i]?.Dispose();
             _pages.Clear();
             _textures.Clear();
+            _devicePages.Clear();
             _dirty.Clear();
 
             _packer?.Dispose();
