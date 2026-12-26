@@ -87,6 +87,8 @@ public partial class BatcherProbe : Node
             Stage("main frame abort recovery");
             await VerifyOrderedFrameAbort(batcher, viewport, palette);
             Stage("Depth World frame abort recovery");
+            await VerifyDirectWorld(palette);
+            Stage("direct Depth World presentation");
             GD.Print($"[batcher-probe] {(_failures == 0 ? "PASS" : "FAIL")}");
             GetTree().Quit(_failures == 0 ? 0 : 1);
             return;

@@ -44,6 +44,7 @@ void fragment() { COLOR = texture(source, SCREEN_UV); }";
 
     public static async System.Threading.Tasks.Task Run(Node host, string dir, bool tour = false)
     {
+        GUO.Renderer.UltimaBatcher2D.DirectDepthWorld = false; // This probe reads the world target's own pixels.
         // A device run names a user:// folder (the app's own files, pulled with run-as).
         if (dir.StartsWith("user://"))
         {

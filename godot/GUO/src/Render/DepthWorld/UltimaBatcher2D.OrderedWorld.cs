@@ -7,7 +7,12 @@ namespace GUO.Renderer;
 
 public sealed partial class UltimaBatcher2D
 {
-    internal static readonly bool DirectDepthWorld =
+    /// <summary>
+    /// PORT DEVIATION (GUO): the window takes the Depth World's picture itself and the
+    /// world target is not drawn (GUO_DIRECT_DEPTH_WORLD=0 disables). The target then
+    /// keeps an old picture: whatever reads its pixels has to turn this off first.
+    /// </summary>
+    internal static bool DirectDepthWorld =
         System.Environment.GetEnvironmentVariable("GUO_DIRECT_DEPTH_WORLD") != "0";
 
     private OrderedWorldCapture _orderedWorld;

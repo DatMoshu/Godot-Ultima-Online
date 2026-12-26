@@ -126,6 +126,7 @@ public partial class NativeCloudSceneProbe : Node
 
     public override async void _Ready()
     {
+        UltimaBatcher2D.DirectDepthWorld = false; // This probe reads the world target's own pixels.
         var oldCities=WorldOverview.Cities;
         try {
             Require(DisplayServer.GetName()!="headless","Actual scene proof requires a real renderer");

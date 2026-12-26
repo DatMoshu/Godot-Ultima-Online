@@ -163,6 +163,7 @@ public partial class NativeWeatherSceneProbe : Node
     }
     public override async void _Ready()
     {
+        UltimaBatcher2D.DirectDepthWorld = false; // This probe reads the world target's own pixels.
         NativeWaterWitness witness=null;
         try {
             Require(DisplayServer.GetName()!="headless","Native weather proof requires an actual renderer");
