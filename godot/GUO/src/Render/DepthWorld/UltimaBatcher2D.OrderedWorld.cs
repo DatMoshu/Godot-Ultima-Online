@@ -13,6 +13,7 @@ public sealed partial class UltimaBatcher2D
     private OrderedWorldCapture _orderedWorld;
     private Action _openOrderedRawGroupDelegate;
     private RenderTarget2D _orderedTarget;
+    private Rid _directWorldClassicCompose, _directWorldCompose;
     private int _commandsAtTargetSet;
     private int _commandsAtOrderedEnd;
     private bool _orderedCleanPrePass;
@@ -215,20 +216,52 @@ public sealed partial class UltimaBatcher2D
         _orderedEndedCleanly = !surfaceDebug;
     }
 
-    internal bool TryGetDirectOrderedWorld(RenderTarget2D worldTarget, out Texture2D orderedTexture)
+    internal bool TryDrawDirectOrderedWorld(RenderTarget2D worldTarget, GUO.Compat.Rectangle destination, Vector3 hue)
     {
-        orderedTexture = null;
         if (!DirectDepthWorld || !_orderedCleanTarget || worldTarget == null || worldTarget.IsDisposed
             || !ReferenceEquals(_orderedTarget, worldTarget)
             || worldTarget.ViewportNode.GetChildCount() != 2
             || _orderedWorld == null
-            || !_orderedWorld.IsReadyForDirectPresent(worldTarget.Width, worldTarget.Height))
+            || !_orderedWorld.IsReadyForDirectPresent
+            || _orderedWorld.Texture == null)
         {
             return false;
         }
 
-        orderedTexture = _orderedWorld.Texture;
-        return orderedTexture != null;
+        FlushRun();
+        int depth = _clipStack.Count;
+        _directWorldClassicCompose = NewItem(CurrentParent, Transform2D.Identity);
+        RenderingServer.CanvasItemSetVisible(_directWorldClassicCompose, false);
+        _clipStack.Add(_directWorldClassicCompose);
+        Cut();
+        Draw(worldTarget, destination, hue, 0f);
+        FlushRun();
+        while (_clipStack.Count > depth) _clipStack.RemoveAt(_clipStack.Count - 1);
+        Cut();
+
+        _directWorldCompose = NewItem(CurrentParent, Transform2D.Identity);
+        _clipStack.Add(_directWorldCompose);
+        Cut();
+        SelectSpriteSampler(_orderedWorld.Texture);
+        EnsureSpriteMaterial(_orderedWorld.Texture);
+        FlushRun();
+        _canvasCommands?.Bypass();
+        Commands++;
+        Count(0, _orderedWorld.Texture.GetRid());
+        RenderingServer.CanvasItemAddTextureRect(
+            _current,
+            new Rect2(destination.X, destination.Y, destination.Width, destination.Height),
+            _orderedWorld.Texture.GetRid(),
+            false,
+            Encode(hue)
+        );
+        while (_clipStack.Count > depth) _clipStack.RemoveAt(_clipStack.Count - 1);
+        Cut();
+
+        _orderedWorld.DirectWorldClassicCompose = _directWorldClassicCompose;
+        _orderedWorld.DirectWorldCompose = _directWorldCompose;
+        _orderedWorld.DirectWorldViewport = worldTarget.ViewportNode.GetViewportRid();
+        return true;
     }
 
     private void FinalizeOrderedTargetBeforeSwitch(RenderTarget2D nextTarget)
@@ -270,7 +303,10 @@ public sealed partial class UltimaBatcher2D
         // Pool roles can change next frame: undo the previous late visibility election.
         if (_orderedCanvas.IsValid) RenderingServer.CanvasItemSetVisible(_orderedCanvas, true);
         if (_orderedPresenter.IsValid) RenderingServer.CanvasItemSetVisible(_orderedPresenter, true);
+        if (_directWorldClassicCompose.IsValid) RenderingServer.CanvasItemSetVisible(_directWorldClassicCompose, true);
+        if (_directWorldCompose.IsValid) RenderingServer.CanvasItemSetVisible(_directWorldCompose, true);
         _orderedCanvas = _orderedPresenter = default;
+        _directWorldClassicCompose = _directWorldCompose = default;
         _orderedTarget = null;
         _orderedCleanPrePass = _orderedEndedCleanly = _orderedCleanTarget = false;
     }

@@ -679,6 +679,7 @@ internal static partial class PerfProbe
         long rdGrowthBefore = GUO.Renderer.DepthWorld.OrderedWorldDevice.BufferGrowths;
         long rdEvictionsBefore = GUO.Renderer.DepthWorld.OrderedWorldDevice.CacheEvictions;
         int landOntoBefore = GUO.Renderer.Arts.Art.LandOntoLandLayer, staticOntoBefore = GUO.Renderer.Arts.Art.StaticOntoLandLayer;
+        var cp1252Before = GUO.Utility.StringHelper.GetStringCacheStats();
         long allocatedBefore = System.GC.GetTotalAllocatedBytes();
         System.TimeSpan pausedBefore = System.GC.GetTotalPauseDuration();
         PerfHostLoad.Enter(PerfHostLoad.Phase.Sample);
@@ -972,6 +973,10 @@ internal static partial class PerfProbe
             ["gather_input_checks"] = GUO.Game.Scenes.GameScene.GatherInputChecks,
             ["gather_input_mismatches"] = GUO.Game.Scenes.GameScene.GatherInputMismatches,
             ["gc0"] = gc0, ["gc1"] = gc1, ["gc2"] = gc2,
+            ["cp1252_hits"] = GUO.Utility.StringHelper.GetStringCacheStats().Hits - cp1252Before.Hits,
+            ["cp1252_misses"] = GUO.Utility.StringHelper.GetStringCacheStats().Misses - cp1252Before.Misses,
+            ["cp1252_bypassed"] = GUO.Utility.StringHelper.GetStringCacheStats().Bypassed - cp1252Before.Bypassed,
+            ["cp1252_chars_saved"] = GUO.Utility.StringHelper.GetStringCacheStats().CharsSaved - cp1252Before.CharsSaved,
             ["runtime_attribution"] = _runtimeAttribution,
             ["retained_canvas_enabled"] = UltimaBatcher2D.RetainCanvas,
             ["reclaim_empty_retained_canvas_enabled"] = UltimaBatcher2D.ReclaimEmptyRetainedCanvas,

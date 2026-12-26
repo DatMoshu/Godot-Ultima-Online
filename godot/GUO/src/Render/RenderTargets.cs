@@ -271,32 +271,33 @@ namespace GUO.Renderer
             bool postFxPassthrough = WorldRenderTarget != null
                 && ReferenceEquals(glowOutput, WorldRenderTarget.Texture)
                 && !PostFx.PostFxStack.Instance.IdCanvas.IsValid;
-            if (postFxPassthrough && batcher.TryGetDirectOrderedWorld(WorldRenderTarget, out Texture2D directWorldTexture))
+            if (postFxPassthrough && batcher.TryDrawDirectOrderedWorld(WorldRenderTarget, _gameWorldSceneOnScreen, fullAlphaNoColor))
             {
                 if (WorldRenderTarget.ViewportNode.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled)
                 {
                     WorldRenderTarget.ViewportNode.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
                 }
-
-                glowOutput = directWorldTexture;
             }
-            else if (WorldRenderTarget != null && !WorldRenderTarget.IsDisposed
-                && WorldRenderTarget.ViewportNode.RenderTargetUpdateMode != SubViewport.UpdateMode.Always)
+            else
             {
-                WorldRenderTarget.ViewportNode.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
-            }
+                if (WorldRenderTarget != null && !WorldRenderTarget.IsDisposed
+                    && WorldRenderTarget.ViewportNode.RenderTargetUpdateMode != SubViewport.UpdateMode.Always)
+                {
+                    WorldRenderTarget.ViewportNode.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+                }
 
-            batcher.Draw(
-                // PORT DEVIATION (GUO): the world goes through the post-processing
-                // stack (ADR-0023). With Classic, the default, this is the world
-                // target's own texture, drawn exactly as upstream draws it.
-                // Realtime lights (not the deferred enhanced path, whose success is only
-                // known at presentation) hand Glow their own field minus its ambient.
-                glowOutput,
-                _gameWorldSceneOnScreen,
-                fullAlphaNoColor,
-                0f
-            );
+                batcher.Draw(
+                    // PORT DEVIATION (GUO): the world goes through the post-processing
+                    // stack (ADR-0023). With Classic, the default, this is the world
+                    // target's own texture, drawn exactly as upstream draws it.
+                    // Realtime lights (not the deferred enhanced path, whose success is only
+                    // known at presentation) hand Glow their own field minus its ambient.
+                    glowOutput,
+                    _gameWorldSceneOnScreen,
+                    fullAlphaNoColor,
+                    0f
+                );
+            }
 
             // draw lights
             if (!SkipInactiveLightPass || _classicLightsActive || LightOverride != null || SpeedLightBlend != null)

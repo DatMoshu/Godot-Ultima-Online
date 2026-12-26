@@ -510,8 +510,10 @@ namespace GUO.Network
 
         internal static void OnOplCleared()
         {
-            Handler._oplQueue.Clear();
-            Handler._clilocRequests.Clear();
+            if (OplRequestQueue.Budget > 0)
+            {
+                Handler._oplQueue.Clear();
+            }
         }
 
         private static void TargetCursor(World world, ref StackDataReader p)

@@ -19,6 +19,9 @@ namespace GUO.Utility
 
         private static readonly Cp1252StringCache _cp1252Cache = new Cp1252StringCache();
 
+        internal static (long Hits, long Misses, long Bypassed, long CharsSaved) GetStringCacheStats()
+            => (_cp1252Cache.Hits, _cp1252Cache.Misses, _cp1252Cache.Bypassed, _cp1252Cache.CharsSaved);
+
         internal static char Cp1252ToChar(byte codepoint) => (char)Cp1252ToUnicode(codepoint);
 
         internal static string DecodeCp1252Uncached(ReadOnlySpan<byte> bytes)

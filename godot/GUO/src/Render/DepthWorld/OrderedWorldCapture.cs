@@ -140,6 +140,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
                 ClearSpeedLightConsumer();
                 SpeedLights = null;
                 SpeedClassicCompose = SpeedCompose = default; GlowMaterials = null;
+                DirectWorldClassicCompose = DirectWorldCompose = DirectWorldViewport = default;
             }
             finally { Volatile.Write(ref _sceneRetiring, 0); }
         }));
@@ -152,6 +153,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
     }
     internal SpeedMode.SpeedLightFrame SpeedLights;
     internal Rid SpeedClassicCompose,SpeedCompose;
+    internal Rid DirectWorldClassicCompose, DirectWorldCompose, DirectWorldViewport;
     internal Texture2D SpeedLightTexture=>_device.SpeedLightTexture;
     internal bool CanAttachSpeedLight=>_queued && _speedMode && _unsupported==null && RecoverCanvas!=null;
     private bool _speedMode;
@@ -230,8 +232,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
     private int _cameraX, _cameraY, _maxGroundZ = 127;
     internal bool CanBegin => !_disposed && Volatile.Read(ref _sceneRetiring) == 0
         && Volatile.Read(ref _pending) == 0 && !_queued && !Recording;
-    internal bool IsReadyForDirectPresent(int width, int height) => _queued && _unsupported == null
-        && LastFrameOnPass && InjectFailure == 0 && _device.Size == new Vector2I(width, height);
+    internal bool IsReadyForDirectPresent => _queued && _unsupported == null;
     internal bool Recording { get; private set; }
     internal bool Deferring => Recording && _unsupported == null;
     internal Texture2Drd Texture => _device.Presenter;
@@ -280,6 +281,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
         Records.Begin();
         _speedMode = SpeedMode.SpeedModeDebug.Active;
         SpeedLights=null; SpeedClassicCompose=SpeedCompose=default; GlowMaterials=null;
+        DirectWorldClassicCompose = DirectWorldCompose = DirectWorldViewport = default;
         if (_speedMode) { _surfaceRows ??= new(8192); _surfaceRows.Clear(); }
         _batchArtCount = _textureRuns = 0;
         _canvas = default;
@@ -670,6 +672,10 @@ internal sealed partial class OrderedWorldCapture : IDisposable
             // These branches contain this frame only. GameObject.Draw is never replayed.
             RenderingServer.CanvasItemSetVisible(_canvas, !success);
             RenderingServer.CanvasItemSetVisible(_presenter, success);
+            if (DirectWorldCompose.IsValid) RenderingServer.CanvasItemSetVisible(DirectWorldCompose, success);
+            if (DirectWorldClassicCompose.IsValid) RenderingServer.CanvasItemSetVisible(DirectWorldClassicCompose, !success);
+            if (!success && DirectWorldViewport.IsValid)
+                RenderingServer.ViewportSetUpdateMode(DirectWorldViewport, RenderingServer.ViewportUpdateMode.Once);
             bool lit=success && SpeedLights!=null && _device.SpeedLightReady;
             if(SpeedClassicCompose.IsValid) RenderingServer.CanvasItemSetVisible(SpeedClassicCompose,!lit);
             if(SpeedCompose.IsValid) RenderingServer.CanvasItemSetVisible(SpeedCompose,lit);

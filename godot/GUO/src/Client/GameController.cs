@@ -1353,6 +1353,7 @@ namespace GUO
                     long minimapUploads = GUO.Game.UI.Gumps.MiniMapGump.OwnTextureUploads;
                     long clearEpoch = uiTarget.ClearEpoch;
                     bool canSkipUiViewport = _uiTargetRenderedOnce && uiStreamUnchanged
+                        && !GUO.Game.Managers.ScreenSaver.Active
                         && ReferenceEquals(uiTarget, _lastCachedUiTarget)
                         && atlasUploads == _lastUiAtlasUploads
                         && minimapUploads == _lastUiMinimapUploads
