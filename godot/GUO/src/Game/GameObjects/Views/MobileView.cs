@@ -175,6 +175,13 @@ namespace GUO.Game.GameObjects
             byte animIndex = AnimIndex;
             // Submit a complete pose or continue through the existing sprite path.
             if (batcher.WorldView?.TryDrawModel(this, animGroup, overridedHue) == true) return true;
+            // PORT DEVIATION (GUO): ADR-0062, the 3D view draws a sleeper lying in the bed.
+            bool asleep = batcher.WorldView?.LieDown(this, ref animGroup, ref animIndex, ref layerDir) == true;
+            if (asleep)
+            {
+                dir = layerDir;
+                Client.Game.UO.Animations.GetAnimDirection(ref dir, ref IsFlipped);
+            }
 
             Item mount = FindItemByLayer(Layer.Mount);
             sbyte mountOffsetY = 0;
@@ -277,7 +284,7 @@ namespace GUO.Game.GameObjects
             }
             else
             {
-                if (TryGetSittingInfo(out seatData))
+                if (!asleep && TryGetSittingInfo(out seatData)) // PORT DEVIATION (GUO): asleep, see above
                 {
                     animGroup = (byte)PeopleAnimationGroup.Stand;
                     animIndex = 0;

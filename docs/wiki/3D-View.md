@@ -46,7 +46,7 @@ Clear **Arrow keys steer the player** if you'd rather walk by screen direction i
 
 - People, animals, trees and small things are flat pictures that turn to face you. Buildings, stairs, tables and shop
   counters are solid.
-- Turn the view and a ship comes apart. UO never painted the far side of its hull. Sloping supports, such as those on
+- Turn the view and a ship or a bed comes apart. UO never painted their far side. Sloping supports, such as those on
   Trinsic's wall, look like thin spikes from behind.
 - There is no circle of transparency and no aura under people's feet. Things under the mouse are highlighted, but the
   ground isn't.

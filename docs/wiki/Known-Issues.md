@@ -27,7 +27,7 @@ or implemented by that branch. Do not interpret its zero exit as a warmed cache.
 - People, animals, trees and small things are flat pictures that turn to face you.
 - The circle of transparency, the aura under people's feet and the highlight under the mouse on the ground are missing.
 - Glass, energy fields and other things you can partly see through are solid.
-- When you turn the view, ships come apart.
+- When you turn the view, ships and beds come apart.
 - Shapes are read from flat art, so some gable ends, arches and odd pieces look rough.
 - It has been tested on one fast Windows PC. It isn't offered on other systems yet.
 

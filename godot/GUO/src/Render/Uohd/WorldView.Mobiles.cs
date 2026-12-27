@@ -15,6 +15,7 @@ internal sealed partial class WorldView
     private GameObject _picked;
     private int _layer;
     private bool _lying;
+    private Vector3? _bed;       // the middle of the bed under the body that is being drawn
 
     private void DrawMobiles(Camera camera, UltimaBatcher2D batcher, Vector3 origin, Vector3 ray,
         ref float nearest, ref GameObject hit)
@@ -32,13 +33,14 @@ internal sealed partial class WorldView
             _lying = true;
             foreach (var corpse in _corpses)
             {
-                _actorCenter = Position(corpse) + (Vector3.Up + _back) * (FootLift + GroundAbove(corpse));
+                _actorCenter = Position(corpse) + TowardsCamera(FootLift + GroundAbove(corpse));
                 _layer = 0;
                 corpse.Draw(batcher, -22, -22, 0);
             }
-            _lying = false;
             foreach (var mobile in _mobiles)
             {
+                _lying = false;
+                _bed = null;
                 _actorCenter = Position(mobile);
                 _layer = 0;
                 ProjectAnchor(mobile, camera);
@@ -61,8 +63,33 @@ internal sealed partial class WorldView
         FinishModels(ref nearest, ref hit);
     }
 
+    /// <summary>
+    ///     Puts a body without a 3D model to bed, as the last frame of UO's fall onto the back: the head points away from
+    ///     its facing there. False when it isn't in a bed.
+    /// </summary>
+    internal bool LieDown(Mobile sleeper, ref byte group, ref byte frame, ref byte facing)
+    {
+        const byte OnTheBack = 22;
+        const float Hips = .5f;     // tiles from the middle of a bed to where a 3D body has its hips
+        const float Above = .55f;   // the bed is a picture that stands up in its tile, and the body has to be before it
+        if (!sleeper.IsHuman || sleeper.IsGargoyle || sleeper.BedPose != BedPoseKind.Lying) return false;
+        _bed = Position(sleeper) + Anchor(sleeper.BedPoseOffset) - (sleeper.BedPoseFacing == 4 ? Vector3.Right : Vector3.Back) * Hips
+            + TowardsCamera(Above);
+        _lying = true;
+        (group, frame) = (OnTheBack, byte.MaxValue);        // drawing stops at the last frame there is
+        facing = (byte)((sleeper.BedPoseFacing / 2 + 4 - FacingOffset) & 7);
+        return true;
+    }
+
+    // Lifts something without moving it on the screen. A flat camera would carry it far away, so there it rises less.
+    private Vector3 TowardsCamera(float lift)
+    {
+        var sight = _stretch.Inverse() * _camera.Basis.Z;
+        return sight * (lift / Math.Max(sight.Y, .35f));
+    }
+
     // A body lies level, and the ground around it may not. UO draws the body over its hill all the same, so it moves
-    // towards the camera, along UO's line of sight, by as much as the ground rises above it. A bank higher than a tile
+    // towards the camera, along the line of sight, by as much as the ground rises above it. A bank higher than a tile
     // is not what it lies on.
     private static float GroundAbove(GameObject body)
     {
@@ -88,6 +115,9 @@ internal sealed partial class WorldView
         if (perspective && !_lying) y += 3; // undo the walking sprite's ground inset
         // A body lies on the ground, where UO's own angle shows it.
         if (_lying) (up, normal) = (-_back, Vector3.Up);
+        // The first picture is the body. Its middle goes to the middle of the bed, from any side; the clothes follow it.
+        if (_bed is { } bed && _layer == 0)
+            _actorCenter = bed - (_right * (x + sprite.UV.Width / 2f) + _back * (y + sprite.UV.Height / 2f)) / Pixels;
         var center = _actorCenter + normal * (++_layer * .0015f);
         var surface = Surface(_actors, sprite.Texture);
         // Set both terrain sample bits together to select a point-sampled
