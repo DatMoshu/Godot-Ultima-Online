@@ -81,17 +81,15 @@ def _merge_patches(m, name, least):
     small = cells < least
     small[0] = False
     if small.any():
-        patches = []
-
         def others(s):
             patch = small[s.piece]
-            y, x = np.nonzero(patch)
-            patches.append((y + s.y0, x))
             s.mine[:] = _is(s.biome, SMOOTH_BIOMES) & s.open & ~patch
+            y, x = np.nonzero(patch)
+            return y + s.y0, x
 
         def take(patch):
             m.biome[patch] = m.biome[grid.nearest(m.mine, *patch)]
-        m.rows(others)
+        patches = m.rows(others)
         if m.mine.any():
             grid.each(patches, take)
     del m.mine, m.piece
@@ -177,9 +175,7 @@ def _top(values, count):
 
 def _drier(m, ground, cells, instead):
     """Leaves `ground` on `cells` cells at most: the wettest rest becomes `instead`."""
-    parts = []
-    m.rows(lambda s: parts.append(np.bincount(s.rain[s.biome == B[ground]], minlength=256)))
-    wet = np.cumsum(sum(parts))
+    wet = np.cumsum(sum(m.rows(lambda s: np.bincount(s.rain[s.biome == B[ground]], minlength=256))))
     if wet[-1] > cells:
         limit = np.searchsorted(wet, cells, side="right")
 
@@ -244,13 +240,11 @@ def _woods(m, cfg, fbm, ridge, stride, n_land):
     xs = np.arange(w, dtype=np.float64)
     m.d_foot = raster.distance(_is(m.biome, _ROCK), stride, int(cfg["forest_foot_band"] * 1.5) + 1)
     share = np.arange(256, dtype=np.float32) / 255          # of the most rain
-    counts = []
 
     def count(s):
         near = np.minimum(s.d_sea[s.land], 150).astype(np.int64)
-        counts.append(np.bincount(near * 256 + s.rain[s.land], minlength=151 * 256))
-    m.rows(count)
-    counts = sum(counts).reshape(151, 256)
+        return np.bincount(near * 256 + s.rain[s.land], minlength=151 * 256)
+    counts = sum(m.rows(count)).reshape(151, 256)
     trend = ((counts * share.astype(np.float64)).sum(1) / np.maximum(counts.sum(1), 1)).astype(np.float32)
     usual = float(share[m.rain[m.land]].mean() if n_land else 0)
     fn_n, fb_n = fbm("b-forest", cfg["forest_cell"], 3, 0.55), fbm("b-forest-band", 26.0, 2)

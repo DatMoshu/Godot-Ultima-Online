@@ -7,11 +7,10 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from scipy import ndimage
 
-from . import bridges, check, mapfiles, roads, towns
+from . import bridges, check, mapfiles, pictures, roads, towns
 from .land import pipeline, settings, sketch
-from .land.biomes import ENGINE_BIOMES, WATER
+from .land.biomes import WATER
 from .world import World, save
 
 RUN_SCHEMA = "guo.mapgen.run/1"
@@ -91,8 +90,7 @@ def generate(out, land, size, seed, sliders, client_data, tile_step, progress, e
         return result
 
     res = step("land", "Shaping the land", lambda: pipeline.generate(size, seed, shape, land_cfg, progress))
-    shaded = relief(res["height"], res["biome"], res["water"])
-    shaded.save(out / "relief.png")
+    pictures.save(pictures.relief(res["height"], res["biome"], res["water"]), out / "relief.png")
     progress("The land is ready", picture=str(out / "relief.png"))
     world = World(f"{land} {seed}", seed, {k: res[k] for k in ("height", "biome", "water")}, {"nodes": [], "edges": []},
                   settings={"land": land, "edge": edge, "snow": snow, **sliders})
@@ -116,11 +114,12 @@ def generate(out, land, size, seed, sliders, client_data, tile_step, progress, e
     back = mapfiles.read(out / "map", 0, size)
     if not (np.array_equal(back.tile, m.tile) and np.array_equal(back.z, m.z) and len(back.statics) == len(m.statics)):
         raise MakeError("the written map does not read back the same")
-    preview(m, Path(client_data) / "radarcol.mul").save(out / "preview.png")
-    shaded = relief(res["height"], res["biome"], res["water"], world.networks, settled)     # towns level the ground they stand on
-    shaded.save(out / "relief.png")
-    shaded.thumbnail((256, 256))
-    shaded.save(out / "thumb.png")
+    pictures.save(pictures.preview(m, Path(client_data) / "radarcol.mul"), out / "preview.png")
+    shaded = pictures.relief(res["height"], res["biome"], res["water"], world.networks, settled)    # towns level the ground they stand on
+    pictures.save(shaded, out / "relief.png")
+    thumb = Image.fromarray(shaded)
+    thumb.thumbnail((256, 256))
+    thumb.save(out / "thumb.png")
     _write(out / "check.json", report)
     run = {"schema": RUN_SCHEMA, "land": land, "seed": str(seed), "size": [w, h], "edge": edge, "snow": snow, "sliders": sliders, "hash": mapfiles.digest(out / "map", 0),
            "objects": len(m.statics), **laid, "towns": len(settled["towns"]), "buildings": sum(len(t["buildings"]) for t in settled["towns"]), "seconds": {**clock, "all": round(time.perf_counter() - started, 1)}}
@@ -144,53 +143,6 @@ def _tiles(program, out, sliders, progress):
     if process.returncode or done is None:
         raise MakeError(f"the tile step stopped (exit {process.returncode})")
     return done
-
-
-def preview(m, radarcol):
-    """The map as the client's own radar draws it: the top object's colour, else the land tile's."""
-    colour = np.fromfile(radarcol, "<u2", 0x10000)
-    seen = m.tile.astype("i4") & 0x3FFF
-    s = m.statics[np.argsort(m.statics["z"], kind="stable")]
-    s = s[s["id"] < len(colour) - 0x4000]
-    has = colour[0x4000 + s["id"].astype("i4")] != 0
-    seen[s["y"][has], s["x"][has]] = 0x4000 + s["id"][has]
-    c = colour[seen]
-    return Image.fromarray(np.stack([((c >> shift) & 31) * 255 // 31 for shift in (10, 5, 0)], -1).astype("u1"), "RGB")
-
-
-RELIEF = {"grassland": (118, 160, 82), "forest": (72, 118, 62), "dense_forest": (52, 98, 54), "jungle": (50, 112, 58), "savanna": (170, 172, 96),
-          "desert": (212, 188, 124), "tundra": (184, 190, 176), "snow": (244, 247, 250), "mountain": (128, 118, 108), "high_mountain": (150, 142, 134),
-          "swamp": (92, 110, 76), "beach": (226, 210, 160)}
-
-
-def relief(height, biome, water, networks=None, settled=None):
-    """The map with hill shading, light from the north-west: shows the shape of the land, not its tiles. Roads and roofs when given."""
-    palette = np.array([RELIEF.get(name, RELIEF["grassland"]) for name in ENGINE_BIOMES], "f4")
-    z = ndimage.gaussian_filter(np.where(water > 0, 0, height).astype("f4"), 1.0)
-    dy, dx = np.gradient(z)
-    light = np.clip(1 + 0.22 * (dx + dy), 0.55, 1.35)[..., None]
-    picture = np.clip(palette[np.minimum(biome, len(palette) - 1)] * light, 0, 255)
-    ocean = water == WATER.index("ocean")
-    depth = np.clip(ndimage.distance_transform_edt(ocean) / 40, 0, 1)[..., None]
-    sea = np.array((74, 136, 176), "f4") * (1 - depth) + np.array((24, 52, 100), "f4") * depth
-    picture = np.where(ocean[..., None], sea, picture)
-    for name in ("lake", "river"):
-        picture[water == WATER.index(name)] = (74, 132, 178)
-    for edge in (networks or {"edges": []})["edges"]:
-        if edge["class"] in ("road", "trail"):
-            x, y = np.asarray(edge["path"]).T
-            for k in range(max(1, edge.get("width", 1))):
-                k -= (edge.get("width", 1) - 1) // 2
-                for a, b in ((np.clip(x + k, 0, picture.shape[1] - 1), y), (x, np.clip(y + k, 0, picture.shape[0] - 1))):
-                    picture[b, a] = (92, 84, 76) if edge["class"] == "road" else (122, 100, 72)
-    for town in (settled or {"towns": []})["towns"]:
-        for b in town["buildings"]:
-            (x, y), (w, h) = (b["x"] + 2, b["y"] + 2), (max(1, b["size"][0] - 4), max(1, b["size"][1] - 4))
-            roof = np.array((150, 82, 62) if (b["x"] + b["y"]) % 3 else (104, 112, 126), "f4")
-            picture[y:y + h, x:x + w] = roof
-            half = (np.s_[y + h // 2:y + h, x:x + w] if b["facing"] in "SN" else np.s_[y:y + h, x + w // 2:x + w])
-            picture[half] = roof * 0.76
-    return Image.fromarray(picture.astype("u1"), "RGB")
 
 
 def export(run_folder, out, facet, tile_step=None, project=None, origin=(0, 0)):

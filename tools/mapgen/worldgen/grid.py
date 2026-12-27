@@ -18,17 +18,16 @@ _CELLS = 1 << 18    # cells in one strip
 
 
 def strips(w, h, work):
-    """work(y0, y1) for every strip of rows. Not to be called from inside a strip."""
+    """work(y0, y1) for every strip of rows; what each returns, from top to bottom. Not to be called from inside a strip."""
     rows = max(8, _CELLS // w)
     if h <= rows:
-        work(0, h)
-    else:
-        list(_POOL.map(lambda y: work(y, min(h, y + rows)), range(0, h, rows)))
+        return [work(0, h)]
+    return each(range(0, h, rows), lambda y: work(y, min(h, y + rows)))
 
 
 def each(items, work):
-    """work(item) for every item, on the same threads."""
-    list(_POOL.map(work, items))
+    """[work(item) for every item], on the same threads."""
+    return list(_POOL.map(work, items))
 
 
 class Layers:
@@ -45,7 +44,7 @@ class Layers:
     def rows(self, work):
         """work(s) for every strip: s has the strip's part of each layer under the same name, and y0, y1 and ys (its rows)."""
         layers = {name: v for name, v in vars(self).items() if isinstance(v, np.ndarray)}
-        strips(self.w, self.h, lambda y0, y1: work(SimpleNamespace(y0=y0, y1=y1, ys=np.arange(y0, y1, dtype=np.float64), **{name: v[y0:y1] for name, v in layers.items()})))
+        return strips(self.w, self.h, lambda y0, y1: work(SimpleNamespace(y0=y0, y1=y1, ys=np.arange(y0, y1, dtype=np.float64), **{name: v[y0:y1] for name, v in layers.items()})))
 
 
 # --- reach: how many cells sideways a shape spans, by the rows up or down from its middle ----------------------------
@@ -129,13 +128,13 @@ def distance(mask, limit, dtype=np.float32):
     return out
 
 
-def nearest(mask, y, x):
+def nearest(mask, y, x, limit=None):
     """The nearest set cell (y, x) of each of these cells: the one ndimage.distance_transform_edt names, so of equally near
-    ones the leftmost, then the upper. `mask` needs a set cell."""
+    ones the leftmost, then the upper. (-1, -1) where none lies within `limit` cells; without a limit `mask` needs a set cell."""
     h, w = mask.shape
-    to_y, to_x, left = np.empty(len(y), np.intp), np.empty(len(y), np.intp), np.arange(len(y))
-    inner, outer = 0, 8
-    while len(left):
+    to_y, to_x, left = np.full(len(y), -1), np.full(len(y), -1), np.arange(len(y))
+    inner, outer = 0, limit or 8
+    while len(left) and inner != limit:
         dy, dx = np.mgrid[-outer:outer + 1, -outer:outer + 1].reshape(2, -1)
         square = dy * dy + dx * dx
         ring = np.flatnonzero((square > inner * inner) & (square <= outer * outer))

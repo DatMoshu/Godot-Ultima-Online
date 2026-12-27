@@ -16,7 +16,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 
 import run as cli  # noqa: E402
 from guo.config import load_config  # noqa: E402
-from worldgen import bridges, check, grid, make, mapfiles, roads, uotiles, walk, world  # noqa: E402
+from worldgen import bridges, check, grid, make, mapfiles, pictures, roads, uotiles, walk, world  # noqa: E402
 from worldgen.land import biomes, pipeline, settings, sketch  # noqa: E402
 
 GRASS, WATER = 0x0003, 0x00A8
@@ -260,6 +260,41 @@ def test_bridges_close_to_each_other_are_built_without_ramps():
 def test_a_river_without_a_bridge_cannot_be_walked():
     m = meadow((40, 44))
     assert not walk.route(m, Items(), (30, 48), (60, 48)) and walk.route(m, Items(), (30, 48), (30, 20))
+
+
+def test_easy_ways_and_regions_agree_with_the_exact_search():
+    rng, items, size = np.random.default_rng(3), Items(), 24
+    style = uotiles.load().bridges["styles"]["stone"]
+    kinds = [style["deck"][0], style["rail"]["x"][0], style["stairs"]["x"][0]]
+    easy = 0
+    for _ in range(40):
+        m = meadow((9, 12), size)
+        m.z += rng.integers(0, 4, m.z.shape, "i1")
+        m.statics = np.zeros(200, mapfiles.STATIC)
+        for name, values in (("x", size), ("y", size), ("z", 6)):
+            m.statics[name] = rng.integers(0, values, 200)
+        m.statics["id"] = rng.choice(kinds, 200)
+        ground = walk.ground(m, items)
+        labels, cells = walk.regions(ground)
+        assert np.array_equal(labels == 0, ground.blocked) and cells.sum() == (labels > 0).sum()
+        for start, goal in rng.integers(0, size, (12, 2, 2)).tolist():
+            there, back = walk.route(m, items, start, goal), walk.route(m, items, goal, start)
+            joined = labels[start[1], start[0]] > 0 and labels[start[1], start[0]] == labels[goal[1], goal[0]]
+            assert joined or not (there or back)
+            if walk.easy_way(ground, start, goal, 0, 0, size, size):
+                assert there and back
+                easy += 1
+    assert easy > 20
+
+
+def test_pictures_are_written_as_they_are(tmp_path, monkeypatch):
+    from PIL import Image
+    monkeypatch.setattr(grid, "_CELLS", 900)
+    height, biome, water = (np.random.default_rng(k).integers(0, 6, (70, 130)) for k in range(3))
+    picture = pictures.relief(height, biome, water)
+    pictures.save(picture, tmp_path / "a.png")
+    with Image.open(tmp_path / "a.png") as im:
+        assert im.mode == "RGB" and np.array_equal(np.asarray(im), picture)
 
 
 def test_checker_finds_what_is_wrong():
