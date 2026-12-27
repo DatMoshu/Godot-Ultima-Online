@@ -1063,6 +1063,8 @@ namespace GUO
 
         private void Update(double elapsedMilliseconds)
         {
+            RefreshDisplayScale(); // PORT DEVIATION (GUO): ADR-0063.
+
             long runtimeAt = RuntimeTimings.Now();
             if (Profiler.InContext(Profiler.ProfilerContext.OUT_OF_CONTEXT))
             {
@@ -1432,27 +1434,117 @@ namespace GUO
         /// <summary>
         /// PORT DEVIATION (GUO): upstream reads
         /// <c>SDL_GetWindowDisplayScale</c>, which is the scale of the display
-        /// the window is currently on. Godot states the same fact per screen.
-        /// The display's scale is read at most every half second, and at once
-        /// after a DPI change: finding the window's screen enumerates the
-        /// monitors, and this is read several times a frame.
+        /// the window is currently on. Godot states the same fact per screen,
+        /// except on Windows; see Platform.DisplayScale and ADR-0063. A change
+        /// is taken up in Update, never while a button is held.
         /// </summary>
         public float DpiScale
         {
             get
             {
-                long now = System.Environment.TickCount64;
-                if (now - _screenScaleReadAt >= 500 || _screenDpi <= 0)
+                if (_screenDpi <= 0)
                 {
-                    _screenDpi = DisplayServer.ScreenGetScale(DisplayServer.WindowGetCurrentScreen());
-                    _screenScaleReadAt = now;
+                    _screenDpi = ReadSystemScale();
                 }
+
                 return _screenDpi * ScreenScale;
             }
         }
 
         private float _screenDpi;
         private long _screenScaleReadAt;
+
+        private float ReadSystemScale()
+        {
+            int screen = DisplayServer.WindowGetCurrentScreen();
+
+            return !_embedded && GUO.Platform.DisplayScale.Following
+                ? GUO.Platform.DisplayScale.System(screen)
+                : GUO.Platform.DisplayScale.Engine(screen);
+        }
+
+        /// <summary>PORT DEVIATION (GUO): the monitor's share of DpiScale.</summary>
+        public float SystemScale => DpiScale / ScreenScale;
+
+        /// <summary>
+        /// PORT DEVIATION (GUO): how much larger a client unit is than before
+        /// ADR-0063, recorded with saved window positions. 1 on touch, whose
+        /// start-up sizing divides the monitor's scale out again.
+        /// </summary>
+        public float LayoutScale => GUO.Input.Touch.TouchInput.Enabled
+            ? 1f
+            : SystemScale / GUO.Platform.DisplayScale.Engine(DisplayServer.WindowGetCurrentScreen());
+
+        /// <summary>PORT DEVIATION (GUO): read the monitor's scale at the next frame.</summary>
+        public void InvalidateDisplayScale() => _screenScaleReadAt = 0;
+
+        /// <summary>
+        /// PORT DEVIATION (GUO): take up a changed scale, at most every half
+        /// second (finding the window's screen enumerates the monitors) and at
+        /// once after a DPI or size change.
+        /// </summary>
+        private void RefreshDisplayScale()
+        {
+            long now = System.Environment.TickCount64;
+
+            if (_screenScaleReadAt != 0 && now - _screenScaleReadAt < 500)
+            {
+                return;
+            }
+
+            if (Mouse.LButtonPressed || Mouse.RButtonPressed || Mouse.MButtonPressed || UIManager.IsDragging
+                || UO.GameCursor?.ItemHold.Enabled == true)
+            {
+                return;
+            }
+
+            _screenScaleReadAt = now;
+            float scale = ReadSystemScale();
+
+            if (_screenDpi <= 0 || Math.Abs(scale - _screenDpi) < 0.001f)
+            {
+                _screenDpi = scale;
+
+                return;
+            }
+
+            float before = DpiScale;
+            _screenDpi = scale;
+
+            if (GUO.Input.Touch.TouchInput.Enabled)
+            {
+                GUO.Input.Touch.TouchInput.ApplyScreenScale(GUO.Input.Touch.TouchInput.RequestedScale);
+            }
+
+            float after = DpiScale;
+
+            if (Math.Abs(after - before) < 0.001f)
+            {
+                return;
+            }
+
+            GD.Print($"[GUO] display scale: {before:0.00} -> {after:0.00}");
+            UO.GameCursor?.CreateGraphic(after);
+            GUO.Platform.DisplayScale.MoveOpenWindows(before / after);
+
+            if (Scene is LoginScene login)
+            {
+                login.FitWindow();
+            }
+            else if (Scene is GameScene)
+            {
+                DisplayServer.WindowSetMinSize(new Vector2I(ScaleWithDpi(640), ScaleWithDpi(480)));
+
+                if (ProfileManager.CurrentProfile is { GameWindowFullSize: true }
+                    && UIManager.GetGump<WorldViewportGump>() is { } viewport)
+                {
+                    Vector2I window = DisplayServer.WindowGetSize();
+                    viewport.ResizeGameWindow(new Point(window.X, window.Y));
+                    viewport.X = -5;
+                    viewport.Y = -5;
+                }
+            }
+        }
 
         public int ScaleWithDpi(int value, float previousDpi = 1)
         {
@@ -1465,12 +1557,12 @@ namespace GUO
             switch ((long)what)
             {
                 case NotificationWMDpiChange:
-                    _screenDpi = 0; // PORT DEVIATION (GUO): see DpiScale
+                    InvalidateDisplayScale(); // PORT DEVIATION (GUO): see DpiScale
 
                     break;
 
                 case NotificationWMSizeChanged:
-                    _screenDpi = 0; // PORT DEVIATION (GUO): see DpiScale
+                    InvalidateDisplayScale(); // PORT DEVIATION (GUO): see DpiScale
                     Vector2I size = DisplayServer.WindowGetSize();
 
                     WindowOnClientSizeChanged(size.X, size.Y);

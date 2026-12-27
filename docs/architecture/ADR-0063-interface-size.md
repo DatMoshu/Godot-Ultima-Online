@@ -48,3 +48,15 @@ never asks again. It never asks in scripted or agent runs, or on touch devices.
 - At 125% and 150% some pixels are wider than others. Whole steps look best.
 - A later Godot that reports the Windows scale itself changes nothing with the switch on. With it off the picture would grow,
   so a check fails when the engine's answer stops being 1.0 on Windows.
+
+## ADR Dependencies
+
+ADR-0017 (touch scale) and ADR-0006 (input) stay as they are.
+
+## Engine Compatibility
+
+Godot 4.7.2 mono. `ScreenGetScale` answers 1.0 on Windows there; `ScreenGetDpi` is right.
+
+## GDD Requirements Addressed
+
+None; a player option requested by the project owner.

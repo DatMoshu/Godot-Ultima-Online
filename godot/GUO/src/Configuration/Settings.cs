@@ -66,6 +66,9 @@ namespace GUO.Configuration
 
         [JsonPropertyName("screen_scale")] public float ScreenScale { get; set; } = 1f;
 
+        // PORT DEVIATION (GUO): draw at the monitor's own scale, as ClassicUO does (ADR-0063).
+        [JsonPropertyName("follow_display_scale")] public bool FollowDisplayScale { get; set; } = true;
+
         [JsonConverter(typeof(NullablePoint2Converter))] [JsonPropertyName("window_position")] public Point? WindowPosition { get; set; }
         [JsonConverter(typeof(NullablePoint2Converter))] [JsonPropertyName("window_size")] public Point? WindowSize { get; set; }
 

@@ -89,6 +89,7 @@ public partial class Main : Node
         }
 
         NoFocus = _options.NoFocus;
+        GUO.Platform.DisplayScale.Override = _options.FollowDisplayScale ?? (_options.Scripted ? false : null);
 
         if (NoFocus)
         {
@@ -1815,6 +1816,9 @@ public partial class Main : Node
         /// </summary>
         public bool NoFocus => _noFocus ?? Scripted;
 
+        /// <summary><c>--follow-display-scale on|off</c> (ADR-0063); scripted runs are off without it.</summary>
+        public bool? FollowDisplayScale { get; private set; }
+
         private bool? _noFocus;
 
         /// <summary>
@@ -2536,6 +2540,9 @@ public partial class Main : Node
                         break;
                     case "--gamepad-trace":
                         GUO.Input.Gamepad.GamepadInput.Trace = true;
+                        break;
+                    case "--follow-display-scale":
+                        o.FollowDisplayScale = Next() != "off";
                         break;
                     case "--silent":
                         o.Silent = true;

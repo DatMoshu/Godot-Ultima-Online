@@ -276,8 +276,9 @@ namespace GUO.Input.Touch
             // 2.3x). The whole-number scale chosen here is the TOTAL the art
             // is drawn at, so the OS factor is divided out; otherwise the two
             // compounded and the login screen overflowed a 1080p display.
-            float osScale = DisplayServer.ScreenGetScale(DisplayServer.WindowGetCurrentScreen());
-            if (osScale <= 0f) osScale = 1f;
+            // ADR-0063: the same number DpiScale multiplies by.
+            float osScale = Client.Game?.SystemScale
+                ?? GUO.Platform.DisplayScale.Engine(DisplayServer.WindowGetCurrentScreen());
 
             if (Client.Game != null)
             {

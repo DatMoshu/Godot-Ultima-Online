@@ -179,6 +179,7 @@ namespace GUO.Game.UI.Gumps
         private HSliderBar _sliderFPS, _circleOfTranspRadius;
         private HSliderBar _sliderSpeechDelay;
         private HSliderBar _sliderScreenZoom;
+        private Checkbox _followDisplayScale; // PORT DEVIATION (GUO): ADR-0063; Windows only.
 
         // PORT DEVIATION (GUO): the screen zoom slider's value when the gump
         // opened. The touch layer sets Client.Game.ScreenScale to fit the
@@ -2362,6 +2363,13 @@ namespace GUO.Game.UI.Gumps
             section2.AddRight(_sliderScreenZoom);
             _screenZoomAtOpen = _sliderScreenZoom.Value; // PORT DEVIATION (GUO)
 
+            // PORT DEVIATION (GUO): ADR-0063.
+            _followDisplayScale = null;
+            if (System.OperatingSystem.IsWindows() && !GUO.Input.Touch.TouchInput.Enabled)
+            {
+                section2.Add(_followDisplayScale = AddCheckBox(null, "Follow Windows display scale", Settings.GlobalSettings.FollowDisplayScale, startX, startY));
+            }
+
             section2.Add(AddLabel(null, ResGumps.DefaultZoom, startX, startY));
 
             var cameraZoomCount = (int)((camera.ZoomMax - camera.ZoomMin) / camera.ZoomStep);
@@ -4373,6 +4381,7 @@ namespace GUO.Game.UI.Gumps
                     _currentProfile.DefaultScale = videoDefaults.DefaultScale;
                     _sliderZoom.Value = (int)Math.Round((videoDefaults.DefaultScale - Client.Game.Scene.Camera.ZoomMin) / Client.Game.Scene.Camera.ZoomStep);
                     _sliderScreenZoom.Value = 0;
+                    if (_followDisplayScale != null) _followDisplayScale.IsChecked = true; // PORT DEVIATION (GUO)
                     _lightBar.Value = 0;
                     _enableLight.IsChecked = false;
                     _lightLevelType.SelectedIndex = 0;
@@ -4894,6 +4903,13 @@ namespace GUO.Game.UI.Gumps
                 RecenterGump();
             }
             _screenZoomAtOpen = _sliderScreenZoom.Value;
+            }
+
+            // PORT DEVIATION (GUO): ADR-0063; taken up at the next frame.
+            if (_followDisplayScale != null && _followDisplayScale.IsChecked != Settings.GlobalSettings.FollowDisplayScale)
+            {
+                Settings.GlobalSettings.FollowDisplayScale = _followDisplayScale.IsChecked;
+                Client.Game.InvalidateDisplayScale();
             }
 
             var camera = Client.Game.Scene.Camera;
