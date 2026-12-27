@@ -342,7 +342,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
 
         // The Admin tab (sprint "Admin tab", ADR-0035): the run bar's server, its health, Save now and Restart.
         // GuoAdminPlugin owns its button. It connects to the server's bridge when first shown.
-        _admin = new AdminView { Run = _run };
+        _admin = new AdminView { Run = _run, World = () => _world };
         AdminMain = _admin;
         EditorInterface.Singleton.GetEditorMainScreen().AddChild(_admin);
         _admin.Visible = _adminWasVisible;

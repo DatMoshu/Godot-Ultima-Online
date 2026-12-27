@@ -75,6 +75,9 @@ public partial class AdminView : VBoxContainer
     /// <summary>The radar of a map file (MapPanel.RadarFor), for the god view's map.</summary>
     public Func<int, Image> RadarSource { get; set; }
 
+    /// <summary>The World tab, whose game view the god view borrows.</summary>
+    public Func<WorldView> World { get; set; }
+
     /// <summary>The god view (AD2a).</summary>
     public GodViewPanel GodView => _godView;
 
@@ -276,6 +279,7 @@ public partial class AdminView : VBoxContainer
             Name = "God view",
             Send = send,
             RadarSource = facet => RadarSource?.Invoke(facet),
+            WorldSource = () => World?.Invoke(),
         };
         _godView.Logged += Log;
         centre.AddChild(_godView);
@@ -768,6 +772,8 @@ public partial class AdminView : VBoxContainer
                 }
 
                 break;
+            case "mobiles":
+            case "items":
             case "admin_godview":
             case "admin_godview_find":
             case "admin_goto":
@@ -985,6 +991,7 @@ public partial class AdminView : VBoxContainer
 
     public void Shutdown()
     {
+        _godView?.Game?.Release();
         _link.Dispose();
         _probe?.Dispose();
         (_probe, _probing) = (null, null);

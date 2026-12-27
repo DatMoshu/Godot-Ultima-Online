@@ -325,8 +325,13 @@ public partial class EditorSmoke
                 // Go there by the hidden presence: its spot is the first horse's, and the tab draws its cross there.
                 GodViewPanel g = v.GodView;
                 if (g.ActionReplies > _godActionMark && (bool?)g.LastAction?["ok"] == true && (bool?)g.LastAction?["hidden"] == true
-                    && g.PresenceAt is { } at && g.Rows.TryGetValue(_godHorses[0], out JsonObject first))
+                    && g.PresenceAt is { } at && g.Rows.TryGetValue(_godHorses[0], out JsonObject first)
+                    && (Headless || LiveObjects.Find(_godHorses[0]) != null))
                 {
+                    // The game view borrows the World tab's view, holds the horse itself, and gives the view back when the map takes over.
+                    _admin["game_view_live"] = g.Game.Showing && g.Game.MobilesInSight > 0 && _world.Lent;
+                    _admin["game_view_in_sight"] = g.Game.MobilesInSight;
+                    g.ShowMap(true);
                     _admin["presence_goto"] = g.LastAction.ToJsonString();
                     _admin["presence_goto_ok"] = (string)g.LastAction["as"] == null && at.Facet == g.Facet
                         && Math.Max(Math.Abs(at.X - (int)first["x"]), Math.Abs(at.Y - (int)first["y"])) <= 2;
@@ -348,8 +353,10 @@ public partial class EditorSmoke
                 GodViewPanel g = v.GodView;
                 if (g.ActionReplies > _godActionMark && g.LastAction is { } last && (string)last["op"] == "admin_bring"
                     && (bool?)last["ok"] == true && g.PresenceAt is { } at && g.Rows.TryGetValue(_godHorses[^1], out JsonObject brought)
-                    && Math.Max(Math.Abs(at.X - (int)brought["x"]), Math.Abs(at.Y - (int)brought["y"])) <= 1)
+                    && Math.Max(Math.Abs(at.X - (int)brought["x"]), Math.Abs(at.Y - (int)brought["y"])) <= 1 && !_world.Lent)
                 {
+                    _admin["game_view_given_back"] = !g.Game.Showing;
+                    g.ShowMap(false);
                     _admin["presence_bring"] = last.ToJsonString();
                     _admin["presence_bring_ok"] = (bool?)last["hidden"] == true;
                     AdminShot("presence");

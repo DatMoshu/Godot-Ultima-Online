@@ -23,6 +23,40 @@ internal static class LiveObjects
     private static readonly Dictionary<uint, int> _seenItem = new();
     private static int _tick;
 
+    /// <summary>
+    /// True while the viewer calls <see cref="Animate"/> every frame: a short move is then walked as the client walks it,
+    /// step by step, instead of jumping to the new tile.
+    /// </summary>
+    public static bool Smooth { get; set; }
+
+    /// <summary>Moves every live character's walk and idle animation on, once a frame.</summary>
+    public static void Animate()
+    {
+        foreach (Mobile m in _mobs.Values) m.Update();
+    }
+
+    /// <summary>The live character with this serial, or null.</summary>
+    public static Mobile Find(uint serial) => _mobs.GetValueOrDefault(serial);
+
+    // Queues the steps from where the character's walk ends to where the shard has it. False when it is too far to have walked.
+    private static bool Walk(Mobile m, LiveMobile l)
+    {
+        m.GetEndPosition(out int x, out int y, out sbyte z, out _);
+        int far = System.Math.Max(System.Math.Abs(l.X - x), System.Math.Abs(l.Y - y));
+        if (far == 0) return l.Z == z;
+        if (far > 3 || m.Steps.Count + far >= Constants.MAX_STEP_COUNT) return false;
+        for (int i = 0; i < far; i++)
+        {
+            int nx = x + System.Math.Sign(l.X - x), ny = y + System.Math.Sign(l.Y - y);
+            bool last = i == far - 1;
+            Direction to = DirectionHelper.CalculateDirection(x, y, nx, ny);
+            if (!m.EnqueueStep(nx, ny, last ? (sbyte)System.Math.Clamp(l.Z, -128, 127) : z, to, far > 1)) return false;
+            (x, y) = (nx, ny);
+        }
+
+        return true;
+    }
+
     public static void Sync(World world, int facet, IReadOnlyList<LiveMobile> mobs, IReadOnlyList<LiveItem> items)
     {
         if (world == null)
@@ -47,19 +81,22 @@ internal static class LiveObjects
                     _mobs[l.Serial] = m;
                 }
 
-                m.X = (ushort)System.Math.Max(0, l.X);
-                m.Y = (ushort)System.Math.Max(0, l.Y);
-                m.Z = (sbyte)System.Math.Max(-128, System.Math.Min(127, l.Z));
-                // The scene draws from chunks, not dictionaries: join this
-                // tile like a packet arrival does (re-registers on the move).
-                m.AddToTile();
+                bool walks = Smooth && _seenMob.ContainsKey(l.Serial) && Walk(m, l);
+                if (!walks)
+                {
+                    m.ClearSteps();
+                    // The scene draws from chunks, not dictionaries: join this
+                    // tile like a packet arrival does, screen position included.
+                    m.SetInWorldTile((ushort)System.Math.Max(0, l.X), (ushort)System.Math.Max(0, l.Y), (sbyte)System.Math.Clamp(l.Z, -128, 127));
+                }
+
                 m.Graphic = (ushort)l.Body;
                 m.Name = l.Name;
                 m.Hits = (ushort)System.Math.Max(0, l.Hits);
                 m.HitsMax = (ushort)System.Math.Max(1, l.MaxHits);
                 // The shard's own facing (WeesaMap reads the same field),
                 // not derived: standing turns show too.
-                m.Direction = (Direction)(l.Direction & 7);
+                if (!walks || m.Steps.Count == 0) m.Direction = (Direction)(l.Direction & 7);
                 m.FixHue((ushort)l.Hue);
                 SyncEquipment(m, l);
                 _seenMob[l.Serial] = _tick;
@@ -83,10 +120,7 @@ internal static class LiveObjects
                     _items[l.Serial] = item;
                 }
 
-                item.X = (ushort)System.Math.Max(0, l.X);
-                item.Y = (ushort)System.Math.Max(0, l.Y);
-                item.Z = (sbyte)System.Math.Max(-128, System.Math.Min(127, l.Z));
-                item.AddToTile();
+                item.SetInWorldTile((ushort)System.Math.Max(0, l.X), (ushort)System.Math.Max(0, l.Y), (sbyte)System.Math.Clamp(l.Z, -128, 127));
                 item.Graphic = (ushort)l.Id;
                 item.FixHue((ushort)l.Hue);
                 item.Amount = (ushort)l.Amount;

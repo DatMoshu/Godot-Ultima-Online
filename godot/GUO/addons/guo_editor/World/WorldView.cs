@@ -542,6 +542,7 @@ public partial class WorldView : VBoxContainer
         if (!IsVisibleInTree()) CancelPointer();
         if (Visible)
         {
+            TakeBack();
             EnsureBooted();
         }
     }
@@ -739,7 +740,7 @@ public partial class WorldView : VBoxContainer
 
     public override void _Process(double delta)
     {
-        if (!Visible || !_host.IsBooted || _viewport == null)
+        if (!Visible || Lent || !_host.IsBooted || _viewport == null)
         {
             return;
         }

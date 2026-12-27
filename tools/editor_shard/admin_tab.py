@@ -209,6 +209,9 @@ def run(cfg, shard_home: Path, token: str, secrets: list[str], windowed: bool, s
     respawn = json.loads(admin["godview_respawn"]) if admin.get("godview_respawn") else {}
     check(admin.get("godview_respawned"),
           f"Respawn, pressed in the tab, replaced the horses with new ones ({respawn.get('before')} -> {respawn.get('spawned')})")
+    if windowed:
+        check(admin.get("game_view_live") and admin.get("game_view_given_back"),
+              f"the god view shows the game itself with {admin.get('game_view_in_sight')} characters in sight, and gives the World tab its view back")
     goto = json.loads(admin["presence_goto"]) if admin.get("presence_goto") else {}
     check(admin.get("presence_goto_ok"),
           f"with nobody online, Go there, pressed in the tab, put the hidden presence's spot at a horse ({goto.get('x')}, {goto.get('y')})")

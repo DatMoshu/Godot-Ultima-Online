@@ -110,7 +110,7 @@ public partial class ShardDock : EditorDock
     /// </summary>
     private void PollLive(double delta)
     {
-        if (_world == null || !_link.Connected || !_world.Layers.Live.On || !_world.IsVisibleInTree())
+        if (_world == null || _world.Lent || !_link.Connected || !_world.Layers.Live.On || !_world.IsVisibleInTree())
         {
             return;
         }
@@ -243,7 +243,7 @@ public partial class ShardDock : EditorDock
     private void SyncLive()
     {
         var world = _world?.Host?.World;
-        if (world == null)
+        if (world == null || _world.Lent)
         {
             return;
         }

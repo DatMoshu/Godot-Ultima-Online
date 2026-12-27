@@ -37,9 +37,14 @@ public partial class GodViewPanel : VBoxContainer
     private static readonly Color PlayerColour = new("#3cc83c");
     private static readonly Color StaffColour = new("#e0b050");
     private static readonly Color SpawnerColour = new("#40d0e0");
-    private static readonly Color SelectColour = new(1, 0, 1);
-    private static readonly Color Outline = new("#1c1812");
+    internal static readonly Color SelectColour = new(1, 0, 1);
+    internal static readonly Color Outline = new("#1c1812");
 
+    private Control _stage;
+    private GameView _game;
+    private Panel _corner;
+    private Button _roofs, _swap;
+    private List<Mark> _marks;
     private OptionButton _facet;
     private Button _players, _npcs, _spawners;
     private LineEdit _find;
@@ -184,15 +189,37 @@ public partial class GodViewPanel : VBoxContainer
         var find = new Button { Text = "Find", TooltipText = "Looks on every facet of the server" };
         find.Pressed += () => Find(_find.Text);
         bar.AddChild(find);
-        var fit = new Button { Text = "Fit", TooltipText = "The whole facet (the wheel zooms, a drag pans)" };
+        _roofs = new Button { Text = "Roofs", ToggleMode = true, ButtonPressed = true, TooltipText = "Show roofs. Turn them off to see who is inside." };
+        _roofs.Toggled += on => _game.Roofs = on;
+        bar.AddChild(_roofs);
+        _swap = new Button { TooltipText = "Swaps the game view and the map" };
+        _swap.Pressed += () => ShowMap(!MapInFront);
+        bar.AddChild(_swap);
+        var fit = new Button { Text = "Fit", TooltipText = "The whole facet on the map (the wheel zooms, a drag pans)" };
         fit.Pressed += () => _map.ZoomToFit();
         bar.AddChild(fit);
 
         var split = new HSplitContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         AddChild(split);
+        _stage = new Control { ClipContents = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(200, 200) };
+        split.AddChild(_stage);
+        _game = new GameView(this) { World = () => WorldSource?.Invoke() };
+        _game.Moved += FollowOnMap;
+        _stage.AddChild(_game);
+        _game.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _corner = new Panel { MouseFilter = MouseFilterEnum.Ignore };
+        _stage.AddChild(_corner);
         _map = new RadarView { Overlay = DrawMarkers };
         _map.Clicked += PickAt;
-        split.AddChild(_map);
+        _map.Picked += (cell, _, twice) =>
+        {
+            // In the corner a click on open land goes there; on the big map it takes a double click.
+            if (MapInFront && twice) ShowMap(false);
+            if (twice || (!MapInFront && Selected == null)) _game.LookAt(cell.X, cell.Y);
+        };
+        _stage.AddChild(_map);
+        _stage.Resized += () => ShowMap(MapInFront);
+        ShowMap(false);
 
         var side = new VBoxContainer { CustomMinimumSize = new Vector2(Px(260), 0) };
         split.AddChild(side);
@@ -282,6 +309,7 @@ public partial class GodViewPanel : VBoxContainer
     public void OnClosed()
     {
         _seq = 0;
+        _game?.OnClosed();
         // The bridge ends a Follow when its editor leaves.
         Following = null;
         _followLookup = null;
@@ -303,6 +331,7 @@ public partial class GodViewPanel : VBoxContainer
         if (facet != Facet)
         {
             _rows.Clear();
+            _marks = null;
             Selected = null;
             ShowDetails();
         }
@@ -347,6 +376,7 @@ public partial class GodViewPanel : VBoxContainer
         if (centre)
         {
             _map.Focus(new Vector2I((int)row["x"] / CellsPerPixel, (int)row["y"] / CellsPerPixel), 12f);
+            _game.LookAt((int)row["x"], (int)row["y"]);
         }
 
         ShowDetails();
@@ -357,6 +387,12 @@ public partial class GodViewPanel : VBoxContainer
     /// <summary>An admin_godview or admin_godview_find message from the bridge.</summary>
     public void Handle(JsonNode msg)
     {
+        if ((string)msg["op"] is "mobiles" or "items")
+        {
+            _game.Handle(msg);
+            return;
+        }
+
         if ((string)msg["op"] == "admin_godview_find")
         {
             OnFind(msg);
@@ -477,6 +513,7 @@ public partial class GodViewPanel : VBoxContainer
             }
         }
 
+        _marks = null;
         UpdateStaff();
         ShowDetails();
         UpdateStatus();
@@ -630,6 +667,13 @@ public partial class GodViewPanel : VBoxContainer
         }
 
         DrawPresence(origin, scale, unit);
+        if (!MapInFront && _game.Frame() is { } frame)
+        {
+            for (int i = 0; i < frame.Length; i++) frame[i] = (origin + frame[i] / CellsPerPixel * scale).Floor();
+            _map.DrawPolyline(frame, Outline, 3 * Px(1));
+            _map.DrawPolyline(frame, Colors.White, Px(1));
+        }
+
         if (Selected is uint s && _rows.TryGetValue(s, out JsonObject picked))
         {
             var ring = new Rect2(Pos(picked) - new Vector2(7, 7) * unit, new Vector2(15, 15) * unit);
@@ -680,9 +724,80 @@ public partial class GodViewPanel : VBoxContainer
             }
         }
 
-        Selected = best;
+        Choose(best);
+        if (!MapInFront && best is uint found && _rows.TryGetValue(found, out JsonObject row)) _game.LookAt((int)row["x"], (int)row["y"]);
+    }
+
+    /// <summary>Selects a row where it is, or nothing.</summary>
+    internal void Choose(uint? serial)
+    {
+        Selected = serial;
         ShowDetails();
         _map.QueueRedraw();
+    }
+
+    /// <summary>A row in the form the game view draws every frame.</summary>
+    internal readonly record struct Mark(uint Serial, string Kind, string Name, int X, int Y, int Z, Color Colour);
+
+    /// <summary>Every row on the facet, spawners first so people are drawn over them.</summary>
+    internal IReadOnlyList<Mark> Marks => _marks ??= _rows.Values
+        .Select(r => new Mark((uint)r["serial"], (string)r["kind"], (string)r["name"] ?? "", (int)r["x"], (int)r["y"], (int)r["z"], MarkerColour(r)))
+        .OrderBy(m => m.Kind switch { "spawner" => 0, "npc" => 1, _ => 2 }).ToList();
+
+    internal bool Shown(string kind) => kind switch { "player" => ShowPlayers, "npc" => ShowNpcs, "spawner" => ShowSpawners, _ => false };
+
+    /// <summary>A place worth looking at first: a player who is online, else anybody, else the middle of the facet.</summary>
+    internal Vector2I Somewhere()
+    {
+        JsonObject r = _rows.Values.FirstOrDefault(x => (bool?)x["online"] == true) ?? _rows.Values.FirstOrDefault(x => (string)x["kind"] == "npc");
+        if (r != null) return new Vector2I((int)r["x"], (int)r["y"]);
+        JsonNode info = FacetInfo(Facet);
+        return new Vector2I(((int?)info?["width"] ?? 2048) / 2, ((int?)info?["height"] ?? 2048) / 2);
+    }
+
+    /// <summary>True when the big view is the map and the game view is put away.</summary>
+    public bool MapInFront { get; private set; }
+
+    /// <summary>The game view (the smoke check reads it).</summary>
+    internal GameView Game => _game;
+
+    /// <summary>The World tab, whose game view this borrows while it is in front.</summary>
+    public Func<WorldView> WorldSource { get; set; }
+
+    /// <summary>Gives the whole stage to the map, or to the game view with the map in its corner.</summary>
+    public void ShowMap(bool map)
+    {
+        bool swapped = map != MapInFront;
+        MapInFront = map;
+        _game.Visible = _corner.Visible = !map;
+        _roofs.Visible = !map;
+        _swap.Text = map ? "Game view" : "Full map";
+        if (map)
+        {
+            _map.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        }
+        else
+        {
+            Vector2 room = _stage.Size;
+            Vector2 size = new Vector2(Math.Clamp(room.X * 0.26f, Px(170), Px(360)), Math.Clamp(room.Y * 0.34f, Px(130), Px(270))).Floor();
+            Vector2 at = (room - size - Vector2.One * Px(10)).Floor();
+            _map.CustomMinimumSize = Vector2.Zero;
+            _map.SetAnchorsPreset(LayoutPreset.TopLeft);
+            (_map.Position, _map.Size) = (at, size);
+            (_corner.Position, _corner.Size) = (at - Vector2.One * Px(2), size + Vector2.One * Px(4));
+            if (swapped) FollowOnMap();
+        }
+
+        _map.QueueRedraw();
+    }
+
+    /// <summary>True when a point of the window is on the map in the corner.</summary>
+    internal bool OverCorner(Vector2 global) => !MapInFront && _corner.GetGlobalRect().HasPoint(global);
+
+    // The corner map keeps the game view in its middle.
+    private void FollowOnMap()
+    {
+        if (!MapInFront && _game.Middle is { } m) _map.Focus(m / CellsPerPixel, _map.Zoom <= 1.01f ? 8f : _map.Zoom);
     }
 
     private void ShowDetails()
