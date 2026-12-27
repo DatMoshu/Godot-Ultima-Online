@@ -432,6 +432,12 @@ internal sealed partial class WorldView
             at.Y += lift;
             center.Y += lift;
         }
+        else if (batch.Models && batch != _dynamic && !slab && !tile.IsWall && !tile.IsRoof && !tile.IsWet)
+        {
+            float lift = FloorTop(owner);
+            at.Y += lift;
+            center.Y += lift;
+        }
         // Apply the same assembly correction to packed and fallback pieces.
         if (tile.IsRoof && WorldModelRoofSupport.Filling && batch != _dynamic)
         {
@@ -674,6 +680,24 @@ internal sealed partial class WorldView
                 nearest = gap;
         }
         return nearest == float.MaxValue ? 0 : nearest * Height;
+    }
+
+    // UO paints a background floor first and everything at its height over it. Shaped, a floor that shows its edge (a
+    // pier's planks) has its top a little above that height, and would swallow the foot of what stands there.
+    private float FloorTop(GameObject owner)
+    {
+        if (_models?.Loading != false) return 0;
+        var data = Client.Game.UO.FileManager.TileData.StaticData;
+        float top = 0;
+        for (var o = owner.World.Map.GetTile(owner.X, owner.Y, false); o != null; o = o.TNext)
+        {
+            if (o == owner || o.IsDestroyed || o.Z != owner.Z || o is not (Static or Multi) || o.Graphic >= data.Length) continue;
+            ref readonly var tile = ref data[o.Graphic];
+            if (!tile.IsBackground || !tile.IsSurface || tile.IsWall || tile.IsRoof || tile.IsWet || tile.Height > 2
+                || !_models.TryShape(o.Graphic, out var floor)) continue;
+            foreach (var vertex in floor.Vertices) top = Math.Max(top, vertex.Position.Z);
+        }
+        return top * Height;
     }
 
     // Undo the isometric projection once, at chunk build time. The full art
