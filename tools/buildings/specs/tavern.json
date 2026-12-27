@@ -1,0 +1,33 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "tavern",
+ "name": "tavern",
+ "seed": 7,
+ "facing": "S",
+ "size": [
+  18,
+  12
+ ],
+ "storeys": 2,
+ "walls": "plaster",
+ "trim": "timber",
+ "foundation": "stone",
+ "foundation_look": "brick",
+ "roof": {
+  "style": "gable",
+  "material": "slate"
+ },
+ "floor": "boards",
+ "ground_floor": "boards",
+ "stairs": "wood",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "hearth": "stone",
+ "sign": {
+  "kind": "tavern",
+  "post": "wood"
+ },
+ "apron": true
+}

@@ -1,0 +1,28 @@
+{
+ "format": "guo.buildings/1",
+ "seed": 61,
+ "facing": "S",
+ "floor": "boards",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "kind": "stables",
+ "name": "stables",
+ "size": [
+  24,
+  12
+ ],
+ "storeys": 1,
+ "walls": "log",
+ "foundation": "stone",
+ "roof": {
+  "style": "gable",
+  "material": "thatch"
+ },
+ "ground_floor": "cobble",
+ "sign": {
+  "kind": "stables",
+  "post": "wood"
+ }
+}

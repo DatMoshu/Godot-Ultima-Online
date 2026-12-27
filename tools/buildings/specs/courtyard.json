@@ -1,0 +1,27 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "courtyard",
+ "name": "courtyard",
+ "seed": 17,
+ "facing": "S",
+ "size": [
+  24,
+  20
+ ],
+ "walls": "plaster",
+ "trim": "timber",
+ "foundation": "stone",
+ "foundation_look": "brick",
+ "roof": {
+  "style": "hip",
+  "material": "tile"
+ },
+ "floor": "boards",
+ "ground_floor": "flagstone",
+ "stairs": "stone",
+ "door": "wood",
+ "windows": {
+  "set": 2
+ },
+ "hearth": "stone"
+}

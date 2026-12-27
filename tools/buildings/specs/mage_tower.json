@@ -1,0 +1,38 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "clock_tower",
+ "name": "mage_tower",
+ "seed": 71,
+ "facing": "S",
+ "size": [
+  10,
+  10
+ ],
+ "storeys": 5,
+ "walls": "stone",
+ "finish": "marble",
+ "foundation": "stone",
+ "roof": {
+  "style": "hip",
+  "material": "slate"
+ },
+ "floor": "boards",
+ "ground_floor": "flagstone",
+ "stairs": "stone",
+ "door": "wood",
+ "windows": {
+  "set": 2
+ },
+ "ground_room": "mage_shop",
+ "rooms": [
+  "library",
+  "lab",
+  "bedroom"
+ ],
+ "top_room": "lab",
+ "sign": {
+  "kind": "mage",
+  "post": "metal"
+ },
+ "apron": "cobble"
+}

@@ -1,0 +1,39 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "shop",
+ "seed": 152,
+ "facing": "S",
+ "floor": "boards",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "size": [
+  16,
+  14
+ ],
+ "foundation": "stone",
+ "apron": "cobble",
+ "name": "merchant_house",
+ "trade": "provisioner",
+ "walls": "plaster",
+ "roof": {
+  "style": "gable",
+  "material": "tile"
+ },
+ "stairs": "wood",
+ "ground_floor": "flagstone",
+ "sign": {
+  "kind": "provisioner",
+  "post": "wood"
+ },
+ "hearth": "stone",
+ "front_props": [
+  "barrel",
+  "keg",
+  "lamp",
+  "barrel"
+ ],
+ "trim": "timber",
+ "ground_walls": "sandstone"
+}

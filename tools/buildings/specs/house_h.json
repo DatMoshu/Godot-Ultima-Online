@@ -1,0 +1,13 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "house_h",
+ "shape": "H",
+ "name": "house_h",
+ "area_theme": "britain",
+ "seed": 31,
+ "facing": "S",
+ "size": [24, 16],
+ "wing_width": 6,
+ "storeys": 2,
+ "hearth": "stone"
+}

@@ -1,0 +1,34 @@
+{
+ "format": "guo.buildings/1",
+ "seed": 31,
+ "facing": "S",
+ "floor": "boards",
+ "ground_floor": "flagstone",
+ "door": "wood",
+ "windows": {
+  "set": 2
+ },
+ "kind": "guild_warriors",
+ "name": "guild_warriors",
+ "size": [
+  24,
+  16
+ ],
+ "storeys": 2,
+ "walls": "stone",
+ "foundation": "stone",
+ "roof": {
+  "style": "flat",
+  "material": "flagstone",
+  "battlements": true
+ },
+ "plinth": {
+  "height": 6
+ },
+ "stairs": "stone",
+ "sign": {
+  "kind": "warriors_guild",
+  "post": "metal"
+ },
+ "apron": true
+}

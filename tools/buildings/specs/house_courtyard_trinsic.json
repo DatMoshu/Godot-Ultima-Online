@@ -1,0 +1,12 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "courtyard",
+ "shape": "courtyard",
+ "name": "house_courtyard_trinsic",
+ "area_theme": "trinsic",
+ "seed": 37,
+ "facing": "S",
+ "size": [24, 20],
+ "range_depth": 6,
+ "hearth": "stone"
+}

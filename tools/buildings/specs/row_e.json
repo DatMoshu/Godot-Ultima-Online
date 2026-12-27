@@ -1,0 +1,27 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "rowhouse",
+ "facing": "S",
+ "floor": "boards",
+ "door": "wood",
+ "foundation": "stone",
+ "hearth": "stone",
+ "size": [
+  10,
+  10
+ ],
+ "name": "row_e",
+ "seed": 95,
+ "storeys": 3,
+ "walls": "stone",
+ "roof": {
+  "ridge": "y",
+  "material": "shingle"
+ },
+ "stairs": "stone",
+ "ground_floor": "flagstone",
+ "windows": {
+  "set": 2
+ },
+ "apron": true
+}

@@ -1,0 +1,37 @@
+{
+ "format": "guo.buildings/1",
+ "seed": 151,
+ "facing": "S",
+ "floor": "boards",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "kind": "townhouse",
+ "name": "townhouse_large",
+ "size": [
+  16,
+  14
+ ],
+ "storeys": 4,
+ "walls": "plaster",
+ "trim": "timber",
+ "foundation": "stone",
+ "foundation_look": "brick",
+ "roof": {
+  "style": "gable",
+  "material": "slate"
+ },
+ "stairs": "wood",
+ "ground_floor": "boards",
+ "sign": {
+  "kind": "provisioner",
+  "post": "wood"
+ },
+ "apron": "cobble",
+ "ground_walls": "stone",
+ "front_props": [
+  "lamp",
+  "bench"
+ ]
+}

@@ -1,0 +1,31 @@
+{
+ "format": "guo.buildings/1",
+ "seed": 81,
+ "facing": "S",
+ "floor": "boards",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "kind": "market_arcade",
+ "name": "market_arcade",
+ "size": [
+  24,
+  12
+ ],
+ "storeys": 1,
+ "walls": "plaster",
+ "trim": "timber",
+ "foundation": "stone",
+ "foundation_look": "brick",
+ "roof": {
+  "style": "gable",
+  "material": "shingle"
+ },
+ "ground_floor": "cobble",
+ "apron": "cobble",
+ "sign": {
+  "kind": "provisioner",
+  "post": "wood"
+ }
+}

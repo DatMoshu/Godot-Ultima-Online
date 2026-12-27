@@ -196,6 +196,7 @@ the checkout. A shell twin may explain a Windows-only limitation.
 
 | Windows launcher | Purpose | Shell twin |
 |---|---|---|
+| [buildings.bat](../../launchers/world/buildings.bat) | Builds town buildings from specs with your UO client's tiles (tools/buildings); prints its usage when given nothing. | [.sh](../../launchers/world/buildings.sh) |
 | [decorate.bat](../../launchers/world/decorate.bat) | Furnishes generated multis from UO's own interiors with tools/decorate; prints its usage when given nothing. | [.sh](../../launchers/world/decorate.sh) |
 | [mapgen.bat](../../launchers/world/mapgen.bat) | Makes a map from a seed with tools/mapgen, checks it and exports it; prints its usage when given nothing. | [.sh](../../launchers/world/mapgen.sh) |
 | [mapgen_districts.bat](../../launchers/world/mapgen_districts.bat) | Builds one of GUO's older towns with tools/mapgen_districts; prints its usage when given nothing. | [.sh](../../launchers/world/mapgen_districts.sh) |

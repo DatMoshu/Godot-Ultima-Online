@@ -1,0 +1,30 @@
+{
+ "format": "guo.buildings/1",
+ "seed": 31,
+ "facing": "S",
+ "floor": "boards",
+ "ground_floor": "flagstone",
+ "door": "wood",
+ "windows": {
+  "set": 2
+ },
+ "kind": "guild_crafters",
+ "name": "guild_crafters",
+ "size": [
+  24,
+  16
+ ],
+ "storeys": 2,
+ "walls": "stone",
+ "foundation": "stone",
+ "roof": {
+  "style": "gable",
+  "material": "tile"
+ },
+ "stairs": "stone",
+ "sign": {
+  "kind": "blacksmiths_guild",
+  "post": "metal"
+ },
+ "apron": true
+}

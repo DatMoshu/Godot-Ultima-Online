@@ -4835,3 +4835,47 @@ If a context section throws while it is being captured, it becomes
 `tools/feedback_reports` lists reports. Its `triage` command makes a
 visual-review page for each report that is still `new` and marks the report
 `seen`, adding the page as `review_dir`.
+
+## 62. Town buildings (`tools/buildings`)
+
+A **spec** describes one building. The generator turns it into a **piece** (statics, ground tiles and doors that a
+map can hold) and, where the building fits one, a **multi** in the built-multi format of section 16. It uses stock
+tiles of the user's client only; the install is never written.
+
+**A spec** is a JSON object, `format` `"guo.buildings/1"`:
+
+| Field | Meaning |
+|---|---|
+| `kind` or `shape` | What to build (`run.py parts` lists both) |
+| `name` | Letters, digits, `_` or `-` |
+| `seed` | Whole number; fills every choice the spec leaves open (default 1) |
+| `facing` | `S`, `E`, `N` or `W`: the side of the front door (default `S`) |
+| `size` | `[width, depth]` of the box in cells, 1..64 each, as facing south |
+| `storeys` | Whole number |
+| others | Materials, roof, windows, hearth, sign, yard, apron, plinth, `trade`, `area_theme`: as the specs in `tools/buildings/specs/` use them |
+
+**A piece** is `piece.json`, `format` `"guo.buildings.piece/1"`. Cells are the building's own: x east, y south, the
+spec's box from 0,0 (steps and signs may lie outside it); `z` is above the ground the building stands on.
+
+| Field | Meaning |
+|---|---|
+| `name`, `kind`, `seed`, `facing`, `size` | From the spec; `size` after turning |
+| `bounds` | `[x0, y0, x1, y1]` of everything in the piece |
+| `front` | `door` `[x, y]` and `side` |
+| `statics[]` | `{"id", "x", "y", "z", "hue"}`: `id` and `hue` as hex strings, as a World project's blocks (section 9). No door art |
+| `ground[]` | `{"id", "x", "y"}`: land tiles of the apron and the paths |
+| `doors[]` | `{"type", "item", "facing", "x", "y", "z"}`: a ModernUO door class, its closed art and `DoorFacing` |
+| `multi` | `{"fits", "why": []}` |
+
+`doors.cfg` beside it is the same doors as a ModernUO decoration file (a header `Type 0xART (Facing=F)`, then one
+`x y z` line per door).
+
+**The multi** is `multi/components.json` and `multi/multi.json` (section 16). Its centre is the middle of the
+piece. Doors are hidden components with their closed art; `0x0001` marks the centre. It is written only when it
+passes `tools/multi`'s validator, has at most 4,676 components and reaches at most 17 cells from its centre.
+Ground tiles are land and are not part of a multi.
+
+**`run.py put`** writes a piece into a World project (section 9): the piece's `bounds` corner on the cell given,
+`z` added to the land's height at the front door, the map's own statics removed from the cells the piece covers,
+and the ground there level (`--level` makes it so). The doors, at map cells, go to
+`<project>/doors/<name>_<facet>_<x>_<y>.cfg`.

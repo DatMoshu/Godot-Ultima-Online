@@ -1,0 +1,31 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "shop",
+ "seed": 81,
+ "facing": "S",
+ "floor": "boards",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "size": [
+  12,
+  10
+ ],
+ "foundation": "stone",
+ "apron": true,
+ "name": "shop_tailor",
+ "trade": "tailor",
+ "walls": "plaster",
+ "roof": {
+  "style": "gable",
+  "material": "thatch"
+ },
+ "stairs": "wood",
+ "ground_floor": "boards",
+ "sign": {
+  "kind": "tailor",
+  "post": "wood"
+ },
+ "hearth": "stone"
+}

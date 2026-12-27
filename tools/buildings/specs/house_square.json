@@ -1,0 +1,12 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "house_square",
+ "shape": "square",
+ "name": "house_square",
+ "area_theme": "britain",
+ "seed": 21,
+ "facing": "S",
+ "size": [12, 12],
+ "storeys": 2,
+ "hearth": "stone"
+}

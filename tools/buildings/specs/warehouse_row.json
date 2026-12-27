@@ -1,0 +1,21 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "terrace",
+ "name": "warehouse_row",
+ "seed": 91,
+ "facing": "S",
+ "size": [
+  40,
+  14
+ ],
+ "unit": {
+  "kind": "shop",
+  "trade": "warehouse",
+  "front_props": [
+   "crate",
+   "barrel",
+   "sack",
+   "crate"
+  ]
+ }
+}

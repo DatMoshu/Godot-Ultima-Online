@@ -1,0 +1,17 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "smithy",
+ "name": "blacksmith",
+ "seed": 51,
+ "facing": "S",
+ "size": [16, 10],
+ "storeys": 1,
+ "walls": "stone",
+ "foundation": "stone",
+ "roof": {"style": "gable", "material": "slate"},
+ "floor": "boards",
+ "ground_floor": "cobble",
+ "door": "wood",
+ "windows": {"set": 1},
+ "sign": {"kind": "blacksmith", "post": "metal"}
+}

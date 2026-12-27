@@ -1,0 +1,33 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "shop",
+ "seed": 81,
+ "facing": "S",
+ "floor": "boards",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "size": [
+  12,
+  10
+ ],
+ "foundation": "stone",
+ "apron": true,
+ "name": "shop_baker",
+ "trade": "baker",
+ "walls": "plaster",
+ "trim": "timber",
+ "foundation_look": "brick",
+ "roof": {
+  "style": "gable",
+  "material": "tile"
+ },
+ "stairs": "wood",
+ "ground_floor": "flagstone",
+ "sign": {
+  "kind": "bakery",
+  "post": "wood"
+ },
+ "hearth": "stone"
+}

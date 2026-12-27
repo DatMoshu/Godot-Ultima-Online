@@ -1,0 +1,38 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "customs_house",
+ "name": "customs_house",
+ "seed": 92,
+ "facing": "S",
+ "size": [
+  22,
+  16
+ ],
+ "storeys": 2,
+ "walls": "stone",
+ "foundation": "stone",
+ "roof": {
+  "style": "gable",
+  "material": "slate"
+ },
+ "floor": "boards",
+ "ground_floor": "flagstone",
+ "stairs": "stone",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "sign": {
+  "kind": "customs",
+  "post": "metal"
+ },
+ "apron": "cobble",
+ "front_props": [
+  "barrel",
+  "lamp",
+  "keg"
+ ],
+ "plinth": {
+  "height": 6
+ }
+}
