@@ -44,7 +44,7 @@ internal static class ArtShapes
     internal sealed record Face(Vector3[] Corners, Vector2[] Pixels, Vector3 Normal, byte Role, int Width, int Height, uint[] Paint, bool OneSided = false);
 
     /// <summary>What tiledata says about a piece.</summary>
-    internal readonly record struct Tile(bool Wall, bool Roof, bool Surface, bool Excluded, int Height, bool Stair = false, bool Away = false);
+    internal readonly record struct Tile(bool Wall, bool Roof, bool Surface, bool Excluded, int Height, bool Stair = false, bool Away = false, bool Floor = false);
 
     private readonly ref struct Art(ReadOnlySpan<uint> pixels, int width, int height)
     {
@@ -83,7 +83,7 @@ internal static class ArtShapes
         if (Settle(art, faces) || !tile.Surface) return faces;
         if (width is >= 42 and <= 50) Steps(art, tile, faces);
         if (Settle(art, faces)) return faces;
-        Table(art, tile.Height, faces);
+        Table(art, tile.Height, !tile.Floor, faces);
         Settle(art, faces);
         return faces;
     }
@@ -393,6 +393,7 @@ internal static class ArtShapes
     private const float SameLevel = 1.2f;       // heights this close belong to one step
     private const float MinBack = 2;            // the hidden sides of a flatter plank are not worth a face
     private const int MaxTreads = 8;
+    private const int Short = 4;        // columns a whole tile's paint may stop short of a corner: rounded stones, worn planks
 
     private readonly record struct Tread(float From, float To, float Height);
 
@@ -416,6 +417,8 @@ internal static class ArtShapes
         if (Spread(z[..44], Median(z[..44])) < .35f)
         {
             float top = MathF.Round(Median(z[..44]) * 2) / 2;
+            // A box that stops short of the tile's west or east corner is a narrower one (Table).
+            if (float.IsNaN(z[Short]) || float.IsNaN(z[43 - Short])) return false;
             if (top <= 0 || Painted(art, new(0, 0, top), new(1, 0, top), new(1, 1, top), new(0, 1, top)) < .93f) return false;
             // Of a corner whose steps lead away on both sides, the far edges show only the lowest one.
             int steps = tile is { Stair: true, Away: true } ? (int)MathF.Round(tile.Height / top) : 1;
@@ -545,11 +548,13 @@ internal static class ArtShapes
     ///     the height in tiledata say where the top begins. The near edges are its own when it stands on legs, and the
     ///     ground's when it is solid; the paint's left and right end tell which.
     /// </summary>
-    private static bool Table(in Art art, int tall, List<Face> faces)
+    private static bool Table(in Art art, int tall, bool furniture, List<Face> faces)
     {
-        const int Least = 12;
+        const int Least = 12;       // columns
+        const int Highest = 12;     // UO's furniture is lower than this
         const float Off = 4;        // a leg or a cloth costs a column this much at most
         if (tall is < 3 or > 24) return false;
+        furniture &= tall <= Highest;
         var columns = new List<(float C, int Head, int Foot)>();
         for (int x = 0; x < art.Width; x++)
             if (art.Column(x, out int head, out int foot)) columns.Add((x + .5f - art.Width / 2f, head, foot));
@@ -557,11 +562,11 @@ internal static class ArtShapes
         if (columns.Count < Least) return false;
 
         // Two straight edges that meet at a corner: the split and the two lines that cost least.
-        (float Left, float Right, float Cost) Edges(bool far)
+        (float Left, float Right, float Cost, int Split) Edges(bool far)
         {
             float Row(int i) => far ? columns[i].Head : columns[i].Foot;
             float slant = far ? 1 : -1;     // rows fall towards the far corner and rise towards the near one
-            (float, float, float) best = (0, 0, float.MaxValue);
+            (float, float, float, int) best = (0, 0, float.MaxValue, 0);
             var line = new float[columns.Count];
             for (int split = 0; split <= columns.Count; split++)
             {
@@ -575,29 +580,46 @@ internal static class ArtShapes
                 float left = Middle(0, split, slant), right = Middle(split, columns.Count, -slant), cost = 0;
                 for (int i = 0; i < columns.Count; i++)
                     cost += Math.Min(Off, i < split ? Math.Abs(Row(i) + slant * columns[i].C - left) : Math.Abs(Row(i) - slant * columns[i].C - right));
-                if (cost < best.Item3) best = (left, right, cost);
+                if (cost < best.Item3) best = (left, right, cost, split);
             }
-            return (best.Item1, best.Item2, best.Item3 / columns.Count);
+            return best with { Item3 = best.Item3 / columns.Count };
         }
-        var (farLeft, farRight, farCost) = Edges(true);
-        var (nearLeft, nearRight, nearCost) = Edges(false);
+        var (farLeft, farRight, farCost, _) = Edges(true);
+        var (nearLeft, nearRight, nearCost, near) = Edges(false);
         if (float.IsNaN(farLeft + farRight + nearLeft + nearRight) || farCost > 1 || nearCost > 2) return false;
 
-        float ground = 44 - art.Height, x0 = (farLeft + ground + 4 * tall) / 44, y0 = (farRight + ground + 4 * tall) / 44;
-        float first = columns[0].C - .5f, last = columns[^1].C + .5f, x1 = 0, y1 = 0;
-        bool solid = false, found = false;
-        float closest = 6;
-        foreach (float under in (ReadOnlySpan<float>)[4 * tall, 0])
+        float ground = 44 - art.Height, edge = art.Width / 2f - .5f, first = columns[0].C - .5f, last = columns[^1].C + .5f;
+        float x0 = (farLeft + ground + 4 * tall) / 44, y0 = (farRight + ground + 4 * tall) / 44, x1 = 0, y1 = 0;
+        // Paint that hangs below its near edge is a leg, and the edge is the top's.
+        bool found = false, legs = false;
+        for (int i = 0; i < columns.Count; i++)
+            legs |= columns[i].Foot - (i < near ? nearLeft + columns[i].C : nearRight - columns[i].C) > 2 * tall;
+        // The near edges are the top's own, the ground's, or one of each on a piece that goes on in the next one.
+        Span<float> south = stackalloc float[2], east = stackalloc float[2], stray = stackalloc float[2], other = stackalloc float[2];
+        for (int i = 0; i < 2; i++)
         {
-            float south = (nearLeft + ground + under) / 44, east = (nearRight + ground + under) / 44;
+            float under = i == 0 ? 4 * tall : 0;
+            (south[i], east[i]) = ((nearLeft + ground + under) / 44, (nearRight + ground + under) / 44);
+            float left = (x0 - south[i]) * Cells - first, right = last - (east[i] - y0) * Cells;
             // Paint that stops at the picture's own edge goes on in the next piece.
-            float stray = Math.Abs((x0 - south) * Cells - first), other = Math.Abs((east - y0) * Cells - last);
-            if (first <= -art.Width / 2f + .5f) stray = Math.Max(0, (x0 - south) * Cells - first);
-            if (last >= art.Width / 2f - .5f) other = Math.Max(0, last - (east - y0) * Cells);
-            if (stray + other >= closest) continue;
-            (closest, y1, x1, solid, found) = (stray + other, south, east, under == 0, true);
+            stray[i] = first <= -edge ? Math.Max(0, left) : Math.Abs(left);
+            other[i] = last >= edge ? Math.Max(0, right) : Math.Abs(right);
+        }
+        float best = float.MaxValue;
+        foreach (var (s, e, cost) in (ReadOnlySpan<(int, int, float)>)[(0, 0, 0), (1, 1, 0), (0, 1, 1), (1, 0, 1)])
+        {
+            // Many a curved side of a ship would pass for a box as well. Only furniture may be anything but a plain fit.
+            if (furniture ? legs && (s, e) != (0, 0) : s != e) continue;
+            float score = stray[s] + other[e] + cost;
+            if (score >= 6) continue;
+            // A piece cut off by its picture fits more than one way. The likely one stays on its own tile.
+            float beyond = Math.Max(0, -x0) + Math.Max(0, -y0) + Math.Max(0, east[e] - 1) + Math.Max(0, south[s] - 1);
+            if (furniture) score += Cells / 2f * beyond;
+            if (score >= best) continue;
+            (best, x1, y1, found) = (score, east[e], south[s], true);
         }
         if (!found || x1 - x0 is < .2f or > 1.5f || y1 - y0 is < .2f or > 1.5f || x0 < -.5f || y0 < -.5f || x1 > 1.6f || y1 > 1.6f) return false;
+
         Vector3 a = new(x0, y0, tall), b = new(x1, y0, tall), c = new(x1, y1, tall), d = new(x0, y1, tall);
         if (Painted(art, a, b, c, d) < .9f) return false;
         int before = faces.Count;

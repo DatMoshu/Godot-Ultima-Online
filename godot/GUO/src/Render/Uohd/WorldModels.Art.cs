@@ -81,7 +81,7 @@ internal sealed partial class WorldModels
             if (info.Width > 0 && info.Height > 0 && !info.Pixels.IsEmpty)
                 _sources.Add(new Source(id, info.Pixels.ToArray(), info.Width, info.Height,
                     new ArtShapes.Tile(tile.IsWall || tile.IsWindow || tile.IsDoor, tile.IsRoof, tile.IsSurface || tile.IsBridge, false,
-                        tile.Height, tile.IsBridge, (tile.Flags & GUO.Assets.TileFlag.StairBack) != 0)));
+                        tile.Height, tile.IsBridge, (tile.Flags & GUO.Assets.TileFlag.StairBack) != 0, tile.IsBackground)));
             if (!Synchronous && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= ReadMilliseconds) break;
         }
         if (_unread.Count != 0) return arrived;
