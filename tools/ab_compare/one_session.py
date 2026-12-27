@@ -138,12 +138,14 @@ def run_guo(cfg, places, out: Path, character: str, settle_ms: int, size, timeou
     step_list = steps(places, settle_ms, before, hours)
     env = {**ab.guo_environment(cfg), "GUO_SHOT_DUMP": spec_for(out, places, step_list, zoom),
            "GUO_SHOT_VARIANT": GUO_VARIANT}
-    command = [str(cfg.godot_console_exe), "--path", str(cfg.godot_project), "--", "--play", "--silent",
-               "--no-focus", "--window-size", f"{size[0]},{size[1]}", "--autologin",
-               "--account", cfg.shard_owner, "--password", cfg.shard_owner_password,
-               "--character", character, "--postfx", "off", "--stay"]
+    args = ["--play", "--silent",
+            "--no-focus", "--window-size", f"{size[0]},{size[1]}", "--autologin",
+            "--account", cfg.shard_owner, "--password", cfg.shard_owner_password,
+            "--character", character, "--postfx", "off", "--stay"]
     if cache_dir:
-        command += ["--cache-dir", cache_dir]
+        args += ["--cache-dir", cache_dir]
+    # Visible: its window is tucked past the monitors beside ClassicUO's.
+    command = client.command(cfg, "ab_compare: GUO frames for one session", args, display=client.VISIBLE, own_profile=True)
     with (folder / f"{GUO_VARIANT}.log").open("w", encoding="utf-8", errors="replace") as log:
         proc = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=env)
     tucked = vab.Tucked(proc)

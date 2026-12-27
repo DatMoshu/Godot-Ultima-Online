@@ -276,6 +276,7 @@ DEV_ONLY_PATCHES = {
     "0006-loopback-ban-exemption.patch",
     "0026-dev-photo-tour.patch",
     "0028-dev-shard-seed.patch",
+    "0029-dev-shard-seed-kit.patch",
 } | {
     p.name for p in (REPO / "tools" / "modernuo" / "patches").glob("*-dfi-*.patch")
 }

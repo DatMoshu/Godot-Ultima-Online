@@ -11,6 +11,6 @@ if [ -z "${GUO_MCP_TOKEN:-}" ]; then
     echo "[mcp] Set GUO_MCP_TOKEN to a random secret of at least 32 characters."
     exit 1
 fi
-display=()
-if [ "${1:-}" = "--headless" ]; then display=(--headless); shift; fi
-exec "$GODOT_CONSOLE" --path "$UO_GODOT_PROJECT" ${display[@]+"${display[@]}"} -- --no-focus --silent "$@"
+display=hidden
+if [ "${1:-}" = "--headless" ]; then display=logic; shift; fi
+exec "$UO_PYTHON" "$UO_TOOLS/guo/client.py" --what "mcp: an agent drives the client" --display "$display" -- --no-focus --silent "$@"

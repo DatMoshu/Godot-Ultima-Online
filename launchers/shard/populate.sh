@@ -6,7 +6,7 @@ set -euo pipefail
 echo "[populate] Generating the world on $UO_SHARD_HOST:$UO_SHARD_PORT"
 echo "[populate] This takes a few minutes."
 
-if "$GODOT_CONSOLE" --path "$UO_GODOT_PROJECT" -- --play \
+if "$UO_PYTHON" "$UO_TOOLS/guo/client.py" --what "populate: generate the dev world" -- --play \
     --shard-command "[TelGen" \
     --shard-command "[MoonGen" \
     --shard-command "[DoorGen" \

@@ -45,6 +45,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from guo import load_config  # noqa: E402
 from guo.process import no_activate  # noqa: E402
+from guo import client  # noqa: E402
 
 
 def say(msg: str) -> None:
@@ -82,9 +83,9 @@ def sheet(args, tour: bool = False) -> int:
     (home / "profiles" / "default.json").write_text(json.dumps({"topbar_gump_is_disabled": True}), encoding="utf-8")
     x, y = args.at.split(",")
     movie = ["--write-movie", str(out / "tour.avi"), "--fixed-fps", str(args.fps), "--max-fps", str(args.fps)] if tour else []
-    cmd = [str(cfg.godot_console_exe), "--path", str(cfg.godot_project), *movie, "--", "--play",
+    cmd = client.command(cfg, "postfx: photograph every look", ["--play",
            "--window-size", args.size, "--postfx-sheet", str(out), *(["--postfx-tour"] if tour else []),
-           "--shard-command", "[self set map felucca", "--shard-command", f"[go {x} {y}"]
+           "--shard-command", "[self set map felucca", "--shard-command", f"[go {x} {y}"], engine=movie, own_profile=True)
     env = {**os.environ, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(home / "cache"),
            "UO_CLIENT_VERSION": cfg.client_version, "UO_SHARD_HOST": "127.0.0.1", "UO_SHARD_PORT": str(args.port)}
     try:

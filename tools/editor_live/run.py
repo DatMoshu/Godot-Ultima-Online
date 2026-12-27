@@ -42,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from guo import load_config  # noqa: E402
 from guo.process import no_activate  # noqa: E402
+from guo import client  # noqa: E402
 
 SHARD_NAME = "GUO-Editor-Private"
 PORT, BRIDGE = 2594, 2595
@@ -145,12 +146,13 @@ def main() -> int:
         if not args.no_export:
             settings["files_override"] = str(export / "files_override.txt")
         (home / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
-        cmd = [console, *([] if args.windowed else ["--headless"]), "--path", str(project), "--", "--play",
-               "--screenshot-dir", str(out), "--screenshot-name", "client"]
+        client_args = ["--play", "--screenshot-dir", str(out), "--screenshot-name", "client"]
         # Always move to the facet under test: the private shard saves where
         # the character was left, so a previous run may have left it elsewhere.
         for c in [f"[self set map {FACET_NAMES[args.facet].lower()}", "[go 1164 1668"] + ["[where"] * 8:
-            cmd += ["--shard-command", c]
+            client_args += ["--shard-command", c]
+        cmd = client.command(cfg, "editor_live: the client that sees the editors' changes", client_args, project=project,
+                             exe=console, display=client.VISIBLE if args.windowed else client.LOGIC, own_profile=True)
         env = {**os.environ, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(home / "cache"),
                "UO_CLIENT_VERSION": cfg.client_version, "UO_SHARD_HOST": "127.0.0.1", "UO_SHARD_PORT": str(PORT)}
         start_log = shard_log.read_text(encoding="utf-8", errors="replace")

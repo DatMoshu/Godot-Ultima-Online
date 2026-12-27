@@ -42,6 +42,37 @@ public partial class Main : Node
 
     private Options _options;
 
+    /// <summary>A start the flags refused: Quit is queued and nothing else may run.</summary>
+    private bool _refused;
+
+    private void ApplyTitle()
+    {
+        // A released package keeps the normal title unless it is told otherwise.
+        bool checkout = OS.HasFeature("editor");
+        bool player = !_options.Scripted && (checkout || _options.Note.Length > 0);
+
+        if (_options.NormalTitle || (_options.Agent == null && !player))
+        {
+            return;
+        }
+
+        string revision = OS.GetEnvironment("GUO_BUILD_REV");
+
+        if (string.IsNullOrWhiteSpace(revision))
+        {
+            revision = AgentRun.Revision(ProjectSettings.GlobalizePath("res://"));
+        }
+
+        // A probe given no account logs in as its own; the title says so.
+        bool ownLogin = string.IsNullOrWhiteSpace(_options.Account)
+            && (_options.InputProbe || _options.PerfProbe || _options.ShardCommands.Count > 0);
+        FixedTitle = _options.Agent != null
+            ? AgentRun.AgentTitle(_options.Agent, ownLogin ? InputProbe.DefaultAccountName : _options.Account, revision)
+            : AgentRun.PlayerTitle(_options.Note, revision);
+        DisplayServer.WindowSetTitle(FixedTitle);
+        GD.Print($"[GUO] title         : {FixedTitle}");
+    }
+
     /// <summary>Whether this launch explicitly opted into GUO's server manager.</summary>
     public static bool ManageServersEnabled { get; private set; }
 
@@ -52,6 +83,24 @@ public partial class Main : Node
     /// inactive and throttle itself.
     /// </summary>
     public static bool NoFocus { get; private set; }
+
+    /// <summary>
+    /// The window title of this run when it is not the usual one: an agent run
+    /// or a player build from a checkout. GameController.SetWindowTitle uses
+    /// it in place of whatever it is asked for, so it survives login, a
+    /// character change and plugins.
+    /// </summary>
+    public static string FixedTitle { get; private set; }
+
+    /// <summary>This run's <c>--agent</c> text, or null: a second client it starts is an agent run too.</summary>
+    public static string AgentLabel { get; private set; }
+
+    /// <summary>
+    /// An agent run keeps full speed behind other windows: the profile's
+    /// "reduce FPS when inactive" is ignored. Null leaves upstream's rule;
+    /// true and false decide it (true: by the window's real focus).
+    /// </summary>
+    public static bool? ReduceFpsWhenInactive { get; private set; }
 
     /// <summary>
     /// The earliest point a script gets: the OS window already exists, and
@@ -71,6 +120,22 @@ public partial class Main : Node
     {
         _options = Options.Parse(OS.GetCmdlineUserArgs());
         ManageServersEnabled = _options.ManageServers;
+
+        if (_options.Agent != null && AgentRun.LabelError(_options.Agent) is string agentError)
+        {
+            GD.PrintErr("[GUO] not starting: " + agentError);
+            _refused = true;
+            Quit(2);
+            return;
+        }
+
+        if (_options.Agent != null)
+        {
+            ReduceFpsWhenInactive = _options.ReduceFps;
+            AgentLabel = AgentRun.Clean(_options.Agent);
+        }
+
+        ApplyTitle();
 
         string probeOnly = PerfProbeFlags.ProbeOnlyError(_options.PerfProbe, _options.PerfStaticWorld);
         if (probeOnly != null)
@@ -108,6 +173,17 @@ public partial class Main : Node
 
     public override void _Ready()
     {
+        if (_refused)
+        {
+            return;
+        }
+
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--agent-options-probe") >= 0)
+        {
+            Quit(AgentOptionsProbe.Run() ? 0 : 1);
+            return;
+        }
+
         Automation.McpHost.Attach(this);
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--hd-content-probe") >= 0) Store.StoreHdProbe.Run();
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--realtime-lights-probe") >= 0) Renderer.Lights.RealtimeLightsProbe.Run();
@@ -252,6 +328,11 @@ public partial class Main : Node
                 break;
 
             case RunMode.Play:
+                if (_options.Agent != null && _options.Silent)
+                {
+                    AudioServer.SetBusMute(AudioServer.GetBusIndex("Master"), true);
+                }
+
                 StartClient();
 
                 if (_options.Silent)
@@ -560,7 +641,7 @@ public partial class Main : Node
         System.IO.Directory.CreateDirectory(dataDir);
         System.Environment.CurrentDirectory = dataDir;
         // Reading the client version also initializes CUOEnviroment.ExecutablePath.
-        DisplayServer.WindowSetTitle(GameController.DefaultWindowTitle);
+        DisplayServer.WindowSetTitle(FixedTitle ?? GameController.DefaultWindowTitle);
         // The player's own looks and shaders (ADR-0023).
         GUO.Renderer.PostFx.PostFxLibrary.UserFolder = System.IO.Path.Combine(dataDir, "postfx");
         GUO.Renderer.PostFx.PostFxStack.RunOverride = string.IsNullOrWhiteSpace(_options.PostFx) ? null : _options.PostFx;
@@ -616,6 +697,32 @@ public partial class Main : Node
         else if (_options.AutoLogin)
         {
             GD.Print("[GUO] autologin      : ignored, no --account");
+        }
+
+        // A scratch run has no music to remember: off at the source as well as muted.
+        if (_options.Agent != null && _options.Silent && _options.ScratchProfile && !_options.OwnProfile)
+        {
+            args.AddRange(new[] { "-login_music", "false" });
+        }
+
+        // An agent run that names no account must not log in as whoever last saved one: the
+        // scratch settings are a copy of the usual ones. Not written back anywhere else.
+        if (_options.Agent != null && !_options.AutoLogin && !_options.SavedLogin && string.IsNullOrWhiteSpace(_options.Account)
+            && _options.ScratchProfile && !_options.OwnProfile)
+        {
+            args.AddRange(new[] { "-autologin", "false" });
+        }
+
+        if (_options.Modern)
+        {
+            Configuration.ModernRegistry.EnableAll();
+        }
+
+        if (_options.Agent != null)
+        {
+            GD.Print($"[GUO] agent run     : sound={(_options.Silent ? "off" : "on")} focus={(_options.NoFocus ? "never" : "yes")} "
+                     + $"profile={(_options.ScratchProfile && !_options.OwnProfile ? "scratch" : "own")} "
+                     + $"autologin={(_options.AutoLogin ? "on" : "off")} reduce-fps-inactive={(_options.ReduceFps ? "profile" : "off")}");
         }
 
         if (!string.IsNullOrWhiteSpace(_options.StoreInstall))
@@ -856,8 +963,12 @@ public partial class Main : Node
         // A frame of wherever the commands left the character. "[go" somewhere
         // and photograph it is the only way to look at one particular piece of
         // the world twice -- before a renderer change and after it -- and be
-        // sure the two pictures are of the same thing.
-        await CaptureFrame();
+        // sure the two pictures are of the same thing. Headless draws none,
+        // and waiting for one would never end.
+        if (DisplayServer.GetName() != "headless")
+        {
+            await CaptureFrame();
+        }
 
         Quit(ShardCommands.Passed ? 0 : 1);
     }
@@ -1758,6 +1869,29 @@ public partial class Main : Node
         /// <summary>--theme-zone F,x1,y1,x2,y2: zone the walk-to theme paints.</summary>
         public string WalkToThemeZone { get; private set; } = "";
 
+        /// <summary>
+        /// <c>--agent "who: what for"</c>: an agent's run. Null when not given;
+        /// an empty or unusable text refuses to start (AgentRun.LabelError).
+        /// </summary>
+        public string Agent { get; private set; }
+
+        /// <summary><c>--note</c> or UO_BUILD_NOTE: what a player build was opened for.</summary>
+        public string Note { get; private set; } = "";
+
+        /// <summary><c>--reduce-fps</c>: let an agent run slow down behind other windows as a player's would.</summary>
+        public bool ReduceFps { get; private set; }
+
+        /// <summary><c>--normal-title</c>: leave the window title a player's, for a check of that title.</summary>
+        public bool NormalTitle { get; private set; }
+
+        /// <summary><c>--saved-login</c>: let an agent run without --account use the saved autologin.</summary>
+        public bool SavedLogin { get; private set; }
+
+        /// <summary><c>--modern</c>: turn on everything in ModernRegistry.</summary>
+        public bool Modern { get; private set; }
+
+        private bool _noAutoLogin;
+
         /// <summary>Let a scripted run be heard. Off by default; a person playing is never muted.</summary>
         public bool Sound { get; private set; }
 
@@ -1769,8 +1903,9 @@ public partial class Main : Node
         /// --stay hands the client to a person, so it is not scripted.
         /// </summary>
         public bool Scripted =>
-            !Stay
-            && (Mode != RunMode.Play
+            (!Stay || Agent != null)
+            && (Agent != null
+                || Mode != RunMode.Play
                 || InputProbe
                 || TradePartner
                 || HighlightProbe
@@ -2161,6 +2296,7 @@ public partial class Main : Node
                 ShardHost = Env("UO_SHARD_HOST", "127.0.0.1"),
                 ClientVersion = Env("UO_CLIENT_VERSION", "7.0.107.76"),
                 Language = Env("UO_LANGUAGE", "enu"),
+                Note = Env("UO_BUILD_NOTE", ""),
             };
 
             if (!string.IsNullOrWhiteSpace(OS.GetEnvironment("UO_CLIENT_VERSION")))
@@ -2215,6 +2351,28 @@ public partial class Main : Node
 
                 switch (arg)
                 {
+                    case "--agent":
+                        // Never swallows a following flag: a missing text is refused.
+                        o.Agent = i + 1 < list.Count && !list[i + 1].StartsWith("--", StringComparison.Ordinal) ? list[++i] : "";
+                        break;
+                    case "--note":
+                        o.Note = Next();
+                        break;
+                    case "--reduce-fps":
+                        o.ReduceFps = true;
+                        break;
+                    case "--no-autologin":
+                        o._noAutoLogin = true;
+                        break;
+                    case "--normal-title":
+                        o.NormalTitle = true;
+                        break;
+                    case "--saved-login":
+                        o.SavedLogin = true;
+                        break;
+                    case "--modern":
+                        o.Modern = true;
+                        break;
                     case "--manage-servers":
                         o.ManageServers = true;
                         break;
@@ -2623,6 +2781,7 @@ public partial class Main : Node
                         break;
                     case "--autologin":
                         o.AutoLogin = true;
+                        o._noAutoLogin = false;
                         break;
                     case "--character":
                         o.Character = Next();
@@ -2848,7 +3007,44 @@ public partial class Main : Node
                 }
             }
 
+            if (o.Agent != null)
+            {
+                o.ApplyAgentDefaults();
+            }
+
             return o;
+        }
+
+        /// <summary>
+        /// What <c>--agent</c> turns on, after every flag has been read so
+        /// that a flag given for one setting wins over it, in any order.
+        /// </summary>
+        private void ApplyAgentDefaults()
+        {
+            _noFocus ??= true;
+            Splash ??= false;
+            Silent = !Sound;
+            ScratchProfile = true; // --own-profile wins where it is read.
+
+            // With an account, straight into the world, unless the run is there
+            // to test the login screen itself (or is a strict measuring run,
+            // which refuses autologin).
+            if (!_noAutoLogin && !string.IsNullOrWhiteSpace(Account) && string.IsNullOrEmpty(ExpectAccount)
+                && !InputProbe && !LoginProbe && !PregameProbe && !TouchProbe && !TranslationProbe)
+            {
+                AutoLogin = true;
+            }
+
+            if (_noAutoLogin)
+            {
+                AutoLogin = false;
+            }
+
+            // A tool hands the password over in the environment, so it is on no command line.
+            if (string.IsNullOrEmpty(Password) && !string.IsNullOrWhiteSpace(Account))
+            {
+                Password = Env("GUO_ACCOUNT_PASSWORD", "");
+            }
         }
 
         private static string Env(string name, string fallback)

@@ -17,7 +17,7 @@ REM  coordinate-typed probe logins used to append to the prefilled account
 REM  field and poison it (autologin on, garbage username). --autologin logs
 REM  in with exact strings instead; the snapshot is restored whatever happens.
 if exist "%LOCALAPPDATA%\GUO\settings.json" copy /y "%LOCALAPPDATA%\GUO\settings.json" "%UO_BUILD%\screenshots\layer_shot\settings.bak" >nul
-"%GODOT_CONSOLE%" --path "%UO_GODOT_PROJECT%" -- --layer-shot --autologin --screenshot-dir "%UO_BUILD%\screenshots\layer_shot" %*
+"%UO_PYTHON%" "%UO_TOOLS%\guo\client.py" --what "layer_shot: layered captures" --own-profile -- --layer-shot --autologin --screenshot-dir "%UO_BUILD%\screenshots\layer_shot" %*
 set "RC=%ERRORLEVEL%"
 if exist "%UO_BUILD%\screenshots\layer_shot\settings.bak" copy /y "%UO_BUILD%\screenshots\layer_shot\settings.bak" "%LOCALAPPDATA%\GUO\settings.json" >nul
 echo [layer-shot] Output: %UO_BUILD%\screenshots\layer_shot

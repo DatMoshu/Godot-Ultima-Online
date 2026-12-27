@@ -10,5 +10,5 @@ REM  Deliberately NOT --headless: the dummy renderer never produces a frame.
 REM ============================================================================
 call "%~dp0..\_shared\common.bat" || exit /b 1
 call "%~dp0build.bat" || exit /b 1
-"%GODOT_CONSOLE%" --path "%UO_GODOT_PROJECT%" %* -- --depth-probe
+"%UO_PYTHON%" "%UO_TOOLS%\guo\client.py" --what "depth_probe: check the depth pass" -- --depth-probe %*
 exit /b %ERRORLEVEL%

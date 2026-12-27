@@ -109,6 +109,7 @@ namespace GUO
         // PORT DEVIATION (GUO): FNA's GameTime. Godot hands _Process a delta
         // and keeps no running total that starts when the client does.
         private double _totalGameTime;
+        private int _agentSeconds;
 
         public GameController(IPluginHost pluginHost)
         {
@@ -631,7 +632,9 @@ namespace GUO
 
         public void SetWindowTitle(string title)
         {
-            string caption = string.IsNullOrEmpty(title) ? DefaultWindowTitle : $"{title} - {DefaultWindowTitle}";
+            // PORT DEVIATION (GUO): an agent run or a checkout's player build keeps its own title throughout.
+            string caption = GUO.Host.Main.FixedTitle
+                ?? (string.IsNullOrEmpty(title) ? DefaultWindowTitle : $"{title} - {DefaultWindowTitle}");
             Window.Title = caption;
 
             // PORT DEVIATION (GUO): the engine's root Window re-applies its own title over the OS caption (with a
@@ -1127,12 +1130,27 @@ namespace GUO
             {
                 CUOEnviroment.CurrentRefreshRate = _totalFrames;
 
+                // PORT DEVIATION (GUO): an agent run says how fast it draws, every five seconds in the world.
+                if (GUO.Host.Main.ReduceFpsWhenInactive != null && UO.World?.InGame == true && ++_agentSeconds % 5 == 0
+                    && DisplayServer.GetName() != "headless")
+                {
+                    GD.Print($"[GUO] agent: client draws {_totalFrames}/s, focused={DisplayServer.WindowIsFocused()}");
+                }
+
                 _totalFrames = 0;
                 _currentFpsTime = 0;
             }
 
+            // PORT DEVIATION (GUO): an agent run ignores ReduceFPSWhenInactive (Main.ReduceFpsWhenInactive
+            // false), or with --reduce-fps applies it by the window's real focus, which IsActive hides there.
+            bool slow = GUO.Host.Main.ReduceFpsWhenInactive switch
+            {
+                false => false,
+                true => !DisplayServer.WindowIsFocused(),
+                null => !IsActive,
+            };
             double x = _intervalFixedUpdate[
-                !IsActive
+                slow
                 && ProfileManager.CurrentProfile != null
                 && ProfileManager.CurrentProfile.ReduceFPSWhenInactive
                     ? 1

@@ -30,6 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from guo.process import no_activate  # noqa: E402
+from guo import client  # noqa: E402
 from asset_store import catalogue, content_examples  # noqa: E402
 from asset_store.run import make_index  # noqa: E402
 
@@ -130,9 +131,9 @@ def prove(cfg, a, deploy) -> int:
         session_copy = out / "shard_session.json"
         env = {**common, "UO_CACHE_DIR": str(pregame / "cache"), "UO_CONTENT_STORE": str(out / "store"),
                "UO_PROBE_SHARD_CONTENT": descriptor_url, "UO_PROBE_SHARD_CONTENT_SESSION": str(session_copy)}
-        cmd = [str(cfg.godot_console_exe), "--path", str(cfg.godot_project), "--", "--pregame-probe",
+        cmd = client.command(cfg, "shard_content prove: the pregame card", ["--pregame-probe",
                "--window-size", "1280,800", "--cache-dir", str(pregame / "cache"),
-               "--screenshot-dir", str(out), "--screenshot-name", "pregame"]
+               "--screenshot-dir", str(out), "--screenshot-name", "pregame"], own_profile=True)
         with (out / "pregame.log").open("w", encoding="utf-8", errors="replace") as f:
             r = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=900, **no_activate())
         text = (out / "pregame.log").read_text(encoding="utf-8", errors="replace")
@@ -155,9 +156,10 @@ def prove(cfg, a, deploy) -> int:
         shutil.rmtree(watch, ignore_errors=True)
         watch.mkdir()
         env = {**common, "UO_CACHE_DIR": str(home / "cache"), "UO_CONTENT_STORE": str(out / "store")}
-        cmd = [str(cfg.godot_console_exe), "--path", str(cfg.godot_project), "--", "--play", "--window-size", "1024,768",
+        cmd = client.command(cfg, "shard_content prove: play the shard with its content", ["--play", "--window-size", "1024,768",
                "--cache-dir", str(home / "cache"), "--screenshot-dir", str(out), "--screenshot-name", "end",
-               "--objects-watch", str(watch), "--shard-command", "[self set map felucca", "--shard-command", "[where"]
+               "--objects-watch", str(watch), "--shard-command", "[self set map felucca", "--shard-command", "[where"],
+               own_profile=True)
         client = subprocess.Popen(cmd, stdout=(out / "client.log").open("w", encoding="utf-8", errors="replace"),
                                   stderr=subprocess.STDOUT, env=env, **no_activate())
         try:

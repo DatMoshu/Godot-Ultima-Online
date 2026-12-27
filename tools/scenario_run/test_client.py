@@ -470,7 +470,10 @@ def test_a_client_exe_is_what_start_runs_with_the_mcp_port_in_its_environment(mo
     monkeypatch.setattr(sess.subprocess, "Popen", fake_popen)
     (tmp_path / "run").mkdir()
     cs.start()
-    assert seen["cmd"][0] == str(exe) and seen["cmd"][-1] == "--scratch-profile" and "--" in seen["cmd"]
+    # An agent run of that exe: silent audio driver before its "--", --agent after it, the step's flags last.
+    cmd = seen["cmd"][seen["cmd"].index(str(exe)):]
+    engine, user = cmd[:cmd.index("--")], cmd[cmd.index("--") + 1:]
+    assert "Dummy" in engine and user[0] == "--agent" and user[-1] == "--scratch-profile"
     assert seen["cwd"] == str(exe.parent) and seen["env"]["GUO_MCP_PORT"] == str(cs.port)
 
 

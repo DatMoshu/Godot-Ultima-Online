@@ -7,7 +7,7 @@ mkdir -p "$sweep"
 fail=0
 shot() {
     echo "[sweep] $1 at $2 $3"
-    if ! "$GODOT_CONSOLE" --path "$UO_GODOT_PROJECT" -- --play \
+    if ! "$UO_PYTHON" "$UO_TOOLS/guo/client.py" --what "sweep: photograph fixed places" -- --play \
         --screenshot-dir "$sweep" \
         --screenshot-name "$1" \
         --shard-command "[go $2 $3"; then

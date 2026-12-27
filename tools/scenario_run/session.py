@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from guo.process import build_child_env, no_activate  # noqa: E402
+from guo import client  # noqa: E402
 
 # The tools a scenario may run in the editor without a dialog: the runner launched this editor for that.
 # editor_invoke is not in it: an F3 action can do more than a scenario needs, so it keeps its approval dialog.
@@ -205,11 +206,22 @@ class ClientSession:
         if self.record:
             self.avi.parent.mkdir(parents=True, exist_ok=True)
             engine.insert(0, capture.engine_args(self.avi))
-        env["GUO_ENGINE_ARGS"] = " ".join(engine)
-        quiet = [] if self.record or self.interactive else ["--silent"]     # a recording keeps its audio; so does a person's run
         own = [a for a in self.extra_args if not (self.home is not None and a == "--scratch-profile")]   # a kept home is the run's profile
-        args = (["--focus", "--sound"] if self.interactive else ["--no-focus"]) + (["--window-size", self.size] if self.size else []) + quiet + own
+        window = ["--window-size", self.size] if self.size else []
+        if self.interactive:
+            # A person plays: an ordinary window with sound, titled with what it is for.
+            args = ["--focus", "--sound", "--note", f"scenario {self.run_dir.name}, a person plays", *window, *own]
+        else:
+            # A recording keeps its sound track (the dummy driver still mixes it); nothing is heard.
+            engine += client.engine_args(client.HIDDEN)
+            if self.extra_settings.get("autologin"):
+                own = [*own, "--saved-login"]     # a launch step that asks for the saved account's login
+            args = client.agent_args(f"scenario_run {self.run_dir.name}", ["--no-focus", *window, *own],
+                                     sound=self.record, own_profile=self.home is not None)
+        env["GUO_ENGINE_ARGS"] = " ".join(engine)
         cmd, cwd = self.command(args, engine)
+        if not self.interactive:
+            cmd = client.wrap(cmd)
         log = self.log_path.open("w", encoding="utf-8", errors="replace")
         try:
             self.proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, cwd=cwd, **no_activate())

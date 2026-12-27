@@ -84,6 +84,7 @@ import town_import  # noqa: E402
 
 BACKENDS = {modernuo.NAME: modernuo, servuo.NAME: servuo}
 from guo.uomap import IDX_SIZE, MAP_BLOCK, STATIC_SIZE, Block, facet_files, install_fingerprint, open_facet  # noqa: E402
+from guo import client  # noqa: E402
 
 
 # --- the project ----------------------------------------------------------
@@ -773,9 +774,10 @@ def cmd_apply_commands(cfg, project: Path, host: str, port: int, dry_run: bool) 
     (home / "cache").mkdir(parents=True)
     (home / "profiles").mkdir()
     (home / "settings.json").write_text(json.dumps({"profilespath": str(home / "profiles")}), encoding="utf-8")
-    cmd = [str(cfg.godot_console_exe), "--headless", "--path", str(cfg.godot_project), "--", "--play"]
+    args = ["--play"]
     for c in commands:
-        cmd += ["--shard-command", c]
+        args += ["--shard-command", c]
+    cmd = client.command(cfg, "world: apply commands to the shard", args, display=client.LOGIC, own_profile=True)
     env = {**os.environ, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(home / "cache"),
            "UO_CLIENT_VERSION": cfg.client_version, "UO_SHARD_HOST": host, "UO_SHARD_PORT": str(port)}
     log = cfg.build / "world_commands" / "client.log"

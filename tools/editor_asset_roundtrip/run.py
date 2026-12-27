@@ -41,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from guo import load_config, uoart  # noqa: E402
 from guo.process import no_activate  # noqa: E402
+from guo import client  # noqa: E402
 
 TOOLS = Path(__file__).resolve().parents[1]
 
@@ -68,8 +69,9 @@ def run_client(cfg, home: Path, out: Path, ids: str, override: Path | None) -> t
         settings["files_override"] = str(override)
     (home / "settings.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
-    cmd = [str(cfg.godot_console_exe), "--headless", "--path", str(cfg.godot_project), "--",
-           "--play", "--silent", "--asset-probe", str(out), "--asset-probe-ids", ids]
+    cmd = client.command(cfg, "editor_asset_roundtrip: read the exported assets back",
+                         ["--play", "--silent", "--asset-probe", str(out), "--asset-probe-ids", ids],
+                         display=client.LOGIC, own_profile=True)
     env = {**os.environ, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(home / "cache"),
            "UO_CLIENT_VERSION": cfg.client_version}
     log = home.parent / f"{home.name}.log"

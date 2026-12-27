@@ -51,6 +51,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from guo import load_config  # noqa: E402
+from guo import client  # noqa: E402
 
 
 def _load_ab():
@@ -263,12 +264,10 @@ def start_guo(cfg, go: str, character: str, x: int, y: int, w: int, h: int) -> s
     log = cfg.build / "side_by_side" / "guo.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     return subprocess.Popen(
-        [
-            str(cfg.godot_console_exe),
-            "--path", str(cfg.godot_project),
-            "--",
+        client.command(cfg, "side_by_side: GUO beside ClassicUO", [
             "--play",
             "--stay",
+            "--focus",  # a person takes this one over
             # Beside ClassicUO, so the Classic look, whatever look is saved.
             "--postfx", "off",
             "--cache-dir", str(home / "cache"),
@@ -279,7 +278,7 @@ def start_guo(cfg, go: str, character: str, x: int, y: int, w: int, h: int) -> s
             "--window-size", f"{w},{h}",
             "--shard-command", f"[globallight {ab.DAYLIGHT}",
             "--shard-command", go,
-        ],
+        ], display=client.VISIBLE, own_profile=True),
         stdout=log.open("w", encoding="utf-8", errors="replace"),
         stderr=subprocess.STDOUT,
         env={**ab.guo_environment(cfg), "GUO_RENDER_DUMP_DIR": str(dump_dir(cfg))},

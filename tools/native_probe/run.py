@@ -38,6 +38,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
+from guo import client  # noqa: E402
 
 DEFAULT_CAPTION = "Godot Ultima Online"
 STAGES = ("login", "world")
@@ -139,16 +140,19 @@ def sample_captions(pids: set[int]) -> set[str]:
 
 
 def client_command(target: str, exe: Path | None, client_args: list[str]) -> tuple[list[str], Path]:
+    # An agent run, but with the title a player sees: that title is what is checked here.
+    client_args = client.agent_args("native_probe: check a player's title and first world", [*client_args, "--normal-title"])
     if target == "source":
-        return ["cmd.exe", "/d", "/c", str(ROOT / "launchers" / "game" / "play.bat"), *client_args], ROOT
+        return client.wrap(["cmd.exe", "/d", "/c", str(ROOT / "launchers" / "game" / "play.bat"), *client_args]), ROOT
     if exe is None or not exe.is_file():
         raise SystemExit(f"--target release needs --exe pointing at a packaged GUO.exe (got {exe}).")
-    return [str(exe), "--", *client_args], exe.parent
+    return client.wrap([str(exe), *client.engine_args(client.HIDDEN), "--", *client_args]), exe.parent
 
 
 def client_env(cfg, scratch: Path, name: str, password: str) -> dict[str, str]:
     return dict(
         os.environ,
+        GUO_ENGINE_ARGS=" ".join(client.engine_args(client.HIDDEN)),  # play.bat: silent audio driver
         UO_GODOT_HOME=str(cfg.godot_home),
         UO_CLIENT_DATA=str(cfg.client_data),
         UO_CLIENT_VERSION=cfg.client_version,

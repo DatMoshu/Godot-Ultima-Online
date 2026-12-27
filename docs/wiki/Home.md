@@ -19,7 +19,7 @@ pixel parity. The December 3 audit used `6e58e2d1`. The updated feature guidance
 | Browse and edit UO assets | [Assets and Fiddler Workflows](Assets-and-Fiddler.md), [Editor](Editor.md) |
 | Build worlds, multis or server content | [World Editing](World-Editing.md), [Building Multis](Building-Multis.md), [Author UO Data](Author-UO-Data.md) |
 | Run a server or check compatibility | [Dev Shard](Dev-Shard.md), [Server Compatibility](Server-Compatibility.md) |
-| Automate GUO or use editor AI | [AI and MCP](AI-and-MCP.md), [Scripted Runs and Probes](Scripted-Runs-and-Probes.md) |
+| Automate GUO or use editor AI | [AI and MCP](AI-and-MCP.md), [Scripted Runs and Probes](Scripted-Runs-and-Probes.md), [Agent Runs](Agent-Runs.md) |
 | Extend or contribute | [Modding](Modding.md), [Architecture](Architecture.md), [Contributing](Contributing.md) |
 
 ## Where features run

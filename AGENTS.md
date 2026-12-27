@@ -148,6 +148,7 @@ launchers\dev\build_guoasset.bat           build the parity reference MCP
 launchers\dev\mcp.bat                      run the client with its automation MCP on (GUO_MCP_PORT + GUO_MCP_TOKEN)
 launchers\shard\run.bat                    run the local dev shard
 launchers\shard\populate.bat               generate its world (once)
+launchers\shard\dev_world.bat            private ready world: make, reset, status, start, run "what", account lease
 launchers\game\play.bat                    run the client
 launchers\android\doctor.bat               what an Android export needs on this machine
 launchers\android\smoke.bat                export, install, run on the device, wait for the login gump
@@ -157,6 +158,13 @@ launchers\steamdeck\doctor.bat             what a Steam Deck build needs, here a
 launchers\steamdeck\smoke.bat              export, push, run on the Deck, wait for the login gump, screenshot
 launchers\dev\brand_icons.bat              rebuild every icon from the sigil
 ```
+
+---
+
+**Agent runs.** A scripted client is started with `--agent "who: what for"`:
+no splash, sound or focus, a scratch profile, a title that says whose it is.
+Tools build the command with `tools/guo/client.py`, which by default opens it
+on a hidden desktop (docs/wiki/Agent-Runs.md). Never start one without it.
 
 ---
 

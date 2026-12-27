@@ -43,7 +43,7 @@ internal static class ShardCommands
         {
             GD.Print($"[GUO] shard command: {command}");
 
-            int before = Game.Managers.JournalManager.Entries.Count;
+            long before = LastEntryId();
 
             await InputProbe.Say(host, command);
 
@@ -71,7 +71,7 @@ internal static class ShardCommands
     /// </remarks>
     private static async System.Threading.Tasks.Task<bool> WaitForReply(
         Node host,
-        int before,
+        long before,
         string command
     )
     {
@@ -83,7 +83,7 @@ internal static class ShardCommands
         // up on after this many polls; one that answers keeps the long wait.
         const int SilentGivenUpAfter = 30;
 
-        int last = before;
+        long last = before;
         int quiet = 0;
         int since = 0;
         bool replied = false;
@@ -93,17 +93,36 @@ internal static class ShardCommands
             await InputProbe.Wait(host, Poll);
 
             var entries = Game.Managers.JournalManager.Entries;
+            bool answeredNow = false;
+
+            // By id, not by count: a full journal drops one entry for each it takes.
+            for (int e = 0; e < entries.Count; e++)
+            {
+                if (entries[e].Id <= last)
+                {
+                    continue;
+                }
+
+                GD.Print($"[GUO] shard says: {entries[e].Text}");
+
+                // A command's answer is a system message. What was typed, and
+                // what a town full of shopkeepers says, are not: an
+                // unprivileged account gets only speech back, and a populated
+                // street is never quiet.
+                answeredNow |= entries[e].TextType == Game.Data.TextType.SYSTEM && entries[e].Text != command;
+            }
+
+            last = LastEntryId();
+            replied |= answeredNow;
 
             if (replied && ++since >= PollsAfterReply)
             {
-                // A populated town is never quiet -- vendors call out, animals
-                // make noise, and the journal takes all of it. Waiting for
-                // silence there waits forever, so the wait after an answer is
-                // bounded whether or not the journal settles.
+                // The wait after an answer is bounded whether or not the
+                // server ever stops talking.
                 return true;
             }
 
-            if (entries.Count == last)
+            if (!answeredNow)
             {
                 if (replied && ++quiet >= QuietPolls)
                 {
@@ -119,22 +138,15 @@ internal static class ShardCommands
             }
 
             quiet = 0;
-
-            for (int e = last; e < entries.Count; e++)
-            {
-                GD.Print($"[GUO] shard says: {entries[e].Text}");
-
-                // The client prints what was typed as soon as it is sent, and
-                // a command the server does not run comes back as ordinary
-                // speech as well. Neither is an answer: an unprivileged
-                // account gets exactly that and nothing else, which is how
-                // this quietly "passed" while generating nothing.
-                replied |= entries[e].Text != command;
-            }
-
-            last = entries.Count;
         }
 
         return replied;
+    }
+
+    private static long LastEntryId()
+    {
+        var entries = Game.Managers.JournalManager.Entries;
+
+        return entries.Count == 0 ? 0 : entries[entries.Count - 1].Id;
     }
 }

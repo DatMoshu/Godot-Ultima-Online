@@ -14,7 +14,7 @@ REM ============================================================================
 call "%~dp0..\_shared\common.bat" || exit /b 1
 if not exist "%UO_BUILD%\screenshots" mkdir "%UO_BUILD%\screenshots"
 echo [playtest] Driving a session against %UO_SHARD_HOST%:%UO_SHARD_PORT%
-"%GODOT_CONSOLE%" --path "%UO_GODOT_PROJECT%" -- --play --input-probe ^
+"%UO_PYTHON%" "%UO_TOOLS%\guo\client.py" --what "playtest: a scripted session" -- --play --input-probe ^
     --screenshot-dir "%UO_BUILD%\screenshots" %*
 if errorlevel 1 (
     echo [playtest] FAILED

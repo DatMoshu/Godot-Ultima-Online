@@ -114,6 +114,12 @@ look at `accountHandler.enableAutoAccountCreation` and `maxAccountsPerIP` in
 the generated `modernuo.json`. Remove the line and restart to close it again.
 Do not put an address in a committed file.
 
+## A ready dev world
+
+`launchers\shard\dev_world.bat` keeps a second, private world that is already
+populated, with accounts and characters ready, a snapshot to reset to and
+account leases. It listens on `127.0.0.1:2600`. See [Agent Runs](Agent-Runs.md).
+
 ## The editor's private instance
 
 The editor's live tier and the world export use a second, private ModernUO

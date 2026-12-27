@@ -45,6 +45,7 @@ import modernuo  # noqa: E402
 import servuo  # noqa: E402
 import listeners  # noqa: E402
 from guo import load_config  # noqa: E402
+from guo import client  # noqa: E402
 
 
 def _server_manager():
@@ -251,11 +252,14 @@ class Lab:
         log = build_dir() / self.id / "seed.log"
         log.parent.mkdir(parents=True, exist_ok=True)
         save = self.table["vars"]["staff_save"]
-        cmd = [str(ROOT / "launchers" / "game" / "play.bat"), "--play", "--scratch-profile", "--no-focus", "--silent", "--account", account,
-               "--character", self.table["character"], "--shard-command", save]
+        cmd = client.wrap([str(ROOT / "launchers" / "game" / "play.bat"), *client.agent_args(
+            f"server_lab: make the staff character on {self.id}",
+            ["--play", "--scratch-profile", "--no-focus", "--silent", "--account", account,
+             "--character", self.table["character"], "--shard-command", save])])
         print(f"[lab] seeding: logging {account} in to make its character, then {save}")
+        env = {**self.client_env(), "GUO_ENGINE_ARGS": " ".join(client.engine_args(client.HIDDEN))}
         with log.open("w", encoding="utf-8", errors="replace") as out:
-            proc = subprocess.Popen(cmd, cwd=str(ROOT), env=self.client_env(), stdout=out, stderr=subprocess.STDOUT,
+            proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=out, stderr=subprocess.STDOUT,
                                     stdin=subprocess.DEVNULL)
             try:
                 code = proc.wait(timeout=SEED_S)

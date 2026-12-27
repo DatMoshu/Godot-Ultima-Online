@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from guo import load_config  # noqa: E402
 from guo.process import no_activate  # noqa: E402
+from guo import client  # noqa: E402
 
 
 def wait_for(pred, timeout: float) -> bool:
@@ -79,9 +80,10 @@ def main() -> int:
     watch.mkdir(exist_ok=True)
     for f in watch.iterdir():
         f.unlink()
-    cmd = [str(cfg.godot_console_exe), "--headless", "--path", str(cfg.godot_project), "--", "--play",
-           "--objects-watch", str(watch),
-           "--shard-command", "[self set map felucca", "--shard-command", "[go 1164 1668", "--shard-command", "[where"]
+    cmd = client.command(cfg, "editor_live_mobiles: watch mobiles the bridge places", [
+        "--play", "--objects-watch", str(watch),
+        "--shard-command", "[self set map felucca", "--shard-command", "[go 1164 1668", "--shard-command", "[where"],
+        display=client.LOGIC, own_profile=True)
     env = {**os.environ, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(home / "cache"),
            "UO_CLIENT_VERSION": cfg.client_version, "UO_SHARD_HOST": "127.0.0.1", "UO_SHARD_PORT": str(args.shard_port)}
     procs = []

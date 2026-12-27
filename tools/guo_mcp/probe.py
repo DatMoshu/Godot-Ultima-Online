@@ -14,6 +14,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from guo.config import load_config
+from guo import client  # noqa: E402
 
 
 def main():
@@ -35,7 +36,9 @@ def main():
     if args.client:
         env["UO_CLIENT_DATA"] = str(cfg.client_data)
         env["UO_CLIENT_VERSION"] = cfg.client_version
-        command += ["--", "--no-focus", "--silent", "--no-splash"]
+        command = client.command(cfg, "guo_mcp probe: drive the client over its MCP", ["--no-focus", "--silent", "--no-splash"],
+                                 display=client.HIDDEN if args.headed else client.LOGIC,
+                                 engine=["--resolution", "640x480"], project=root / "godot/GUO", exe=cfg.godot_console_exe)
     else:
         command += ["res://dev/McpProbe.tscn"]
     bridge = None

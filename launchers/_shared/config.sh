@@ -50,6 +50,24 @@ unset _guo_shared_dir
 # one folder per checkout; config.local.sh.example shows how.
 : "${UO_BUILD_DIR:=$UO_ROOT/build}"
 
+# --- Agent and player runs ----------------------------------------------------
+# See config.bat for what each one does.
+: "${UO_AGENT_NAME:=agent}"
+: "${UO_AGENT_DISPLAY:=}"
+: "${UO_BUILD_NOTE:=}"
+export UO_AGENT_NAME UO_AGENT_DISPLAY UO_BUILD_NOTE
+
+# --- Dev world (launchers/shard/dev_world) ------------------------------------
+: "${UO_DEVWORLD_DIR:=}"
+: "${UO_DEVWORLD_PORT:=2600}"
+: "${UO_DEVWORLD_AGENTS:=8}"
+: "${UO_DEVWORLD_AGENT_PREFIX:=agent}"
+: "${UO_DEVWORLD_AGENT_ROLE:=staff}"
+: "${UO_DEVWORLD_GMS:=4}"
+: "${UO_DEVWORLD_GM_PREFIX:=gm}"
+: "${UO_DEVWORLD_PLAYERS:=4}"
+: "${UO_DEVWORLD_PLAYER_PREFIX:=player}"
+
 # --- Agent request queue -----------------------------------------------------
 # GUO_EDITOR_MCP_TOKEN is environment-only; never put it here.
 : "${GUO_EDITOR_MCP_PORT:=}"

@@ -43,6 +43,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from guo.config import Config, load_config  # noqa: E402
+from guo import client  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 
@@ -217,7 +218,7 @@ def main() -> int:
 
     print(f"[plugin_probe] playing a session against {cfg.shard_host}:{cfg.shard_port}")
     session = subprocess.run(
-        [godot, "--path", str(cfg.godot_project), "--",
+        client.command(cfg, "plugin_probe: a session with test plugins loaded", [
          "--play", "--input-probe",
          # Passed rather than left to the environment, so a run from outside
          # a launcher resolves the same install and shard as one from inside.
@@ -226,7 +227,7 @@ def main() -> int:
          "--host", cfg.shard_host,
          "--port", str(cfg.shard_port),
          "--cache-dir", str(home / "cache"),
-         "--screenshot-dir", str(cfg.build / "screenshots")],
+         "--screenshot-dir", str(cfg.build / "screenshots")], exe=godot, project=cfg.godot_project),
         env=env, capture_output=True, text=True, errors="replace", timeout=900,
     )
     (work / "session.log").write_text(session.stdout + session.stderr, encoding="utf-8")

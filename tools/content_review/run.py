@@ -26,6 +26,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
+from guo import client  # noqa: E402
 
 import checks  # noqa: E402
 import discover  # noqa: E402
@@ -196,9 +197,10 @@ def client_env(cfg) -> dict:
 
 def client_command(cfg, size: tuple[int, int], account: str, extra: list[str], login: bool = True) -> list[str]:
     password = cfg.shard_gm_password if account in cfg.shard_gm_accounts else account
-    cmd = [str(cfg.godot_console_exe), "--path", str(cfg.godot_project), "--", "--silent", "--no-focus", "--no-splash",
-           "--scratch-profile", "--window-size", f"{size[0]},{size[1]}", "--account", account]
-    return cmd + (["--autologin", "--password", password] if login else []) + extra
+    args = ["--silent", "--no-focus", "--no-splash",
+            "--scratch-profile", "--window-size", f"{size[0]},{size[1]}", "--account", account]
+    args += (["--autologin", "--password", password] if login else []) + extra
+    return client.command(cfg, f"content_review: capture as {account}", args)
 
 
 def run_client(cmd: list[str], env: dict, log: Path, done, timeout: float) -> tuple[bool, float]:
