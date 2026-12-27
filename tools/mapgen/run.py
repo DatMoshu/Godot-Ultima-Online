@@ -121,7 +121,7 @@ def main(argv=None) -> int:
                 return fail("The seed must fit in 64 bits.")
             out = new_folder(cfg, args.out, "runs", f"{time.strftime('%Y%m%d-%H%M%S')}-{make.DRAWING if args.drawing else args.land}-{seed}")
             sliders = {name: getattr(args, name) for name in make.SLIDERS}
-            run, report = make.generate(out, args.land, args.size, seed, sliders, cfg.client_data, build(cfg), lambda message: emit("progress", message=message), args.edge, args.snow, args.drawing)
+            run, report = make.generate(out, args.land, args.size, seed, sliders, cfg.client_data, build(cfg), lambda message, **more: emit("progress", message=message, **more), args.edge, args.snow, args.drawing)
             emit("done", run=str(out), check=report, **{k: run[k] for k in ("seed", "size", "hash", "objects", "places", "roads", "bridges", "towns", "buildings", "seconds")})
         else:
             source = args.run.resolve()

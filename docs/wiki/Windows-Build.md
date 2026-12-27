@@ -51,7 +51,8 @@ preset's `application/modify_resources=true` turns the rewrite on and both
 | Window and taskbar at runtime | `application/config/icon` | `godot\GUO\icon.png` |
 | Same, with proper small sizes on Windows | `application/config/windows_native_icon` | `godot\GUO\icon.ico` |
 | The exported `.exe` and `.console.exe` | preset `application/icon`, `console_wrapper_icon` | `icon.ico` |
-| Boot splash | `application/boot_splash/image` | `godot\GUO\splash.png` |
+| Boot splash (still) | `application/boot_splash/image` | `godot\GUO\splash.png` |
+| Intro on start, client and editor | drawn by `src\Bootstrap\SplashIntro.cs` | `godot\GUO\assets\brand\splash_sigil.png`, `godot_letters.png` |
 | Android launcher and Android 12 splash | Android preset `launcher_icons/*` | `godot\GUO\android_icons\*.png` |
 
 All of them are built from the one committed master,

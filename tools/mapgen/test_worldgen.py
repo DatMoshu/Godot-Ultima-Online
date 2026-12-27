@@ -328,6 +328,46 @@ def test_export(real, capsys):
     assert "changed after it finished" in said(capsys)[-1]["message"]
 
 
+@pytest.fixture(scope="module")
+def settled(tmp_path_factory):
+    cfg = load_config()
+    if not cfg.client_data or not (Path(cfg.client_data) / "tiledata.mul").is_file():
+        pytest.skip("needs the client data")
+    out = tmp_path_factory.mktemp("towns") / "run"
+    assert cli.main(["generate", "--land", "continent", "--size", "768", "--seed", "4", "--out", str(out)]) == 0
+    return out
+
+
+def test_towns_stand_on_dry_land_and_can_be_entered(settled):
+    plan = json.loads((settled / "towns.json").read_text())["towns"]
+    assert len(plan) > 3 and sum(len(t["buildings"]) for t in plan) > 10
+    assert len({t["name"] for t in plan}) == len(plan) and all(t["name"].isalpha() for t in plan)
+    water = world.load(settled / "world").rasters["water"] > 0
+    taken = np.zeros((768, 768), bool)
+    for b in (b for t in plan for b in t["buildings"]):
+        at = np.s_[b["y"]:b["y"] + b["size"][1], b["x"]:b["x"] + b["size"][0]]
+        assert not taken[at].any(), "two buildings share ground"
+        taken[at] = True
+        assert not water[at].any(), "a building stands in water"
+    assert "building you cannot reach from its town" not in {p["check"] for p in json.loads((settled / "check.json").read_text())["problems"]}
+
+
+def test_a_shard_gets_the_doors_and_the_people(settled, tmp_path):
+    assert cli.main(["export", "--run", str(settled), "--out", str(tmp_path / "out"), "--facet", "2"]) == 0
+    shard = tmp_path / "out" / "shard"
+    assert "Facing=" in (shard / "Decoration" / "Ilshenar" / "generated_doors.cfg").read_text()
+    people = json.loads((shard / "generated_spawners.json").read_text())
+    assert people and {p["map"] for p in people} == {"Ilshenar"} and len({p["guid"] for p in people}) == len(people)
+
+
+def test_no_towns_when_asked(tmp_path):
+    cfg = load_config()
+    if not cfg.client_data or not (Path(cfg.client_data) / "tiledata.mul").is_file():
+        pytest.skip("needs the client data")
+    assert cli.main(["generate", "--size", "256", "--seed", "4", "--towns", "0", "--out", str(tmp_path / "run")]) == 0
+    assert json.loads((tmp_path / "run" / "towns.json").read_text())["towns"] == []
+
+
 def test_bad_size_leaves_nothing(tmp_path, capsys):
     assert cli.main(["generate", "--size", "250", "--out", str(tmp_path / "x")]) == 2
     assert not (tmp_path / "x").exists() and "multiples of 8" in said(capsys)[-1]["message"]

@@ -2,7 +2,7 @@
 
 ## The GUO sigil (current)
 
-`design/brand/guo-sigil.png` is the master of every icon, the boot splash and the README emblem
+`design/brand/guo-sigil.png` is the master of every icon, the boot splash, the README emblem and the public page's emblem
 (`tools/brand` builds them). It is the project's own mark, released with the repository under its
 BSD 2-Clause licence.
 

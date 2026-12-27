@@ -71,15 +71,20 @@ def check(m, items, networks, bridges, water=None, settled=None):
         ys, xs = np.nonzero(mask)
         return np.stack([xs, ys], 1)
 
+    # a building brings its own ground, which its maker has checked
+    own = np.ones(m.tile.shape, bool)
+    for town in (settled or {"towns": []})["towns"]:
+        for b in town["buildings"]:
+            own[max(0, b["y"] - 1):b["y"] + b["size"][1] + 1, max(0, b["x"] - 1):b["x"] + b["size"][0] + 1] = False
     s = m.statics
     at = np.stack([s["x"], s["y"]], 1)
-    report("land tile that is not in uo-tiles.json", cells(tiles.ground[m.tile] == 0))
+    report("land tile that is not in uo-tiles.json", cells((tiles.ground[m.tile] == 0) & own))
     report("object the client data does not know", at[s["id"] >= items.known])
     lost = np.zeros(m.tile.shape, bool)
     for owner in ("grassland", "forest", "snow"):
         lost |= _lost(m, tiles, owner)
-    report("road edge with no ground of its kind beside it", cells(lost))
-    report("two grounds that meet without an edge", cells(_bare_seams(m, tiles)))
+    report("road edge with no ground of its kind beside it", cells(lost & own))
+    report("two grounds that meet without an edge", cells(_bare_seams(m, tiles) & own))
     dry = ~items.land_wet[m.tile & 0x3FFF] & (tiles.ground[m.tile] != GROUND.index("water"))
     steep = np.zeros(m.tile.shape, bool)
     z = m.z.astype("i4")

@@ -1595,8 +1595,8 @@ unchanged by server console capture; the earlier `build/editor_servers/` layout 
 
 `python tools/mapgen/run.py generate | export | choices` makes a map from a land shape (or `--drawing`, a
 picture where light is land and dark is sea), a size, a seed, `--edge sea|open`, `--snow north|south|both|none` and
-eight sliders. The editor's MapGen tab runs the same command. **Every stdout line is one JSON value**: `{"event":
-"progress", "message"}`, `{"event": "done", ...}` or `{"event": "error", "message"}`. Exit codes: `0` ok, `2` an
+nine sliders. The editor's MapGen tab runs the same command. **Every stdout line is one JSON value**: `{"event":
+"progress", "message"}` (with `part`, the share done so far, and once `picture`, the shaded land before roads and towns), `{"event": "done", ...}` or `{"event": "error", "message"}`. Exit codes: `0` ok, `2` an
 error. Nothing is written over an existing folder or into `UO_CLIENT_DATA`.
 
 The land and the roads are made as named things. Only the last steps turn names into the client's tiles, through one
@@ -1606,10 +1606,14 @@ file, `tools/mapgen/MapGen/uo-tiles.json`.
 
 | File | Contents |
 |---|---|
-| `run.json` | `"schema": "guo.mapgen.run/1"`, `land`, `seed` (text), `size` `[width, height]`, `edge`, `snow`, `sliders` (0 to 100 each: `sea`, `coast`, `mountains`, `rivers`, `forest`, `warmth`, `beaches`, `roads`; 50 is normal), `hash`, counts (`objects`, `places`, `roads`, `bridges`, `ferries`), `seconds` per step. Written last: a folder without it is not a finished map |
+| `run.json` | `"schema": "guo.mapgen.run/1"`, `land`, `seed` (text), `size` `[width, height]`, `edge`, `snow`, `sliders` (0 to 100 each: `sea`, `coast`, `mountains`, `rivers`, `forest`, `warmth`, `beaches`, `roads`, `towns`; 50 is normal), `hash`, counts (`objects`, `places`, `roads`, `bridges`, `ferries`), `seconds` per step. Written last: a folder without it is not a finished map |
 | `check.json` | `ok`, `problems[]` (`check` in plain words, `count`, `at`: the first places as `[x, y]`), `bridges` (`built`, `crossed`: walked from bank to bank with the client's step rules), `repaired_road_edges`, `tile_warnings` |
 | `preview.png` | The map in the client's radar colours |
-| `relief.png` | The same map with hill shading, one pixel per tile |
+| `relief.png` | The same map with hill shading, roads and roofs, one pixel per tile |
+| `thumb.png` | `relief.png` made small, at most 256 pixels |
+| `towns.json` | `towns[]`: `id` (its road node), `name`, `rank` (`city`, `town`, `village`, `hamlet`), `x`, `y`, `z` of the square, and `buildings[]` (`spec` of `tools/buildings`, `x`, `y`, `z`, `size`, `facing`, `people[]`: `kind`, `x`, `y`, `z`) |
+| `doors.cfg` | The doors that open, as a ModernUO decoration file |
+| `spawners.json` | The townspeople, as ModernUO spawners on the first facet |
 | `drawing.*` | Only for `--drawing`: a copy of the picture used; `land` is then `drawing` |
 | `world/` | The map as names: a world folder, below |
 | `map/` | `map0.mul`, `staidx0.mul`, `statics0.mul`, and `tiles.json` (`guo.mapgen.tiles-run/1`: size, hash, and time, notes and warnings of each tile step) |
@@ -1628,7 +1632,7 @@ array, row by row. A layer whose digest is wrong is refused.
 | `rasters.height` | `i2`: height of each cell, water bed included |
 | `rasters.biome` | `u1`: index into `vocab.biome` (`grassland`, `forest`, `mountain`, `beach`, ...) |
 | `rasters.water` | `u1`: index into `vocab.water` (`none`, `ocean`, `lake`, `river`, `shore`) |
-| `networks` | JSON: `nodes[]` (`id`, `x`, `y`, `kind` `place`, `port` or `junction`, `rank`) and `edges[]` (`id`, `class` `road`, `trail` or `ferry`, `tier`, `width`, `from`, `to`, `path` as `[x, y]` cells, and `bridges[]`: `axis`, the bank cells `a` and `b`, the water `cells`) |
+| `networks` | JSON: `nodes[]` (`id`, `x`, `y`, `kind` `place`, `port` or `junction`, `rank`) and `edges[]` (`id`, `class` `road`, `trail`, `yard` (the paths of a town's yards) or `ferry`, `tier`, `width`, `from`, `to`, `path` as `[x, y]` cells, and `bridges[]`: `axis`, the bank cells `a` and `b`, the water `cells`) |
 
 ### `uo-tiles.json` (`"schema": "guo.mapgen.tiles/1"`)
 
@@ -1642,11 +1646,18 @@ ground to lay between two that have no edge; `plain` means none is needed.
 
 `export --run DIR [--out DIR] [--facet N] [--project DIR [--origin X,Y]]` checks the map against the run's hash and
 writes `map<N>.mul`, `staidx<N>.mul`, `statics<N>.mul`, a `files_override.txt` for the client's `--files-override`,
-and `stage.json` (`guo/stage@1`: `map`, the size per facet). `--project` also writes the map as a World tab project,
+and `stage.json` (`guo/stage@1`: `map`, the size per facet).
+With towns it also writes `shard/Decoration/<Facet>/generated_doors.cfg` and `shard/generated_spawners.json`, for that facet. `--project` also writes the map as a World tab project,
 with `generated.json` (`guo.mapgen.generated/1`: `hash`, `run`, `facet`, `origin`, `size`, `blocks`).
 
 Map files start their object data at offset 7: the client reads a block at offset 0 as empty, so the first block's
 objects would not show.
+
+### Looking at a run without an export
+
+The MapGen tab's **See it in game art** points the World tab's block table for the first facet at the run's own `map/` files
+(`WorldHost.OpenGenerated`). Nothing is copied or written, blocks outside the map are empty, and no project is open, so
+nothing can be painted. Opening a project, or **Return to my world**, puts the client's table back.
 
 ### Towns (`tools/mapgen_districts`)
 

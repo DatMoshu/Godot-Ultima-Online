@@ -129,7 +129,7 @@ public static class ExternalTools
             return null;
         }
 
-        if (embedded && OperatingSystem.IsWindows() && GuoPixeloramaPlugin.Main != null && DisplayServer.GetName() != "headless")
+        if (embedded && ExperimentalFeatures.Enabled(ExperimentalFeatures.Pixelorama) && OperatingSystem.IsWindows() && GuoPixeloramaPlugin.Main != null && DisplayServer.GetName() != "headless")
         {
             EditorInterface.Singleton.SetMainScreenEditor("Pixelorama");
             return GuoPixeloramaPlugin.Main.OpenImage(png);
