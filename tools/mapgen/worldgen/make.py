@@ -11,6 +11,7 @@ from PIL import Image
 from . import bridges, check, mapfiles, pictures, roads, towns
 from .land import pipeline, settings, sketch
 from .land.biomes import WATER
+from .pieces import Pieces
 from .world import World, save
 
 RUN_SCHEMA = "guo.mapgen.run/1"
@@ -89,14 +90,16 @@ def generate(out, land, size, seed, sliders, client_data, tile_step, progress, e
         clock[name] = round(time.perf_counter() - t, 1)
         return result
 
+    pieces = Pieces(towns.buildings()) if sliders["towns"] and sliders["roads"] else None
     res = step("land", "Shaping the land", lambda: pipeline.generate(size, seed, shape, land_cfg, progress))
     pictures.save(pictures.relief(res["height"], res["biome"], res["water"]), out / "relief.png")
     progress("The land is ready", picture=str(out / "relief.png"))
     world = World(f"{land} {seed}", seed, {k: res[k] for k in ("height", "biome", "water")}, {"nodes": [], "edges": []},
                   settings={"land": land, "edge": edge, "snow": snow, **sliders})
     laid = step("roads", "Laying roads", lambda: roads.plan(world, sliders["roads"] / 50))
-    pieces = towns.Pieces() if sliders["towns"] and sliders["roads"] else None
     settled = step("towns", "Planning towns", lambda: towns.plan(world, sliders["towns"] / 50 if pieces else 0, pieces, progress))
+    if pieces:
+        pieces.close()
     save(world, out / "world")
     tiles = step("tiles", "Placing tiles", lambda: _tiles(tile_step, out, sliders, progress))
     items = mapfiles.Items(Path(client_data) / "tiledata.mul")

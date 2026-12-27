@@ -1,4 +1,4 @@
-"""Work on whole-map layers in strips of rows, on up to eight threads.
+"""Work on whole-map layers in strips of rows, on up to six threads.
 
 A strip fits the processor's cache, so even one thread does it several times faster than a whole layer at once, and no step
 needs whole-map working copies. The filters give the same values as the SciPy call named in each; the ones with a reach or a
@@ -13,7 +13,7 @@ import numpy as np
 from scipy import ndimage, sparse
 from scipy.sparse import csgraph
 
-_POOL = ThreadPoolExecutor(min(8, os.cpu_count() or 1))
+_POOL = ThreadPoolExecutor(min(6, os.cpu_count() or 1))     # with the two helpers of pieces.py eight at most
 _CELLS = 1 << 18    # cells in one strip
 
 

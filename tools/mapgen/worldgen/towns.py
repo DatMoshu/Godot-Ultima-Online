@@ -5,7 +5,6 @@ ground and picks a spot for every building. build(m, plan) runs on the finished 
 from tools/buildings; towns.json says what each size of town holds.
 """
 import json
-import sys
 import uuid
 from pathlib import Path
 
@@ -14,7 +13,7 @@ from scipy import ndimage
 
 from guo.formats import FACETS  # noqa: E402
 
-from . import uotiles
+from . import grid, uotiles
 from .land import noise
 from .land.biomes import ENGINE_BIOMES, WATER
 from .land.tiles import slope_raster
@@ -29,23 +28,11 @@ _REACH = 16         # cells over which levelled ground runs back into the land
 _LAMP_EVERY = 16
 
 
-class Pieces:
-    """Buildings by (spec, facing), each made once."""
-
-    def __init__(self):
-        folder = str(Path(__file__).resolve().parents[2] / "buildings")
-        if folder not in sys.path:
-            sys.path.insert(0, folder)
-        from buildgen import build, output, spec
-        from buildgen.kit import Kit
-        self._build, self._output, self._spec, self._kit, self._made = build, output, spec, Kit(), {}
-
-    def __call__(self, name, facing):
-        key = name, facing
-        if key not in self._made:
-            made = self._build.build({**self._spec.load(self._spec.find(name)), "facing": facing}, self._kit)
-            self._made[key] = self._output.piece(made) if made["pass"] else None
-        return self._made[key]
+def buildings():
+    """The names of all buildings a town may ask for, the most likely first."""
+    ranks = ("city", "town", "village", "hamlet")
+    lists = [DEFAULTS[rank]["must"] for rank in ranks] + list(DEFAULTS["houses"].values()) + [DEFAULTS[rank]["some"][1] for rank in ranks] + list(DEFAULTS["port"].values())
+    return list(dict.fromkeys(name for some in lists for name in some))
 
 
 def plan(world, density, pieces, say=lambda text: None):
@@ -54,9 +41,8 @@ def plan(world, density, pieces, say=lambda text: None):
     if density <= 0:
         return out
     height, biome, water = (world.rasters[k] for k in ("height", "biome", "water"))
-    ground = np.isin(biome, [ENGINE_BIOMES.index(n) for n in _BUILDABLE])
-    good = ground & (water == WATER.index("none")) & (slope_raster(height) <= 8)
-    good &= ndimage.distance_transform_edt(water == WATER.index("none")) > 5
+    buildable = np.isin(np.arange(256), [ENGINE_BIOMES.index(n) for n in _BUILDABLE])
+    good = ~grid.near(water != WATER.index("none"), grid.disc(25)) & (slope_raster(height) <= 8) & buildable[biome]
     good[:16], good[-16:], good[:, :16], good[:, -16:] = False, False, False, False
     taken = np.zeros(height.shape, bool)
     names = _names(noise.child_rng(world.seed, "town names"))
@@ -64,7 +50,7 @@ def plan(world, density, pieces, say=lambda text: None):
     order = {"city": 0, "town": 1, "village": 2, "hamlet": 3}
     for node in sorted(places, key=lambda n: (order[n["rank"]], n["id"])):
         say(f"Building {node['rank']} {len(out['towns']) + 1} of {len(places)}")
-        town = _town(world, node, density, pieces, good & ~taken, taken)
+        town = _town(world, node, density, pieces, good, taken)
         if town:
             out["towns"].append({"id": town.pop("id"), "name": next(names), **town})
     return out
@@ -86,7 +72,7 @@ def _town(world, node, density, pieces, good, taken):
     x0, y0 = max(0, node["x"] - reach - 40), max(0, node["y"] - reach - 40)
     box = np.s_[y0:node["y"] + reach + 41, x0:node["x"] + reach + 41]
     px, py = node["x"] - x0, node["y"] - y0
-    ok = good[box].copy()
+    ok = good[box] & ~taken[box]
     yy, xx = np.ogrid[:ok.shape[0], :ok.shape[1]]
     ok &= np.maximum(abs(xx - px), abs(yy - py)) <= reach
     # keep to ground near the height of the place, so that levelling digs no pits
@@ -199,6 +185,9 @@ def _roads(world, x0, y0, shape):
     for edge in world.networks["edges"]:
         if edge["class"] not in ("road", "trail") or edge.get("street"):
             continue
+        x, y = edge["path"][0]
+        if max(x0 - x, x - x0 - shape[1], y0 - y, y - y0 - shape[0]) > len(edge["path"]):
+            continue        # too short to come this far
         p = np.asarray(edge["path"]) - (x0, y0)
         p = p[(p[:, 0] >= 0) & (p[:, 1] >= 0) & (p[:, 0] < shape[1]) & (p[:, 1] < shape[0])]
         out[p[:, 1], p[:, 0]] = True

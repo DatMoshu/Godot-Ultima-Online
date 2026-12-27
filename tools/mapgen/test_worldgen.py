@@ -5,6 +5,7 @@ The last tests make a real 256x256 map; they need the client data and the .NET S
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +17,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 
 import run as cli  # noqa: E402
 from guo.config import load_config  # noqa: E402
-from worldgen import bridges, check, grid, make, mapfiles, pictures, roads, uotiles, walk, world  # noqa: E402
+from worldgen import bridges, check, grid, make, mapfiles, pictures, pieces, roads, towns, uotiles, walk, world  # noqa: E402
 from worldgen.land import biomes, pipeline, settings, sketch  # noqa: E402
 
 GRASS, WATER = 0x0003, 0x00A8
@@ -383,10 +384,14 @@ def test_output_is_never_written_over_or_into_the_client(tmp_path, monkeypatch, 
 
 
 @pytest.fixture(scope="module")
-def real(tmp_path_factory):
+def client():
     cfg = load_config()
     if not cfg.client_data or not (Path(cfg.client_data) / "tiledata.mul").is_file():
         pytest.skip("needs the client data")
+
+
+@pytest.fixture(scope="module")
+def real(client, tmp_path_factory):
     out = tmp_path_factory.mktemp("maps")
     assert cli.main(["generate", "--size", "256", "--seed", "42", "--out", str(out / "a")]) == 0
     return out
@@ -416,11 +421,18 @@ def test_export(real, capsys):
     assert "changed after it finished" in said(capsys)[-1]["message"]
 
 
+def test_helpers_make_the_same_buildings(client):
+    helped, alone = pieces.Pieces(["smithy", "house_l"]), pieces.Pieces()
+    assert [helper.wait(120) for helper in helped._helpers] == [0, 0]
+    until = time.monotonic() + 10
+    while len(helped._made) < 8 and time.monotonic() < until:
+        time.sleep(0.01)
+    assert helped._made == {(name, facing): alone(name, facing) for name in ("smithy", "house_l") for facing in "SNEW"}
+    assert {"smithy", "house_l"} < set(towns.buildings())
+
+
 @pytest.fixture(scope="module")
-def settled(tmp_path_factory):
-    cfg = load_config()
-    if not cfg.client_data or not (Path(cfg.client_data) / "tiledata.mul").is_file():
-        pytest.skip("needs the client data")
+def settled(client, tmp_path_factory):
     out = tmp_path_factory.mktemp("towns") / "run"
     assert cli.main(["generate", "--land", "continent", "--size", "768", "--seed", "4", "--out", str(out)]) == 0
     return out
@@ -448,10 +460,7 @@ def test_a_shard_gets_the_doors_and_the_people(settled, tmp_path):
     assert people and {p["map"] for p in people} == {"Ilshenar"} and len({p["guid"] for p in people}) == len(people)
 
 
-def test_no_towns_when_asked(tmp_path):
-    cfg = load_config()
-    if not cfg.client_data or not (Path(cfg.client_data) / "tiledata.mul").is_file():
-        pytest.skip("needs the client data")
+def test_no_towns_when_asked(client, tmp_path):
     assert cli.main(["generate", "--size", "256", "--seed", "4", "--towns", "0", "--out", str(tmp_path / "run")]) == 0
     assert json.loads((tmp_path / "run" / "towns.json").read_text())["towns"] == []
 
