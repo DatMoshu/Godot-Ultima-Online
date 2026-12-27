@@ -182,7 +182,7 @@ namespace GUO.Configuration
         [JsonConverter(typeof(Point2Converter))] public Point TopbarGumpPosition { get; set; } = new Point(0, 0);
 
         // PORT DEVIATION (GUO): larger windows and text, off by default (ADR-0063). Percentages; 0 = automatic.
-        public bool LargerUi { get; set; }
+        public bool? LargerUi { get; set; } // null: the first-start answer
         public int LargerUiWindows { get; set; }
         public int LargerUiContainers { get; set; }
         public int LargerUiBars { get; set; }

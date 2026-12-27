@@ -45,11 +45,35 @@ internal static class UiScale
     public static float Factor(int percent, int shorterSide, float applied) =>
         percent > 0 ? Math.Clamp(percent / 100f, Min, Max) : Automatic(shorterSide, applied);
 
+    /// <summary>The first-start question shows the larger size while it is up.</summary>
+    public static bool Preview { get; set; }
+
+    /// <summary>Set by Main for a run a person is at: never scripted or driven by an agent.</summary>
+    public static bool MayAsk { get; set; }
+
+    /// <summary>The profile's own choice, else the answer to the first-start question, else off.</summary>
+    public static bool Chosen(Profile p) => p?.LargerUi ?? Settings.GlobalSettings.LargerUiAnswer ?? false;
+
     /// <summary>On in the desktop game only: touch and second screens size their own windows.</summary>
     public static bool Active =>
-        ProfileManager.CurrentProfile is { LargerUi: true }
+        (Preview || Chosen(ProfileManager.CurrentProfile)) && ProfileManager.CurrentProfile != null
         && !Input.Touch.TouchInput.Enabled && !Android.DualScreen.ShelfOn
         && Client.Game?.Scene is GameScene;
+
+    /// <summary>Ask on a desktop screen of 1440p or more, once, and only if a yes would change something.</summary>
+    public static bool ShouldAsk()
+    {
+        if (!MayAsk || Settings.GlobalSettings.LargerUiAnswer != null || ProfileManager.CurrentProfile?.LargerUi != null
+            || OS.HasFeature("mobile") || OS.HasFeature("web")
+            || Input.Touch.TouchInput.Enabled || Android.DualScreen.ShelfOn)
+        {
+            return false;
+        }
+
+        Vector2I screen = DisplayServer.ScreenGetSize(DisplayServer.WindowGetCurrentScreen());
+
+        return Math.Min(screen.X, screen.Y) >= 1440 && Automatic(ShorterSide(), Client.Game.DpiScale) > 1f;
+    }
 
     public static int Percent(Profile p, UiKind kind) => kind switch
     {

@@ -180,6 +180,8 @@ namespace GUO.Game.Scenes
                 viewport.SetGameWindowPosition(new Point(-WorldViewportGump.BORDER_WIDTH, -WorldViewportGump.BORDER_WIDTH));
             }
 
+            GUO.Platform.LargerUiAskGump.Offer(_world); // PORT DEVIATION (GUO): ADR-0063.
+
             Plugin.OnConnected();
         }
 

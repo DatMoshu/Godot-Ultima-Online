@@ -90,6 +90,9 @@ public partial class Main : Node
 
         NoFocus = _options.NoFocus;
         GUO.Platform.DisplayScale.Override = _options.FollowDisplayScale ?? (_options.Scripted ? false : null);
+        GUO.Platform.UiScale.MayAsk = _options.AskLargerUi
+            || !_options.Scripted && !_options.NoFocus && !_options.ScratchProfile
+                && string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("GUO_MCP_PORT"));
 
         if (NoFocus)
         {
@@ -1819,6 +1822,9 @@ public partial class Main : Node
         /// <summary><c>--follow-display-scale on|off</c> (ADR-0063); scripted runs are off without it.</summary>
         public bool? FollowDisplayScale { get; private set; }
 
+        /// <summary><c>--ask-larger-ui</c>: let a scripted run meet the first-start question (ADR-0063).</summary>
+        public bool AskLargerUi { get; private set; }
+
         private bool? _noFocus;
 
         /// <summary>
@@ -2543,6 +2549,9 @@ public partial class Main : Node
                         break;
                     case "--follow-display-scale":
                         o.FollowDisplayScale = Next() != "off";
+                        break;
+                    case "--ask-larger-ui":
+                        o.AskLargerUi = true;
                         break;
                     case "--silent":
                         o.Silent = true;

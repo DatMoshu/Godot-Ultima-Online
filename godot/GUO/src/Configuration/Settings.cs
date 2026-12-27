@@ -66,6 +66,9 @@ namespace GUO.Configuration
 
         [JsonPropertyName("screen_scale")] public float ScreenScale { get; set; } = 1f;
 
+        // PORT DEVIATION (GUO): the answer to "Larger windows and text?"; null until given (ADR-0063).
+        [JsonPropertyName("larger_ui_answer")] public bool? LargerUiAnswer { get; set; }
+
         // PORT DEVIATION (GUO): draw at the monitor's own scale, as ClassicUO does (ADR-0063).
         [JsonPropertyName("follow_display_scale")] public bool FollowDisplayScale { get; set; } = true;
 
