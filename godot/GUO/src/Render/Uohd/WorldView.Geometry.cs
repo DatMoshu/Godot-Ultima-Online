@@ -206,12 +206,12 @@ internal sealed partial class WorldView
             // A roof in a neighbouring chunk can supply this wall's gable.
             int peelRevision = roofs ? world.RoofPeeling.Revision : 0;
             int cutawayRevision = roofs && localCut ? RoofCutaway.Revision : 0;
-            bool dirty = batch.Structure != structure || batch.Models != profile.UohdWorldModels || batch.Props != profile.UohdProps
-                || batch.Far && (batch.RoofCut != cut || batch.RegisterRoofs != registerRoofs
-                    || batch.CutawayRevision != cutawayRevision || batch.PeelRevision != peelRevision)
-                || batch.Waiting && batch.PackRevision != _packRevision
+            bool changed = batch.Models != profile.UohdWorldModels || batch.Props != profile.UohdProps
                 || batch.Low != _lowPages || batch.Projection != _mode;
-            dirty = EndTiles(chunk, batch, dirty);
+            bool around = batch.Structure != structure
+                || batch.Far && (batch.RoofCut != cut || batch.RegisterRoofs != registerRoofs || batch.CutawayRevision != cutawayRevision || batch.PeelRevision != peelRevision)
+                || batch.Waiting && batch.PackRevision != _packRevision;
+            bool dirty = EndTiles(chunk, batch, changed || around, !changed && (around || batch.Tiles?.Rules != _rulesNumber));
             if (dirty)
             {
                 _cardsStale |= batch.Cards.Count != 0;
@@ -459,8 +459,15 @@ internal sealed partial class WorldView
             at += new Vector3(shift, lift * Height, shift);
             center = at + new Vector3(.5f, 0, .5f);
         }
-        // A piece no installed model covers has the shape its own art shows (ArtShapes).
-        if (batch.Models && _models?.Loading == false && _models.TryShape(id, out var shape) && _models.TryPage(shape.Page, false, out var sheet))
+        bool modelled = _models?.Loading == false && _models.InLibrary(id) && (_models.IsProp(id) ? batch.Props : batch.Models);
+        if (modelled && _models.TryModel(id, out var made) && _models.TryPage(made.Page, false, out var pages))
+        {
+            Downloaded(batch, owner, id, made, pages, at, hue, rotation, emitter, tabletop);
+            return;
+        }
+        // A piece no installed model covers has the shape its own art shows (ArtShapes). While a downloaded model is on
+        // its way, only what gables need is read from art too.
+        if (batch.Models && (!modelled || tile.IsWall || tile.IsRoof) && _models?.Loading == false && _models.TryShape(id, out var shape) && _models.TryPage(shape.Page, false, out var sheet))
         {
             if (tile.IsSurface || tile.IsBridge || tile.IsRoof) at.Y += WorldModelPerspectiveGeometry.SurfaceLift;
             _gables.Clear();
@@ -554,6 +561,37 @@ internal sealed partial class WorldView
                 JoinWater(surface, owner, at, hue, mid, size);
         }
         surface.Finish(owner, id);
+    }
+
+    private void Downloaded(Batch batch, GameObject owner, ushort id, WorldModel model, ImageTexture page, Vector3 at, Vector2 hue,
+        Basis rotation, bool emitter, bool tabletop)
+    {
+        ref var tile = ref Client.Game.UO.FileManager.TileData.StaticData[id];
+        at.Y += IsShip(id) ? 0 : tabletop ? WorldModelPerspectiveGeometry.ContactLift
+            : WorldModelPerspectiveGeometry.IsCarpet(id) || WorldModelPerspectiveGeometry.IsFloorSymbol(id) ? WorldModelPerspectiveGeometry.OverlayLift
+            : tile.IsSurface || tile.IsBridge || tile.IsRoof ? WorldModelPerspectiveGeometry.SurfaceLift : 0;
+        _gables.Clear();
+        if (tile.IsRoof)
+        {
+            if (!batch.RegisterRoofs) at.Y += ArtShapes.RoofDrop * Height;
+        }
+        else if (batch.RegisterRoofs && tile.IsWall && _models.TryShape(id, out var plain))
+        {
+            // Gables are fitted to the shape read from art. Where the roof cuts that, the cut wall is the one to show.
+            var fitted = ArtGables.Fit(owner, plain, _models, _gables);
+            if (!ReferenceEquals(fitted, plain) && _models.TryPage(fitted.Page, false, out var own)) (model, page) = (fitted, own);
+        }
+        Add(model, page);
+        foreach (var gable in _gables)
+            if (_models.TryPage(gable.Page, false, out var paint)) Add(gable, paint);
+
+        void Add(WorldModel part, ImageTexture texture)
+        {
+            if (part.Indices.Length == 0) return;
+            var surface = Surface(batch.Surfaces, texture, emitter);
+            WorldModels.Append(surface, part, at, hue, rotation);
+            surface.Finish(owner);
+        }
     }
 
     // Valley and ridge art overhangs the nominal tile by different amounts.
@@ -709,7 +747,7 @@ internal sealed partial class WorldView
             if (o == owner || o.IsDestroyed || o.Z != owner.Z || o is not (Static or Multi) || o.Graphic >= data.Length) continue;
             ref readonly var tile = ref data[o.Graphic];
             if (!tile.IsBackground || !tile.IsSurface || tile.IsWall || tile.IsRoof || tile.IsWet || tile.Height > 2
-                || !_models.TryShape(o.Graphic, out var floor)) continue;
+                || !_models.TryModel(o.Graphic, out var floor) && !_models.TryShape(o.Graphic, out floor)) continue;
             foreach (var vertex in floor.Vertices) top = Math.Max(top, vertex.Position.Z);
         }
         return top * Height;

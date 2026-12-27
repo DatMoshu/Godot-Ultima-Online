@@ -94,6 +94,9 @@ export GUO_FEEDBACK_DIR GUO_FEEDBACK_PROJECT GUO_FEEDBACK_SOURCE GUO_SETTINGS_PR
 : "${UOHD_ASSETS_DIRECTORY:=}"
 : "${UOHD_WORLD_MODELS_DIRECTORY:=}"
 : "${UOHD_MODELS_DIRECTORY:=}"
+# The https page the "Get models" button opens. Blank = no button: there is no
+# public model pack yet. GUO never downloads one by itself.
+: "${GUO_MODEL_PACK_URL:=}"
 
 # --- Local dev shard (ModernUO) ----------------------------------------------
 : "${UO_SHARD_NAME:=GUO Dev}"

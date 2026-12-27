@@ -20,6 +20,31 @@ namespace GUO.Game.WorldModels
         public WorldModel(Vertex[] vertices, ushort[] indices, ushort page = 0, bool exactTile = false)
         { Vertices = vertices; Indices = indices; Page = page; ExactTile = exactTile; }
 
+        // As the views draw it: tiles, height up. Walking copies the shapes of thousands of objects, so this is worked out once.
+        internal sealed record Drawn(Godot.Vector3[] Points, Godot.Vector3[] Normals, Godot.Vector2[] Uv, bool[] BothSides);
+
+        private Drawn _drawn;
+
+        /// <summary>The same shape with its paint on another page.</summary>
+        internal WorldModel On(ushort page) => new(Vertices, Indices, page, ExactTile) { _drawn = _drawn };
+
+        internal Drawn Ready => _drawn ??= Prepare();
+
+        private Drawn Prepare()
+        {
+            int count = Vertices.Length;
+            var (points, normals, uv, sides) = (new Godot.Vector3[count], new Godot.Vector3[count], new Godot.Vector2[count], new bool[count]);
+            for (int i = 0; i < count; i++)
+            {
+                ref readonly var v = ref Vertices[i];
+                points[i] = new Godot.Vector3(v.Position.X / 22, v.Position.Z * WorldView.Height, v.Position.Y / 22);
+                normals[i] = new Godot.Vector3(v.Normal.X, v.Normal.Z, v.Normal.Y).Normalized();
+                uv[i] = new Godot.Vector2(v.UV.X, v.UV.Y);
+                sides[i] = (v.Flags & 1) != 0;
+            }
+            return new Drawn(points, normals, uv, sides);
+        }
+
         // The fitted single spans about -18..21 and the four-poster -22..23
         // along the bed. Give the full-length pose ~50 fine units, transforming
         // all pieces about the same seam so the boards and bedding stay joined.

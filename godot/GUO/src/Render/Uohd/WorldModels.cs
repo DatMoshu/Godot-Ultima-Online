@@ -140,7 +140,7 @@ internal sealed partial class WorldModels : IDisposable
 
     internal bool Enabled(ushort id, bool world, bool props) => _graphics.ContainsKey(id)
         ? _categories?.Enabled(id, world, props) ?? world
-        : world && _loading == null && TryShape(id, out _);
+        : _loading == null && (InLibrary(id) && (IsProp(id) ? props : world) && TryModel(id, out _) || world && TryShape(id, out _));
 
     internal Bitmap Mask(Texture2D page) => _alpha.GetValueOrDefault(page);
     internal Texture2D Coverage(Texture2D page) => _coverage.GetValueOrDefault(page);
@@ -210,7 +210,7 @@ internal sealed partial class WorldModels : IDisposable
     internal bool TryGeometry(ushort id, out WorldModel model)
     {
         if (_geometry.TryGetValue(id, out model)) return true;
-        if (!_graphics.TryGetValue(id, out var graphic)) return _loading == null && TryShape(id, out model);
+        if (!_graphics.TryGetValue(id, out var graphic)) return _loading == null && (TryModel(id, out model) || TryShape(id, out model));
         _geometry[id] = model = WorldModel.FromPack(_pack, graphic);
         return true;
     }
@@ -393,27 +393,8 @@ internal sealed partial class WorldModels : IDisposable
             surface.Index(start + _pack.Indices[g.FirstIndex + i]);
     }
 
-    internal static void Append(WorldSurface surface, WorldModel model, Vector3 at, Vector2 hue, Basis? rotation = null)
-    {
-        int start = surface.Count;
-        foreach (ref readonly var vertex in model.Vertices.AsSpan())
-        {
-            var mode = hue;
-            if ((vertex.Flags & 1) == 0) mode.Y += WorldSurface.SingleSided;
-            var p = vertex.Position;
-            var n = vertex.Normal;
-            var point = new Vector3(p.X / 22, p.Z * WorldView.Height, p.Y / 22);
-            var normal = new Vector3(n.X, n.Z, n.Y);
-            if (rotation is Basis r)
-            {
-                var center = new Vector3(.5f, 0, .5f);
-                point = center + r * (point - center);
-                normal = r * normal;
-            }
-            surface.Vertex(at + point, normal.Normalized(), new Vector2(vertex.UV.X, vertex.UV.Y), mode);
-        }
-        foreach (ushort index in model.Indices) surface.Index(start + index);
-    }
+    internal static void Append(WorldSurface surface, WorldModel model, Vector3 at, Vector2 hue, Basis? rotation = null) =>
+        surface.Model(model, at, hue, rotation is { } turned && turned != Basis.Identity ? turned : null);
 
     public void Dispose()
     {

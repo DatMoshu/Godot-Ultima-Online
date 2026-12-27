@@ -162,6 +162,9 @@ namespace GUO.Game.UI.Gumps
         private Combobox _uohdView;
         private Checkbox _uohdModels, _uohdProps, _uohdMobiles, _uohdLighting, _uohdSmooth, _uohdFollow;
         private Checkbox _uohdPeeling, _terrainPeeling;
+        private Checkbox _uohdDownloaded;
+        private Label _modelNotes;
+        private DataBox _uohdBox;
         private Checkbox _uohdCycle, _lightingCycle;
         private const string PeelingLabel = "Room-aware roof peeling (experimental)";
         private readonly NiceButton _uohdTab;
@@ -1138,7 +1141,26 @@ namespace GUO.Game.UI.Gumps
                 Note(UohdAssets.Hint);
                 Close(files);
             }
+            if (WorldView.Offered)
+            {
+                // Last on the page, because what it says can grow.
+                var models = Section("Downloaded models");
+                _uohdDownloaded = models.Add(Option(ModelPackFile.UseLabel, _currentProfile.UohdDownloadedModels));
+                models.Add(Shortcut(ModelPackFile.InstallLabel, Buttons.InstallModels));
+                models.AddRight(Shortcut(ModelPackFile.RemoveLabel, Buttons.RemoveModels), 8);
+                if (ModelPackFile.Address != null) models.AddRight(Shortcut(ModelPackFile.PageLabel, Buttons.ModelsPage), 8);
+                _modelNotes = models.Add(new Label(string.Join("\n", ModelPackFile.Describe()), true, HUE_FONT, box.Width - 60, FONT));
+                Close(models);
+                _uohdBox = box;
+            }
             Add(area, UohdPage);
+        }
+
+        private void ShowModels(string news)
+        {
+            if (IsDisposed || _modelNotes == null) return;
+            _modelNotes.Text = news + "\n" + string.Join("\n", ModelPackFile.Describe());
+            _uohdBox.WantUpdateSize = true;
         }
 
         internal void SyncViewMode()
@@ -4334,6 +4356,15 @@ namespace GUO.Game.UI.Gumps
                 case Buttons.Boat:
                     ShipHelmGump.OpenNearest(World);
                     break;
+                case Buttons.InstallModels:
+                    ModelPackPicker.Choose(ShowModels);
+                    break;
+                case Buttons.RemoveModels:
+                    ShowModels(ModelPackFile.Remove());
+                    break;
+                case Buttons.ModelsPage:
+                    Godot.OS.ShellOpen(ModelPackFile.Address);
+                    break;
 
                 case Buttons.Cancel:
                     Dispose();
@@ -4486,6 +4517,7 @@ namespace GUO.Game.UI.Gumps
                         _uohdView.SelectedIndex = 0;
                         _uohdModels.IsChecked = _uohdLighting.IsChecked = _uohdRelativeArrows.IsChecked = true;
                         _uohdFollow.IsChecked = _uohdSmooth.IsChecked = false;
+                        _uohdDownloaded.IsChecked = true;
                     }
                     if (_uohdProps != null)
                     {
@@ -4770,6 +4802,7 @@ namespace GUO.Game.UI.Gumps
                 _currentProfile.UohdWorldModels = _uohdModels.IsChecked;
                 _currentProfile.UohdLighting = _uohdLighting.IsChecked;
                 _currentProfile.UohdSmoothArt = _uohdSmooth.IsChecked;
+                _currentProfile.UohdDownloadedModels = _uohdDownloaded.IsChecked;
                 _currentProfile.UohdFollowHeading = _uohdFollow.IsChecked;
                 _currentProfile.UohdRelativeArrows = _uohdRelativeArrows.IsChecked;
             }
@@ -5768,8 +5801,8 @@ namespace GUO.Game.UI.Gumps
             BrowseBackground, // PORT DEVIATION (GUO)
             UoPlus, // PORT DEVIATION (GUO): shared UO+ settings
 
-            Camera, Emotes, Boat,
-            Last = Boat
+            Camera, Emotes, Boat, InstallModels, RemoveModels, ModelsPage,
+            Last = ModelsPage
         }
 
 

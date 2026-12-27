@@ -50,7 +50,7 @@ internal sealed partial class WorldView
     {
         if (rules != _rules) (_rules, _rulesNumber) = (rules, _rulesNumber + 1);
         _reuseTiles = possible && TileReuse != "0";
-        (_unseenSince, _unseenLeft) = (0, false);
+        (_unseenSince, _followSince, _unseenLeft) = (0, 0, false);
         if (TileReuse == "check" && _frame % 600 == 0)
             GD.Print($"[UOHD] Reuse check: {_tilesChecked} tiles compared, {_tilesWrong} changed unnoticed.");
     }
@@ -80,7 +80,7 @@ internal sealed partial class WorldView
     ///     Whether the chunk has to be built again. _scratch holds all its entries then, also those of the tiles that
     ///     were skipped.
     /// </summary>
-    private bool EndTiles(Chunk chunk, Batch batch, bool dirty)
+    private bool EndTiles(Chunk chunk, Batch batch, bool dirty, bool around)
     {
         _starts[64] = _scratch.Count;
         _asides[64] = _sources.Count + _speaking.Count;
@@ -103,7 +103,7 @@ internal sealed partial class WorldView
             _starts[64] = _merged.Count;
             (_scratch, _merged) = (_merged, _scratch);
         }
-        if (dirty && CanWait(chunk))
+        if (dirty && (around && last != null && CanFollow(batch) || CanWait(chunk)))
         {
             if (last != null) last.Rules = -1;      // the next frame looks at every tile again, and comes back here
             return false;
@@ -127,6 +127,22 @@ internal sealed partial class WorldView
         if (_frame == 1 || _sun.Visible || InPicture(chunk)) return false;
         if (_unseenSince == 0) _unseenSince = Stopwatch.GetTimestamp();
         else if (Stopwatch.GetElapsedTime(_unseenSince).TotalMilliseconds >= UnseenMilliseconds) return _unseenLeft = true;
+        return false;
+    }
+
+    // Downloaded models have several times the corners of shapes read from art. When a row of chunks joins, a shape arrives
+    // or the player steps under a roof, dozens of chunks are due at once, and not for anything that happened in them. They
+    // follow over the next frames and show what they did before until then.
+    private const double FollowMilliseconds = 5;
+    private long _followSince;
+
+    private bool CanFollow(Batch batch)
+    {
+        if (_frame == 1 || WorldModels.Synchronous || _models?.HasLibrary != true) return false;
+        foreach (ref readonly var entry in CollectionsMarshal.AsSpan(batch.Entries))
+            if (entry.Owner.IsDestroyed) return false;      // the mouse must not find it
+        if (_followSince == 0) _followSince = Stopwatch.GetTimestamp();
+        else if (Stopwatch.GetElapsedTime(_followSince).TotalMilliseconds >= FollowMilliseconds) return _unseenLeft = true;
         return false;
     }
 

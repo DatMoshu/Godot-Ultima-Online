@@ -231,6 +231,7 @@
     {"name":"shard-light","x":1495,"y":1629,"z":10,"check_light":true},
     {"name":"pier","x":1482,"y":1760,"z":-2,"dimetric":true},
     {"name":"iso-steps","x":1434,"y":1699,"z":0,"dimetric":true,"check_steps":true},
+    {"name":"model-pack","x":1495,"y":1629,"z":10,"original":true,"check_pack":true},
     {"name":"late-shapes","x":1495,"y":1629,"z":10,"original":true,"check_shapes":true},
     {"name":"drag-select","x":1495,"y":1629,"z":10,"perspective":true,"check_select":true,
       "mobiles":[{"body":401,"x":1493,"y":1631,"z":10,"direction":2},{"body":400,"x":1491,"y":1629,"z":10,"direction":2},
@@ -240,6 +241,9 @@
     {"name":"play-classic","x":1495,"y":1629,"z":10,"check_play":true,
       "mobiles":[{"body":401,"x":1498,"y":1627,"z":10,"direction":4},{"body":400,"x":1491,"y":1629,"z":10,"direction":2}]},
     {"name":"play-perspective","x":1495,"y":1629,"z":10,"perspective":true,"check_play":true,
-      "mobiles":[{"body":401,"x":1498,"y":1627,"z":10,"direction":4},{"body":400,"x":1491,"y":1629,"z":10,"direction":2}]}
+      "mobiles":[{"body":401,"x":1498,"y":1627,"z":10,"direction":4},{"body":400,"x":1491,"y":1629,"z":10,"direction":2}]},
+    {"name":"pace-bank","x":1420,"y":1700,"mobile_models":false,"perspective":true,"pace":[[1420,1700],[1420,1660],[1500,1660],[1500,1610],[1440,1610]]},
+    {"name":"pace-castle","x":1400,"y":1625,"mobile_models":false,"dimetric":true,"pace":[[1400,1625],[1320,1625],[1320,1560],[1400,1560]]},
+    {"name":"pace-trinsic","x":1905,"y":2722,"mobile_models":false,"perspective":true,"pace":[[1905,2722],[1905,2790],[1980,2790],[1980,2730]]}
   ]
 }

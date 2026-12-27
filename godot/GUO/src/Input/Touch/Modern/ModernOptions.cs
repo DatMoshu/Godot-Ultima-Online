@@ -114,6 +114,11 @@ internal sealed partial class ModernOptions : ModernGump
             Bool(UohdMovement.OptionsSection, WorldView.FollowLabel, p => p.UohdFollowHeading, (p, v) => p.UohdFollowHeading = v);
             Bool(UohdMovement.OptionsSection, GameScene.RelativeArrowsLabel, p => p.UohdRelativeArrows, (p, v) => p.UohdRelativeArrows = v);
             Action_(UohdMovement.OptionsSection, "Camera", () => { Close(); CameraPadGump.Toggle(World); });
+            Bool(UohdMovement.OptionsSection, ModelPackFile.UseLabel, p => p.UohdDownloadedModels, (p, v) => p.UohdDownloadedModels = v);
+            Note(UohdMovement.OptionsSection, string.Join("\n", ModelPackFile.Describe()));
+            Action_(UohdMovement.OptionsSection, ModelPackFile.InstallLabel + " models", () => { Close(); ModelPackPicker.Choose(news => GameActions.Print(World, news)); });
+            Action_(UohdMovement.OptionsSection, ModelPackFile.RemoveLabel + " models", () => { Close(); GameActions.Print(World, ModelPackFile.Remove()); });
+            if (ModelPackFile.Address != null) Action_(UohdMovement.OptionsSection, ModelPackFile.PageLabel, () => Godot.OS.ShellOpen(ModelPackFile.Address));
         }
         if (OptionsGump.HasUohdPage && (WorldView.Extras || !WorldView.Offered))
         {

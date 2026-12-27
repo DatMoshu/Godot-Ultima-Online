@@ -379,9 +379,14 @@ internal static class ArtShapes
             faces.Add(alongNorth ? Flat(art, true, north, east, south) : Flat(art, true, east, south, west));
             faces.Add(alongNorth ? Flat(art, true, north, south, west) : Flat(art, true, east, west, north));
         }
+        if (low >= 3) Hang(faces);      // a lower one lies on its tile
+    }
+
+    /// <summary>Lowers a hanging roof to where it stands (<see cref="RoofDrop" />).</summary>
+    internal static void Hang(List<Face> faces)
+    {
         for (int i = 0; i < faces.Count; i++)
         {
-            if (low < 3) break;     // lies on its tile
             var face = faces[i] with { Role = RoofSlope };
             for (int c = 0; c < face.Corners.Length; c++) face.Corners[c].Z -= RoofDrop;
             faces[i] = face;

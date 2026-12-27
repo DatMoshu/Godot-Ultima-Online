@@ -498,7 +498,7 @@ public partial class GuoOptionsFlowProbe : Node
                 "fine steps show only with the extras or on a UOHD shard");
             Check(!new Profile().UohdSubTileMovement && !new Profile().UohdJumpKey, "UOHD walking and the jump key start off");
             Check(views.Count == (WorldView.Offered ? 1 : 0) && new Profile().UohdView == 0, "the view list shows where 3D is offered, and starts on Original");
-            foreach (string label in new[] { WorldView.WorldModelsLabel, WorldView.PropsLabel, WorldView.MobilesLabel, WorldView.LightingLabel, WorldView.SmoothLabel, WorldView.FollowLabel })
+            foreach (string label in new[] { WorldView.WorldModelsLabel, WorldView.PropsLabel, WorldView.MobilesLabel, WorldView.LightingLabel, WorldView.SmoothLabel, WorldView.FollowLabel, ModelPackFile.UseLabel })
             {
                 bool shown = label == WorldView.PropsLabel || label == WorldView.MobilesLabel ? WorldView.Extras : WorldView.Offered;
                 var boxes = All<Checkbox>(options).Where(c => c.Text == label).ToList();
@@ -517,11 +517,11 @@ public partial class GuoOptionsFlowProbe : Node
                 views[0].SelectedIndex = 3;
                 Check(p.UohdView == 0, "the 3D view waits for Apply");
                 Invoke(options, "Apply");
-                Check(p.UohdView == 3 && !p.UohdWorldModels && !p.UohdLighting && p.UohdSmoothArt && p.UohdFollowHeading && p.UohdProps && p.UohdMobileModels,
+                Check(p.UohdView == 3 && !p.UohdWorldModels && !p.UohdLighting && p.UohdSmoothArt && p.UohdFollowHeading && !p.UohdDownloadedModels && p.UohdProps && p.UohdMobileModels,
                     "Apply sets what the page shows and leaves the hidden extras alone");
                 Invoke(options, "SetDefault");
                 Invoke(options, "Apply");
-                Check(p.UohdView == 0 && p.UohdWorldModels && p.UohdLighting && !p.UohdSmoothArt && !p.UohdFollowHeading, "Default goes back to Original and to original pixels");
+                Check(p.UohdView == 0 && p.UohdWorldModels && p.UohdLighting && p.UohdDownloadedModels && !p.UohdSmoothArt && !p.UohdFollowHeading, "Default goes back to Original and to original pixels");
             }
             if (WorldView.Extras)
             {
@@ -579,11 +579,12 @@ public partial class GuoOptionsFlowProbe : Node
             Check(!rows.Any(r => r.Label.StartsWith("Realtime lights") || r.Label.StartsWith("UO+ effects")), "no Realtime lights / UO+ effects rows remain");
             Check(!rows.Any(r => r.Label == "Water"), "no Water row on Modern (moved into World panel)");
             string three = Data.UohdMovement.OptionsSection;
-            foreach (string label in new[] { "View", WorldView.WorldModelsLabel, WorldView.LightingLabel, WorldView.SmoothLabel, WorldView.FollowLabel, "Camera" })
+            foreach (string label in new[] { "View", WorldView.WorldModelsLabel, WorldView.LightingLabel, WorldView.SmoothLabel, WorldView.FollowLabel, "Camera",
+                ModelPackFile.UseLabel, ModelPackFile.InstallLabel + " models", ModelPackFile.RemoveLabel + " models" })
                 Check(rows.Count(r => r.Page == three && r.Label == label) == (WorldView.Offered ? 1 : 0), "Modern 3D view setting " + label);
             foreach (string label in new[] { WorldView.PropsLabel, WorldView.MobilesLabel, WorldView.CycleLabel, "Emotes", "Boat" })
                 Check(rows.Count(r => r.Page == three && r.Label == label) == (WorldView.Extras ? 1 : 0), "Modern 3D extra " + label);
-            Check(rows.Count(r => r.Page == three && r.Kind == "Note") == (WorldView.Extras ? 5 : 0), "Modern 3D file notes");
+            Check(rows.Count(r => r.Page == three && r.Kind == "Note") == (WorldView.Extras ? 5 : 0) + (WorldView.Offered ? 1 : 0), "Modern 3D file notes");
             _notes.Add("ModernOptions constructed headless; rows read via reflection (" + rows.Count + " rows, GUO page " + rows.Count(r => r.Page == "GUO") + ")");
         }
         finally { view?.QueueFree(); }

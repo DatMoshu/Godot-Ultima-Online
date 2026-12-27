@@ -43,6 +43,19 @@ the client. It is a second way to draw art the player has, like the lighting's w
 painted repeat the ones it did. Arches are cut-outs without an inner side, and people, plants and small things stay
 pictures. An installed model wins over a shape.
 
+## Downloaded models
+
+On 2026-12-27 the owner chose to use the UltimateAssets models by default, with GUO's own shapes behind them, as a
+separate download. Those models come with textures made from UO art, which nobody may pass on. A model pack therefore
+holds shapes only (data_formats section 62, "Downloaded models"): each face names a place in UO's art, and the client
+paints it from the player's own files, through the same sheets and the same worker as the shapes above. `tools/model_pack`
+builds a pack and fails on anything that looks like a picture.
+
+The order is the pack's choice, its first set, its second set, the shape read from the art, the picture. A pack is an L2
+file: it holds no code, GUO never downloads one by itself, and the player can turn it off or remove it on the 3D view page.
+Without one, nothing changes. The shapes that UO's one drawing cannot paint well stay the weak side of this: a far side is
+a mirrored near side, or a plain one. Better backs need painted textures of our own, which would be a separate set.
+
 An installed look never changes movement: the pack's collision models count only with `GUO_UOHD_MODEL_COLLISION=1`.
 Files from outside are read on workers where they are large, and their sizes are checked before anything is decoded.
 

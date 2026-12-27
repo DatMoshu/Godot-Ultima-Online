@@ -33,6 +33,9 @@ internal static class UohdSwitchCheck
             else if (step == Frames / 2) profile.UohdSmoothArt = !profile.UohdSmoothArt; // an open view rebuilds itself
             else if (step == Frames && samples.Count == rounds - 1) UohdShot.FailView = true;
             else if (step == Frames) profile.UohdView = 0;
+            // What only the collector lets go of leaves video memory some frames later. Measured at once, the same view gave
+            // back a sheet more or less from round to round.
+            else if (step == 2 * Frames - 10) Collect();
             if (step != 2 * Frames - 1) return;
             samples.Add(Take());
             if (samples.Count < rounds) return;
@@ -41,10 +44,15 @@ internal static class UohdSwitchCheck
         }
     }
 
-    private static Sample Take()
+    private static void Collect()
     {
         GC.Collect();
         GC.WaitForPendingFinalizers();
+    }
+
+    private static Sample Take()
+    {
+        Collect();
         double Read(Performance.Monitor what) => Performance.GetMonitor(what);
         return new(Read(Performance.Monitor.ObjectNodeCount), Read(Performance.Monitor.ObjectOrphanNodeCount),
             Read(Performance.Monitor.ObjectCount), Read(Performance.Monitor.RenderVideoMemUsed) / 1048576, GC.GetTotalMemory(true));

@@ -94,6 +94,42 @@ internal sealed class WorldSurface : IDisposable
         _hues.Add(hue);
     }
 
+    /// <summary>Adds a whole shape: what a call of Vertex and Index for each of its corners would give.</summary>
+    internal void Model(GUO.Game.WorldModels.WorldModel model, Vector3 at, Vector2 hue, Basis? rotation)
+    {
+        var ready = model.Ready;
+        int start = Count, count = ready.Points.Length, first = _indices.Count;
+        var points = Room(_points, count);
+        var normals = Room(_normals, count);
+        if (rotation is { } turn)
+        {
+            var center = new Vector3(.5f, 0, .5f);
+            for (int i = 0; i < count; i++)
+            {
+                points[i] = at + (center + turn * (ready.Points[i] - center));
+                normals[i] = (turn * ready.Normals[i]).Normalized();
+            }
+        }
+        else
+        {
+            for (int i = 0; i < count; i++) points[i] = at + ready.Points[i];
+            ready.Normals.CopyTo(normals);
+        }
+        ready.Uv.CopyTo(Room(_uv, count));
+        var hues = Room(_hues, count);
+        var single = new Vector2(hue.X, hue.Y + SingleSided);
+        for (int i = 0; i < count; i++) hues[i] = ready.BothSides[i] ? hue : single;
+        var indices = Room(_indices, model.Indices.Length);
+        for (int i = 0; i < indices.Length; i++) indices[i] = start + model.Indices[i];
+
+        static Span<T> Room<T>(List<T> list, int more)
+        {
+            int from = list.Count;
+            CollectionsMarshal.SetCount(list, from + more);
+            return CollectionsMarshal.AsSpan(list)[from..];
+        }
+    }
+
     internal void Tint(Color color) => _colors.Add(color);
 
 #if DEBUG
@@ -130,10 +166,11 @@ internal sealed class WorldSurface : IDisposable
         if (_firstVertex == Count) return;
         var min = _points[_firstVertex];
         var max = min;
-        foreach (var p in CollectionsMarshal.AsSpan(_points)[(_firstVertex + 1)..])
+        foreach (ref readonly var p in CollectionsMarshal.AsSpan(_points)[(_firstVertex + 1)..])
         {
-            min = min.Min(p);
-            max = max.Max(p);
+            if (p.X < min.X) min.X = p.X; else if (p.X > max.X) max.X = p.X;
+            if (p.Y < min.Y) min.Y = p.Y; else if (p.Y > max.Y) max.Y = p.Y;
+            if (p.Z < min.Z) min.Z = p.Z; else if (p.Z > max.Z) max.Z = p.Z;
         }
         var box = new Aabb(min, max - min).Grow(.001f);
         _bounds = _parts.Count == 0 ? box : _bounds.Merge(box);
@@ -214,7 +251,8 @@ internal sealed class WorldSurface : IDisposable
                 if (_rebased.Length < vertices.Length) _rebased = new Vector3[Math.Max(vertices.Length, 2 * _rebased.Length)];
                 vertices = _rebased.AsSpan(0, vertices.Length);
             }
-            for (int i = 0; i < vertices.Length; ++i) vertices[i] = _points[i] - anchor;
+            var points = CollectionsMarshal.AsSpan(_points);
+            for (int i = 0; i < vertices.Length; ++i) vertices[i] = points[i] - anchor;
         }
         arrays[(int)Mesh.ArrayType.Vertex] = vertices;
         if (_colors.Count > 0) arrays[(int)Mesh.ArrayType.Color] = Stage(_colors, ref _tints);

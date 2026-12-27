@@ -141,6 +141,9 @@ REM  says what is there. Keep them OFF the repo tree.
 if not defined UOHD_ASSETS_DIRECTORY       set "UOHD_ASSETS_DIRECTORY="
 if not defined UOHD_WORLD_MODELS_DIRECTORY set "UOHD_WORLD_MODELS_DIRECTORY="
 if not defined UOHD_MODELS_DIRECTORY       set "UOHD_MODELS_DIRECTORY="
+REM  The https page the "Get models" button opens. Blank = no button: there is no
+REM  public model pack yet. GUO never downloads one by itself.
+if not defined GUO_MODEL_PACK_URL  set "GUO_MODEL_PACK_URL="
 
 REM --- Local dev shard (ModernUO) -----------------------------------------
 REM  The server the client is developed against. See tools\modernuo\README.md.

@@ -14,7 +14,7 @@ GUO_UOHD_CASE=exercise GUO_ENGINE_ARGS="--fixed-fps 60" launchers/game/play.sh \
 The Debug-only fixture bypasses login and creates a disposable character
 profile. GUO ships none of the UOHD packs, so a case that checks one ends with
 exit code 77 and a line naming the missing file. `launchers/pipeline/06_uohd_assets`
-lists them. These cases need no pack: `ordinary`, `walk-*`, `switch-views`, `shard-light`, `late-shapes`, `drag-select`, `play-*`, `street`, `classic`,
+lists them. These cases need no pack: `ordinary`, `walk-*`, `switch-views`, `shard-light`, `late-shapes`, `model-pack`, `pace-*`, `drag-select`, `play-*`, `street`, `classic`,
 `dimetric`, `pier`, `iso-steps`, `fallback`, `moonglow-house`, `window-panes`, `chair`, `roof-hidden`,
 `celestial-clock`, `controls-test`, `heading-test`, `arrow-test`, `turn`, `sail`
 and `helm-east`.
@@ -27,7 +27,10 @@ places and print any difference. `switch-views` opens and leaves the 3D views
 last view gets an error on purpose, so one `The 3D view failed` line belongs there: the client
 has to go back to Original by itself. Expect `[UOHD] View switch check passed.` `shard-light` sends light packets and checks
 that the 3D views get as bright as ClassicUO would draw the same moment. `late-shapes` asks for a building piece while
-others are still being read and checks that none of them stays a picture. Expect `[UOHD] Shape check passed.` `pier` shows Britain's docks: bollards and ropes stand on the planks, not in them. `iso-steps` moves the player through a tile in part steps and checks that the ground does not flicker. Expect `[UOHD] Step check passed.` `drag-select` drags a box with the mouse
+others are still being read and checks that none of them stays a picture. Expect `[UOHD] Shape check passed.` `model-pack` makes a small [model pack](../../../docs/data_formats.md#downloaded-models) in a temporary folder and checks which shape each object gets, that a damaged
+file is refused and that turning it off, swapping it and removing it leave nothing behind. It never touches an installed
+pack. Expect `[UOHD] Model pack check passed.` `pace-bank`, `pace-castle` and `pace-trinsic` walk a fixed route at ten tiles a second and print
+the frames over 16 and 33 ms and the longest one. Compare two builds on the same machine, with nothing else running. `pier` shows Britain's docks: bollards and ropes stand on the planks, not in them. `iso-steps` moves the player through a tile in part steps and checks that the ground does not flicker. Expect `[UOHD] Step check passed.` `drag-select` drags a box with the mouse
 in Perspective and checks that it opens a health bar for exactly the people inside. Run it for 60 frames or more.
 `play-classic` and `play-perspective` are a street after a fight. Names have to appear over people, a corpse and a stack
 and stay there when the camera turns. The mouse has to find the corpse and go through a flying arrow. A house that is

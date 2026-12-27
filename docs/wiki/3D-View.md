@@ -42,11 +42,26 @@ The page has a few switches. They matter only while a 3D view is on.
 
 Clear **Arrow keys steer the player** if you'd rather walk by screen direction in every view.
 
+## Downloaded models
+
+Without extra files, GUO works out the shape of buildings from your UO art. A **model pack** replaces that with models
+people made by hand: furniture, whole ships, stairs and roofs look right from every side. The pack holds shapes only.
+GUO paints them with the art from your own UO files, so it is small and holds none of UO's pictures.
+
+1. Get a pack. There is no public one yet. When there is, the page gets a **Get models** button.
+2. Open **Options > 3D view > Downloaded models**, click **Install** and pick the file.
+
+The page names the pack, its size, who made the models and their licence. Clear **Use downloaded models** to compare,
+or click **Remove** to delete the installed copy. GUO never downloads anything by itself.
+
+Some objects keep their old shape: things that move, such as flames and water, and anything your UO files draw at
+another size than the pack expects. The far side of an object is a guess, because UO painted only the near one.
+
 ## What is different from the original view
 
 - People, animals, trees and small things are flat pictures that turn to face you. Buildings, stairs, tables and shop
   counters are solid.
-- Turn the view and a ship or a bed comes apart. UO never painted their far side. Sloping supports, such as those on
+- Turn the view and a ship or a bed comes apart, unless you installed downloaded models (below). UO never painted their far side. Sloping supports, such as those on
   Trinsic's wall, look like thin spikes from behind.
 - There is no circle of transparency and no aura under people's feet. Things under the mouse are highlighted, but the
   ground isn't.
@@ -72,6 +87,8 @@ has been tested there. It costs more than the original view. If it feels slow, z
 | Walls are flat pictures that turn with the camera | Turn on **Walls and roofs in 3D**. If it is on, wait a moment |
 | A wall end sticks out of a roof, or an arch looks thin | A known limit of shapes made from flat art. Tell us where |
 | Everything is slow | Choose **Original**, and tell us your graphics card |
+| "The installed models cannot be used" | The file is damaged or made for another GUO version. Install it again |
+| One object looks wrong with downloaded models | Tell us which one. We can set it to another shape in the pack |
 | The original view comes back with a message about an error | The 3D view failed and GUO switched it off. Send a feedback report |
 
 Report a problem with the feedback report. It adds a screenshot, the place and your GUO version.
@@ -87,4 +104,4 @@ Report a problem with the feedback report. It adds a screenshot, the place and y
 ## Thanks
 
 The 3D view, its camera and its roofs come from **fooladder**'s UOHD project. GUO makes the shapes from your art and
-fits the view into the client.
+fits the view into the client. The downloaded models are by fooladder and the UltimateAssets contributors.

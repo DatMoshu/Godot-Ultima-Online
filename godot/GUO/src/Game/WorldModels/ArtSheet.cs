@@ -10,7 +10,7 @@ internal static class ArtSheet
     internal const int Side = 1024;
 
     /// <summary>One piece on a sheet: its faces and where each face's paint starts.</summary>
-    internal readonly record struct Piece(ushort Graphic, List<ArtShapes.Face> Faces, (int X, int Y)[] Spots);
+    internal readonly record struct Piece(int Number, List<ArtShapes.Face> Faces, (int X, int Y)[] Spots);
 
     internal sealed record Sheet(int Width, int Height, uint[] Pixels, List<Piece> Pieces);
 
@@ -18,7 +18,7 @@ internal static class ArtSheet
     ///     Fills sheets shelf by shelf, tallest piece first. All of a piece's paint lands on one sheet, and every cell
     ///     keeps a clear pixel around it. The last sheet is only as tall as it needs to be.
     /// </summary>
-    internal static List<Sheet> Pack(List<(ushort Graphic, List<ArtShapes.Face> Faces)> pieces)
+    internal static List<Sheet> Pack(List<(int Number, List<ArtShapes.Face> Faces)> pieces)
     {
         static int Tallest(List<ArtShapes.Face> faces)
         {
@@ -27,12 +27,12 @@ internal static class ArtSheet
             return tallest;
         }
         pieces.Sort((a, b) => Tallest(b.Faces) is var tall && tall.CompareTo(Tallest(a.Faces)) is not 0 and var order
-            ? order : a.Graphic.CompareTo(b.Graphic));
+            ? order : a.Number.CompareTo(b.Number));
 
         var sheets = new List<Sheet>();
         var open = new List<Piece>();
         int x = 0, y = 0, shelf = 0;
-        foreach (var (graphic, faces) in pieces)
+        foreach (var (number, faces) in pieces)
         {
             if (Place(faces) is not { } spots)
             {
@@ -40,7 +40,7 @@ internal static class ArtSheet
                 spots = Place(faces);
                 if (spots == null) continue;    // larger than a sheet: stays a picture
             }
-            open.Add(new Piece(graphic, faces, spots));
+            open.Add(new Piece(number, faces, spots));
         }
         Close();
         return sheets;

@@ -75,7 +75,7 @@ internal static class UohdShot
             return true;
         }
         // The first-frame checks and captures want the pack in place, not its stand-ins.
-        Renderer.Uohd.WorldModels.Synchronous = Environment.GetEnvironmentVariable("GUO_UOHD_PERF") == null;
+        Renderer.Uohd.WorldModels.Synchronous = Environment.GetEnvironmentVariable("GUO_UOHD_PERF") == null && shot["pace"] == null;
         Settings.GlobalSettings.ProfilesPath = Directory.CreateTempSubdirectory("guo-shot-").FullName;
         LoginScene.Account = "offline";
         world.ServerName = "offline";
@@ -301,10 +301,12 @@ internal static class UohdShot
         if (shot["weather"] is { } weather) world.Weather.Generate((WeatherType)(int)weather, 70, 0);
         if (shot["compare_walk"] is JsonNode radius) CompareWalk(world, name, (int)radius);
         if (shot["check_switch"] is JsonNode rounds) UohdSwitchCheck.Run((int)rounds);
+        if (shot["pace"] is JsonArray corners) UohdWalkCost.Run(world, name, corners);
         if (Flag("check_light", false)) UohdLightCheck.Run(world);
         if (Flag("check_select", false)) UohdSelectCheck.Run(world);
         if (Flag("check_play", false)) UohdPlayCheck.Run(world);
         if (Flag("check_shapes", false)) UohdShapeCheck.Run();
+        if (Flag("check_pack", false)) UohdPackCheck.Run();
         if (Flag("check_heading", false)) CheckHeadingLock(world);
         if (Flag("check_arrows", false)) CheckArrowTurns(world);
         if (shot["check_item_range"] is JsonNode offset) CheckItemRange(world, (int)offset);

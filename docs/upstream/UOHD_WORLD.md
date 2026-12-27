@@ -23,6 +23,21 @@ original UO art and data. The grant does not authorize redistribution of
 UO material embedded in a recipe or baked pack. Build locally from the
 player's own UO installation unless separate distribution rights are in place.
 
+## Downloaded models
+
+`tools/model_pack` turns the meshes of UltimateAssets into a model pack (data_formats section 62, "Downloaded models").
+The tested pack was made from commit `32d2d4bb9acd6a32e37e16b88569b0d8d90bad7f`. The models are by Alex Yankov
+(fooladder) and the UltimateAssets contributors under the [BSD 2-Clause licence](LICENSE-UltimateAssets-BSD-2). The pack carries their licence text, and
+the client names them on the options page.
+
+Only the geometry, the face roles and the paint rules of a `mesh.json` are read. The source records also hold cut-outs of
+UO's art and textures made from it. The tool opens none of those files, drops the flat colours of the paint rules, and
+refuses an input face with a field it does not know. Character models are left out. The paint rules follow the meanings in
+`art_pipeline/worldmesh/Model/KitMesh.cs`; no code was copied, and the material code of that repository's own bake is not used.
+
+A second set, GUO's own shapes, can sit in the same pack. Its licence is not decided, so a pack that holds it is for
+testing and may not be passed on.
+
 ## World and mobile rendering
 
 The workspace ClassicUO checkout at 8240469817d4cd84e643ddfb52e4704ee4b1aec8

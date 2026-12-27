@@ -170,6 +170,7 @@ namespace GUO.Configuration
         public bool UohdMobileModels { get; set; } = true;
         public bool UohdLighting { get; set; } = true;
         public bool UohdSmoothArt { get; set; }
+        public bool UohdDownloadedModels { get; set; } = true; // does nothing until the player installs a model pack
         public bool UseCelestialCycle { get; set; } // off: the 3D views are as bright as the shard says
 
         // movements

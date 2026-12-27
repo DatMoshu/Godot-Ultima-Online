@@ -32,7 +32,7 @@ The circle of transparency, the aura under people's feet, the highlight under th
 styles, lighting modes, HD art packs and added weather effects. Scenery UO blends, such as glass and energy fields, is
 solid; a house that is being placed shows every second pixel. Choose **Original** when you need one of these. Rain, snow
 and the drag-select box are drawn over the finished picture.
-A ship needs model files to look right from any angle but UO's own.
+A ship needs downloaded models or a world pack to look right from any angle but UO's own.
 
 ## Files
 
@@ -43,11 +43,12 @@ come from. It is part of the GUO source, not of a packaged client.
 | File | Without it |
 |---|---|
 | World models | buildings, stairs, tables and counters are shaped from the original art; other props are pictures |
+| Downloaded models | the same as without world models. Install a pack under **Options → 3D view → Downloaded models** |
 | Characters | people and animals use the original sprites |
 | Footprints | sub-tile walking checks whole tiles |
 | Room data | roofs lift by ClassicUO's height rule |
 
-GUO ships none of them and links to none of them: they are made from UO client data or belong to someone else. The
+GUO ships none of them. Apart from the downloaded models, which hold no UO art, they are made from UO client data or belong to someone else. The
 pack the launcher builds is your own data too. Do not share it.
 
 ## On a UOHD shard

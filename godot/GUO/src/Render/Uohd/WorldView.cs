@@ -279,13 +279,11 @@ internal sealed partial class WorldView : IDisposable
         {
             _terrain.Smooth = _smooth = profile.UohdSmoothArt;
             foreach (var mat in _materials.Values) mat.SetShaderParameter("smooth_art", _smooth);
-            // Everything on screen points at the old ground textures.
-            foreach (var chunk in _chunks.Values) chunk.Dispose();
-            _chunks.Clear();
-            _cardsStale = true;
+            StartOver();    // everything on screen points at the old ground textures
         }
         if (_frame == 1) UohdAssets.Report(world.MapIndex);
         if (profile.UohdWorldModels || profile.UohdProps) _models ??= new WorldModels();
+        if (_models?.FollowLibrary(profile.UohdDownloadedModels) == true) StartOver();
         if (_models?.Poll() == true) _packRevision++;
         var output = targets.WorldRenderTarget;
         BeginModels();
@@ -363,6 +361,13 @@ internal sealed partial class WorldView : IDisposable
         }
 #endif
         return objects;
+    }
+
+    private void StartOver()
+    {
+        foreach (var chunk in _chunks.Values) chunk.Dispose();
+        _chunks.Clear();
+        _cardsStale = true;
     }
 
     private void RetirePages()

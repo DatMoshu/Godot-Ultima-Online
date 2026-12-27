@@ -5029,6 +5029,7 @@ The scene reads the following character profile fields.
 | `uohd_view` | 0 Original (default), 1 3D classic, 2 3D dimetric, 3 3D perspective. Invalid values use Original. |
 | `uohd_world_models` | Solid walls, roofs, floors and stairs: an installed pack's world category, else [shapes read from art](#shapes-read-from-art). |
 | `uohd_props` | Use the props category for furnishings and other props. |
+| `uohd_downloaded_models` | Use an installed [model pack](#downloaded-models). Defaults on, and does nothing without one. |
 | `uohd_mobile_models` | **3D mobiles** draws supported players, NPCs, animals and mounts with their fitted equipment. |
 | `uohd_lighting` | Apply the world ambient level, local light textures, colour ramps and shadows. Off gives unlit art. |
 | `uohd_smooth_art` | Defaults off: the 3D views sample UO art nearest-neighbour. On blends it between texels and redraws ground textures in the UOHD project's softer look. |
@@ -5099,6 +5100,46 @@ then. A sheet nothing shows is released after a couple of seconds and read again
 Content pack art is used where one is mounted. The turned views end a wall at the roof above it, and carry it up to the
 roof where a gable was left open (`ArtGables.cs`).
 
+### Downloaded models
+
+A model pack is one zip file with 3D shapes for buildings, furniture and ships. **It holds no picture, no colour and no
+hash of a UO file.** For every corner of every face it names a place in UO's own art, and the client paints the shapes from
+the player's own files. The player installs a pack from a file (Options → 3D view → Downloaded models). It is copied to
+`model_pack.zip` in the shared folder of the 3D views. GUO downloads nothing by itself: `GUO_MODEL_PACK_URL` only gives the
+page a "Get models" button opens, and it is blank until there is a public pack.
+
+| In the zip | Holds |
+| --- | --- |
+| `pack.json` | `format` (`guo-model-pack`), `version` (1), `name`, and `sets` in order of preference. Each set has `id`, `title`, `credit`, `licence`, `licenceFile`, `source`, `commit`, `file` and `objects`. |
+| `<id>.shapes` | The shapes of one set, below. |
+| `LICENCE-<id>.txt` | The licence of that set, in full. |
+| `choices.json` | `version` (1) and `use`: objects that should not take the first set that has them. `{"0x0A5C": "guo"}` names a set, `"art"` keeps the shape read from the art. |
+
+A shape file is little-endian and is a header and four tables, in this order. Nothing else fits in it: every length is in
+the header, gaps are zero, and both readers refuse a file with anything left over.
+
+| Table | Bytes | Fields |
+| --- | --- | --- |
+| Header | 24 | `GSHP`, version (u16, 1), zero (u16), then the number of objects, arts, faces and corners (u32 each) |
+| Art | 6 | graphic, width, height (u16 each), in order of graphic |
+| Object | 16 | graphic (u16), category (u8: 0 world, 1 props), zero (u8), first face (u32), faces (u16), zero (u16), first corner (u32), in order of graphic |
+| Face | 6 | role (u8, 0 to 15, as in a world pack), flags (u8: 1 solid, 2 shows from both sides), corners (u8, 3 to 32), zero (u8), row in the art table (u16) |
+| Corner | 10 | x and y in 22nds of a tile and z in UO heights (i16, 1/256 each), then column and row in the art (i16, 1/16 pixel, at most 4 pixels outside it) |
+
+A face is a flat polygon whose corners run so that its normal points outwards. On a solid face the holes of the art are
+filled with the nearest painted pixel; on any other they stay holes.
+
+**Which shape an object gets.** The set `choices.json` names, then the first set that has the object, then the shape read
+from its art, then its picture. A shape is skipped when a piece of art it is painted from has another size in the player's
+files than the art table says, because the paint would land in the wrong place. Animated and wet tiles stay pictures. A pack
+made for other files therefore costs some models and never shows a wrong one. While a pack is in use, chunks that are due only
+because of what happened around them, such as a roof that lifts, are rebuilt over a few frames (`WorldView.Tiles.cs`, `CanFollow`). An installed world pack (below) comes first.
+Gables are fitted to the shape read from the art, so a wall that a roof cuts shows that shape.
+
+The client reads the pack on a worker (`Game/WorldModels/ModelPack.cs`), checks every number before it uses one, and paints
+on the worker that reads shapes from art (`WorldModels.Pack.cs`). Walking and collision never use a pack.
+`tools/model_pack` builds and checks one. The profile field `uohd_downloaded_models` (default on) turns an installed pack off.
+
 ### Optional files
 
 GUO ships none of these files and works without every one of them. The shared folder is
@@ -5109,6 +5150,7 @@ default. The log lists what was found when a 3D view opens, and with the extras 
 | Input | Where | Read when | Without it |
 | --- | --- | --- | --- |
 | World models | `UOHD_WORLD_MODELS_DIRECTORY`, else `<shared>/world_models`, else `<UO data>/world_models` | a 3D view opens | buildings shaped from original art, other props as pictures |
+| Downloaded models | `<shared>/model_pack.zip` | a 3D view opens | shapes read from art |
 | Characters | `UOHD_MODELS_DIRECTORY`, else `<shared>/models3d`, else `<UO data>/models3d` | a body is first drawn | original sprites |
 | Footprints | `<shared>/shapes/shapes.jsonl`, with `shapes.overrides.jsonl` beside it or GUO's own | the first UOHD step, room check or roof fit | whole-tile collision |
 | Room data | `<UO data>/map_repair_enclosures/<facet>/topology.uoma`, else `<shared>/enclosures/<facet>/topology.uoma` | room-aware peeling | ClassicUO's roof cut |

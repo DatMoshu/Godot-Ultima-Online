@@ -17,15 +17,17 @@ internal sealed partial class WorldModels
     private const ushort FirstSheet = 0x8000;           // page numbers below belong to the installed pack
     private const double ReadMilliseconds = 2;
 
-    private readonly record struct Source(ushort Graphic, uint[] Pixels, int Width, int Height, ArtShapes.Tile Tile);
+    private readonly record struct Source(int Piece, uint[] Pixels, int Width, int Height, ArtShapes.Tile Tile,
+        ModelPack Pack = null, ModelPack.Shape Model = default, Dictionary<ushort, ModelPack.Art> Arts = null);
 
-    private readonly record struct Made(Decoded Page, List<(ushort Graphic, WorldModel Model)> Pieces);
+    private readonly record struct Made(Decoded Page, List<(int Piece, WorldModel Model)> Pieces);
 
-    private readonly Dictionary<ushort, WorldModel> _shapes = new();    // null: looked at, and it stays a picture
-    private readonly Dictionary<ushort, List<ushort>> _sheets = new();
-    private readonly Queue<ushort> _unread = new();
-    private readonly HashSet<ushort> _asked = new();                    // unread, or in the batch below
-    private readonly List<ushort> _batch = new();                       // read, and with the worker
+    // By piece: a graphic, or a graphic and Downloaded for its shape from the model pack (WorldModels.Pack.cs).
+    private readonly Dictionary<int, WorldModel> _shapes = new();       // null: looked at, and it stays a picture
+    private readonly Dictionary<ushort, List<int>> _sheets = new();
+    private readonly Queue<int> _unread = new();
+    private readonly HashSet<int> _asked = new();                       // unread, or in the batch below
+    private readonly List<int> _batch = new();                          // read, and with the worker
     private readonly List<Source> _sources = new();
     private Task<List<Made>> _making;
     private ushort _lastSheet = FirstSheet - 1;
@@ -62,7 +64,7 @@ internal sealed partial class WorldModels
             arrived = true;
             if (done.Exception?.GetBaseException() is { } failure) GD.PushWarning($"[UOHD] Building shapes: {failure.Message}");
             else foreach (var made in done.Result) Take(made);
-            foreach (ushort id in _batch)
+            foreach (int id in _batch)
             {
                 _shapes.TryAdd(id, null);   // no shape came for it, so it stays a picture
                 _asked.Remove(id);
@@ -73,9 +75,16 @@ internal sealed partial class WorldModels
         long start = Stopwatch.GetTimestamp();
         var art = Client.Game.UO.FileManager.Arts;
         var data = Client.Game.UO.FileManager.TileData.StaticData;
-        while (_unread.TryDequeue(out ushort id))
+        while (_unread.TryDequeue(out int piece))
         {
-            _batch.Add(id);
+            _batch.Add(piece);
+            ushort id = (ushort)piece;
+            if (piece >= Downloaded)
+            {
+                ReadModel(piece);
+                if (!Synchronous && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= ReadMilliseconds) break;
+                continue;
+            }
             var info = art.GetArt(0x4000u + id);
             ref readonly var tile = ref data[id];
             if (info.Width > 0 && info.Height > 0 && !info.Pixels.IsEmpty)
@@ -94,11 +103,12 @@ internal sealed partial class WorldModels
     // Runs on a worker.
     private static List<Made> Make(Source[] sources)
     {
-        var pieces = new List<(ushort, List<ArtShapes.Face>)>();
+        var pieces = new List<(int, List<ArtShapes.Face>)>();
         foreach (var source in sources)
         {
-            var faces = ArtShapes.Read(source.Pixels, source.Width, source.Height, source.Tile);
-            if (faces.Count != 0) pieces.Add((source.Graphic, faces));
+            var faces = source.Pack is { } pack ? pack.Paint(source.Model, source.Tile.Roof, source.Arts)
+                : ArtShapes.Read(source.Pixels, source.Width, source.Height, source.Tile);
+            if (faces.Count != 0) pieces.Add((source.Piece, faces));
         }
         var made = new List<Made>();
         foreach (var sheet in ArtSheet.Pack(pieces))
@@ -106,8 +116,13 @@ internal sealed partial class WorldModels
             var image = Image.CreateFromData(sheet.Width, sheet.Height, false, Image.Format.Rgba8, MemoryMarshal.AsBytes<uint>(sheet.Pixels));
             var mask = MaskOf(image);
             image.GenerateMipmaps();
-            var models = new List<(ushort, WorldModel)>();
-            foreach (var piece in sheet.Pieces) models.Add((piece.Graphic, Model(sheet, piece)));
+            var models = new List<(int, WorldModel)>();
+            foreach (var piece in sheet.Pieces) 
+            {
+                var model = Model(sheet, piece);
+                _ = model.Ready;        // here, not on the main thread
+                models.Add((piece.Number, model));
+            }
             made.Add(new Made(new Decoded(image, null, mask), models));
         }
         return made;
@@ -125,8 +140,11 @@ internal sealed partial class WorldModels
             for (int i = 0; i < face.Corners.Length; i++)
                 vertices.Add(new WorldModel.Vertex(face.Corners[i], face.Normal, GUO.Compat.Color.White,
                     new((piece.Spots[f].X + face.Pixels[i].X) / sheet.Width, (piece.Spots[f].Y + face.Pixels[i].Y) / sheet.Height), face.Role, flags));
-            // The order of the corners says which side is the front.
-            int turn = System.Numerics.Vector3.Dot(System.Numerics.Vector3.Cross(face.Corners[1] - face.Corners[0], face.Corners[2] - face.Corners[0]), face.Normal) < 0 ? 1 : 0;
+            // The order of the corners says which side is the front. All of them do: the first three may lie in a line.
+            float side = 0;
+            for (int i = 1; i + 1 < face.Corners.Length; i++)
+                side += System.Numerics.Vector3.Dot(System.Numerics.Vector3.Cross(face.Corners[i] - face.Corners[0], face.Corners[i + 1] - face.Corners[0]), face.Normal);
+            int turn = side < 0 ? 1 : 0;
             for (int i = 1; i + 1 < face.Corners.Length; i++)
             {
                 indices.Add((ushort)first);
@@ -143,10 +161,10 @@ internal sealed partial class WorldModels
         while (_sheets.ContainsKey(_lastSheet));
         ushort number = _lastSheet;
         _pages[(number, false)] = Accept(made.Page);
-        var ids = new List<ushort>();
+        var ids = new List<int>();
         foreach (var (id, model) in made.Pieces)
         {
-            _shapes[id] = new WorldModel(model.Vertices, model.Indices, number);
+            _shapes[id] = model.On(number);
             ids.Add(id);
         }
         _sheets[number] = ids;
@@ -164,6 +182,6 @@ internal sealed partial class WorldModels
     private void ForgetSheet(ushort number)
     {
         if (!_sheets.Remove(number, out var ids)) return;
-        foreach (ushort id in ids) _shapes.Remove(id);
+        foreach (int id in ids) _shapes.Remove(id);
     }
 }
