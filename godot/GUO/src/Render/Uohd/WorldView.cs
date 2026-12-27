@@ -70,7 +70,7 @@ internal sealed partial class WorldView : IDisposable
     internal float Pitch { get => _pitch; set => _pitch = Math.Clamp(value, 0, 80); }
     private int _frame;
     private bool _shaded, _smooth;
-    private bool _lowPages;
+    private bool _lowPages, _retireDue;
     private float _gridWeight;
     private WorldProjection _mode;
 
@@ -326,7 +326,13 @@ internal sealed partial class WorldView : IDisposable
         foreach (var surface in _cards.Surfaces.Values) surface.Pick(origin, ray, ref nearest, ref hit, rayScale);
         foreach (var surface in _dynamic.Surfaces.Values) surface.Pick(origin, ray, ref nearest, ref hit, rayScale);
         DrawMobiles(camera, batcher, origin, ray, ref nearest, ref hit);
-        if (_frame % 120 == 0) RetirePages();
+        // Not while chunks are waiting to be built: they may be about to use a page that nothing shows yet.
+        _retireDue |= _frame % 120 == 0;
+        if (_retireDue && !_unseenLeft)
+        {
+            _retireDue = false;
+            RetirePages();
+        }
         if (hit != null) ProjectAnchor(hit, camera);
         ProjectAnchors(camera);
         SelectedObject.Object = hit;

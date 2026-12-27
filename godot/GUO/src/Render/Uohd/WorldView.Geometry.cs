@@ -210,7 +210,7 @@ internal sealed partial class WorldView
             dirty = EndTiles(chunk, batch, dirty);
             if (dirty)
             {
-                _cardsStale = true;
+                _cardsStale |= batch.Cards.Count != 0;
                 batch.Dispose();
                 batch.RoofCut = cut;
                 batch.PeelRevision = peelRevision;
@@ -230,6 +230,7 @@ internal sealed partial class WorldView
                     else Prop(batch, entry);
                 }
                 foreach (var surface in batch.Surfaces.Values) surface.Upload();
+                _cardsStale |= batch.Cards.Count != 0;
                 batch.Waiting = _models?.Waited == true;
             }
             objects += batch.Entries.Count;
@@ -242,7 +243,7 @@ internal sealed partial class WorldView
             if (pair.Value.Seen != _frame) _retired.Add(pair.Key);
         foreach (var chunk in _retired)
         {
-            _cardsStale = true;
+            _cardsStale |= _chunks[chunk].Cards.Count != 0;
             _chunks[chunk].Dispose();
             _chunks.Remove(chunk);
         }

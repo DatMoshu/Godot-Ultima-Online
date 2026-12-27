@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Godot;
 using GUO.Game.Data;
 using GUO.Game.GameObjects;
@@ -48,6 +50,7 @@ internal sealed partial class WorldView
     {
         if (rules != _rules) (_rules, _rulesNumber) = (rules, _rulesNumber + 1);
         _reuseTiles = possible && TileReuse != "0";
+        (_unseenSince, _unseenLeft) = (0, false);
         if (TileReuse == "check" && _frame % 600 == 0)
             GD.Print($"[UOHD] Reuse check: {_tilesChecked} tiles compared, {_tilesWrong} changed unnoticed.");
     }
@@ -100,10 +103,59 @@ internal sealed partial class WorldView
             _starts[64] = _merged.Count;
             (_scratch, _merged) = (_merged, _scratch);
         }
+        if (dirty && CanWait(chunk))
+        {
+            if (last != null) last.Rules = -1;      // the next frame looks at every tile again, and comes back here
+            return false;
+        }
         last = batch.Tiles ??= new TileRecord();
         (last.Rules, last.Objects, last.Watched) = (_rulesNumber, _objectsVersion, _watched);
         if (dirty || _walked == ulong.MaxValue) _starts.CopyTo(last.Starts, 0);
         return dirty;
+    }
+
+    // Walking onto new ground asks for a whole row of chunks in one frame, and for the two rows before it once more,
+    // because their roofs may go on there. That was a hitch every eight tiles. What lies outside the picture is built
+    // over the next frames instead: at least one chunk in each, and more for as long as this takes. Not while the sun of
+    // the world clock shines: shadows fall into the picture from far outside.
+    private const double UnseenMilliseconds = 1;
+    private long _unseenSince;
+    private bool _unseenLeft;
+
+    private bool CanWait(Chunk chunk)
+    {
+        if (_frame == 1 || _sun.Visible || InPicture(chunk)) return false;
+        if (_unseenSince == 0) _unseenSince = Stopwatch.GetTimestamp();
+        else if (Stopwatch.GetElapsedTime(_unseenSince).TotalMilliseconds >= UnseenMilliseconds) return _unseenLeft = true;
+        return false;
+    }
+
+    // Whether anything in _scratch, the chunk's entries, can reach into the picture.
+    private bool InPicture(Chunk chunk)
+    {
+        const float Side = 4, Tall = 64 * Height;       // how far art reaches from the tile it stands on
+        float low = float.MaxValue, high = float.MinValue;
+        foreach (ref readonly var entry in CollectionsMarshal.AsSpan(_scratch))
+        {
+            low = Math.Min(low, entry.Owner is Land land ? Math.Min(land.Z, land.MinZ) * Height : entry.At.Y);
+            high = Math.Max(high, entry.At.Y);
+        }
+        if (low > high) return true;        // nothing there, nothing to wait for
+        var view = _camera.Transform.AffineInverse() * _root.Transform;
+        bool parallel = _mode != WorldProjection.Perspective;
+        float half = parallel ? _camera.Size / 2 : MathF.Tan(Mathf.DegToRad(_camera.Fov) / 2), aspect = _viewport.Size.Aspect();
+        int left = 0, right = 0, above = 0, below = 0;
+        for (int i = 0; i < 8; i++)
+        {
+            var corner = view * new Vector3(chunk.X * 8 + ((i & 1) == 0 ? -Side : 8 + Side), (i & 2) == 0 ? low : high + Tall,
+                chunk.Y * 8 + ((i & 4) == 0 ? -Side : 8 + Side));
+            float y = parallel ? half : -corner.Z * half, x = y * aspect;
+            if (corner.X < -x) left++;
+            if (corner.X > x) right++;
+            if (corner.Y > y) above++;
+            if (corner.Y < -y) below++;
+        }
+        return left < 8 && right < 8 && above < 8 && below < 8;
     }
 
     private bool SameTile(Batch batch, int tile)
