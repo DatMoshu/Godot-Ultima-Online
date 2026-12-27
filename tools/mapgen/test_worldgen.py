@@ -199,6 +199,11 @@ def test_bridges_too_close_for_two_ramps_share_one_deck():
     assert check.check(m, items, net, built)["bridges"] == {"built": 2, "crossed": 2}
 
 
+def test_bridges_close_to_each_other_are_built_without_ramps():
+    near, turned, far = ({"axis": axis, "a": a, "b": b} for axis, a, b in (("x", [10, 40], [12, 40]), ("y", [21, 34], [21, 36]), ("x", [90, 40], [99, 40])))
+    assert bridges._crowded([near, turned, far]) == {0, 1}
+
+
 def test_a_river_without_a_bridge_cannot_be_walked():
     m = meadow((40, 44))
     assert not walk.route(m, Items(), (30, 48), (60, 48)) and walk.route(m, Items(), (30, 48), (30, 20))

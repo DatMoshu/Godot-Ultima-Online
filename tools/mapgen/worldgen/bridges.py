@@ -24,13 +24,14 @@ def build(m, items, networks, seed):
     tiles = uotiles.load()
     ground = tiles.ground[m.tile]
     decks = _joined(spans)
+    low = _crowded([deck for deck, _ in decks])
     plans = []
     for k, (deck, _) in enumerate(decks):
         near = np.zeros(wet.shape, bool)
         for x, y in (deck["a"], deck["b"]):
             near[max(0, y - 4):y + 5, max(0, x - 4):x + 5] = True
         around = ground[near & ~wet]
-        plans.append(plan(m.z, wet, deck, tiles, sandy=_mostly(around, "beach"), seed=seed + k, city=bool((around == uotiles.GROUND.index("paved")).any())))
+        plans.append(plan(m.z, wet, deck, tiles, sandy=_mostly(around, "beach"), seed=seed + k, city=bool((around == uotiles.GROUND.index("paved")).any()), low=k in low))
     # a deck that lies under another needs no bridge of its own
     under = [{(x, y) for x, y, *_ in p["cells"]} if p["ok"] else set() for p in plans]
     inside = {k for k, (deck, _) in enumerate(decks) for j, cells in enumerate(under)
@@ -49,6 +50,16 @@ def build(m, items, networks, seed):
             rows.append({**span, "ok": p["ok"], **({"style": p["style"], "deck_z": p["deck_z"], "rails": [] if n else p["rails"]} if p["ok"] else {"why": p["why"]})})
     apply(m, kept, items.item_wet)
     return rows
+
+
+def _crowded(decks, room=26):
+    """The decks with another one so close that two ramps would run into each other; they are built low, without ramps."""
+    out = set()
+    for i, one in enumerate(decks):
+        for j, two in enumerate(decks[:i]):
+            if min(max(abs(p[0] - q[0]), abs(p[1] - q[1])) for p in (one["a"], one["b"]) for q in (two["a"], two["b"])) < room:
+                out |= {i, j}
+    return out
 
 
 def _joined(spans, gap=12):
@@ -112,8 +123,8 @@ def footprint(c, width, pad):
     return a, b, ax, lat, n, wd, lo
 
 
-def plan(m_z, m_wet, crossing, tiles, sandy=False, seed=0, city=False, style=None):
-    """Plan one bridge. m_z: int grid of land z; m_wet: bool grid of water cells (tile or water static)."""
+def plan(m_z, m_wet, crossing, tiles, sandy=False, seed=0, city=False, style=None, low=False):
+    """Plan one bridge. low: a level deck without a ramp. m_z: int grid of land z; m_wet: bool grid of water cells (tile or water static)."""
     H, W = m_z.shape
     c = crossing
     width = int(c.get("width", 3))
@@ -144,6 +155,8 @@ def plan(m_z, m_wet, crossing, tiles, sandy=False, seed=0, city=False, style=Non
     if style in ("stone", "sandstone") and n >= 20:
         lift = 15
     elif style == "small_wood" and n <= 4:
+        lift = 0
+    if low:
         lift = 0
     dz = max(za, zb, 0) + lift
     stairs = S.get("stairs", {}).get(axis)
