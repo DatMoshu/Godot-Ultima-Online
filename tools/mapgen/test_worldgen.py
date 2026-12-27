@@ -16,7 +16,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 
 import run as cli  # noqa: E402
 from guo.config import load_config  # noqa: E402
-from worldgen import bridges, check, make, mapfiles, roads, uotiles, walk, world  # noqa: E402
+from worldgen import bridges, check, grid, make, mapfiles, roads, uotiles, walk, world  # noqa: E402
 from worldgen.land import biomes, pipeline, settings, sketch  # noqa: E402
 
 GRASS, WATER = 0x0003, 0x00A8
@@ -29,6 +29,59 @@ def land(shape, seed=5, size=(256, 256), **sliders):
 @pytest.fixture(scope="module")
 def island():
     return land("island")
+
+
+# ------------------------------------------------------------------------------------------- work in strips of rows
+@pytest.fixture(params=(1, 700, 1 << 18), ids=("tiny strips", "small strips", "one strip"))
+def rng(request, monkeypatch):
+    monkeypatch.setattr(grid, "_CELLS", request.param)
+    return np.random.default_rng(4)
+
+
+def masks(rng, h=61, w=83):
+    yield np.zeros((h, w), bool)
+    for share in (0.004, 0.1, 0.5, 0.9, 1):
+        yield rng.random((h, w)) < share
+        yield ndimage.gaussian_filter(rng.random((h, w)), 2) > 0.5 + 0.04 * (0.5 - share)
+
+
+@pytest.mark.parametrize("reach", (grid.disc(2), grid.disc(40), grid.diamond(3), grid.box(2)))
+def test_near_opened_and_closed_are_scipys(rng, reach):
+    up, side = np.ogrid[-len(reach) + 1:len(reach), -reach[0]:reach[0] + 1]
+    shape = abs(side) <= np.array(reach)[abs(up)]
+    for mask in masks(rng):
+        assert np.array_equal(grid.near(mask, reach), ndimage.binary_dilation(mask, shape))
+        assert np.array_equal(grid.opened(mask, reach), ndimage.binary_opening(mask, shape))
+        assert np.array_equal(grid.closed(mask, reach), ndimage.binary_closing(mask, shape))
+
+
+def test_distances_and_nearest_cells_are_scipys(rng):
+    for mask in masks(rng):
+        if not mask.any():
+            assert np.isinf(grid.distance(mask, 5)).all()   # nothing to measure to
+            continue
+        far, nearest = ndimage.distance_transform_edt(~mask, return_indices=True)
+        for limit in (3, 200):
+            assert np.array_equal(grid.distance(mask, limit), np.where(far > limit, np.inf, far.astype("f4")))
+        y, x = np.nonzero(~mask)
+        assert np.array_equal(grid.nearest(mask, y, x), nearest[:, y, x])
+
+
+def test_smoothing_is_scipys(rng):
+    a = rng.random((61, 83), "f4") * 50
+    assert np.array_equal(grid.gaussian(a, 2.5), ndimage.gaussian_filter(a, 2.5))
+    assert np.array_equal(grid.mean(a, 7), ndimage.uniform_filter(a, 7))
+    assert np.array_equal(grid.enlarge(a[:20, :30], 120, 80), ndimage.zoom(a[:20, :30], 4, order=1))
+
+
+def test_pieces_are_scipys(rng):
+    for mask in masks(rng):
+        for corners in (False, True):
+            labels, count = ndimage.label(mask, np.ones((3, 3)) if corners else None)
+            mine, cells = grid.pieces(mask, corners)
+            assert np.array_equal(mine, labels) and np.array_equal(cells, np.bincount(labels.ravel(), minlength=count + 1))
+        assert np.array_equal(grid.drop_small(mask, 9), mask & (cells[labels] >= 9))
+        assert np.array_equal(grid.filled(mask), ndimage.binary_fill_holes(mask))
 
 
 # ---------------------------------------------------------------------------------------------------- the land
