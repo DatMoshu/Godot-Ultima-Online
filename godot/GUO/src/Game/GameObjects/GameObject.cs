@@ -306,14 +306,21 @@ namespace GUO.Game.GameObjects
                     }
 
                     last.OffsetY = offY;
-                    offY += last.RenderedText.Height;
+                    offY += WorldTextSize(last.RenderedText.Height); // PORT DEVIATION (GUO): ADR-0063.
 
-                    last.RealScreenPosition.X = p.X - (last.RenderedText.Width >> 1);
+                    last.RealScreenPosition.X = p.X - (WorldTextSize(last.RenderedText.Width) >> 1);
                     last.RealScreenPosition.Y = p.Y - offY;
                 }
             }
 
             FixTextCoordinatesInScreen();
+        }
+
+        // PORT DEVIATION (GUO): a length of overhead text as drawn (ADR-0063).
+        internal static int WorldTextSize(int length)
+        {
+            float larger = GUO.Platform.UiScale.For(GUO.Platform.UiKind.WorldText);
+            return larger == 1f ? length : (int)(length * larger);
         }
 
         protected void FixTextCoordinatesInScreen()
@@ -347,7 +354,7 @@ namespace GUO.Game.GameObjects
                 }
 
                 int startX = item.RealScreenPosition.X;
-                int endX = startX + item.RenderedText.Width;
+                int endX = startX + WorldTextSize(item.RenderedText.Width);
 
                 if (startX < topLeftGameWorldX)
                 {
@@ -360,7 +367,7 @@ namespace GUO.Game.GameObjects
                 }
 
                 int startY = item.RealScreenPosition.Y;
-                int endY = startY + item.RenderedText.Height;
+                int endY = startY + WorldTextSize(item.RenderedText.Height);
 
                 if (startY < topLeftGameWorldY)
                 {

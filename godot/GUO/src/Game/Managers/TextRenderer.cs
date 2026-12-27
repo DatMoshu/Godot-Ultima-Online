@@ -37,6 +37,7 @@ namespace GUO.Game.Managers
 
             int mouseX = Mouse.Position.X;
             int mouseY = Mouse.Position.Y;
+            float larger = isGump ? 1f : GUO.Platform.UiScale.For(GUO.Platform.UiKind.WorldText); // PORT DEVIATION (GUO): ADR-0063.
 
             for (TextObject o = DrawPointer; o != null; o = o.DLeft)
             {
@@ -60,7 +61,7 @@ namespace GUO.Game.Managers
                 int x = o.RealScreenPosition.X;
                 int y = o.RealScreenPosition.Y;
 
-                if (o.RenderedText.PixelCheck(mouseX - x, mouseY - y))
+                if (o.RenderedText.PixelCheck((int)((mouseX - x) / larger), (int)((mouseY - y) / larger)))
                 {
                     SelectedObject.Object = o;
                 }
@@ -85,7 +86,8 @@ namespace GUO.Game.Managers
                     y,
                     layerDepth,
                     alpha,
-                    hue
+                    hue,
+                    larger // PORT DEVIATION (GUO)
                 );
             }
         }
@@ -182,8 +184,8 @@ namespace GUO.Game.Managers
             {
                 X = msg.RealScreenPosition.X,
                 Y = msg.RealScreenPosition.Y,
-                Width = msg.RenderedText.Width,
-                Height = msg.RenderedText.Height
+                Width = msg.Owner != null ? GameObjects.GameObject.WorldTextSize(msg.RenderedText.Width) : msg.RenderedText.Width, // PORT DEVIATION (GUO)
+                Height = msg.Owner != null ? GameObjects.GameObject.WorldTextSize(msg.RenderedText.Height) : msg.RenderedText.Height
             };
 
             for (int i = 0; i < _bounds.Count; i++)

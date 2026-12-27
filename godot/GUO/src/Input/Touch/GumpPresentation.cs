@@ -365,6 +365,39 @@ internal static class GumpPresentation
         _followers.Add(popup);
         popup.PresentationScale = s;
     }
+
+    /// <summary>
+    /// The size a gump is drawn and hit at: the player's own size for this
+    /// window if there is one, else its kind's (ADR-0063).
+    /// </summary>
+    private static float Effective(Gump g)
+    {
+        if (g == null)
+        {
+            return 1f;
+        }
+
+        return g.PresentationScale != 1f && (Supports(g) || _followers.Contains(g)) ? g.PresentationScale : Platform.UiScale.Of(g);
+    }
+
+    /// <summary>
+    /// The point a scaled gump grows from: its corner; for snapped windows the
+    /// group's corner, so they stay tight; for a name plate its foot.
+    /// </summary>
+    public static Point Pivot(Gump g)
+    {
+        if (g is NameOverheadGump)
+        {
+            return new Point(g.X + g.Width / 2, g.Y + g.Height);
+        }
+
+        if (g is AnchorableGump anchored && UIManager.AnchorManager[anchored] is { } group)
+        {
+            return group.Origin();
+        }
+
+        return new Point(g.X, g.Y);
+    }
     // The handle is drawn only when asked for (Options, "Show window handles");
     // on touch the menu opens from a hold-and-release on the gump.
     private static bool GemVisible(Gump g) => Supports(g) && GemAlpha(g) > 0f;
@@ -399,26 +432,32 @@ internal static class GumpPresentation
     }
 
     public static Gump Root(Control c) => c as Gump ?? c?.RootParent as Gump;
-    public static float Scale(Control c) => Supports(Root(c)) ? Root(c).PresentationScale : 1f;
+    public static float Scale(Control c) => Effective(Root(c));
     public static Point ToLocal(Control c, Point p)
     {
         Gump g = Root(c);
         float s = Scale(c);
-        return s == 1f ? p : new Point(g.X + (int)Math.Floor((p.X - g.X) / s),
-            g.Y + (int)Math.Floor((p.Y - g.Y) / s));
+        if (s == 1f) return p;
+        Point o = Pivot(g);
+        return new Point(o.X + (int)Math.Floor((p.X - o.X) / s), o.Y + (int)Math.Floor((p.Y - o.Y) / s));
     }
 
     public static Point ToScreen(Control c, Point p)
     {
         Gump g = Root(c);
         float s = Scale(c);
-        return s == 1f ? p : new Point(g.X + (int)Math.Round((p.X - g.X) * s),
-            g.Y + (int)Math.Round((p.Y - g.Y) * s));
+        if (s == 1f) return p;
+        Point o = Pivot(g);
+        return new Point(o.X + (int)Math.Round((p.X - o.X) * s), o.Y + (int)Math.Round((p.Y - o.Y) * s));
     }
 
     public static int Width(Gump g) => (int)Math.Ceiling(g.Width * Scale(g));
     public static int Height(Gump g) => (int)Math.Ceiling(g.Height * Scale(g));
-    public static Rectangle Bounds(Gump g) => new(g.X, g.Y, Width(g), Height(g));
+    public static Rectangle Bounds(Gump g)
+    {
+        Point at = ToScreen(g, new Point(g.X, g.Y));
+        return new Rectangle(at.X, at.Y, Width(g), Height(g));
+    }
 
     public static Rectangle DisplayBounds(bool second)
     {
@@ -510,7 +549,7 @@ internal static class GumpPresentation
         // UX-03 keeps 44-client-pixel inventory targets usable after a pinch.
         float minimum = g is PaperDollGump { IsTouchLayout: true } or GridContainerGump { IsTouchLayout: true } ? 1f : MinScale;
         float next = Math.Clamp(requested, minimum, Math.Max(minimum, Math.Min(MaxScale, fit)));
-        float ratio = next / g.PresentationScale;
+        float ratio = next / Scale(g);
         g.X = (int)Math.Round(anchor.X - (anchor.X - g.X) * ratio);
         g.Y = (int)Math.Round(anchor.Y - (anchor.Y - g.Y) * ratio);
         g.PresentationScale = next;
@@ -615,8 +654,9 @@ internal static class GumpPresentation
         bool lifted = GumpFlick.Lifted == g;
         if (s != 1f || lifted)
         {
+            Point o = Pivot(g);
             var transform = lifted ? GumpFlick.LiftTransform(g, s) : new Godot.Transform2D(new Godot.Vector2(s, 0), new Godot.Vector2(0, s),
-                new Godot.Vector2(g.X * (1 - s), g.Y * (1 - s)));
+                new Godot.Vector2(o.X * (1 - s), o.Y * (1 - s)));
             lists.AddGumpNoAtlas(b => { b.PushUiTransform(transform); return true; });
         }
         g.AddToRenderLists(lists, g.X, g.Y, ref depth);

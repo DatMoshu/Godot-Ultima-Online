@@ -286,6 +286,23 @@ namespace GUO.Game.Managers
                 }
             }
 
+            // PORT DEVIATION (GUO): the group's top-left, the point it is scaled about (ADR-0063).
+            public Point Origin()
+            {
+                Point origin = new Point(int.MaxValue, int.MaxValue);
+
+                foreach (AnchorableGump gump in controlMatrix)
+                {
+                    if (gump != null)
+                    {
+                        origin.X = System.Math.Min(origin.X, gump.X);
+                        origin.Y = System.Math.Min(origin.Y, gump.Y);
+                    }
+                }
+
+                return origin;
+            }
+
             public void Save(XmlTextWriter writer)
             {
                 writer.WriteStartElement("anchored_group_gump");

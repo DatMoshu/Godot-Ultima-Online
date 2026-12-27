@@ -181,6 +181,14 @@ namespace GUO.Configuration
         [JsonConverter(typeof(Point2Converter))] public Point GameWindowSize { get; set; } = new Point(600, 480);
         [JsonConverter(typeof(Point2Converter))] public Point TopbarGumpPosition { get; set; } = new Point(0, 0);
 
+        // PORT DEVIATION (GUO): larger windows and text, off by default (ADR-0063). Percentages; 0 = automatic.
+        public bool LargerUi { get; set; }
+        public int LargerUiWindows { get; set; }
+        public int LargerUiContainers { get; set; }
+        public int LargerUiBars { get; set; }
+        public int LargerUiTooltips { get; set; }
+        public int LargerUiWorldText { get; set; }
+
         // PORT DEVIATION (GUO): the size of a client unit when the window positions were saved (ADR-0063).
         public float LayoutDisplayScale { get; set; } = 1f;
         private float _layoutRatio = 1f;

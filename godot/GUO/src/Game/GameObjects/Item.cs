@@ -460,9 +460,9 @@ namespace GUO.Game.GameObjects
                         }
 
                         last.OffsetY = offY;
-                        offY += last.RenderedText.Height;
+                        offY += WorldTextSize(last.RenderedText.Height); // PORT DEVIATION (GUO): ADR-0063.
 
-                        last.RealScreenPosition.X = p.X - (last.RenderedText.Width >> 1);
+                        last.RealScreenPosition.X = p.X - (WorldTextSize(last.RenderedText.Width) >> 1);
                         last.RealScreenPosition.Y = p.Y - offY;
                     }
                 }
@@ -481,7 +481,7 @@ namespace GUO.Game.GameObjects
                         }
 
                         last.OffsetY = offY;
-                        offY += last.RenderedText.Height;
+                        offY += WorldTextSize(last.RenderedText.Height); // PORT DEVIATION (GUO): ADR-0063.
 
                         last.RealScreenPosition.X = last.X - (last.RenderedText.Width >> 1);
                         last.RealScreenPosition.Y = last.Y - offY;
