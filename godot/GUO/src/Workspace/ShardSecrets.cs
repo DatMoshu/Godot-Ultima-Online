@@ -103,6 +103,29 @@ internal static class ShardSecrets
     /// <summary>The editor bridge's admin token (ADR-0035), or null.</summary>
     public static string BridgeAdminToken() => Resolve(AdminTokenKey);
 
+    /// <summary>Makes the admin token if this workspace has none yet, as tools/guo/shard_secrets.py does, so a server the run bar starts can be administered.</summary>
+    public static void EnsureBridgeAdminToken()
+    {
+        if (string.IsNullOrEmpty(BridgeAdminToken()))
+        {
+            Write(AdminTokenKey, Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)).ToLowerInvariant());
+        }
+    }
+
+    /// <summary>Whether a server folder has the editor bridge, the Admin tab's way in.</summary>
+    public static bool HasBridge(string serverDirectory)
+    {
+        try
+        {
+            string listed = string.IsNullOrEmpty(serverDirectory) ? null : Path.Combine(serverDirectory, "Data", "assemblies.json");
+            return listed != null && File.Exists(listed) && File.ReadAllText(listed).Contains("GUO.EditorBridge.dll", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// What a ModernUO server needs in its environment for its editor bridge, when its folder lists the bridge
     /// (Data/assemblies.json names GUO.EditorBridge.dll): the admin token, and, for a private instance that
@@ -117,10 +140,9 @@ internal static class ShardSecrets
             return env;
         }
 
-        string listed = Path.Combine(serverDirectory, "Data", "assemblies.json");
         try
         {
-            if (!File.Exists(listed) || !File.ReadAllText(listed).Contains("GUO.EditorBridge.dll", StringComparison.OrdinalIgnoreCase))
+            if (!HasBridge(serverDirectory))
             {
                 return env;
             }

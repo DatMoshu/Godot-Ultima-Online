@@ -54,6 +54,13 @@ public partial class AdminView : VBoxContainer
     private bool _auditToLog;
     private TabContainer _centre;
     private Action _whileStopped;
+    private AdminStart _start;
+    private HSplitContainer _split;
+    private Button _clients;
+    private string _serverId;
+    private double _probeClock;
+    private System.Net.Sockets.TcpClient _probe;
+    private System.Threading.Tasks.Task _probing;
     private double _statusClock, _reconnectClock;
     private DateTime _statusAt;
     private DateTime _restartStarted;
@@ -179,9 +186,10 @@ public partial class AdminView : VBoxContainer
         _title.AddThemeFontSizeOverride("font_size", Px(18));
         AddChild(_title);
 
-        var row = new HBoxContainer();
-        AddChild(row);
-        row.AddChild(new Label { Text = "Editor bridge" });
+        _start = new AdminStart(this);
+        AddChild(_start);
+
+        var row = _start.AddressRow;
         _host = new LineEdit { Text = "127.0.0.1", CustomMinimumSize = new Vector2(Px(140), 0), TooltipText = "The server's editor bridge (loopback; a remote server is reached through an ssh tunnel)." };
         row.AddChild(_host);
         _port = new SpinBox { MinValue = 1, MaxValue = 65535, Value = DefaultBridgePort() };
@@ -204,7 +212,7 @@ public partial class AdminView : VBoxContainer
         _connection = new Label { Text = "not connected", SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true };
         row.AddChild(_connection);
 
-        var split = new HSplitContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        var split = _split = new HSplitContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         AddChild(split);
 
         // Left: the Health panel.
@@ -222,6 +230,9 @@ public partial class AdminView : VBoxContainer
         }
 
         health.AddChild(new HSeparator());
+        _clients = new Button { Text = "Start 2 clients", TooltipText = "Opens two game clients on this server. The run bar's client menu starts one to four." };
+        _clients.Pressed += () => { Run?.StartClientsNow(2); Log("starting 2 clients"); };
+        health.AddChild(_clients);
         _save = new Button { Text = "Save now", TooltipText = "Saves the world now, as [save in game does. Players stay on." };
         _save.Pressed += () => SaveNow();
         health.AddChild(_save);
@@ -322,9 +333,8 @@ public partial class AdminView : VBoxContainer
     {
         if (IsVisibleInTree() && !_autoTried && !_link.Connected && !_userDisconnected)
         {
-            _autoTried = true;
+            _autoTried = true; // FollowServer connects as soon as the picked server answers
             _port.Value = DefaultBridgePort();
-            Connect(quiet: true);
         }
 
         UpdateView();
@@ -340,6 +350,15 @@ public partial class AdminView : VBoxContainer
 
         host ??= _host.Text;
         port = port > 0 ? port : (int)_port.Value;
+        if (IsLoopback(host) && Run?.Servers.FirstOrDefault(s => s.Port == port && IsLoopback(s.Host)) is { } game)
+        {
+            // The game's port speaks another language, and a server may shut out an address that talks nonsense to it.
+            AdminProblem = $"{port} is where players join {game.Name}. The admin connection has a port of its own" + (ShardSecrets.HasBridge(game.ServerDirectory) ? $": {DefaultBridgePort()}." : ", and this server has none.");
+            Log($"[color=orange]{AdminProblem}[/color]");
+            UpdateView();
+            return false;
+        }
+
         _host.Text = host;
         _port.Value = port;
         EditorWorkspace.Ensure();
@@ -558,6 +577,7 @@ public partial class AdminView : VBoxContainer
             }
         }
 
+        FollowServer(delta);
         for (JsonNode msg = _link.Poll(); msg != null; msg = _link.Poll())
         {
             Handle(msg);
@@ -567,6 +587,61 @@ public partial class AdminView : VBoxContainer
         if (LastStatus != null && Engine.GetProcessFrames() % 30 == 0)
         {
             UpdateTitle();
+        }
+    }
+
+    // Keeps to the server picked in the run bar: another pick means another connection, and one that is starting is joined once it answers.
+    private void FollowServer(double delta)
+    {
+        if (!IsVisibleInTree() || Restarting != RestartPhase.None)
+        {
+            return;
+        }
+
+        if (Server?.Id != _serverId)
+        {
+            bool first = _serverId == null;
+            _serverId = Server?.Id;
+            _userDisconnected = false;
+            AdminProblem = null;
+            _port.Value = DefaultBridgePort();
+            if (!first && _link.Connected)
+            {
+                Disconnect("another server was picked");
+            }
+        }
+
+        _probeClock += delta;
+        if (_link.Connected || _probeClock < 1)
+        {
+            return;
+        }
+
+        _probeClock = 0;
+        _start.Refresh();
+        if (_probing != null)
+        {
+            if (!_probing.IsCompleted)
+            {
+                return;
+            }
+
+            bool answers = _probing.IsCompletedSuccessfully;
+            _ = _probing.Exception;
+            _probe.Dispose();
+            (_probe, _probing) = (null, null);
+            if (answers)
+            {
+                Connect(quiet: true);
+                return;
+            }
+        }
+
+        // Asked in the background: a port nobody listens on takes seconds to say so.
+        if (!_userDisconnected && Server is { } s && IsLoopback(s.Host) && ShardSecrets.HasBridge(s.ServerDirectory) && Run.SelectedAnswers)
+        {
+            _probe = new System.Net.Sockets.TcpClient();
+            _probing = _probe.ConnectAsync(s.Host, (int)_port.Value);
         }
     }
 
@@ -754,6 +829,11 @@ public partial class AdminView : VBoxContainer
             _ => !_link.Connected ? "not connected" : Granted != null ? $"connected, admin ({Granted})" : "connected, map editing only (no admin channel)",
         };
         bool admin = _link.Connected && Granted != null;
+        // Dashes and a black map say nothing: until the server lets this tab in, it shows how to get there.
+        _split.Visible = admin || Restarting != RestartPhase.None;
+        _start.Visible = !_split.Visible;
+        _start.Refresh();
+        _clients.Disabled = Run == null || !admin;
         _save.Disabled = !admin || Saving || Restarting != RestartPhase.None;
         _refresh.Disabled = !admin;
         _backUp.Disabled = _backups.BackupBlocker() != null;
@@ -779,7 +859,7 @@ public partial class AdminView : VBoxContainer
 
     private void UpdateTitle()
     {
-        var parts = new List<string> { "Admin", Server == null ? "no server picked" : Server.Name + (IsLoopback(Server.Host) ? " (this computer)" : $" ({Server.Host})") };
+        var parts = new List<string> { "Admin", Server == null ? "no server picked" : $"{Server.Name} ({Server.Host}:{Server.Port})" };
         if (LastStatus is { } s && _link.Connected)
         {
             parts.Add("running " + Duration(((long?)s["uptime_s"] ?? 0) + (long)(DateTime.UtcNow - _statusAt).TotalSeconds));
@@ -788,7 +868,7 @@ public partial class AdminView : VBoxContainer
         }
         else
         {
-            parts.Add(Restarting != RestartPhase.None ? "restarting" : "not connected");
+            parts.Add(Restarting != RestartPhase.None ? "restarting" : _link.Connected ? "connected without admin rights" : "not connected");
         }
 
         _title.Text = string.Join("  -  ", parts);
@@ -903,7 +983,12 @@ public partial class AdminView : VBoxContainer
         Visible = true;
     }
 
-    public void Shutdown() => _link.Dispose();
+    public void Shutdown()
+    {
+        _link.Dispose();
+        _probe?.Dispose();
+        (_probe, _probing) = (null, null);
+    }
 
     public override void _ExitTree() => Shutdown();
 }

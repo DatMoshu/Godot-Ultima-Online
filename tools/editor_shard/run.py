@@ -281,12 +281,13 @@ def cmd_bridge(cfg, bridge_port: int) -> int:
         print("[editor_shard] stop the private shard first; its Assemblies are in use")
         return 2
     proj = Path(__file__).resolve().parent / "bridge" / "GUO.EditorBridge.csproj"
-    r = subprocess.run(["dotnet", "build", str(proj), "-nologo", "-v", "q", f"-p:ModernUODir={h}"],
+    dll = cfg.build / "editor_bridge" / "GUO.EditorBridge.dll"
+    r = subprocess.run(["dotnet", "build", str(proj), "-nologo", "-v", "q", f"-p:ModernUODir={h}",
+                        f"-p:OutputPath={dll.parent.as_posix()}/"],
                        capture_output=True, text=True)
     if r.returncode != 0:
         print(r.stdout[-3000:])
         return 1
-    dll = cfg.build / "editor_bridge" / "GUO.EditorBridge.dll"
     shutil.copy2(dll, h / "Assemblies" / dll.name)
     listed = h / "Data" / "assemblies.json"
     names = json.loads(listed.read_text(encoding="utf-8"))

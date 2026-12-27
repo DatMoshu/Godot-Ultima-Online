@@ -561,8 +561,8 @@ public partial class EditorTour
     {
         Control root = EditorInterface.Singleton.GetBaseControl();
         // A panel's own node: the engine keeps the tab buttons of its panels to itself.
-        bool Shown(string name) => name == "Pixelorama" ? All<Button>(root).Any(b => b.Text == name && b.IsVisibleInTree()) : All<EditorDock>(root).Any(d => d.Name == name);
-        string[] names = { "Pixelorama", "SpriteMotion", "UOStaticStudio" };
+        bool Shown(string name) => name is "Pixelorama" or "Store" or "Gumps" ? All<Button>(root).Any(b => b.Text == name && b.IsVisibleInTree()) : All<EditorDock>(root).Any(d => d.Name == name);
+        string[] names = { "Pixelorama", "Store", "Gumps", "SpriteMotion", "UOStaticStudio", "UOArt", "UOShard", "UOLayers", "UORegions" };
         Check(All<MenuBar>(EditorInterface.Singleton.GetBaseControl()).Any(m => m.GetNodeOrNull("GUO") is PopupMenu), "the menu strip has a GUO menu");
         Check(names.All(Shown), "the experimental tools are there while they are on");
         foreach (var f in ExperimentalFeatures.All) ExperimentalFeatures.Set(f.Id, false);

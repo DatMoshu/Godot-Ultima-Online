@@ -346,6 +346,8 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         AdminMain = _admin;
         EditorInterface.Singleton.GetEditorMainScreen().AddChild(_admin);
         _admin.Visible = _adminWasVisible;
+        WrapUoView(AdminView.TabName, _admin);
+        if (_admin.Visible) ChangeUoLayout(AdminView.TabName);
         _adminWasVisible = false;
 
         MapPanel maps = _assets.Panel<MapPanel>();
@@ -578,12 +580,16 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
     {
         ExperimentalFeatures.FitLab => _spriteMotion,
         ExperimentalFeatures.StaticStudio => _studio,
+        ExperimentalFeatures.Art => _art,
+        ExperimentalFeatures.Shard => _shard,
+        ExperimentalFeatures.Layers => _layers,
+        ExperimentalFeatures.Regions => _zones,
         _ => null,
     };
 
     private void ApplyExperimental(string id, bool on)
     {
-        if (id == ExperimentalFeatures.Pixelorama) { ExperimentalFeatures.ShowTab("Pixelorama", on); return; }
+        if (ExperimentalFeatures.TabOf(id) is { } tab) { ExperimentalFeatures.ShowTab(tab, on); return; }
         EditorDock dock = ExperimentalDock(id);
         if (dock == null || on != _hiddenDocks.Contains(dock)) return;
         if (on) { _hiddenDocks.Remove(dock); AddDock(dock); dock.MakeVisible(); }
@@ -795,7 +801,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         if (_layers != null)
         {
             _layers.Shutdown();
-            RemoveDock(_layers);
+            DropDock(_layers);
             _layers.QueueFree();
             _layers = null;
         }
@@ -803,7 +809,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         if (_zones != null)
         {
             _zones.Shutdown();
-            RemoveDock(_zones);
+            DropDock(_zones);
             _zones.QueueFree();
             _zones = null;
         }
@@ -813,7 +819,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
             if (traceSmoke) EditorSmoke.SmokeLifecycle("Art shutdown started");
             _art.Shutdown();
             if (traceSmoke) EditorSmoke.SmokeLifecycle("Art shutdown ended");
-            RemoveDock(_art);
+            DropDock(_art);
             _art.QueueFree();
             _art = null;
         }
@@ -846,7 +852,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         {
             // Closes the bridge connection and its reader thread before a reload.
             _shard.Shutdown();
-            RemoveDock(_shard);
+            DropDock(_shard);
             _shard.QueueFree();
             _shard = null;
         }

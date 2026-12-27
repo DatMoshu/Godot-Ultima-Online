@@ -113,6 +113,10 @@ public partial class RunBar : HBoxContainer
         }
         finally { _busy = false; _generation++; Poll(); }
     }
+    /// <summary>Whether something answered on the picked server's game port at the last look, or it was started here.</summary>
+    internal bool SelectedAnswers => _stop is { Disabled: false } || _answers;
+    private bool _answers;
+    internal void StartClientsNow(int count) => Run(() => StartClients(count));
     public void StartClientsNow() => Run(() => StartClients(_count));
 
     public override void _Ready()
@@ -257,6 +261,7 @@ public partial class RunBar : HBoxContainer
     private void Save() { if (_loadFailed) throw new InvalidDataException("Repair the existing servers.json before saving; it was not overwritten."); _profiles.Save(ListPath); }
     private void ServerChosen(int index)
     {
+        _answers = false;
         _profiles.Selected = _profiles.Servers[index].Id; _profiles.SelectedClient = null; // a server brings its own default client
         Run(Save); Rebuild(); Poll();
     }
@@ -279,8 +284,11 @@ public partial class RunBar : HBoxContainer
         foreach (var s in _profiles.Servers)
         {
             int same = _profiles.Servers.Count(o => o.Name == s.Name);
-            popup.AddRadioCheckItem(same > 1 ? $"{s.Name} #{_profiles.Servers.Where(o => o.Name == s.Name).ToList().IndexOf(s) + 1}" : s.Name);
-            popup.SetItemTooltip(popup.ItemCount - 1, $"{s.Host}:{s.Port}");
+            string name = same > 1 ? $"{s.Name} #{_profiles.Servers.Where(o => o.Name == s.Name).ToList().IndexOf(s) + 1}" : s.Name;
+            bool gone = FilesGone(s), admin = !gone && ShardSecrets.HasBridge(s.ServerDirectory);
+            popup.AddRadioCheckItem($"{name}   {s.Host}:{s.Port}{(gone ? "   (files missing)" : admin ? "   (Admin)" : "")}");
+            popup.SetItemTooltip(popup.ItemCount - 1, gone ? $"Its program is not there any more: {s.Executable}. Remove it or choose another program in Manage servers."
+                : admin ? "The Admin tab can run this server" : string.IsNullOrEmpty(s.Executable) ? "Connect only: it was not set up to be started from here" : "The Admin tab cannot run this server: it has no admin connection");
         }
         int selected = _profiles.Servers.FindIndex(s => s.Id == _profiles.Selected);
         if (selected < 0 && _profiles.Servers.Count > 0) { selected = 0; _profiles.Selected = _profiles.Servers[0].Id; }
@@ -289,6 +297,10 @@ public partial class RunBar : HBoxContainer
         RebuildClients();
         _generation++;
     }
+    /// <summary>The server's program was chosen once and is not on the disk any more.</summary>
+    internal static bool FilesGone(ServerProfile s) => !string.IsNullOrEmpty(s.Executable) && !File.Exists(s.Executable);
+    // A client profile made in a checkout that was deleted since: it runs the open project instead.
+    private static bool ProjectGone(ClientProfile c) => c.Kind == ClientKinds.GuoProject && !string.IsNullOrEmpty(c.Program) && !File.Exists(Path.Combine(c.Program, "project.godot"));
     private void RebuildClients()
     {
         var popup = _client.GetPopup(); popup.Clear(); _clientIds.Clear();
@@ -298,7 +310,9 @@ public partial class RunBar : HBoxContainer
         foreach (var c in _clientRegistryList())
         {
             _clientIds.Add(c.Id);
-            popup.AddRadioCheckItem(c.Name, 100 + _clientIds.Count - 1);
+            bool gone = ProjectGone(c);
+            popup.AddRadioCheckItem(gone ? $"{c.Name}   (folder missing: runs this project)" : c.Name, 100 + _clientIds.Count - 1);
+            popup.SetItemTooltip(popup.ItemCount - 1, gone ? $"{c.Program} is gone, so the open project is started instead" : string.IsNullOrEmpty(c.Program) ? "The open project" : c.Program);
             popup.SetItemChecked(popup.ItemCount - 1, c.Id == current);
         }
         if (_clientIds.Count == 0) { popup.AddItem("No client", 99); popup.SetItemDisabled(popup.ItemCount - 1, true); }
@@ -325,7 +339,7 @@ public partial class RunBar : HBoxContainer
             {
                 bool online = _connectingId == s.Id && _connect.IsCompletedSuccessfully;
                 _ = _connect.Exception; // Observe failures; no addon continuation survives assembly reload.
-                _connection.Dispose(); _connection = null; _connect = null;
+                _connection.Dispose(); _connection = null; _connect = null; _answers = online;
                 bool managed = ManagedServerProcess.Running(State(s));
                 Dot(managed || online ? new Color(0.4f, 0.85f, 0.4f) : new Color(0.6f, 0.6f, 0.6f));
                 _status.TooltipText = (managed ? "Managed server, running. " : online ? "An external server answers. " : "Nothing answers. ") + $"{s.Host}:{s.Port}";
@@ -382,7 +396,7 @@ public partial class RunBar : HBoxContainer
         string store = EditorWorkspace.ContentStore(s);
         if (c.Kind == ClientKinds.External) return ClientLaunch.PlanExternal(c, s.Host, s.Port, s.Id, slot);
         if (c.Kind == ClientKinds.GuoBuild) return ClientLaunch.PlanBuild(c, s.Host, s.Port, s.Id, slot, store, s.ContentLock);
-        string project = string.IsNullOrEmpty(c.Program) ? EditorWorkspace.HostProject : c.Program;
+        string project = ProjectGone(c) || string.IsNullOrEmpty(c.Program) ? EditorWorkspace.HostProject : c.Program;
         if (!File.Exists(Path.Combine(project, "project.godot"))) throw new InvalidDataException("Choose the client's Godot project folder");
         if (!string.IsNullOrEmpty(c.BaseData) && !Directory.Exists(c.BaseData)) throw new InvalidDataException("Client data folder does not exist");
         if (!string.IsNullOrEmpty(s.ContentLock) && (!File.Exists(s.ContentLock) || !Directory.Exists(s.ContentStore))) throw new InvalidDataException("Choose an existing content lock and installed content store");

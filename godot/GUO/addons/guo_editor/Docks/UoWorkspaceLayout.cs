@@ -33,10 +33,8 @@ public partial class GuoEditorPlugin
         EditorInterface.Singleton.GetEditorMainScreen().AddChild(shell);
         var inspector = new VBoxContainer { CustomMinimumSize = new Vector2(270, 0) };
         bool assets = name == AssetsView.TabName;
-        // The map maker and the store have nothing to inspect: all the room is theirs.
-        bool plain = name is MapGenView.TabName or StoreView.TabName;
-        if (plain) { inspector.Free(); inspector = null; }
-        else if (!assets) { inspector.AddChild(new Label { Text = "UO Inspector" }); shell.AddChild(inspector); }
+        // Only Assets picks things for the UO Inspector. Every other tab shows its own details, so all the room is its own.
+        if (!assets) { inspector.Free(); inspector = null; }
         view.Reparent(shell, false);
         if (assets)
         {
@@ -67,7 +65,7 @@ public partial class GuoEditorPlugin
         bool uo = name == WorldTabName || _uoShells.ContainsKey(name);
         if (uo)
         {
-            if (name is AssetsView.TabName or MapGenView.TabName) HideBottomPanel();
+            if (name is AssetsView.TabName or MapGenView.TabName or AdminView.TabName) HideBottomPanel();
             if (!_uoLayoutActive) _previousDistraction = EditorInterface.Singleton.IsDistractionFreeModeEnabled();
             _uoLayoutActive = true;
             EditorInterface.Singleton.SetDistractionFreeMode(true);

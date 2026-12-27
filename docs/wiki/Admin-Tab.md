@@ -11,8 +11,29 @@ generates for you into your workspace and never shows or prints. Every
 action is written to an audit log on the server, with passwords and tokens
 masked. Map editing works without the token.
 
-To start: open the editor (`launchers\editor\open_project.bat`), start your
-server from the run bar, and open the Admin tab.
+## Start here
+
+1. Open the editor (`launchers\editor\open_project.bat`) and pick your server in
+   the server menu at the top right. Each line shows its address and port.
+   **(Admin)** marks the ones this tab can run; **(files missing)** marks an
+   entry whose program is gone.
+2. Open **Admin** and press **Start server**. The tab opens by itself once the
+   world has loaded.
+3. Press **Start 2 clients** and log in. Both show up in **God view**: click a
+   marker, then **Go there**, **Bring here** or **Follow**.
+
+The admin connection has a port of its own (2595 by default). The port players
+join on (2593 or 2594) does not work for it.
+
+No server marked (Admin) yet? With a built ModernUO
+(`launchers\shard\build.bat`), make a private copy that has the connection, then
+add its `ModernUO.exe` in Manage servers:
+
+```
+python tools\editor_shard\run.py setup
+python tools\editor_shard\run.py bridge
+```
+
 [Manage Your Shard From the Editor](Manage-Your-Shard-From-The-Editor.md)
 covers setting up the world project and the shard.
 
