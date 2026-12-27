@@ -133,8 +133,7 @@ and Perspective. The rotated Classic case `gable-vesper` also checks for
 plaster showing through the shingles at (3017, 774). Expect a passing
 `[UOHD] Gable surface check` after frame 16. The thatch in Britain must have
 pitch corrections and wall support. The hidden-roof control must report zero
-adjustments. These checks need a world model pack with roofs. The one that
-`06_uohd_assets build` makes has walls, windows and doors only.
+adjustments. These checks need a world model pack with roofs.
 
 Use a 1200×900 game viewport for the close comparisons (a 2400×1800 window
 at 2× display scale). In `layers-front` the blue

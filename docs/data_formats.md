@@ -5104,7 +5104,7 @@ roof where a gable was left open (`ArtGables.cs`).
 GUO ships none of these files and works without every one of them. The shared folder is
 `UOHD_ASSETS_DIRECTORY`, else `uohd` in the workspace (`UO_WORKSPACE_DIR`, ADR-0032). A blank setting means the
 default. The log lists what was found when a 3D view opens, and with the extras Options → 3D view → Files shows the same.
-`launchers/pipeline/06_uohd_assets` checks them all and builds the world models.
+`launchers/pipeline/06_uohd_assets` checks them all.
 
 | Input | Where | Read when | Without it |
 | --- | --- | --- | --- |

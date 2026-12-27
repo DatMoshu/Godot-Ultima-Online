@@ -143,27 +143,11 @@ def test_room_data_names_the_file_that_differs(folders, capsys):
     assert "facet 0 was baked from a different map0.mul than yours" in capsys.readouterr().out
 
 
-def test_build_never_writes_into_the_install_or_over_someone_elses_pack(folders, capsys):
-    assert run.build(folders / "client" / "world_models") == 2
-    assert "inside the UO install" in capsys.readouterr().out
-    assert list((folders / "client").iterdir()) == []
-    theirs = folders / "theirs"
-    theirs.mkdir()
-    (theirs / "models.bin").write_bytes(b"UOWM theirs")
-    assert run.build(theirs) == 2 and run.sample(theirs) == 2
-    assert (theirs / "models.bin").read_bytes() == b"UOWM theirs"
-    capsys.readouterr()
-    assert run.build(folders / "out") == 2  # an install without art
-    assert "Cannot read the UO install" in capsys.readouterr().out
-    assert not (folders / "out").exists()
+def test_sample_never_writes_over_someone_elses_pack(tmp_path):
+    (tmp_path / "models.bin").write_bytes(b"UOWM theirs")
+    assert run.sample(tmp_path) == 2
+    assert (tmp_path / "models.bin").read_bytes() == b"UOWM theirs"
 
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
-
-
-def test_build_names_a_configured_folder_that_is_not_there(folders, monkeypatch, capsys):
-    monkeypatch.setenv("UO_CLIENT_DATA", str(folders / "gone"))
-    assert run.build(folders / "out") == 2
-    assert f"{folders / 'gone'} does not exist" in capsys.readouterr().out
-    assert not (folders / "out").exists()

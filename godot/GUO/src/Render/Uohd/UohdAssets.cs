@@ -10,7 +10,7 @@ namespace GUO.Renderer.Uohd;
 
 /// <summary>
 ///     PORT DEVIATION (GUO): where the UOHD views look for files GUO cannot ship (ADR-0062): world models,
-///     characters, footprints, room data and panel art. tools/uohd_assets checks and builds the folders.
+///     characters, footprints, room data and panel art. tools/uohd_assets checks the folders.
 /// </summary>
 /// <remarks>
 ///     One root holds them all: UOHD_ASSETS_DIRECTORY, else the workspace's uohd folder (ADR-0032). The two

@@ -38,7 +38,7 @@ A ship needs model files to look right from any angle but UO's own.
 
 The client says in its log, and with the extras under **Options → 3D view → Files**, which of these it found. All are optional.
 `launchers/pipeline/06_uohd_assets` explains each one, names what is wrong with a broken one and says where it would
-come from. It is part of the GUO source, not of a packaged client; what it builds works in both.
+come from. It is part of the GUO source, not of a packaged client.
 
 | File | Without it |
 |---|---|
@@ -60,7 +60,7 @@ These need a shard that speaks the UOHD protocol. Every other shard gets Classic
 - Ships: **Take the till**, then **Raise anchor**. Up is forward thrust, Down brakes and then reverses, Left and
   Right turn the rudder. **Release the till** to walk on deck.
 - With character models installed, step onto a chair or against a bed to sit. Double-click the bed to lie down.
-  Without the models the shard still counts you as lying, but your character is drawn standing beside the bed.
+  Without the models your character lies in the bed too, but does not sit.
 - `GUO_UOHD_MODEL_COLLISION=1` makes an installed world pack part of the walk check. Use it only when the shard uses
   the same pack; otherwise it will correct your position.
 
