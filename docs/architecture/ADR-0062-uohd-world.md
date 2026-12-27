@@ -3,11 +3,10 @@
 ## Status
 
 Experimental L1. Accepted by the owner, 2026-12-25, as an option that is off by default.
-The shared code has been under BSD 2-Clause since 2026-12-26. Before any of it merges it has
-to be split to fit the project's pull request size. The owner answered two questions on
-2026-12-26, to be confirmed at the merge: the client may shape buildings from the player's own
-art (below), and filtered art is a player's switch on the 3D view page. Still open: whether the
-first merge offers the page or keeps it behind `GUO_UOHD_WORLD=1`.
+The shared code has been under BSD 2-Clause since 2026-12-26. On 2026-12-27 the owner asked for
+the reviewed work to merge as one tested batch, over the usual pull request size. On Windows the
+batch offers the 3D view page with the view on Original, and the client may shape buildings from
+the player's own art (below). Filtered art is a player's switch on that page.
 
 The UOHD workspace requested the three ClassicUO views,
 world tiles, props, skeletal mobiles and lighting. This exception to ADR-0001 applies only to
