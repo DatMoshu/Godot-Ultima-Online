@@ -15,7 +15,7 @@ namespace GUO.Host;
 /// </summary>
 internal static class UohdSwitchCheck
 {
-    private const int Frames = 20, Warm = 3; // one round per projection fills the caches
+    private const int Frames = 20, Warm = 6; // two rounds per projection fill the caches: areas out of sight arrive over several frames
     private readonly record struct Sample(double Nodes, double Orphans, double Objects, double Video, long Managed);
 
     internal static void Run(int rounds)
