@@ -7,9 +7,9 @@ using System.Threading.Tasks;
 using Godot;
 
 /// <summary>
-/// The AI dock's Agents tab: start a coding agent CLI over ACP, watch its transcript, send it
+/// The AI panel's Agents page: start a coding agent CLI over ACP, watch its transcript, send it
 /// prompts, answer its permission requests. Each CLI signs in with its own account, so nothing here
-/// holds a token. A missing CLI is not installed for the user: the tab shows the commands to run.
+/// holds a token. A missing CLI is not installed for the user: the page shows the commands to run.
 /// </summary>
 [Tool]
 public partial class AiAgentsTab : VBoxContainer
@@ -59,33 +59,23 @@ public partial class AiAgentsTab : VBoxContainer
         }
 
         _built = true;
-        var top = new HBoxContainer();
-        AddChild(top);
-        top.AddChild(new Label { Text = "Agent" });
-        _preset = new OptionButton { CustomMinimumSize = new Vector2(170, 0) };
+        AddThemeConstantOverride("separation", AiUi.Px(6));
+        HBoxContainer choose = AiUi.Row(6);
+        AddChild(choose);
+        _preset = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill, AccessibilityName = "Agent to start" };
+        AiUi.Clip(_preset);
         foreach (AgentPreset p in AgentCatalog.Presets)
         {
             _preset.AddItem(p.Name);
         }
 
         _preset.ItemSelected += _ => ShowPreset();
-        top.AddChild(_preset);
-        _custom = new LineEdit { PlaceholderText = "command line, for example: my-agent --acp", SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
-        top.AddChild(_custom);
-        _start = new Button { Text = "Start" };
-        _start.Pressed += () => _ = StartSelectedAsync();
-        top.AddChild(_start);
-        _stop = new Button { Text = "Stop" };
-        _stop.Pressed += StopSelected;
-        top.AddChild(_stop);
-        top.AddChild(new Label { Text = "Running" });
-        _running = new OptionButton { CustomMinimumSize = new Vector2(150, 0) };
-        _running.ItemSelected += _ => ShowSelectedLog();
-        top.AddChild(_running);
-        _status = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true };
-        top.AddChild(_status);
-
-        var folder = new HBoxContainer();
+        choose.AddChild(_preset);
+        _start = AiUi.TextButton("Start", () => _ = StartSelectedAsync(), "Start this agent. It signs in with its own account; nothing is sent.");
+        choose.AddChild(_start);
+        _custom = new LineEdit { PlaceholderText = "Command line, for example: my-agent --acp", SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+        AddChild(_custom);
+        HBoxContainer folder = AiUi.Row(6);
         AddChild(folder);
         folder.AddChild(new Label { Text = "Folder" });
         _cwd = new LineEdit
@@ -95,46 +85,62 @@ public partial class AiAgentsTab : VBoxContainer
             TooltipText = "The agent can read this folder. It changes nothing without your approval in the permission dialog.",
         };
         folder.AddChild(_cwd);
+        _status = AiUi.Words("", muted: true);
+        _status.Visible = false;
+        AddChild(_status);
 
-        var copyRow = new HBoxContainer();
-        AddChild(copyRow);
-        _detect = new RichTextLabel
+        // What is installed, and the commands for what is not: only needed now and then, so it is folded.
+        var found = new Button { Text = "Installed agents", ToggleMode = true, Flat = true, Alignment = HorizontalAlignment.Left, Icon = AiUi.Icon("GuiTreeArrowRight") };
+        AddChild(found);
+        VBoxContainer details = AiUi.Column(4);
+        details.Visible = false;
+        AddChild(details);
+        found.Toggled += open =>
         {
-            BbcodeEnabled = true,
-            FitContent = true,
-            SelectionEnabled = true,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0, 64),
-            FocusMode = FocusModeEnum.Click,
+            details.Visible = open;
+            found.Icon = AiUi.Icon(open ? "GuiTreeArrowDown" : "GuiTreeArrowRight");
+            if (open) RefreshDetection();
         };
-        copyRow.AddChild(_detect);
-        var copy = new VBoxContainer();
-        copyRow.AddChild(copy);
-        var copyInstall = new Button { Text = "Copy install" };
-        copyInstall.Pressed += () => DisplayServer.ClipboardSet(CommandOnly(CurrentPreset.Install));
-        copy.AddChild(copyInstall);
-        var copyLogin = new Button { Text = "Copy sign-in" };
-        copyLogin.Pressed += () => DisplayServer.ClipboardSet(CommandOnly(CurrentPreset.Login));
-        copy.AddChild(copyLogin);
+        _detect = AiAnswerText.ProseLabel("");
+        details.AddChild(_detect);
+        HFlowContainer copy = AiUi.Flow(6);
+        details.AddChild(copy);
+        copy.AddChild(AiUi.TextButton("Copy install command", () => DisplayServer.ClipboardSet(CommandOnly(CurrentPreset.Install)), "For the agent chosen above"));
+        copy.AddChild(AiUi.TextButton("Copy sign-in command", () => DisplayServer.ClipboardSet(CommandOnly(CurrentPreset.Login)), "For the agent chosen above"));
+        AddChild(new HSeparator());
 
-        _logHost = new Control { SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 110) };
+        HBoxContainer run = AiUi.Row(6);
+        AddChild(run);
+        _running = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill, AccessibilityName = "Running agent" };
+        AiUi.Clip(_running);
+        _running.ItemSelected += _ => ShowSelectedLog();
+        run.AddChild(_running);
+        HFlowContainer stops = AiUi.Flow(6);
+        AddChild(stops);
+        _stop = AiUi.TextButton("Stop agent", StopSelected, "End this agent's process");
+        stops.AddChild(_stop);
+        _logHost = new Control { SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, AiUi.Px(110)) };
         AddChild(_logHost);
-
-        var row = new HBoxContainer();
+        HBoxContainer row = AiUi.Row(6);
         AddChild(row);
-        _input = new LineEdit { PlaceholderText = "Prompt for the selected agent. Enter sends.", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _input = new LineEdit { PlaceholderText = "Prompt this agent directly", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _input.TextSubmitted += t => _ = SendPromptAsync(_input.Text);
         row.AddChild(_input);
-        _send = new Button { Text = "Send" };
-        _send.Pressed += () => _ = SendPromptAsync(_input.Text);
+        _send = AiUi.TextButton("Send", () => _ = SendPromptAsync(_input.Text));
         row.AddChild(_send);
-        _cancel = new Button { Text = "Cancel turn" };
-        _cancel.Pressed += () => SelectedSession?.Cancel();
-        row.AddChild(_cancel);
+        _cancel = AiUi.TextButton("Cancel turn", () => SelectedSession?.Cancel(), "Stop what this agent is doing now; it keeps running");
+        stops.AddChild(_cancel);
 
-        _hub.SessionsChanged += RefreshRunning;
         ShowPreset();
         RefreshDetection();
+        RefreshRunning();
+    }
+
+    public override void _EnterTree()
+    {
+        if (_hub == null) return;
+        _hub.SessionsChanged += RefreshRunning;
+        RefreshRunning();
     }
 
     public override void _ExitTree()
@@ -206,6 +212,12 @@ public partial class AiAgentsTab : VBoxContainer
         {
             _running.Select(select);
         }
+        else
+        {
+            _running.Text = "No agent is running";
+        }
+
+        _running.Disabled = _stop.Disabled = _send.Disabled = _cancel.Disabled = _hub.Sessions.Count == 0;
 
         ShowSelectedLog();
     }
@@ -250,7 +262,7 @@ public partial class AiAgentsTab : VBoxContainer
         if (exe == null)
         {
             RefreshDetection();
-            SetStatus($"{preset.Name} is not installed: see the install and sign-in commands above", true);
+            SetStatus($"{preset.Name} is not installed: see Installed agents for the commands to run", true);
             return false;
         }
 
@@ -396,11 +408,7 @@ public partial class AiAgentsTab : VBoxContainer
 
     private void SetStatus(string text, bool error = false)
     {
-        if (_status != null)
-        {
-            _status.Text = text;
-            _status.AddThemeColorOverride("font_color", error ? new Color(1f, 0.6f, 0.3f) : new Color(0.7f, 0.7f, 0.7f));
-        }
+        AiUi.Status(_status, text, error);
     }
 }
 #endif

@@ -87,7 +87,7 @@ public partial class EditorSmoke : Node
     /// <summary>The F3 popup the plugin made, for the search checks.</summary>
     public SearchPopup Search { get; set; }
 
-    /// <summary>The AI dock the plugin made, for the AI checks (ADR-0028).</summary>
+    /// <summary>The AI panel the plugin made, for the AI checks (ADR-0028).</summary>
     public AiDock Ai { get; set; }
     public ArtDock Art { get; set; }
 

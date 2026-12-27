@@ -104,7 +104,7 @@ internal static class AiWorldTools
         }.ToJsonString();
     }
 
-    private static string Describe(SearchContext ctx, JsonNode args)
+    internal static string Describe(SearchContext ctx, JsonNode args)
     {
         var (view, facet, x, y) = Cell(ctx, args);
         WorldData data = view.Modes.Data;
@@ -128,7 +128,7 @@ internal static class AiWorldTools
         }.ToJsonString();
     }
 
-    private static string Walkable(SearchContext ctx, JsonNode args)
+    internal static string Walkable(SearchContext ctx, JsonNode args)
     {
         var (view, facet, x, y) = Cell(ctx, args);
         var heights = new JsonArray();

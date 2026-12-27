@@ -1,6 +1,6 @@
 # ai_hub
 
-Test support and setup notes for the editor's **AI** dock (ADR-0028, `docs/editor_plan.md`,
+Test support and setup notes for the editor's **AI** panel (ADR-0028, `docs/editor_plan.md`,
 code in `godot/GUO/addons/guo_editor/AI/`).
 
 * `fake_acp_agent.py` is a tiny ACP agent that spends nothing and logs into nothing. The editor
@@ -8,12 +8,14 @@ code in `godot/GUO/addons/guo_editor/AI/`).
   session/new, a prompt whose chunks stream in, a permission round trip, cancel.
   Flags: `--banner` (a non-JSON line first), `--silent` (never answers), `--no-session-new`.
 * `test_fake_acp_agent.py` checks its framing: `python tools/ai_hub/test_fake_acp_agent.py`.
+* `stub_ollama.py` answers like an Ollama server with prepared text. `python tools/editor_screens/run.py
+  --only ai` starts it to photograph the panel; no model runs.
 
 GUO stores no tokens. Each agent CLI signs in with its own account and keeps its own credentials;
 the editor never reads them. Keys for OpenAI-compatible endpoints are sealed by the operating
 system's store (DPAPI on Windows) in `%APPDATA%/GUO/ai_endpoints.json` (data_formats section 22).
 
-The dock finds each agent on PATH. For one that is missing it shows the commands below. GUO does not
+The panel finds each agent on PATH. For one that is missing it shows the commands below. GUO does not
 install anything for you.
 
 ## ChatGPT plan, through OpenCode
@@ -23,7 +25,7 @@ npm i -g opencode-ai
 opencode auth login        # choose OpenAI, then ChatGPT Plus/Pro; a browser opens
 ```
 
-Or start `opencode` and type `/connect`. Then, in the editor, AI dock > Agents > OpenCode > Start
+Or start `opencode` and type `/connect`. Then, in the editor, AI panel > AI settings > Agents > OpenCode > Start
 (it runs `opencode acp`). `opencode auth list` shows what is connected.
 
 ## ChatGPT plan, through Codex
@@ -41,7 +43,7 @@ npm i -g @openai/codex
 codex login
 ```
 
-The Agents tab starts `codex-acp`; set `CODEX_PATH` to use a Codex binary of your own.
+The Agents page starts `codex-acp`; set `CODEX_PATH` to use a Codex binary of your own.
 
 ## Claude Code
 
@@ -67,7 +69,7 @@ in (a Workspace account also needs `GOOGLE_CLOUD_PROJECT`).
 
 ## Ollama
 
-Nothing to set up if Ollama runs on 127.0.0.1:11434 (or `OLLAMA_HOST`). The Chat tab lists
+Nothing to set up if Ollama runs on 127.0.0.1:11434 (or `OLLAMA_HOST`). The chat lists
 `/api/tags`. Reasoning models such as qwen3 answer directly unless "Think" is ticked.
 
 ## Notes on the sources

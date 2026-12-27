@@ -203,7 +203,7 @@ Water controls and Britain docks. The left test preview is explicitly synthetic;
 
 ![AI chat controls in GUO](../images/guides/ai-chat.png)
 
-Cropped AI dock with an empty conversation. The tour normalizes local endpoint text; no prompt was sent and no provider session was tested. [Open the guide](AI-and-MCP.md).
+The AI panel's earlier layout, a bottom dock, with an empty conversation. It is now a chat column at the right; see [the editor plan](../editor_plan.md#ai-hub-2026-10-adr-0028). No prompt was sent and no provider session was tested. [Open the guide](AI-and-MCP.md).
 
 <a id="ai-queue"></a>
 

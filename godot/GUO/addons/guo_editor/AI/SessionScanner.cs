@@ -9,7 +9,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
 
-/// <summary>One agent session found on this machine (the Sessions tab, ADR-0028).</summary>
+/// <summary>One agent session found on this machine (the Sessions page, ADR-0028).</summary>
 public sealed record SessionInfo(string Source, string Project, string Id, string Path, DateTime Last, string First, string QueueName, bool IsFolder);
 
 /// <summary>

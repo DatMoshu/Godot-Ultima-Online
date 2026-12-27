@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Godot;
 
-/// <summary>Optional onboarding using the same ACP sessions and service registry as the AI dock.</summary>
+/// <summary>Optional onboarding using the same ACP sessions and service registry as the AI panel.</summary>
 [Tool]
 public partial class AiSetupTab : ScrollContainer
 {
@@ -37,22 +37,21 @@ public partial class AiSetupTab : ScrollContainer
         if (_built || _dock == null || !AiFeatures.Enabled) return;
         _built = true;
         HorizontalScrollMode = ScrollMode.Disabled;
-        var body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        body.AddThemeConstantOverride("separation", 10);
-        AddChild(body);
-        var title = new Label { Text = "Connect your AI assistant" };
-        body.AddChild(title);
-        title.AddThemeFontSizeOverride("font_size", title.GetThemeFontSize("font_size") + 4);
+        MarginContainer pad = AiUi.Margin(12, 8);
+        AddChild(pad);
+        VBoxContainer body = AiUi.Column(10);
+        pad.AddChild(body);
         body.AddChild(Copy("Use a coding subscription through its own agent, or configure an API/local service separately. GUO never needs your subscription password."));
-        body.AddChild(new Label { Text = "1. Choose your assistant" });
+        body.AddChild(AiUi.Heading("1. Choose your assistant"));
         _provider = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        AiUi.Clip(_provider);
         foreach (AgentPreset preset in _presets) _provider.AddItem(preset.Name);
         _provider.ItemSelected += _ => SelectProvider();
         body.AddChild(_provider);
         _intro = Copy(""); body.AddChild(_intro);
-        body.AddChild(new Label { Text = "2. Install and sign in" });
+        body.AddChild(AiUi.Heading("2. Install and sign in"));
         _detected = Copy(""); body.AddChild(_detected);
-        _commands = new TextEdit { Editable = false, CustomMinimumSize = new Vector2(0, 74), WrapMode = TextEdit.LineWrappingMode.Boundary };
+        _commands = new TextEdit { Editable = false, ScrollFitContentHeight = true, WrapMode = TextEdit.LineWrappingMode.Boundary };
         body.AddChild(_commands);
         var commands = new HFlowContainer(); body.AddChild(commands);
         _copyInstall = AddButton(commands, "Copy install command", () => DisplayServer.ClipboardSet(AiAgentsTab.CommandOnly(Preset.Install)));
@@ -60,11 +59,11 @@ public partial class AiSetupTab : ScrollContainer
         AddButton(commands, "Refresh detection", SelectProvider);
         AddButton(commands, "Setup guide", () => OS.ShellOpen(Guide(Preset)));
         body.AddChild(Copy("Run these commands in your terminal if needed, then return here. Installation and sign-in are never started automatically."));
-        body.AddChild(new Label { Text = "3. Check the connection" });
+        body.AddChild(AiUi.Heading("3. Check the connection"));
         body.AddChild(Copy("This opens an ACP session without sending a prompt. It checks the adapter and session readiness; your first message checks the model response and uses your plan."));
         var connection = new HFlowContainer(); body.AddChild(connection);
         _check = AddButton(connection, "Check connection", () => _ = CheckAsync());
-        _auth = new OptionButton { Visible = false, CustomMinimumSize = new Vector2(170, 0) };
+        _auth = new OptionButton { Visible = false, CustomMinimumSize = new Vector2(AiUi.Px(170), 0) };
         connection.AddChild(_auth);
         _signIn = AddButton(connection, "Sign in with selected method", () => _ = SignInAsync());
         _signIn.Visible = false;
@@ -72,15 +71,15 @@ public partial class AiSetupTab : ScrollContainer
         _openSignIn.Visible = false;
         _status = Copy("Choose an assistant to begin."); body.AddChild(_status);
         var end = new HFlowContainer(); body.AddChild(end);
-        _finish = AddButton(end, "Finish setup and open Chat", Finish);
+        _finish = AddButton(end, "Finish and open the chat", Finish);
         _finish.Disabled = true;
-        AddButton(end, "View agent transcript", () => _dock.ShowTab("Agents"));
-        AddButton(end, "API or local services…", () => _dock.ShowTab("Services"));
+        AddButton(end, "View agent log", () => _dock.ShowTab("Agents"));
+        AddButton(end, "Models and services...", () => _dock.ShowTab("Services"));
         body.AddChild(Copy("API keys use separate provider billing. ChatGPT sign-in, Claude sign-in and Google sign-in belong in Agents. OpenCode uses the provider or Go plan you connect inside OpenCode."));
         SelectProvider();
     }
 
-    private static Label Copy(string text) => new() { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+    private static Label Copy(string text) => AiUi.Words(text);
     private static Button AddButton(Node parent, string text, Action action)
     {
         var button = new Button { Text = text }; button.Pressed += action; parent.AddChild(button); return button;
@@ -118,7 +117,9 @@ public partial class AiSetupTab : ScrollContainer
             _ => "OpenCode: connect ChatGPT Plus/Pro with browser sign-in. For Go, open the Console account menu > Account > Personal API keys > Add API key. Workspace owners can also use Settings > Service accounts. Paste the key only into OpenCode's terminal, choose OpenCode Go, then select a Go model. Claude subscriptions use the Claude agent above.",
         };
         string path = Preset.Find();
-        _detected.Text = path == null ? "Adapter not found. Install it, then refresh detection. Restart GUO if your terminal PATH changed." : $"Adapter detected: {path}";
+        _detected.Text = path == null ? "Adapter not found. Install it, then refresh detection. Restart GUO if your terminal PATH changed." : $"Found on this computer: {System.IO.Path.GetFileName(path)}";
+        _detected.TooltipText = path ?? "";
+        _detected.MouseFilter = MouseFilterEnum.Pass;
         _commands.Text = AiAgentsTab.CommandOnly(Preset.Install) + "\n" + LoginCommand(Preset);
         _copyInstall.Disabled = _copyLogin.Disabled = Preset.Id == "antigravity";
         _check.Disabled = path == null;
@@ -241,13 +242,22 @@ public partial class AiSetupTab : ScrollContainer
         if (status != null) _status.Text = status;
     }
 
+    /// <summary>Picks an assistant by preset id, as the list does.</summary>
+    internal void Choose(string presetId)
+    {
+        int at = Array.FindIndex(_presets, p => p.Id == presetId);
+        if (at < 0 || _busy) return;
+        _provider.Select(at);
+        SelectProvider();
+    }
+
     internal void Finish()
     {
         if (_busy || !AiFeatures.Enabled || _session?.Ready != true) { _finish.Disabled = true; return; }
         EditorSettings settings = EditorInterface.Singleton.GetEditorSettings();
         settings.SetSetting(CompletedSetting, true);
-        Completed?.Invoke();
         _dock.Chat.SelectProvider("agent:" + _session.Name);
+        Completed?.Invoke();
         _dock.ShowTab("Chat");
     }
 }

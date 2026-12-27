@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 using Godot;
 
 /// <summary>
-/// The AI dock's Sessions tab (ADR-0028): what is already on this machine, read only. Claude Code
+/// The AI panel's Sessions page (ADR-0028): what is already on this machine, read only. Claude Code
 /// transcripts, Codex sessions and Cursor projects, each with its project, last activity and the
 /// first user line. Metadata only: see <see cref="SessionScanner"/> for what is and is not read.
 /// "Open transcript" hands the file to the operating system; "Send to queue" posts to
@@ -75,30 +75,21 @@ public partial class AiSessionsTab : VBoxContainer
         }
 
         _built = true;
-        var top = new HBoxContainer();
+        AddThemeConstantOverride("separation", AiUi.Px(6));
+        AddChild(AiUi.Words("What other tools left on this computer: names and first lines only. Nothing is sent anywhere.", muted: true));
+        HFlowContainer top = AiUi.Flow(6);
         AddChild(top);
-        var refresh = new Button { Text = "Refresh", TooltipText = "Read the session folders again. Nothing is sent anywhere." };
-        refresh.Pressed += () => _ = RefreshAsync();
-        top.AddChild(refresh);
-        _open = new Button { Text = "Open transcript", Disabled = true, TooltipText = "Open the transcript (or the project folder) with the operating system's viewer" };
-        _open.Pressed += () => OpenSelected();
+        top.AddChild(AiUi.TextButton("Refresh", () => _ = RefreshAsync(), "Read the session folders again"));
+        _open = AiUi.TextButton("Open transcript", () => OpenSelected(), "Open the transcript (or the project folder) with the operating system's viewer");
+        _open.Disabled = true;
         top.AddChild(_open);
-        top.AddChild(new Label { Text = "Message" });
-        _message = new LineEdit { PlaceholderText = "A request for the selected session. Never put a secret here.", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        top.AddChild(_message);
-        top.AddChild(new Label { Text = "Queue address" });
-        _recipient = new LineEdit { CustomMinimumSize = new Vector2(150, 0), TooltipText = "Use a registered address from the Queue tab. A transcript's session name may have no listener." };
-        top.AddChild(_recipient);
-        _send = new Button { Text = "Send to queue", Disabled = true, TooltipText = "Post the message to the agent queue, addressed to this session's name" };
-        _send.Pressed += () => _ = SendSelectedAsync(_message.Text);
-        top.AddChild(_send);
-        _status = new Label { Text = "Press Refresh to read ~/.claude, ~/.codex and Cursor's project folders (names and first lines only).", ClipText = true };
+        _status = AiUi.Words("", muted: true, small: true);
         AddChild(_status);
 
         _list = new ItemList
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(300, 100),
+            CustomMinimumSize = new Vector2(0, AiUi.Px(100)),
             TextureFilter = TextureFilterEnum.Nearest,
             AllowReselect = true,
         };
@@ -109,8 +100,18 @@ public partial class AiSessionsTab : VBoxContainer
             _recipient.Text = Selected?.QueueName ?? "";
         };
         AddChild(_list);
+        AddChild(AiUi.Words("Post a request to the selected session", small: true));
+        _message = new LineEdit { PlaceholderText = "Request text", TooltipText = "Never put a secret here.", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        AddChild(_message);
+        HBoxContainer post = AiUi.Row(6);
+        AddChild(post);
+        _recipient = new LineEdit { PlaceholderText = "Queue address", SizeFlagsHorizontal = SizeFlags.ExpandFill, TooltipText = "Use a registered address from the Requests page. A transcript's session name may have no listener." };
+        post.AddChild(_recipient);
+        _send = AiUi.TextButton("Post", () => _ = SendSelectedAsync(_message.Text), "Post the request to the agent queue, addressed to this session");
+        _send.Disabled = true;
+        post.AddChild(_send);
 
-        // The first time the tab is shown it reads, so the dock costs nothing until it is looked at.
+        // The first time the page is shown it reads, so it costs nothing until it is looked at.
         VisibilityChanged += () =>
         {
             if (IsVisibleInTree() && !_loaded)
@@ -201,7 +202,7 @@ public partial class AiSessionsTab : VBoxContainer
 
         _open.Disabled = true;
         _send.Disabled = true;
-        SetStatus($"{found.Count} session(s)");
+        SetStatus(found.Count switch { 0 => "No sessions found.", 1 => "1 session", _ => $"{found.Count} sessions" });
     }
 
     private bool CanPublish(CancellationToken ct) => !ct.IsCancellationRequested && !_retired
@@ -252,11 +253,7 @@ public partial class AiSessionsTab : VBoxContainer
 
     private void SetStatus(string text, bool error = false)
     {
-        if (_status != null)
-        {
-            _status.Text = text;
-            _status.AddThemeColorOverride("font_color", error ? new Color(1f, 0.6f, 0.3f) : new Color(0.7f, 0.7f, 0.7f));
-        }
+        AiUi.Status(_status, text, error);
     }
 }
 #endif

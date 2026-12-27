@@ -20,7 +20,7 @@ public sealed record AgentPreset(string Id, string Name, string Command, string[
 }
 
 /// <summary>
-/// The agents the AI dock can start over ACP (ADR-0028). They are detected on PATH at run time;
+/// The agents the AI panel can start over ACP (ADR-0028). They are detected on PATH at run time;
 /// a missing one is not installed for the user, the dock shows the exact commands to run themselves.
 /// Each CLI signs in with its own account, so GUO holds no token.
 /// </summary>
@@ -184,6 +184,8 @@ public sealed class AgentSession : IDisposable
     private readonly Dictionary<string, string> _tools = new();
     private CancellationTokenSource _turn;
     private volatile bool _signingIn;
+    private volatile bool _prompted;
+    private string _cwd = "";
 
     public string Name { get; }
     public AgentPreset Preset { get; }
@@ -192,6 +194,12 @@ public sealed class AgentSession : IDisposable
     public bool Ready { get => _ready && _client.Running; private set => _ready = value; }
     public bool Busy { get; private set; }
     public string Error { get; private set; }
+
+    /// <summary>The chat whose turns this agent session holds, or null: another chat gets its own session.</summary>
+    internal string Conversation { get; private set; }
+
+    /// <summary>A tool call started, moved on or ended (worker thread).</summary>
+    public event Action<ToolStep> Step;
 
     /// <summary>Every transcript line (worker thread; the dock queues them to the main thread).</summary>
     public event Action<Line> Transcript;
@@ -229,6 +237,7 @@ public sealed class AgentSession : IDisposable
     /// <summary>Starts the process, initializes, and opens a session in <paramref name="cwd"/>. Never prompts.</summary>
     public async Task<bool> StartAsync(string exe, IReadOnlyList<string> args, string cwd)
     {
+        _cwd = cwd;
         if (!_client.Start(exe, args, cwd, out string why))
         {
             Error = $"could not start {exe}: {why}";
@@ -281,6 +290,7 @@ public sealed class AgentSession : IDisposable
     /// <summary>Explicit setup action: authenticate with an advertised method, then verify session readiness. Never prompts.</summary>
     internal async Task<bool> SignInAsync(string methodId, string cwd)
     {
+        _cwd = cwd;
         AiFeatures.RequireEnabled();
         if (_client.AgentInfo?["authMethods"] is not JsonArray methods ||
             !System.Linq.Enumerable.Any(methods, m => (string)m?["id"] == methodId))
@@ -316,6 +326,24 @@ public sealed class AgentSession : IDisposable
         return false;
     }
 
+    /// <summary>
+    /// Makes the agent's session belong to one chat. An agent keeps its own memory of a conversation, so a
+    /// different chat opens a new session. True when this chat's earlier turns are not in it.
+    /// </summary>
+    internal async Task<bool> UseConversationAsync(string conversation, CancellationToken ct)
+    {
+        if (Conversation == conversation) return false;
+        if (_prompted)
+        {
+            await _client.NewSessionAsync(_cwd, HandshakeTimeout, EditorMcpConnection.Servers()).WaitAsync(ct).ConfigureAwait(false);
+            _prompted = false;
+            Transcript?.Invoke(new Line("info", "new session for another chat"));
+        }
+
+        Conversation = conversation;
+        return true;
+    }
+
     /// <summary>Sends one prompt and waits for the turn to finish. <paramref name="onText"/> gets the answer's text as it streams.</summary>
     public async Task<string> PromptAsync(string text, Action<string> onText = null)
     {
@@ -326,6 +354,7 @@ public sealed class AgentSession : IDisposable
         }
 
         Busy = true;
+        _prompted = true;
         _turn = new CancellationTokenSource();
         Action<Line> tap = null;
         if (onText != null)
@@ -386,6 +415,7 @@ public sealed class AgentSession : IDisposable
                 }
 
                 Transcript?.Invoke(new Line("tool", $"{title} ({(string)u["kind"] ?? "other"}) {(string)u["status"] ?? "pending"}"));
+                Step?.Invoke(StepOf(id, title, u));
                 break;
             }
 
@@ -402,6 +432,7 @@ public sealed class AgentSession : IDisposable
                 if (status != null)
                 {
                     Transcript?.Invoke(new Line("tool", $"{(string)u["title"] ?? title ?? id}: {status}"));
+                    Step?.Invoke(StepOf(id, (string)u["title"] ?? title ?? id, u));
                 }
 
                 break;
@@ -423,6 +454,18 @@ public sealed class AgentSession : IDisposable
         }
     }
 
+    private static ToolStep StepOf(string id, string title, JsonNode u)
+    {
+        var text = new StringBuilder();
+        foreach (JsonNode c in u["content"] as JsonArray ?? new JsonArray())
+        {
+            if (AcpClient.TextOf(c?["content"]) is { Length: > 0 } t) text.Append(text.Length > 0 ? "\n" : "").Append(t);
+        }
+
+        string state = (string)u["status"] switch { "completed" => "done", "failed" => "failed", _ => "running" };
+        return new ToolStep(id, title, u["rawInput"]?.ToJsonString() ?? "", state, text.ToString());
+    }
+
     public void Dispose()
     {
         Ready = false;
@@ -431,7 +474,7 @@ public sealed class AgentSession : IDisposable
     }
 }
 
-/// <summary>An agent session as a chat provider, so the Chat tab can talk to a running agent (Agents over ACP).</summary>
+/// <summary>An agent session as a chat provider, so the chat can talk to a running agent (Agents over ACP).</summary>
 public sealed class AcpChatProvider : IChatProvider
 {
     private readonly AgentSession _session;
@@ -442,28 +485,53 @@ public sealed class AcpChatProvider : IChatProvider
     }
 
     public string Id => "agent:" + _session.Name;
-    public string Name => "Agent: " + _session.Name;
+    public string Name => _session.Name;
+
+    /// <summary>The chat the next turn belongs to (set by the panel).</summary>
+    internal string Conversation { get; set; } = "";
     public string Model { get; set; } = "";
 
     public Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
 
-    public async Task<string> StreamAsync(IReadOnlyList<ChatMessage> history, Action<string, bool> onChunk, CancellationToken ct)
+    public async Task<string> StreamAsync(IReadOnlyList<ChatMessage> history, Action<string, bool> onChunk, CancellationToken ct, Action<ToolStep> onTool = null)
     {
-        // The agent keeps its own conversation: only the newest user turn goes.
-        string last = "";
-        for (int i = history.Count - 1; i >= 0; i--)
+        // A stopped turn takes the agent a moment to end; the next question waits for it.
+        for (int waited = 0; _session.Busy && waited < 5000; waited += 50) await Task.Delay(50, ct).ConfigureAwait(false);
+
+        int last = -1;
+        for (int i = history.Count - 1; i >= 0 && last < 0; i--)
         {
-            if (history[i].Role == "user")
-            {
-                last = history[i].Text;
-                break;
-            }
+            if (history[i].Role == "user") last = i;
         }
 
-        using (ct.Register(_session.Cancel))
+        // The agent keeps its own conversation: only the newest question goes, unless its session does not hold this chat yet.
+        string prompt = last >= 0 ? history[last].Wire : "";
+        if (await _session.UseConversationAsync(Conversation, ct).ConfigureAwait(false) && last > 0)
         {
-            return await _session.PromptAsync(last, t => onChunk(t, false)).ConfigureAwait(false);
+            var earlier = new StringBuilder("Earlier in this conversation:\n\n");
+            for (int i = 0; i < last; i++) earlier.Append(history[i].Role == "user" ? "User: " : "Assistant: ").Append(history[i].Wire).Append("\n\n");
+            prompt = earlier.Append("Now:\n\n").Append(prompt).ToString();
+        }
+
+        void Thought(AgentSession.Line l)
+        {
+            if (l.Kind == "thought") onChunk(l.Text, true);
+        }
+
+        _session.Transcript += Thought;
+        if (onTool != null) _session.Step += onTool;
+        try
+        {
+            using (ct.Register(_session.Cancel))
+            {
+                return await _session.PromptAsync(prompt, t => onChunk(t, false)).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _session.Transcript -= Thought;
+            if (onTool != null) _session.Step -= onTool;
         }
     }
 }

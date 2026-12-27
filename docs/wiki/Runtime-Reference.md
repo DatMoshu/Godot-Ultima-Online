@@ -99,7 +99,7 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--gpu` | Runtime or diagnostic source | [source](../../godot/GUO/src/Render/SpeedMode/Shadows/LampShadowProbe.cs#L14) / [source](../../godot/GUO/src/Render/SpeedMode/Shadows/SunShadowProbe.cs#L18) / [source](../../godot/GUO/src/Render/SpeedMode/WindowLight/WindowLightPassProbe.cs#L19) |
 | `--gpu-world` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2250) |
 | `--gpu-world-raw` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2262) |
-| `--guo-ai-setup` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/AI/AiDock.cs#L96) |
+| `--guo-ai-setup` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/AI/AiDock.cs#L151) |
 | `--guo-assets-workbench` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L226) |
 | `--guo-editor-admin` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeAdmin.cs#L33) |
 | `--guo-editor-data-stage` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorData.cs#L134) / [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L697) / [source](../../godot/GUO/addons/guo_editor/EditorTourWater.cs#L72) |
@@ -361,7 +361,7 @@ and the [Tool Reference](Tool-Reference.md).
 | `GUO_MULTIEDIT_SKIP` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMultiEdit.cs#L42) |
 | `GUO_MULTIMESH_MIN_RUN` | Runtime or diagnostic source | [source](../../godot/GUO/src/Render/UltimaBatcher2D.MultiMesh.cs#L47) |
 | `GUO_MULTIMESH_SPRITES` | Runtime or diagnostic source | [source](../../godot/GUO/src/Render/UltimaBatcher2D.MultiMesh.cs#L36) |
-| `GUO_MUSIC_DIR` | Runtime or diagnostic source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeAiToggle.cs#L178) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeAiToggle.cs#L181) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeAiToggle.cs#L222) |
+| `GUO_MUSIC_DIR` | Runtime or diagnostic source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeAiToggle.cs#L178) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeAiToggle.cs#L183) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeAiToggle.cs#L222) |
 | `GUO_NO_MMAP` | Runtime or diagnostic source | [source](../../godot/GUO/src/IO/MMFileReader.cs#L20) |
 | `GUO_OPTIONS_LIVE_OUT` | Labs source | [source](../../godot/GUO/src/Labs/Options/NativeOptionsLiveProbe.cs#L38) |
 | `GUO_PARTICLES_PROOF` | Runtime or diagnostic source | [source](../../godot/GUO/src/Render/Particles/AmbientParticlesProbe.cs#L23) |
@@ -454,7 +454,7 @@ and the [Tool Reference](Tool-Reference.md).
 | `GUO_ZLIB` | Runtime or diagnostic source | [source](../../godot/GUO/src/Utility/ZLib.cs#L51) |
 | `HOME` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/DataSources.cs#L354) |
 | `LOCALAPPDATA` | Runtime or diagnostic source | [source](../../godot/GUO/src/Workspace/Workspace.cs#L72) |
-| `OLLAMA_HOST` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/AI/AiChatTab.cs#L261) |
+| `OLLAMA_HOST` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/AI/AiChatTab.cs#L259) |
 | `OPENAI_API_KEY` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeAi.cs#L306) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeAi.cs#L309) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeAi.cs#L312) |
 | `PATH` | Runtime or diagnostic source | [source](../../godot/GUO/addons/guo_editor/AI/AgentCatalog.cs#L93) / [source](../../godot/GUO/addons/guo_editor/Art/ExternalTools.cs#L30) / [source](../../godot/GUO/addons/guo_editor/Art/ExternalTools.cs#L105) |
 | `UO_ART_EXCHANGE` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Art/ArtDock.cs#L97) / [source](../../godot/GUO/addons/guo_editor/Art/ArtExchange.cs#L99) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeArt.cs#L129) |

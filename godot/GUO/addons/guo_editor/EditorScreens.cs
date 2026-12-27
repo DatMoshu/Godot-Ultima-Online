@@ -15,6 +15,7 @@ using Godot;
 public partial class EditorScreens : Node
 {
     internal const string Flag = "--guo-editor-screens";
+    private const string OnlyFlag = "--guo-editor-screens-only";
     private const string Schema = "guo/editor-screen-measured@1";
     private const string IndexFile = "screens.measured.index.json";
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
@@ -83,6 +84,13 @@ public partial class EditorScreens : Node
             await Frames(40);
             MainScreen("2D");
             await Frames(10);
+            if (EditorSmoke.ArgValue(OnlyFlag) == "ai")
+            {
+                await CaptureAiAsync((GuoEditorPlugin)GetParent());
+                GetTree().Quit();
+                return;
+            }
+
             await VisitAsync((GuoEditorPlugin)GetParent());
 
             // The full skip list belongs in every measured file, including skips discovered late in the run.
@@ -142,13 +150,16 @@ public partial class EditorScreens : Node
         plugin.HideBottomPanel();
         if (AiFeatures.Enabled && GodotObject.IsInstanceValid(Ai))
         {
-            Ai.MakeVisible();
-            _regions.Add(new("ai", "bottom_panel", Ai));
+            _regions.Add(new("ai", "dock", Ai));
+            Ai.ShowTab("Chat");
             await Shot("ai", Ai);
-            await VisitTabs("ai", Ai);
-            Ai.ShowTab("Setup");
-            await CaptureDialog("ai_setup", Ai);
-            plugin.HideBottomPanel();
+            foreach (string page in AiPages)
+            {
+                Ai.ShowTab(page);
+                await Shot("ai_" + Id(page), Ai);
+            }
+
+            Ai.ShowTab("Chat");
             _regions.RemoveAt(_regions.Count - 1);
         }
         else

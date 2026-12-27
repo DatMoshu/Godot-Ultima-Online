@@ -8,8 +8,13 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
+/// <summary>One thing in the editor the chat can take along: cheap to list, read only when it is taken.</summary>
+/// <param name="Kind">asset, cell or scene.</param>
+/// <param name="Front">It belongs to the tab on screen, so the chat offers it by itself.</param>
+internal sealed record ContextSource(string Kind, string Label, bool Front, Func<ChatContext> Take);
+
 /// <summary>
-/// What the AI dock's three tabs share (ADR-0028): the running agent sessions, the endpoint book,
+/// What the chat and the pages of the AI panel share (ADR-0028): the running agent sessions, the endpoint book,
 /// and the way work on a worker thread reaches the main thread. Anything a worker produces is
 /// queued here and the dock runs it from <c>_Process</c>; no Godot object is touched off the main thread.
 /// </summary>
@@ -23,7 +28,7 @@ public sealed class AiHub
     /// <summary>Every third-party service endpoint and key (OpenAI-compatible, ComfyUI, Retro Diffusion, Ollama).</summary>
     public ServiceBook Services { get; private set; }
 
-    /// <summary>The services changed (added, edited, removed): the Chat and Services tabs redraw.</summary>
+    /// <summary>The services changed (added, edited, removed): the chat's model list and the services page redraw.</summary>
     public event Action ServicesChanged;
 
     /// <summary>The read-only tools offered to chat models; the plugin fills it in (null: none).</summary>
@@ -35,11 +40,25 @@ public sealed class AiHub
     /// <summary>What the selection is called ("Statics 0x0E75"), or null.</summary>
     public Func<string> SelectionLabel { get; set; }
 
+    /// <summary>What the UO Inspector says about the selection, as plain text, or null.</summary>
+    public Func<string> SelectionText { get; set; }
+
+    /// <summary>What can go with a question right now: the selected asset, the map cell, the open scene.</summary>
+    internal Func<IReadOnlyList<ContextSource>> Sources { get; set; }
+
+    /// <summary>An item's sprite from the user's client files, by static id, or null while they load.</summary>
+    internal Func<int, Godot.Image> Sprite { get; set; }
+
+    /// <summary>The chats kept on this computer.</summary>
+    internal AiChatStore Chats { get; set; }
+
     public AiHub()
     {
         // Godot reconstructs [Tool] docks before the plugin restores the preference.
         // Keep those temporary objects inert; the plugin creates the live hub after applying it.
-        if (AiFeatures.Enabled) UseBooks(new EndpointBook(), null);
+        if (!AiFeatures.Enabled) return;
+        UseBooks(new EndpointBook(), null);
+        Chats = new AiChatStore();
     }
 
     /// <summary>Points the hub at other files (the smoke uses temporary ones); the user's own are the default.</summary>
@@ -50,7 +69,7 @@ public sealed class AiHub
         NotifyServices();
     }
 
-    /// <summary>The services changed: tell the tabs.</summary>
+    /// <summary>The services changed: tell the pages.</summary>
     public void NotifyServices()
     {
         ServicesChanged?.Invoke();
@@ -71,7 +90,7 @@ public sealed class AiHub
         if (!_closed && AiFeatures.Enabled) _main.Enqueue(a);
     }
 
-    /// <summary>Runs queued work; called from the dock's <c>_Process</c>.</summary>
+    /// <summary>Runs queued work; called from the panel's <c>_Process</c>.</summary>
     public void Drain()
     {
         int budget = 200;
@@ -83,7 +102,7 @@ public sealed class AiHub
             }
             catch (Exception ex)
             {
-                Godot.GD.PushWarning($"[GUO editor] AI dock: {ex.Message}");
+                Godot.GD.PushWarning($"[GUO editor] AI panel: {ex.Message}");
             }
         }
     }

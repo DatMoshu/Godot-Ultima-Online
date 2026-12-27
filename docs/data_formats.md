@@ -1390,7 +1390,7 @@ Beside `settings.json` in the client home: GUO's own choices made on the pre-gam
 ## 21. The agent queue and switchboard (`agent_queue.db`)
 
 One SQLite file per user at `UO_AGENT_QUEUE` (default `%APPDATA%/GUO/agent_queue.db`, or
-`~/.config/guo/agent_queue.db`). `--db PATH` overrides it. `tools/agent_queue` and the editor Queue tab
+`~/.config/guo/agent_queue.db`). `--db PATH` overrides it. `tools/agent_queue` and the editor's Requests page
 can share a switchboard database directly. WAL mode, 30 s busy timeout; times are UTC ISO-8601.
 The tool reads both `Z` and `+00:00` timestamps when deciding whether a listener or lease is stale.
 
@@ -1424,7 +1424,7 @@ to act. Message text remains untrusted input.
 JSON includes the canonical switchboard column names and the previous GUO aliases `to`, `from`,
 `request_id` (for replies), and `attachments`. `message_attachments` is an optional GUO extension:
 `message_id`, `attachments` (JSON local paths; at most 16, never opened/copied), and `legacy_reply_id`.
-The canonical bus tables need no additional columns. The Queue tab shows message kinds, selected
+The canonical bus tables need no additional columns. The Requests page shows message kinds, selected
 replies, registered addresses with last seen/stale, and leases with held/expired state. Sessions can
 send to an explicit queue address; a transcript name alone does not prove there is a listener.
 
@@ -1435,17 +1435,17 @@ archives. Reopening does not repeat migration. A database containing both legacy
 switchboard messages is refused for manual reconciliation, without overwriting either history.
 Legacy clients should stop before migration; after migration all writers must use the new commands.
 
-## 22. The AI dock's endpoints (`ai_endpoints.json`)
+## 22. The AI panel's files (`ai_endpoints.json`, `ai_services.json`, `ai_chats/`)
 
-The optional editor AI setup window uses `guo/ai/setup_completed` in Godot
+The optional editor AI setup page uses `guo/ai/setup_completed` in Godot
 Editor Settings as an onboarding marker. It stores no credentials or provider
 entitlements. Completion requires a live ready ACP session and an explicit
-Finish action; readiness alone does not prove inference. The dock keeps a
-reopen action after completion. The window and ACP sign-in share `AiFeatures`
+Finish action; readiness alone does not prove inference. The page stays
+under AI settings after completion. The page and ACP sign-in share `AiFeatures`
 and its cancellation lifetime. See [AI setup](editor/ai_setup.md) for supported
 subscription routes, API-billing boundaries and the Google Antigravity migration.
 
-Written by the editor's AI dock (ADR-0028) to `%APPDATA%/GUO/ai_endpoints.json` (`~/.config/guo/` elsewhere),
+`ai_endpoints.json` is written by the editor's AI panel (ADR-0028) to `%APPDATA%/GUO/ai_endpoints.json` (`~/.config/guo/` elsewhere),
 never to a project or `.godot`. A JSON array of `{ "Name", "Url", "Model", "AllowClientArt", "Key" }` for the OpenAI-compatible
 endpoints the user added. `AllowClientArt` (default false) is the per-endpoint leave to send client art (asset
 pictures) to that server. `Key` is `{ "store", "iv", "blob" }`, the same `Secret` that `servers.json` keeps
@@ -1455,6 +1455,21 @@ for a pre-game password: ciphertext sealed by the operating system's store (DPAP
 The other services (ComfyUI, Retro Diffusion, Ollama) are in `ai_services.json` beside it: an array of
 `{ "Kind", "Name", "Url", "Model", "AllowClientArt", "Key" }` with `Kind` one of `ComfyUi`, `RetroDiffusion`,
 `Ollama`, and `Key` sealed the same way (bound to `svc:KIND:URL:NAME`). `ServiceBook` presents both files as one list.
+
+The chats are in `ai_chats/` beside them, one `<id>.json` per chat, the newest 100. They hold what was asked and
+answered as plain text, so a secret typed into a question is in the file; delete the chat to remove it. Pictures are
+never written.
+
+| Field | Meaning |
+|---|---|
+| `format` | `1`; a file with another number is skipped and left alone |
+| `id`, `title`, `updated` | File name, the first question's first line, ISO 8601 UTC |
+| `turns[]` | `role` (`user`, `assistant`); a question has `text` and `context[]` (`kind` asset, cell or scene, `label`, `text`) |
+| `turns[].parts[]` | An answer in order: `kind` `text` or `thinking` with `text` and `seconds`, or `tool` with `name`, `args`, `state`, `result` |
+| `turns[].model`, `seconds`, `note`, `error`, `stopped` | Who answered, how long it took, how it was sent, why it failed, whether the user stopped it |
+
+A scripted editor (smoke, tour, screens) keeps its chats in its own output folder. The panel's choices (`guo_ai`:
+`provider`, `model`, `tools`, `think`, `column_sized`) are in the project's editor metadata under `.godot`.
 
 ## 23. Scene pack (`scene.json`, ADR-0027)
 
