@@ -5122,6 +5122,7 @@ image 8192 pixels a side (1024 for characters), model file 64 MB, 1024 nodes, 10
 | Setting | Meaning |
 | --- | --- |
 | `GUO_UOHD_MODEL_COLLISION=1` | Let an installed world pack change where a UOHD shard's walk is checked. Off by default, so installing a look never changes movement. |
+| `GUO_UOHD_REUSE=0` | Read every object in view in every frame. Without it a tile that holds only land and statics is skipped until something joins or leaves it, or the height cut, the season, a theme or an option that hides things changes. `check` reads everything too and reports each skipped tile that changed all the same. |
 
 Set `UOHD_MODELS_DIRECTORY` to use another character folder. Body graphics use
 `bodies/body_<id>.glb` or an adjacent JSON alias. Optional files include

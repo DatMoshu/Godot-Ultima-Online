@@ -15,7 +15,7 @@ namespace GUO.Renderer.Uohd;
 internal sealed partial class WorldView
 {
     private readonly record struct Entry(GameObject Owner, ushort Id, ushort Hue, Vector3 At, bool Highlight, Basis Rotation, int Steering, Extra Extra);
-    private readonly List<Entry> _scratch = new();
+    private List<Entry> _scratch = new();
     // Moving ships must not invalidate the map underneath.
     private readonly Batch _dynamic = new();
     // Upright art turns with the camera, not with the frame. One mesh per atlas holds every visible chunk's
@@ -36,6 +36,7 @@ internal sealed partial class WorldView
         internal WorldProjection Projection;
         internal int RoofCut, PeelRevision, CutawayRevision;
         internal ulong Structure;
+        internal TileRecord Tiles;
         internal readonly List<Billboard> Cards = new();
         internal readonly List<Entry> Entries = new();
         internal readonly Dictionary<(Texture2D Texture, bool Emitter), WorldSurface> Surfaces = new();
@@ -109,6 +110,8 @@ internal sealed partial class WorldView
         _things.Clear();
         _speaking.Clear();
         bool ghost = world.Player.IsDead && profile.EnableBlackWhiteEffect, far = profile.NoColorObjectsOutOfRange;
+        SettleTiles(new(maxZ, maxGround, hideRoofs, ghost, profile.HideVegetation, profile.TreeToStumps, world.Season,
+            GUO.Game.Managers.ThemeManager.Revision), !far && !profile.HighlightGameObjects && !world.RoofPeeling.Enabled);
         for (int cx = x0; cx <= x1; cx++)
         for (int cy = y0; cy <= y1; cy++)
         {
@@ -117,11 +120,16 @@ internal sealed partial class WorldView
             if (!_chunks.TryGetValue(chunk, out var batch)) _chunks.Add(chunk, batch = new Batch());
             batch.Seen = _frame;
             _visible.Add(batch);
-            _scratch.Clear();
+            // Hanging art also depends on the supporting wall across a block edge.
+            int roofReach = roofs ? WorldModelRoofSupport.ContextTileReach : 2;
+            ulong structure = world.Map.StructureArea(cx * 8 - roofReach, cy * 8 - roofReach,
+                cx * 8 + 7 + roofReach, cy * 8 + 7 + roofReach);
+            BeginTiles(chunk, batch, structure);
             for (int x = 0; x < 8; x++)
             for (int y = 0; y < 8; y++)
-            for (var o = chunk.GetHeadObject(x, y); o != null; o = o.TNext)
+            for (var o = FirstOn(chunk, x, y); o != null; o = o.TNext)
             {
+                if (o is not (Land or Static) || o.TextContainer is { IsEmpty: false }) Watch(x, y);
                 if (o.IsDestroyed || !o.AllowedToDraw && o is not (Land or Mobile)) continue;
                 if (world.RoofPeeling.ShouldPeel(o)) continue;
                 if (o is Mobile mobile)
@@ -152,6 +160,7 @@ internal sealed partial class WorldView
                         continue;
                     }
                     if (!Look(o, ref tile, ref color, ref extra)) continue;
+                    if (tile.IsAnimated || tile.IsLight || Forge(id)) Watch(x, y);
                     if ((!localCut && hideRoofs && tile.IsRoof) || (profile.HideVegetation && tile.IsFoliage)
                         || !FoliageVisibility.IsVisible(id, tile.IsFoliage, tile.IsMultiMovable, world.Season)) continue;
                     if (_shaded && _daylight.X < 1 && !tile.IsWindow && (tile.IsLight || Forge(id)))
@@ -190,22 +199,15 @@ internal sealed partial class WorldView
                 }
                 else _scratch.Add(new(o, id, color, Position(o), highlight, Basis.Identity, 0, extra));
             }
-            objects += _scratch.Count;
             int cut = roofs ? maxZ : int.MinValue;
-            // Hanging art also depends on the supporting wall across a block edge.
-            int roofReach = roofs ? WorldModelRoofSupport.ContextTileReach : 2;
-            ulong structure = world.Map.StructureArea(cx * 8 - roofReach, cy * 8 - roofReach,
-                cx * 8 + 7 + roofReach, cy * 8 + 7 + roofReach);
             // A roof in a neighbouring chunk can supply this wall's gable.
             int peelRevision = roofs ? world.RoofPeeling.Revision : 0;
             int cutawayRevision = roofs && localCut ? RoofCutaway.Revision : 0;
             bool dirty = batch.CutawayRevision != cutawayRevision || batch.PeelRevision != peelRevision || batch.RoofCut != cut || batch.Structure != structure || batch.Models != profile.UohdWorldModels || batch.Props != profile.UohdProps
                 || batch.Waiting && batch.PackRevision != _packRevision
                 || batch.RegisterRoofs != registerRoofs || batch.Low != _lowPages ||
-                batch.Projection != _mode || _scratch.Count != batch.Entries.Count;
-            // A re-created entity can compare equal by serial. Picks must use the live instance.
-            for (int i = 0; !dirty && i < _scratch.Count; i++)
-                dirty = !ReferenceEquals(_scratch[i].Owner, batch.Entries[i].Owner) || _scratch[i] != batch.Entries[i];
+                batch.Projection != _mode;
+            dirty = EndTiles(chunk, batch, dirty);
             if (dirty)
             {
                 _cardsStale = true;
@@ -230,6 +232,7 @@ internal sealed partial class WorldView
                 foreach (var surface in batch.Surfaces.Values) surface.Upload();
                 batch.Waiting = _models?.Waited == true;
             }
+            objects += batch.Entries.Count;
         }
         Submit(_dynamic);
         foreach (var (helm, crew) in _crew)

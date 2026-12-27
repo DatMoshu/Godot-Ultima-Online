@@ -424,6 +424,8 @@ namespace GUO.Game.GameObjects
 
             msg.Owner = this;
             TextContainer.Add(msg);
+            // PORT DEVIATION (GUO): the 3D views skip a tile of land and statics until this says it changed (ADR-0062).
+            if (_tileChunk != null && this is Land or Static) _tileChunk.ObjectsVersion++;
 
             if (this is Item it && SerialHelper.IsValid(it.Container))
             {
