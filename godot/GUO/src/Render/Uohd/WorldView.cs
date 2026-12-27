@@ -404,6 +404,7 @@ internal sealed partial class WorldView : IDisposable
         foreach (var material in _materials.Values) material.Dispose();
         _models?.Dispose();
         _terrain.Dispose();
+        WorldSurface.ForgetSpare();
         _lightData.Dispose();
         _lightImage.Dispose();
         DisposeSky();
