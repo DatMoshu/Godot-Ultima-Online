@@ -5,6 +5,8 @@
  "place_stride": 12,
  "place_clearance": 10,
  "place_max_slope": 4,
+ "room_size": 121,
+ "room_score": 60,
  "city_share": 0.05,
  "town_share": 0.2,
  "village_share": 0.3,

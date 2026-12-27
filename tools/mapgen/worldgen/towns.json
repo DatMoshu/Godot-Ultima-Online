@@ -1,0 +1,39 @@
+{
+ "city": {
+  "radius": 78, "street_every": [52, 60], "main_width": 5, "side_width": 3, "paved": true, "plaza": 3, "houses": 40,
+  "must": ["bank", "inn", "tavern", "market_hall", "chapel", "smithy", "guild_warriors", "guild_mages", "guild_merchants", "clock_tower", "shop_provisioner", "shop_baker", "shop_tailor", "shop_armourer", "shop_mage", "shop_alchemist", "shop_jeweler", "shop_butcher", "shop_bowyer", "shop_tinker", "stables", "gatehouse"],
+  "some": [4, ["guild_bards", "guild_crafters", "guild_healers", "guild_rangers", "guild_thieves", "mage_tower", "courtyard", "keep", "warehouse", "market_arcade"]]
+ },
+ "town": {
+  "radius": 54, "street_every": [50, 58], "main_width": 4, "side_width": 2, "paved": true, "plaza": 2, "houses": 18,
+  "must": ["inn", "tavern", "smithy", "chapel", "shop_provisioner", "shop_baker", "stables"],
+  "some": [4, ["bank", "market_hall", "shop_tailor", "shop_armourer", "shop_mage", "shop_alchemist", "shop_butcher", "shop_bowyer", "shop_tinker", "guild_warriors", "guild_healers", "guild_crafters"]]
+ },
+ "village": {
+  "radius": 36, "street_every": [46, 52], "main_width": 3, "side_width": 2, "paved": false, "plaza": 1, "houses": 8,
+  "must": ["tavern", "smithy"],
+  "some": [2, ["shop_provisioner", "shop_baker", "shop_butcher", "chapel", "stables", "shop_bowyer"]]
+ },
+ "hamlet": {
+  "radius": 24, "street_every": [0, 0], "main_width": 2, "side_width": 2, "paved": false, "plaza": 0, "houses": 4,
+  "must": [],
+  "some": [1, ["tavern", "smithy", "stables", "shop_provisioner"]]
+ },
+ "port": {
+  "city": ["customs_house", "harbourmaster", "warehouse"], "town": ["harbourmaster", "warehouse"], "village": ["harbourmaster"], "hamlet": []
+ },
+ "houses": {
+  "dense": ["row_a", "row_b", "row_c", "row_d", "row_e", "row_f", "row_g", "row_h", "row_i", "row_j", "townhouse", "townhouse_stone", "merchant_house"],
+  "open": ["house_rect", "house_l", "house_square", "house_t", "house_u", "row_a", "row_c", "row_d", "row_h", "row_i"]
+ },
+ "people": {
+  "bank": ["Banker", "Minter"], "inn": ["InnKeeper", "Waiter"], "tavern": ["TavernKeeper", "Barkeeper", "Waiter"], "smithy": ["Blacksmith", "Weaponsmith"], "stables": ["AnimalTrainer"],
+  "chapel": ["HolyMage"], "market_hall": ["Provisioner", "Farmer", "Butcher"], "market_arcade": ["Cobbler", "Weaver"], "harbourmaster": ["HarborMaster", "Fisherman"], "customs_house": ["Shipwright", "Mapmaker"],
+  "shop_alchemist": ["Alchemist"], "shop_armourer": ["Armorer"], "shop_baker": ["Baker"], "shop_bowyer": ["Bowyer"], "shop_butcher": ["Butcher"], "shop_jeweler": ["Jeweler"], "shop_mage": ["Mage"],
+  "shop_provisioner": ["Provisioner"], "shop_tailor": ["Tailor"], "shop_tinker": ["Tinker"], "mage_tower": ["Mage", "Scribe"], "guild_bards": ["Bard"], "guild_crafters": ["Carpenter", "Architect"],
+  "guild_healers": ["Healer"], "guild_mages": ["MageGuildmaster"], "guild_merchants": ["MerchantGuildmaster"], "guild_rangers": ["RangerGuildmaster"], "guild_thieves": ["ThiefGuildmaster"], "guild_warriors": ["WarriorGuildmaster"]
+ },
+ "crowd": {
+  "city": ["TownCrier", "Noble", "Merchant", "Peasant", "Messenger", "SeekerOfAdventure", "Artist", "Sculptor"], "town": ["Peasant", "Merchant", "Noble", "Messenger"], "village": ["Peasant", "Farmer"], "hamlet": ["Peasant"]
+ }
+}

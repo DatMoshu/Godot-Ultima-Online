@@ -79,7 +79,7 @@ public partial class EditorSmoke
                 view.Choose("archipelago", 512, 9);
                 view.SetSlider("forest", 80);
                 List<string> args = view.BuildRunArgs("x");
-                MapGenCheck("tab_args", view.SliderCount == 8 && string.Join(' ', args) == "generate --land archipelago --edge sea --snow north --size 512x512 --seed 9 --sea 50 --coast 50 --mountains 50 --rivers 50 --forest 80 --warmth 50 --beaches 50 --roads 50 --out x", string.Join(' ', args));
+                MapGenCheck("tab_args", view.SliderCount == 9 && string.Join(' ', args) == "generate --land archipelago --edge sea --snow north --size 512x512 --seed 9 --sea 50 --coast 50 --mountains 50 --rivers 50 --forest 80 --warmth 50 --beaches 50 --roads 50 --towns 50 --out x", string.Join(' ', args));
                 MapGenCheck("tab_shows_map", view.ShowRun(_mapgenRun) && view.PreviewShown && view.ResultHash == (string)_mapgenReport["hash"], view.StatusText);
                 MapGenCheck("tab_refuses_other_folder", !view.ShowRun(Path.GetDirectoryName(_mapgenRun)) && view.LastRun == _mapgenRun);
                 view.SetSlider("forest", 50);

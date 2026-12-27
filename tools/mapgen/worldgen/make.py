@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from . import bridges, check, mapfiles, roads
+from . import bridges, check, mapfiles, roads, towns
 from .land import pipeline, settings, sketch
 from .land.biomes import ENGINE_BIOMES, WATER
 from .world import World, save
@@ -26,6 +26,7 @@ SLIDERS = {
     "warmth": "Cold and snowy to hot and dry",
     "beaches": "How much of the coast is beach",
     "roads": "How many places the roads join; 0 for no roads",
+    "towns": "How many buildings stand at those places; 0 for none",
 }
 EDGES = {"sea": "Sea all round the map", "open": "Land may run off the map"}
 SNOW = {"north": "Cold in the north", "south": "Cold in the south", "both": "Cold at both ends", "none": "Snow on high peaks only"}
@@ -88,13 +89,19 @@ def generate(out, land, size, seed, sliders, client_data, tile_step, progress, e
     world = World(f"{land} {seed}", seed, {k: res[k] for k in ("height", "biome", "water")}, {"nodes": [], "edges": []},
                   settings={"land": land, "edge": edge, "snow": snow, **sliders})
     laid = step("roads", "Laying roads", lambda: roads.plan(world, sliders["roads"] / 50))
+    pieces = towns.Pieces() if sliders["towns"] and sliders["roads"] else None
+    settled = step("towns", "Planning towns", lambda: towns.plan(world, sliders["towns"] / 50 if pieces else 0, pieces, progress))
     save(world, out / "world")
     tiles = step("tiles", "Placing tiles", lambda: _tiles(tile_step, out, sliders, progress))
     items = mapfiles.Items(Path(client_data) / "tiledata.mul")
     m = mapfiles.read(out / "map", 0, size)
     built = step("bridges", "Building bridges", lambda: bridges.build(m, items, world.networks, seed % 2**31))
+    doors = step("buildings", "Raising buildings", lambda: towns.build(m, settled, pieces)) if settled["towns"] else []
+    towns.write_doors(doors, out / "doors.cfg")
+    towns.write_spawners(settled, out / "spawners.json")
+    _write(out / "towns.json", settled)
     repaired = check.repair(m)
-    report = step("check", "Checking the map", lambda: check.check(m, items, world.networks, built, (res["water"] > 0) & (res["water"] < WATER.index("shore"))))
+    report = step("check", "Checking the map", lambda: check.check(m, items, world.networks, built, (res["water"] > 0) & (res["water"] < WATER.index("shore")), settled))
     report["repaired_road_edges"] = repaired
     report["tile_warnings"] = tiles["warnings"]
     mapfiles.write(m, out / "map", 0)
@@ -105,7 +112,7 @@ def generate(out, land, size, seed, sliders, client_data, tile_step, progress, e
     relief(res["height"], res["biome"], res["water"]).save(out / "relief.png")
     _write(out / "check.json", report)
     run = {"schema": RUN_SCHEMA, "land": land, "seed": str(seed), "size": [w, h], "edge": edge, "snow": snow, "sliders": sliders, "hash": mapfiles.digest(out / "map", 0),
-           "objects": len(m.statics), **laid, "seconds": {**clock, "all": round(time.perf_counter() - started, 1)}}
+           "objects": len(m.statics), **laid, "towns": len(settled["towns"]), "buildings": sum(len(t["buildings"]) for t in settled["towns"]), "seconds": {**clock, "all": round(time.perf_counter() - started, 1)}}
     _write(out / "run.json", run)
     return run, report
 

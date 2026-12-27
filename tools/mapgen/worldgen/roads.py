@@ -52,13 +52,15 @@ def _places(terrain, sea, seed, cfg, land, density):
     to_sea = ndimage.distance_transform_edt(~sea) if sea.any() else far
     to_river = ndimage.distance_transform_edt(~terrain.river) if terrain.river.any() else far
     clear, edge = terrain.clearance, cfg["place_clearance"]
+    # how much of the ground around a spot a town could build on; the roomiest places become the largest towns
+    room = ndimage.uniform_filter((~terrain.wet & ~terrain.blocked & (terrain.slope <= 8)).astype("f4"), cfg["room_size"], mode="constant")
     spots = []
     for y in range(edge, h - edge, cfg["place_stride"]):
         for x in range(edge, w - edge, cfg["place_stride"]):
             if clear[y, x] < edge or terrain.blocked[y, x] or terrain.slope[y, x] > cfg["place_max_slope"]:
                 continue
             coast = to_sea[y, x] <= 16
-            score = rng.uniform(0, 10) + 18 * coast + 10 * (to_river[y, x] < 60) + min(clear[y, x], 60) * 0.1
+            score = rng.uniform(0, 10) + 18 * coast + 10 * (to_river[y, x] < 60) + min(clear[y, x], 60) * 0.1 + cfg["room_score"] * float(room[y, x])
             spots.append((-score, x, y, bool(coast)))
     spots.sort()
     chosen = []
@@ -67,6 +69,7 @@ def _places(terrain, sea, seed, cfg, land, density):
             if len(chosen) < want and all(math.dist((x, y), c[:2]) >= spacing * relax for c in chosen):
                 chosen.append((x, y, coast))
     n = len(chosen)
+    chosen.sort(key=lambda c: -float(room[c[1], c[0]]))
     towns, villages = max(2, round(n * cfg["town_share"])), max(2, round(n * cfg["village_share"]))
     rank = ["town"] * towns + ["village"] * villages + ["hamlet"] * n
     if n > 12:

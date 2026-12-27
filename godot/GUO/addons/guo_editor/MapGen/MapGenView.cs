@@ -50,7 +50,7 @@ public partial class MapGenView : VBoxContainer
     private static readonly (string Id, string Label, string Low, string High)[] Sliders =
     {
         ("sea", "Sea", "little", "much"), ("coast", "Coast", "calm", "ragged"), ("mountains", "Mountains", "flat", "many"), ("rivers", "Rivers", "none", "many"), ("forest", "Forest", "open", "wooded"),
-        ("warmth", "Climate", "cold", "hot"), ("beaches", "Beaches", "none", "everywhere"), ("roads", "Roads", "none", "many"),
+        ("warmth", "Climate", "cold", "hot"), ("beaches", "Beaches", "none", "everywhere"), ("roads", "Roads", "none", "many"), ("towns", "Towns", "none", "large"),
     };
 
     private readonly Dictionary<string, HSlider> _sliders = new();
@@ -340,7 +340,7 @@ public partial class MapGenView : VBoxContainer
             _preview.Show();
             _empty.Hide();
             _title.Text = $"{Lands.First(l => l.Id == r.GetProperty("land").GetString()).Label}, {_mapSize.X} x {_mapSize.Y}, seed {r.GetProperty("seed").GetString()}: "
-                + $"{r.GetProperty("roads").GetInt32()} roads, {r.GetProperty("bridges").GetInt32()} bridges";
+                + $"{r.GetProperty("roads").GetInt32()} roads, {r.GetProperty("bridges").GetInt32()} bridges" + (r.TryGetProperty("buildings", out var b) ? $", {r.GetProperty("towns").GetInt32()} towns, {b.GetInt32()} buildings" : "");
             ShowProblems(check.RootElement);
             UpdateStale();
             return true;

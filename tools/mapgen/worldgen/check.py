@@ -57,7 +57,7 @@ def repair(m):
     return changed
 
 
-def check(m, items, networks, bridges, water=None):
+def check(m, items, networks, bridges, water=None, settled=None):
     """`water` marks the world's sea, lakes and rivers. Returns
     {"ok", "problems": [{check, count, at}], "bridges"}; `at` holds the first few cells."""
     tiles = uotiles.load()
@@ -100,7 +100,17 @@ def check(m, items, networks, bridges, water=None):
     report("bridge that could not be built", np.array([b["a"] for b in bridges if not b["ok"]]).reshape(-1, 2))
     report("bridge you cannot cross", np.array([b["a"] for b in built if not b["crossed"]]).reshape(-1, 2))
     report("bridge with a gap in its rails", np.array([b["a"] for b in built if not b["railed"]]).reshape(-1, 2))
+    if settled and settled["towns"]:
+        labels, _ = walk.regions(m, items)
+        shut = [b["step"] for t in settled["towns"] for b in t["buildings"] if not _joined(labels, b["step"], (t["x"], t["y"]))]
+        report("building you cannot reach from its town", np.array(shut).reshape(-1, 2))
     return {"ok": not problems, "problems": problems, "bridges": {"built": len(built), "crossed": sum(b["crossed"] for b in built)}}
+
+
+def _joined(labels, step, middle):
+    """Whether a person can walk between the two cells. tools/buildings checks the way from the step to every floor."""
+    x, y = middle
+    return labels[step[1], step[0]] == labels[y, x] and labels[y, x] > 0
 
 
 def _bare_seams(m, tiles):

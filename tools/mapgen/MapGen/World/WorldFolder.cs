@@ -116,8 +116,8 @@ public sealed class WorldFolder
         foreach (var e in net.RootElement.GetProperty("edges").EnumerateArray())
         {
             string cls = e.GetProperty("class").GetString()!;
-            if (cls is not ("road" or "trail")) continue;
-            var road = new RoadSegment { Kind = cls == "trail" ? RoadKind.Dirt : RoadKind.Paved, Width = e.TryGetProperty("width", out var width) ? (int)Math.Round(width.GetDouble()) : 3 };
+            if (cls is not ("road" or "trail" or "yard")) continue;
+            var road = new RoadSegment { Kind = cls == "road" ? RoadKind.Paved : RoadKind.Dirt, Width = e.TryGetProperty("width", out var width) ? (int)Math.Round(width.GetDouble()) : 3 };
             foreach (var p in e.GetProperty("path").EnumerateArray())
             {
                 int x = (int)Math.Round(p[0].GetDouble()), y = (int)Math.Round(p[1].GetDouble());
