@@ -16,7 +16,7 @@ python tools/comfy/probe.py --godot <godot-console> --stage build/staged/guo-com
 
 * URL: `UO_COMFY_URL` (env → `launchers/_shared/config.local.bat` →
   `config.bat`, default `http://127.0.0.1:8188`). Same value the editor's Art
-  dock reads, and the AI dock's Services tab (`ai_services.json`, Test hits
+  dock reads, and the AI panel's Models and services page (`ai_services.json`, Test hits
   `/system_stats`).
 * `workflows/` holds GUO's tuned variants, derived from the hand-crafted
   originals by `make_guo_workflows.py` (re-runnable; documents every edit):

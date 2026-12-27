@@ -13,7 +13,7 @@ The visual concept and interactive wireframes accompany this plan. They illustra
 
 | Area | Current implementation | Gap |
 |---|---|---|
-| AI UI | AiDock with Chat, Agents, Queue, Sessions and Services tabs | No main-screen session workspace |
+| AI UI | A chat panel in a right-hand dock column on every tab, with stored chats; setup, services, agents, requests and sessions behind two icons | No main-screen session workspace |
 | ACP | CLI process, initialize, session/new, prompt, streamed updates, permissions, cancel | No GUO UI for authenticate, load/resume, session config/model selection |
 | Sessions | Own running AgentSession objects; local Claude/Codex/Cursor history scanner | Discovered history is not a controllable process; no Gemini history scanner |
 | Messaging | Direct prompt to a selected GUO-created agent; queue posts for external watchers | Queue does not inject a prompt into an arbitrary live CLI |
@@ -40,7 +40,7 @@ Codex: retain ChatGPT sign-in through `codex login` and `codex-acp`; account lim
 
 The entire AI workspace is optional. Editor Settings > GUO > AI > Enabled
 (`guo/ai/enabled`) is the saved editor-wide switch, enabled by default to
-preserve existing behavior. Turning it off immediately removes the AI dock
+preserve existing behavior. Turning it off immediately removes the AI panel
 and F3 AI commands, stops owned agents/requests and editor MCP, prevents
 session discovery and queue operations, and removes image-generation
 controls from Art. Manual art exchange, assets, World, Multis and other
@@ -73,8 +73,8 @@ Composing Enter is left to Godot's IME handling, and key repeats/releases do
 not send. LF/CRLF prompt content normalizes to LF while retaining blank lines
 and indentation. Busy, empty and AI-disabled sends preserve the draft; incoming
 replies do not replace it. Endpoint/URL inputs and Agents/Queue composers remain
-unchanged. Auto-expansion, persistent per-session drafts, queued follow-ups and
-the main AI workspace remain proposed. Headless smoke checks exercise composer
+unchanged. Auto-expansion and stored chats came with the chat panel (2026-12-27); persistent
+per-session drafts, queued follow-ups and the main AI workspace remain proposed. Headless smoke checks exercise composer
 signals, captured loopback payloads and a simulated composition gate; native
 clipboard/IME behavior still needs an agreed windowed focus check. Evidence and
 final acceptance are recorded in

@@ -22,3 +22,6 @@ sergiogdb@gmail\.com
 
 # AI setup: a synthetic userinfo URL the sign-in boundary must refuse; not an address.
 https://attacker@accounts\.google\.com/
+
+# AI panel: a made-up link with a password in it, which the smoke checks is refused.
+SafeLink\("https://u:p@a\.example"\)

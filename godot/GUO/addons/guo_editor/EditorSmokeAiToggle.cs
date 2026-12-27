@@ -151,6 +151,8 @@ public partial class EditorSmoke
             AiCheck("ai_toggle_blocks_queued_mutation", mutations == 0 && cancelledEdit.StartsWith("error:"));
             AiCheck("ai_toggle_saved_preference", !AiFeatures.ReadPreference());
             AiCheck("ai_toggle_hides_dock", !plugin.AiRunning && Ai == null);
+            AiCheck("ai_toggle_hides_button", plugin.AiButton == null
+                && !GodotUi.All<Button>(EditorInterface.Singleton.GetBaseControl()).Any(b => b.Name == "GuoAiPanel" && !b.IsQueuedForDeletion()));
             AiCheck("ai_toggle_hides_mcp_settings", EditorMcpAccess.Groups.All(g => !settings.HasSetting(EditorMcpAccess.Prefix + g.Id))
                 && settings.HasSetting(AiFeatures.SettingPath));
             AiCheck("ai_toggle_hides_generation", !Art.AiControlsVisible);
@@ -240,6 +242,7 @@ public partial class EditorSmoke
             plugin.ApplyAiPreference(original);
             Search.Index.FinishNow();
         }
+        AiCheck("ai_toggle_restores_button", !original || plugin.AiButton != null && Ai.Hub.Sources != null);
         AiCheck("ai_toggle_reenable", AiFeatures.Enabled && plugin.AiRunning && Art.AiControlsVisible
             && Search.Index.Provider<AiProvider>() != null);
         AiCheck("ai_toggle_restores_mcp_settings", EditorMcpAccess.Groups.All(g => settings.HasSetting(EditorMcpAccess.Prefix + g.Id)

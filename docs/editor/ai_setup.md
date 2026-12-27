@@ -1,11 +1,12 @@
 # Connect an AI assistant
 
-Open the editor's **AI** dock and choose **Set up AI**, or search F3 for
+Open the editor's **AI** panel (the AI button on the toolbar, or Ctrl+Alt+I). With nothing connected
+yet its one button starts setup; later it is under the sliders icon, **Set up an assistant**. F3 finds it as
 **AI: setup**. Setup is optional. It appears only while
 Editor Settings > GUO > AI > Enabled is on; manual authoring stays available.
-An editor launched with `-- --guo-ai-setup` opens the same window directly.
+An editor launched with `-- --guo-ai-setup` opens the same page directly.
 
-The resizable setup window walks through choosing an assistant, detecting its
+The setup page walks through choosing an assistant, detecting its
 adapter, installing/signing in if needed, and checking an ACP session. It never
 installs software or sends a model prompt automatically. Copy a command to run
 it yourself, or follow **Setup guide**. A changed PATH may require restarting
@@ -46,18 +47,17 @@ kept only for that pending action and is omitted from the transcript.
 Setup refuses subscription checks if the editor inherited a relevant API-key or
 cloud-billing environment override. It names the problem without displaying any
 value. Restart the editor with the intended environment, or explicitly use the
-**Services** tab for API/local service configuration. Setup does not change your
+**Models and services** page for API/local service configuration. Setup does not change your
 system environment, saved provider routing, subscriptions or billing settings.
 
 **Session ready** proves that the adapter initialized and accepted a session.
 It does not prove a model response, subscription entitlement or MCP tool use.
-**Finish setup and open Chat** becomes available only for a currently ready
+**Finish and open the chat** becomes available only for a currently ready
 session. Your first message is a separate action and consumes the selected
 provider's allowance. A server's unsupported-client response is shown as a
 migration problem rather than an invitation to repeat sign-in.
 
-Until completion the dock's button says **Set up AI**. After completion it says
-**AI setup…**, so another assistant can be added or a connection repaired.
-Closing the window leaves setup available. Disabling editor AI cancels the
+Come back to the page at any time to add another assistant or repair a
+connection. Leaving it keeps what you chose. Disabling editor AI cancels the
 shared AI lifetime and shuts down owned sessions, including pending sign-in.
 No setup code is included in exported game clients.

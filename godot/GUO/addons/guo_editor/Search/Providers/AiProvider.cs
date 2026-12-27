@@ -5,7 +5,7 @@ using System;
 using System.Collections.Generic;
 
 /// <summary>
-/// The AI dock's commands (ADR-0028): a new chat, start an agent (each preset), the dock's tabs.
+/// The AI panel's commands (ADR-0028): a new chat, start an agent (each preset), the panel's pages.
 /// Starting an agent only starts the CLI and opens a session; nothing is prompted, so nothing is
 /// spent until the user types a prompt.
 /// </summary>
@@ -39,9 +39,11 @@ public sealed class AiProvider : SearchProvider
             return;
         }
 
-        Add("AI: new chat", "AI dock, Chat tab: clear it and type", "ai chat new ollama model llm ask", () => _ctx.Ai.NewChat());
-        Add("AI: show queue", "AI dock: requests to running agent sessions and their replies", "ai queue agent request reply post", () => _ctx.Ai.ShowTab("Queue"));
-        Add("AI: show agents", "AI dock: agents over ACP", "ai agents acp codex opencode claude gemini", () => _ctx.Ai.ShowTab("Agents"));
+        Add("AI: new chat", "AI panel: leave this chat in the history and start another", "ai chat new ollama model llm ask", () => _ctx.Ai.NewChat());
+        Add("AI: show queue", "AI panel: requests to running agent sessions and their replies", "ai queue agent request reply post", () => _ctx.Ai.ShowTab("Queue"));
+        Add("AI: show agents", "AI panel: agents over ACP", "ai agents acp codex opencode claude gemini", () => _ctx.Ai.ShowTab("Agents"));
+        Add("AI: show chat history", "AI panel: chats kept on this computer", "ai chat history previous conversation", () => _ctx.Ai.ShowTab("History"));
+        Add("AI: show or hide the panel", "AI panel: on every tab, also distraction-free", "ai panel toggle dock chat hide show", () => _ctx.Ai.Toggle());
         Add("AI: setup", "Connect a coding subscription, check an adapter or configure API/local services", "ai setup wizard login sign in subscription acp", () => _ctx.Ai.ShowTab("Setup"));
         foreach (AgentPreset preset in AgentCatalog.Presets)
         {

@@ -25,7 +25,7 @@ public enum ServiceKind
 public sealed record ServiceInfo(ServiceKind Kind, string Name, string Url, string Model, bool AllowClientArt, bool HasKey);
 
 /// <summary>
-/// Every third-party service endpoint and key in one place (the AI dock's Services tab, ADR-0028).
+/// Every third-party service endpoint and key in one place (the AI panel's Models and services page, ADR-0028).
 /// Providers read it instead of keeping their own settings: <c>AiHub.Services.Find(ServiceKind.ComfyUi)</c>
 /// gives the URL, <see cref="KeyFor"/> opens the key for one request. Keys go into the operating
 /// system's store (the pre-game accounts' <see cref="SecretStore"/>) and the file holds ciphertext

@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 using Godot;
 
 /// <summary>
-/// The AI dock's Queue tab (ADR-0028, data_formats section 21): post a request to an agent session
+/// The AI panel's Requests page (ADR-0028, data_formats section 21): post a request to an agent session
 /// that is already running somewhere (Claude Code, Codex, ...) and see its replies as they arrive.
 /// It drives tools/agent_queue, so the queue's rules apply here too (no secrets, size limits).
 /// </summary>
@@ -77,38 +77,32 @@ public partial class AiQueueTab : VBoxContainer
 
         _built = true;
         _queue ??= new QueueClient();
-        var row = new HBoxContainer();
+        AddThemeConstantOverride("separation", AiUi.Px(6));
+        HBoxContainer names = AiUi.Row(6);
+        AddChild(names);
+        names.AddChild(new Label { Text = "To" });
+        _to = new LineEdit { Text = "claude", SizeFlagsHorizontal = SizeFlags.ExpandFill, TooltipText = "The agent session's queue name (it runs: tail --as NAME)" };
+        names.AddChild(_to);
+        names.AddChild(new Label { Text = "From" });
+        _from = new LineEdit { Text = "guo-editor", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        names.AddChild(_from);
+        HBoxContainer row = AiUi.Row(6);
         AddChild(row);
-        row.AddChild(new Label { Text = "To" });
-        _to = new LineEdit { Text = "claude", CustomMinimumSize = new Vector2(90, 0), TooltipText = "The agent session's queue name (it runs: tail --as NAME)" };
-        row.AddChild(_to);
-        row.AddChild(new Label { Text = "From" });
-        _from = new LineEdit { Text = "guo-editor", CustomMinimumSize = new Vector2(90, 0) };
-        row.AddChild(_from);
-        _text = new LineEdit { PlaceholderText = "A request for a running agent session. Never put a secret here.", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _text = new LineEdit { PlaceholderText = "A request for a running agent session", TooltipText = "Never put a secret here.", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _text.TextSubmitted += t => _ = PostAsync(_to.Text, _from.Text, _text.Text);
         row.AddChild(_text);
-        var post = new Button { Text = "Post" };
-        post.Pressed += () => _ = PostAsync(_to.Text, _from.Text, _text.Text);
-        row.AddChild(post);
-        var cancel = new Button { Text = "Cancel request" };
-        cancel.Pressed += () => _ = CancelSelectedAsync();
-        row.AddChild(cancel);
+        row.AddChild(AiUi.TextButton("Post", () => _ = PostAsync(_to.Text, _from.Text, _text.Text)));
+        _status = AiUi.Words("", muted: true, small: true);
+        AddChild(_status);
 
-        var info = new HBoxContainer();
-        AddChild(info);
-        info.AddChild(new Label { Text = "Queue file" });
-        _db = new Label { Text = ShownDb, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true };
-        info.AddChild(_db);
-        _status = new Label();
-        info.AddChild(_status);
-
-        var split = new HSplitContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        // List, message and bus status share the height; each split can be dragged.
+        var split = new VSplitContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         AddChild(split);
         _list = new ItemList
         {
-            CustomMinimumSize = new Vector2(300, 50),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0, AiUi.Px(70)),
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 1.4f,
             TextureFilter = TextureFilterEnum.Nearest,
         };
         _list.ItemSelected += i =>
@@ -117,36 +111,35 @@ public partial class AiQueueTab : VBoxContainer
             _ = ShowSelectedAsync();
         };
         split.AddChild(_list);
-        _detail = new RichTextLabel
-        {
-            BbcodeEnabled = true,
-            ScrollFollowing = false,
-            SelectionEnabled = true,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(300, 50),
-            FocusMode = FocusModeEnum.Click,
-        };
-        split.AddChild(_detail);
-
-        // Keep the tab's minimum height unchanged: split the old 100 px
-        // message-pane budget between messages and bus status. Both can scroll.
-        var bus = new HSplitContainer
-        {
-            CustomMinimumSize = new Vector2(0, Math.Max(0, 50 - GetThemeConstant("separation"))),
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            SizeFlagsStretchRatio = 0.35f,
-        };
-        AddChild(bus);
-        _listeners = new RichTextLabel { BbcodeEnabled = true, SelectionEnabled = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _leases = new RichTextLabel { BbcodeEnabled = true, SelectionEnabled = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        bus.AddChild(_listeners);
-        bus.AddChild(_leases);
+        VBoxContainer message = AiUi.Column(4);
+        message.SizeFlagsVertical = SizeFlags.ExpandFill;
+        split.AddChild(message);
+        _detail = Pane();
+        message.AddChild(_detail);
+        Button cancel = AiUi.TextButton("Cancel this request", () => _ = CancelSelectedAsync());
+        cancel.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        message.AddChild(cancel);
+        _listeners = Pane();
+        AddChild(_listeners);
+        _leases = Pane();
+        AddChild(_leases);
+        _listeners.SizeFlagsStretchRatio = _leases.SizeFlagsStretchRatio = 0.3f;
+        _db = new Label { Text = ShownDb, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, MouseFilter = MouseFilterEnum.Pass, TooltipText = "The queue file" };
+        _db.AddThemeFontSizeOverride("font_size", AiUi.SmallSize);
+        _db.AddThemeColorOverride("font_color", AiUi.Muted);
+        AddChild(_db);
 
         if (!_queue.Available)
         {
             SetStatus(_queue.Why, true);
         }
     }
+
+    private static RichTextLabel Pane() => new()
+    {
+        BbcodeEnabled = true, ScrollFollowing = false, SelectionEnabled = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill,
+        CustomMinimumSize = new Vector2(0, AiUi.Px(48)), FocusMode = FocusModeEnum.Click,
+    };
 
     public override void _Process(double delta)
     {
@@ -251,7 +244,7 @@ public partial class AiQueueTab : VBoxContainer
 
                     BusStatus = bus;
                     ShowBus(bus);
-                    SetStatus(busError ?? showError ?? $"{list.Count} message(s)", busError != null || showError != null);
+                    SetStatus(busError ?? showError ?? (list.Count switch { 0 => "No requests yet.", 1 => "1 request", _ => $"{list.Count} requests" }), busError != null || showError != null);
                 }
                 finally
                 {
@@ -372,11 +365,7 @@ public partial class AiQueueTab : VBoxContainer
 
     private void SetStatus(string text, bool error = false)
     {
-        if (_status != null)
-        {
-            _status.Text = text;
-            _status.AddThemeColorOverride("font_color", error ? new Color(1f, 0.6f, 0.3f) : new Color(0.7f, 0.7f, 0.7f));
-        }
+        AiUi.Status(_status, text, error);
     }
 }
 #endif

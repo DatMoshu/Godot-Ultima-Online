@@ -497,16 +497,19 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
     private void ConnectAi()
     {
         if (!AiFeatures.Enabled || _ai == null) return;
+        AddAiButton();
+        ConnectAiContext();
         _ai.UseTools(_searchContext, () => _search?.Index);
         EditorCapabilities.Register(_ai.Hub.Tools, _searchContext, () => _search?.Index, () => _tour);
         _editorMcp = EditorMcpServer.StartConfigured(_ai.Hub.Tools);
         EditorMcpConnection.Configure(_editorMcp != null);
         _ai.Hub.SelectionImage = () => _inspector?.Current?.Image;
-        _ai.Hub.SelectionLabel = () => _inspector?.Current is Inspection i ? $"{i.Source} {i.Id}" : null;
+        _ai.Hub.SelectionLabel = () => AssetLabel(_inspector?.Current);
     }
 
     private void StopAi()
     {
+        RemoveAiButton();
         _editorMcp?.Dispose();
         _editorMcp = null;
         EditorMcpConnection.Configure(false);

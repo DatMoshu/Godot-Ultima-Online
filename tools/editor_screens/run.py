@@ -10,6 +10,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from guo.config import load_config
+from guo.process import build_child_env, no_activate
 from review_page import write_page
 from validation import INTERACTIVE_CLASSES, merge_capture
 
@@ -55,15 +56,65 @@ def capture(config, folder, build):
             project_file.write_bytes(original)
 
 
+def ai_environment(folder, scale, url):
+    """An editor with its own settings folder, so neither the display scale nor the AI choices are the user's."""
+    home = folder / "appdata"
+    (home / "Godot").mkdir(parents=True)
+    choice = {0.75: 1, 1.0: 2, 1.25: 3, 1.5: 4, 1.75: 5, 2.0: 6}.get(scale, 7)
+    (home / "Godot" / "editor_settings-4.7.tres").write_text(
+        '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
+        f"interface/editor/appearance/display_scale = {choice}\n"
+        f"interface/editor/appearance/custom_display_scale = {scale}\n"
+        "interface/editor/display/single_window_mode = true\n", encoding="utf-8")
+    env = build_child_env()
+    env.update(APPDATA=str(home), OLLAMA_HOST=url, GUO_EDITOR_SCRIPTED="1")
+    return env
+
+
+def capture_ai(config, folder, scale, size):
+    """The AI panel in every state, against prepared answers (tools/ai_hub/stub_ollama.py): no model runs."""
+    folder.mkdir(parents=True, exist_ok=True)
+    if any(folder.iterdir()):
+        raise ValueError("Capture needs an empty --out directory.")
+    stub = subprocess.Popen([sys.executable, str(ROOT / "tools/ai_hub/stub_ollama.py")], stdout=subprocess.PIPE, text=True)
+    project_file = config.godot_project / "project.godot"
+    original = project_file.read_bytes()
+    try:
+        url = stub.stdout.readline().split()[-1]
+        command = [str(config.godot_console_exe), "--path", str(config.godot_project), "--editor", "--audio-driver", "Dummy",
+                   "--", "--guo-editor-screens", str(folder), "--guo-editor-screens-only", "ai", "--guo-editor-tour-size", size]
+        with (folder / "editor.log").open("wb") as output:
+            subprocess.run(command, cwd=config.root, check=True, timeout=400, stdout=output, stderr=subprocess.STDOUT,
+                           env=ai_environment(folder, scale, url), **no_activate())
+    except subprocess.CalledProcessError as error:
+        raise ValueError(f"Godot exited {error.returncode}. See {folder / 'editor.log'}") from error
+    except subprocess.TimeoutExpired as error:
+        raise ValueError(f"Godot exceeded its timeout. See {folder / 'editor.log'}") from error
+    finally:
+        stub.kill()
+        if project_file.read_bytes() != original:
+            project_file.write_bytes(original)
+    shots = sorted(folder.glob("*.png"))
+    print(f"{len(shots)} AI panel screens (prepared answers, no model) in {folder}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--out", type=Path, help="empty external capture directory")
     output.add_argument("--merge-only", type=Path, metavar="DIR", help="reuse an external capture")
     parser.add_argument("--no-build", action="store_true", help="use the existing Debug build")
+    parser.add_argument("--only", choices=["ai"], help="photograph just the AI panel in every state, with prepared answers; no review page")
+    parser.add_argument("--scale", type=float, default=1.0, help="editor display scale for --only (default 1)")
+    parser.add_argument("--size", default="1600x1000", help="editor window size for --only")
     args = parser.parse_args(argv)
 
     try:
+        if args.only:
+            config = load_config(ROOT)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            capture_ai(config, external_folder(args.out or config.build / "editor_screens" / f"ai_{stamp}", ROOT), args.scale, args.size)
+            return
         if args.merge_only:
             folder = external_folder(args.merge_only, ROOT)
         else:

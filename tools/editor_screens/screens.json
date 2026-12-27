@@ -316,12 +316,6 @@
     },
     {
       "class": "Button",
-      "text": "Attach selection",
-      "purpose": "Attach the inspected asset image to the next message for a vision model.",
-      "origin": "guo"
-    },
-    {
-      "class": "Button",
       "text": "Audio Zones",
       "purpose": "Select the tool for placing or editing audio zones.",
       "origin": "guo"
@@ -491,12 +485,6 @@
       "class": "Button",
       "text": "Copy",
       "purpose": "Copy the selected multi components.",
-      "origin": "guo"
-    },
-    {
-      "class": "Button",
-      "text": "Copy install",
-      "purpose": "Copy the selected agent's installation command.",
       "origin": "guo"
     },
     {
@@ -1152,12 +1140,6 @@
     },
     {
       "class": "Button",
-      "text": "New chat",
-      "purpose": "Start a fresh chat.",
-      "origin": "guo"
-    },
-    {
-      "class": "Button",
       "text": "New client",
       "purpose": "Create a new client profile for editing.",
       "origin": "guo"
@@ -1555,20 +1537,6 @@
       "text": "Refresh",
       "tooltip": "Asks the server for its numbers now (they also refresh every few seconds).",
       "purpose": "Request current server statistics.",
-      "origin": "guo"
-    },
-    {
-      "class": "Button",
-      "text": "Refresh",
-      "tooltip": "List the provider's models again",
-      "purpose": "Reload the selected provider's model list.",
-      "origin": "guo"
-    },
-    {
-      "class": "Button",
-      "text": "Refresh",
-      "tooltip": "Read the session folders again. Nothing is sent anywhere.",
-      "purpose": "Refresh the list of saved agent sessions.",
       "origin": "guo"
     },
     {
@@ -1974,12 +1942,6 @@
     },
     {
       "class": "Button",
-      "text": "Send to queue",
-      "purpose": "Queue the request for the selected session.",
-      "origin": "guo"
-    },
-    {
-      "class": "Button",
       "text": "Set Z / hue",
       "purpose": "Apply the current elevation or hue to the selected Nearby tiles row.",
       "origin": "guo"
@@ -1988,12 +1950,6 @@
       "class": "Button",
       "text": "Set access",
       "purpose": "Apply the chosen access level to the selected account and its characters.",
-      "origin": "guo"
-    },
-    {
-      "class": "Button",
-      "text": "Set up AI",
-      "purpose": "Open the AI setup dialog.",
       "origin": "guo"
     },
     {
@@ -2390,12 +2346,6 @@
     },
     {
       "class": "CheckBox",
-      "text": "Editor tools",
-      "purpose": "Allow a tool-capable model to use the editor's read-only tools.",
-      "origin": "guo"
-    },
-    {
-      "class": "CheckBox",
       "text": "Erase",
       "purpose": "Erase from the layer mask while painting.",
       "origin": "guo"
@@ -2500,12 +2450,6 @@
       "class": "CheckBox",
       "text": "Surface",
       "purpose": "Set whether the item counts as a walkable surface.",
-      "origin": "guo"
-    },
-    {
-      "class": "CheckBox",
-      "text": "Think",
-      "purpose": "Enable reasoning on compatible Ollama models.",
       "origin": "guo"
     },
     {
@@ -3918,6 +3862,151 @@
       "tooltip": "",
       "purpose": "Read the map's height and view controls over the world.",
       "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "",
+      "tooltip": "New chat",
+      "purpose": "Leave this chat in the history and start another.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "",
+      "tooltip": "Chat history",
+      "purpose": "Open the chats kept on this computer.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "",
+      "tooltip": "AI settings: setup, services, agents, requests",
+      "purpose": "Open the pages behind the chat.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "",
+      "tooltip": "Back",
+      "purpose": "Return to the previous page of the panel.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "",
+      "tooltip": "Add context: the selected asset, a map cell or the open scene",
+      "purpose": "Choose what goes with the next question.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "",
+      "tooltip": "Send (Enter)",
+      "purpose": "Send the question.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "",
+      "tooltip": "Stop this answer (Esc)",
+      "purpose": "Stop the answer that is streaming; what arrived stays.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "",
+      "tooltip": "Copy answer",
+      "purpose": "Copy the whole answer.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "",
+      "tooltip": "Try again",
+      "purpose": "Ask the last question again.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "",
+      "tooltip": "Delete this chat",
+      "purpose": "Delete one stored chat, after asking.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "",
+      "tooltip": "Dismiss",
+      "purpose": "Close this message.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "Refresh",
+      "tooltip": "Read the session folders again",
+      "purpose": "Read the session folders again.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "Jump to latest",
+      "purpose": "Follow the answer again.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "Retry",
+      "purpose": "Ask the failed question again.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "Copy install command",
+      "purpose": "Copy the chosen agent's install command.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "Copy sign-in command",
+      "purpose": "Copy the chosen agent's sign-in command.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "Stop agent",
+      "purpose": "End the selected agent's process.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "Installed agents",
+      "purpose": "Show which agents are on this computer.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "Cancel this request",
+      "purpose": "Cancel the selected queue request.",
+      "origin": "guo"
+    },
+    {
+      "class": "CheckBox",
+      "text": "Let models use the editor",
+      "purpose": "Offer the editor's tools to chat models.",
+      "origin": "guo"
+    },
+    {
+      "class": "CheckBox",
+      "text": "Let local models think first",
+      "purpose": "Let Ollama reasoning models reason before they answer.",
+      "origin": "guo"
+    },
+    {
+      "class": "Button",
+      "text": "",
+      "tooltip": "Hide the AI panel",
+      "purpose": "Close the panel where it lies over the view.",
+      "origin": "guo"
     }
   ],
   "admin": {
@@ -4008,118 +4097,65 @@
     ]
   },
   "ai": {
-    "reach": "With GUO AI enabled, open the AI bottom panel → select Chat.",
-    "purpose": {
-      "ai/VBoxContainer[0]/TabContainer[0]/Chat/HBoxContainer[0]/OptionButton[1]": "Choose a model offered by the selected provider.",
-      "ai/VBoxContainer[0]/TabContainer[0]/Chat/HBoxContainer[2]/Button[3]": "Cancel the current chat response.",
-      "gumps_view/UOGumps/HFlowContainer[1]/SpinBox[0]": "Choose the previewed gump page.",
-      "gumps_view/UOGumps/HFlowContainer[1]/SpinBox[0]/LineEdit[0]": "Choose the previewed gump page.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/HSplitContainer[0]/ScrollContainer[1]/VBoxContainer[0]/HBoxContainer[0]/SpinBox[0]": "Set the document width.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/HSplitContainer[0]/ScrollContainer[1]/VBoxContainer[0]/HBoxContainer[1]/SpinBox[0]": "Set the document height.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/VBoxContainer[0]/ScrollContainer[0]/VBoxContainer[0]/ItemList[0]": "Select an element of the current gump layout.",
-      "gumps_view/UOGumps/VSplitContainer[0]/VBoxContainer[0]/UOAssets/TabContainer[0]/Gumps/ItemList[0]": "Select a gump image from the asset results."
-    },
+    "reach": "With GUO AI enabled, press the AI button on the toolbar (Ctrl+Alt+I).",
+    "purpose": {},
     "known_problems": [],
     "states_shown": [
       "AI enabled",
-      "Ollama selected with an empty conversation"
+      "Empty conversation"
     ]
   },
   "ai_agents": {
-    "reach": "With GUO AI enabled, open the AI bottom panel → select Agents.",
-    "purpose": {
-      "ai/VBoxContainer[0]/TabContainer[0]/Agents/HBoxContainer[0]/Button[1]": "Stop the selected running agent session.",
-      "ai/VBoxContainer[0]/TabContainer[0]/Agents/HBoxContainer[0]/OptionButton[1]": "Choose a running agent session.",
-      "gumps_view/UOGumps/HFlowContainer[1]/SpinBox[0]": "Choose the previewed gump page.",
-      "gumps_view/UOGumps/HFlowContainer[1]/SpinBox[0]/LineEdit[0]": "Choose the previewed gump page.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/HSplitContainer[0]/ScrollContainer[1]/VBoxContainer[0]/HBoxContainer[0]/SpinBox[0]": "Set the document width.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/HSplitContainer[0]/ScrollContainer[1]/VBoxContainer[0]/HBoxContainer[1]/SpinBox[0]": "Set the document height.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/VBoxContainer[0]/ScrollContainer[0]/VBoxContainer[0]/ItemList[0]": "Select an element of the current gump layout.",
-      "gumps_view/UOGumps/VSplitContainer[0]/VBoxContainer[0]/UOAssets/TabContainer[0]/Gumps/ItemList[0]": "Select a gump image from the asset results."
-    },
+    "reach": "With GUO AI enabled, press the AI button on the toolbar (Ctrl+Alt+I) → sliders icon → Agents.",
+    "purpose": {},
     "known_problems": [],
     "states_shown": [
       "AI enabled"
     ]
   },
-  "ai_chat": {
-    "reach": "With GUO AI enabled, open the AI bottom panel → select Chat.",
-    "purpose": {
-      "ai/VBoxContainer[0]/TabContainer[0]/Chat/HBoxContainer[0]/OptionButton[1]": "Choose a model offered by the selected provider.",
-      "ai/VBoxContainer[0]/TabContainer[0]/Chat/HBoxContainer[2]/Button[3]": "Cancel the current chat response.",
-      "gumps_view/UOGumps/HFlowContainer[1]/SpinBox[0]": "Choose the previewed gump page.",
-      "gumps_view/UOGumps/HFlowContainer[1]/SpinBox[0]/LineEdit[0]": "Choose the previewed gump page.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/HSplitContainer[0]/ScrollContainer[1]/VBoxContainer[0]/HBoxContainer[0]/SpinBox[0]": "Set the document width.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/HSplitContainer[0]/ScrollContainer[1]/VBoxContainer[0]/HBoxContainer[1]/SpinBox[0]": "Set the document height.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/VBoxContainer[0]/ScrollContainer[0]/VBoxContainer[0]/ItemList[0]": "Select an element of the current gump layout.",
-      "gumps_view/UOGumps/VSplitContainer[0]/VBoxContainer[0]/UOAssets/TabContainer[0]/Gumps/ItemList[0]": "Select a gump image from the asset results."
-    },
+  "ai_history": {
+    "reach": "With GUO AI enabled, press the AI button on the toolbar (Ctrl+Alt+I) → clock icon.",
+    "purpose": {},
     "known_problems": [],
     "states_shown": [
-      "AI enabled",
-      "Ollama selected with an empty conversation"
+      "AI enabled"
     ]
   },
   "ai_queue": {
-    "reach": "With GUO AI enabled, open the AI bottom panel → select Queue.",
-    "purpose": {
-      "ai/VBoxContainer[0]/TabContainer[0]/Queue/HSplitContainer[0]/ItemList[0]": "Select a queued request to inspect or cancel.",
-      "gumps_view/UOGumps/HFlowContainer[1]/SpinBox[0]": "Choose the previewed gump page.",
-      "gumps_view/UOGumps/HFlowContainer[1]/SpinBox[0]/LineEdit[0]": "Choose the previewed gump page.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/HSplitContainer[0]/ScrollContainer[1]/VBoxContainer[0]/HBoxContainer[0]/SpinBox[0]": "Set the document width.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/HSplitContainer[0]/ScrollContainer[1]/VBoxContainer[0]/HBoxContainer[1]/SpinBox[0]": "Set the document height.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/VBoxContainer[0]/ScrollContainer[0]/VBoxContainer[0]/ItemList[0]": "Select an element of the current gump layout.",
-      "gumps_view/UOGumps/VSplitContainer[0]/VBoxContainer[0]/UOAssets/TabContainer[0]/Gumps/ItemList[0]": "Select a gump image from the asset results."
-    },
+    "reach": "With GUO AI enabled, press the AI button on the toolbar (Ctrl+Alt+I) → sliders icon → Requests.",
+    "purpose": {},
     "known_problems": [],
     "states_shown": [
       "AI enabled"
     ]
   },
   "ai_services": {
-    "reach": "With GUO AI enabled, open the AI bottom panel → select Services.",
-    "purpose": {
-      "ai/VBoxContainer[0]/TabContainer[0]/Services/ItemList[0]": "Select a configured service to inspect or manage.",
-      "gumps_view/UOGumps/HFlowContainer[1]/SpinBox[0]": "Choose the previewed gump page.",
-      "gumps_view/UOGumps/HFlowContainer[1]/SpinBox[0]/LineEdit[0]": "Choose the previewed gump page.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/HSplitContainer[0]/ScrollContainer[1]/VBoxContainer[0]/HBoxContainer[0]/SpinBox[0]": "Set the document width.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/HSplitContainer[0]/ScrollContainer[1]/VBoxContainer[0]/HBoxContainer[1]/SpinBox[0]": "Set the document height.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/VBoxContainer[0]/ScrollContainer[0]/VBoxContainer[0]/ItemList[0]": "Select an element of the current gump layout.",
-      "gumps_view/UOGumps/VSplitContainer[0]/VBoxContainer[0]/UOAssets/TabContainer[0]/Gumps/ItemList[0]": "Select a gump image from the asset results."
-    },
+    "reach": "With GUO AI enabled, press the AI button on the toolbar (Ctrl+Alt+I) → sliders icon → Models and services.",
+    "purpose": {},
     "known_problems": [],
     "states_shown": [
       "AI enabled"
     ]
   },
   "ai_sessions": {
-    "reach": "With GUO AI enabled, open the AI bottom panel → select Sessions.",
-    "purpose": {
-      "ai/VBoxContainer[0]/TabContainer[0]/Sessions/ItemList[0]": "Select an agent session to inspect.",
-      "gumps_view/UOGumps/HFlowContainer[1]/SpinBox[0]": "Choose the previewed gump page.",
-      "gumps_view/UOGumps/HFlowContainer[1]/SpinBox[0]/LineEdit[0]": "Choose the previewed gump page.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/HSplitContainer[0]/ScrollContainer[1]/VBoxContainer[0]/HBoxContainer[0]/SpinBox[0]": "Set the document width.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/HSplitContainer[0]/ScrollContainer[1]/VBoxContainer[0]/HBoxContainer[1]/SpinBox[0]": "Set the document height.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/VBoxContainer[0]/ScrollContainer[0]/VBoxContainer[0]/ItemList[0]": "Select an element of the current gump layout.",
-      "gumps_view/UOGumps/VSplitContainer[0]/VBoxContainer[0]/UOAssets/TabContainer[0]/Gumps/ItemList[0]": "Select a gump image from the asset results."
-    },
+    "reach": "With GUO AI enabled, press the AI button on the toolbar (Ctrl+Alt+I) → clock icon → Sessions on this computer.",
+    "purpose": {},
+    "known_problems": [],
+    "states_shown": [
+      "AI enabled"
+    ]
+  },
+  "ai_settings": {
+    "reach": "With GUO AI enabled, press the AI button on the toolbar (Ctrl+Alt+I) → sliders icon.",
+    "purpose": {},
     "known_problems": [],
     "states_shown": [
       "AI enabled"
     ]
   },
   "ai_setup": {
-    "reach": "With GUO AI enabled, open the AI bottom panel → click Set up AI.",
-    "purpose": {
-      "ai/VBoxContainer[0]/TabContainer[0]/Chat/HBoxContainer[0]/OptionButton[1]": "Choose a model offered by the selected provider.",
-      "ai/VBoxContainer[0]/TabContainer[0]/Chat/HBoxContainer[2]/Button[3]": "Cancel the current chat response.",
-      "gumps_view/UOGumps/HFlowContainer[1]/SpinBox[0]": "Choose the previewed gump page.",
-      "gumps_view/UOGumps/HFlowContainer[1]/SpinBox[0]/LineEdit[0]": "Choose the previewed gump page.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/HSplitContainer[0]/ScrollContainer[1]/VBoxContainer[0]/HBoxContainer[0]/SpinBox[0]": "Set the document width.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/HSplitContainer[0]/ScrollContainer[1]/VBoxContainer[0]/HBoxContainer[1]/SpinBox[0]": "Set the document height.",
-      "gumps_view/UOGumps/VSplitContainer[0]/HSplitContainer[0]/VBoxContainer[0]/ScrollContainer[0]/VBoxContainer[0]/ItemList[0]": "Select an element of the current gump layout.",
-      "gumps_view/UOGumps/VSplitContainer[0]/VBoxContainer[0]/UOAssets/TabContainer[0]/Gumps/ItemList[0]": "Select a gump image from the asset results."
-    },
+    "reach": "With GUO AI enabled, press the AI button on the toolbar (Ctrl+Alt+I) → sliders icon → Set up an assistant.",
+    "purpose": {},
     "known_problems": [],
     "states_shown": [
       "AI enabled",

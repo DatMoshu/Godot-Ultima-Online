@@ -21,6 +21,12 @@ public sealed record ChatMessage(string Role, string Text)
     public IReadOnlyList<byte[]> Images { get; init; }
 
     public bool HasImages => Images is { Count: > 0 };
+
+    /// <summary>What the editor adds to a question (the chips), or null. The transcript shows <see cref="Text"/> only.</summary>
+    public string Context { get; init; }
+
+    /// <summary>The text a model is sent.</summary>
+    public string Wire => Context == null ? Text : Context + "\n\n" + Text;
 }
 
 /// <summary>
@@ -43,9 +49,10 @@ public interface IChatProvider
 
     /// <summary>
     /// Sends the conversation and streams the answer: <paramref name="onChunk"/> gets each piece of
-    /// text and whether it is the model's reasoning rather than its answer. Returns the stop reason.
+    /// text and whether it is the model's reasoning rather than its answer. <paramref name="onTool"/>
+    /// gets each tool call when it starts and again when it ends. Returns the stop reason.
     /// </summary>
-    Task<string> StreamAsync(IReadOnlyList<ChatMessage> history, Action<string, bool> onChunk, CancellationToken ct);
+    Task<string> StreamAsync(IReadOnlyList<ChatMessage> history, Action<string, bool> onChunk, CancellationToken ct, Action<ToolStep> onTool = null);
 }
 
 /// <summary>
@@ -67,7 +74,7 @@ public abstract class HttpChatProvider : IChatProvider, IDisposable
     public TimeSpan ListTimeout { get; set; } = TimeSpan.FromSeconds(8);
 
     public abstract Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken ct);
-    public abstract Task<string> StreamAsync(IReadOnlyList<ChatMessage> history, Action<string, bool> onChunk, CancellationToken ct);
+    public abstract Task<string> StreamAsync(IReadOnlyList<ChatMessage> history, Action<string, bool> onChunk, CancellationToken ct, Action<ToolStep> onTool = null);
 
     /// <summary>Read-only editor tools offered to the model, or null (ADR-0028). Only providers that can call functions use it.</summary>
     public IChatTools Tools { get; set; }
@@ -85,7 +92,7 @@ public abstract class HttpChatProvider : IChatProvider, IDisposable
     {
         if (history.Any(m => m.HasImages) && !ClientArtAllowed)
         {
-            throw new InvalidOperationException($"{Name}: client art is not allowed to be sent here (turn on \"Allow client art\" for this endpoint in the Services tab)");
+            throw new InvalidOperationException($"{Name}: client art is not allowed to be sent here (turn on \"Allow client art\" for it under Settings, Models and services)");
         }
 
         var a = new JsonArray();
@@ -95,6 +102,17 @@ public abstract class HttpChatProvider : IChatProvider, IDisposable
         }
 
         return a;
+    }
+
+    /// <summary>Runs one tool call, telling <paramref name="onTool"/> when it starts and what it returned.</summary>
+    protected async Task<string> RunToolAsync(string name, JsonNode args, Action<ToolStep> onTool, CancellationToken ct)
+    {
+        string id = Guid.NewGuid().ToString("N"), shown = args?.ToJsonString() ?? "{}";
+        onTool?.Invoke(new ToolStep(id, name, shown, "running", ""));
+        string result = await Tools.RunAsync(name, args, ct).ConfigureAwait(false);
+        bool failed = result.StartsWith("error", StringComparison.Ordinal) || result.StartsWith("refused", StringComparison.Ordinal);
+        onTool?.Invoke(new ToolStep(id, name, shown, failed ? "failed" : "done", result));
+        return result;
     }
 
     /// <summary>Reads lines from a response, abandoning it if none arrives within the idle timeout.</summary>
@@ -199,7 +217,7 @@ public sealed class OllamaProvider : HttpChatProvider
 
     protected override JsonObject Encode(ChatMessage m)
     {
-        var o = new JsonObject { ["role"] = m.Role, ["content"] = m.Text };
+        var o = new JsonObject { ["role"] = m.Role, ["content"] = m.Wire };
         if (m.HasImages)
         {
             o["images"] = new JsonArray(m.Images.Select(b => (JsonNode)Convert.ToBase64String(b)).ToArray());
@@ -229,7 +247,7 @@ public sealed class OllamaProvider : HttpChatProvider
         return names;
     }
 
-    public override async Task<string> StreamAsync(IReadOnlyList<ChatMessage> history, Action<string, bool> onChunk, CancellationToken ct)
+    public override async Task<string> StreamAsync(IReadOnlyList<ChatMessage> history, Action<string, bool> onChunk, CancellationToken ct, Action<ToolStep> onTool = null)
     {
         using var aiLife = AiFeatures.Link(ct);
         ct = aiLife.Token;
@@ -308,8 +326,7 @@ public sealed class OllamaProvider : HttpChatProvider
                     args = TryParse(raw);
                 }
 
-                onChunk($"[tool {name} {args?.ToJsonString()}]\n", true);
-                string result = await Tools.RunAsync(name, args, ct).ConfigureAwait(false);
+                string result = await RunToolAsync(name, args, onTool, ct).ConfigureAwait(false);
                 msgs.Add(new JsonObject { ["role"] = "tool", ["tool_name"] = name, ["content"] = result });
             }
         }
@@ -347,10 +364,10 @@ public sealed class OpenAiCompatProvider : HttpChatProvider
     {
         if (!m.HasImages)
         {
-            return new JsonObject { ["role"] = m.Role, ["content"] = m.Text };
+            return new JsonObject { ["role"] = m.Role, ["content"] = m.Wire };
         }
 
-        var parts = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = m.Text } };
+        var parts = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = m.Wire } };
         foreach (byte[] png in m.Images)
         {
             parts.Add(new JsonObject
@@ -394,7 +411,7 @@ public sealed class OpenAiCompatProvider : HttpChatProvider
         return names;
     }
 
-    public override async Task<string> StreamAsync(IReadOnlyList<ChatMessage> history, Action<string, bool> onChunk, CancellationToken ct)
+    public override async Task<string> StreamAsync(IReadOnlyList<ChatMessage> history, Action<string, bool> onChunk, CancellationToken ct, Action<ToolStep> onTool = null)
     {
         using var aiLife = AiFeatures.Link(ct);
         ct = aiLife.Token;
@@ -499,8 +516,7 @@ public sealed class OpenAiCompatProvider : HttpChatProvider
             {
                 string name = (string)c["function"]["name"];
                 JsonNode parsed = TryParse((string)c["function"]["arguments"]);
-                onChunk($"[tool {name} {parsed?.ToJsonString()}]\n", true);
-                string result = await Tools.RunAsync(name, parsed, ct).ConfigureAwait(false);
+                string result = await RunToolAsync(name, parsed, onTool, ct).ConfigureAwait(false);
                 msgs.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = (string)c["id"], ["content"] = result });
             }
 

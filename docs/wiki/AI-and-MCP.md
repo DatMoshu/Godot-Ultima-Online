@@ -2,7 +2,7 @@
 
 ![AI chat controls in GUO](../images/guides/ai-chat.png)
 
-Cropped AI dock with an empty conversation. The tour normalizes local endpoint text; no prompt was sent and no provider session was tested. [Capture conditions and limits](Visual-Guide.md#ai-chat).
+The AI panel's earlier layout, a bottom dock, with an empty conversation. It is now a chat column at the right; see [the editor plan](../editor_plan.md#ai-hub-2026-10-adr-0028). No prompt was sent and no provider session was tested. [Capture conditions and limits](Visual-Guide.md#ai-chat).
 
 
 There are three distinct automation surfaces. Pick the one that owns the

@@ -17,8 +17,8 @@ using Godot;
 /// The smoke stage for the AI hub (ADR-0028). Nothing here reaches a real model or a paid service:
 /// ACP runs against tools/ai_hub/fake_acp_agent.py, Ollama and an OpenAI-compatible endpoint against
 /// stub HTTP servers this stage starts itself, the queue against a temporary database. Then the dock
-/// itself is driven: an agent started from the Agents tab, a permission dialog answered, a chat
-/// turn streamed into the Chat tab, a request posted from the Queue tab, and every child process
+/// itself is driven: an agent started from the Agents page, a permission dialog answered, a chat
+/// turn streamed into the conversation, a request posted from the Requests page, and every child process
 /// killed on shutdown.
 /// </summary>
 public partial class EditorSmoke
@@ -324,7 +324,7 @@ public partial class EditorSmoke
             // --- the dock -------------------------------------------------------------------------
             if (Ai == null || Ai.Chat == null || Ai.Agents == null || Ai.Queue == null)
             {
-                AiFail("the AI dock or one of its tabs does not exist");
+                AiFail("the AI panel or one of its pages does not exist");
                 return;
             }
 
@@ -431,6 +431,8 @@ public partial class EditorSmoke
             await Delay(0.2);
             AiCheck("chat_streams", finished && Ai.Chat.Transcript.Contains("Hello from the stub.") && Ai.Chat.History.Count == 2, Ai.Chat.Transcript);
             await CheckChatComposerAsync(stub);
+            AiFixture("panel, conversation and history");
+            await CheckAiPanelAsync(stub, temp);
 
             // An unreachable server is a message, not a hang.
             Ai.Chat.OllamaUrl = "http://127.0.0.1:1";
@@ -460,7 +462,7 @@ public partial class EditorSmoke
             }
 
             // --- (c) the queue, in a temporary database -----------------------------------------------
-            AiFixture("scratch queue and Queue tab");
+            AiFixture("scratch queue and Requests page");
             string db = Path.Combine(temp, $"queue{Suffix}.db");
             var q = new QueueClient(root, db);
             using var cancelQueue = _aiDeadline.Token.Register(q.Shutdown);
@@ -487,7 +489,7 @@ public partial class EditorSmoke
                 var (shown, showErr) = await q.ShowAsync(id);
                 AiCheck("queue_reply_seen", shown != null && shown.Status == "answered" && shown.Replies.Count == 1 && shown.Replies[0].Text == "got it", showErr);
 
-                // The Queue tab, pointed at the same file, posts and shows it live.
+                // The Requests page, pointed at the same file, posts and shows it live.
                 Ai.Queue.Db = db;
                 Ai.ShowTab("Queue");
                 long second = await Ai.Queue.PostAsync("claude", "guo-smoke", "from the tab");
@@ -502,25 +504,16 @@ public partial class EditorSmoke
                 AiCheck("queue_tab_leases", Ai.Queue.LeasesText.Contains("scratch:preview") && Ai.Queue.LeasesText.Contains("held"));
                 if (!Headless)
                 {
-                    Vector2 minimum = Ai.CustomMinimumSize;
-                    var splits = new List<(SplitContainer Split, int Offset)>();
-                    for (Node parent = Ai.GetParent(); parent != null; parent = parent.GetParent())
-                    {
-                        if (parent is SplitContainer split) splits.Add((split, split.SplitOffset));
-                    }
-                    Ai.CustomMinimumSize = new Vector2(minimum.X, 540 * EditorInterface.Singleton.GetEditorScale());
                     await Delay(0.5);
                     using Image shot = EditorInterface.Singleton.GetBaseControl().GetViewport().GetTexture()?.GetImage();
                     string path = Path.Combine(_out, $"editor_queue_switchboard{Suffix}.png");
                     shot?.SavePng(path);
                     _aiReport["queue_editor_screenshot_path"] = path;
                     AiCheck("queue_editor_screenshot", shot != null && !shot.IsEmpty());
-                    Ai.CustomMinimumSize = minimum;
-                    foreach (var split in splits) split.Split.SplitOffset = split.Offset;
                 }
             }
 
-            // --- (d) the Sessions tab, against a fake home folder ----------------------------------------
+            // --- (d) the Sessions page, against a fake home folder ----------------------------------------
             AiFixture("Sessions and retired scans");
             await CheckSessionsAsync(temp, db);
 
@@ -624,7 +617,7 @@ public partial class EditorSmoke
             input.Text = "next\n  draft";
             KeyEvent(Enter());
             KeyEvent(Enter(echo: true));
-            chat.SendButton.EmitSignal(Button.SignalName.Pressed);
+            AiCheck($"composer_{i}_send_is_stop", chat.SendButton.AccessibilityName == "Stop");
             AiCheck($"composer_{i}_busy_draft", chat.History.Count == 1 && input.Text == "next\n  draft");
             bool done = await Until(() => !chat.Busy, 15);
             AiCheck($"composer_{i}_stub_payload", done && stub.ChatRequests == before + 1
@@ -664,7 +657,7 @@ public partial class EditorSmoke
     }
 
     /// <summary>
-    /// The Sessions tab reads a temporary home: fake Claude, Codex and Cursor folders, plus credential
+    /// The Sessions page reads a temporary home: fake Claude, Codex and Cursor folders, plus credential
     /// files that hold a marker string. The scanner's open log proves none of them was opened, the list
     /// proves the marker never reached the screen, and a transcript whose first user line lies beyond
     /// the byte cap proves the cap holds.
@@ -927,6 +920,16 @@ public partial class EditorSmoke
         await Until(() => !Ai.Chat.Busy, 15);
         string b64 = (string)stub.LastChatBody?["messages"]?[0]?["images"]?[0];
         AiCheck("attach_ollama_images", b64 != null && PngMagic(b64), stub.LastChatBody?.ToJsonString()[..Math.Min(120, stub.LastChatBody.ToJsonString().Length)]);
+
+        // The same chat goes on with a server that may not have client art: the question goes, the old picture does not.
+        svc.Add(ServiceKind.OpenAi, "StubSvc", stub.Url + "/v1", "gpt-stub", "", false);
+        Ai.Chat.SelectProvider("openai:StubSvc");
+        int asked = stub.CompatRequests;
+        Ai.Chat.SendText("and what else");
+        await Until(() => Ai.Chat.Busy, 2);
+        await Until(() => !Ai.Chat.Busy, 15);
+        string wire = stub.LastCompatBody?["messages"]?.ToJsonString() ?? "";
+        AiCheck("attach_picture_stays_with_first_model", stub.CompatRequests > asked && wire.Contains("and what else") && wire.Contains("and this") && !wire.Contains("image_url"), Ai.Chat.LastError);
         Ai.Chat.OllamaUrl = OllamaProvider.DefaultUrl;
         Ai.Chat.NewChat();
     }
@@ -1164,6 +1167,20 @@ public partial class EditorSmoke
                 {
                     LastChatBody = JsonNode.Parse(body);
                     ChatRequests++;
+                    if (body.Contains("slowly"))
+                    {
+                        // Long enough to scroll, stop or switch chats in the middle of it.
+                        for (int i = 0; i < 40; i++)
+                        {
+                            await Write(c, $"{{\"message\":{{\"role\":\"assistant\",\"content\":\"Line {i} of a slow answer.\\n\\n\"}},\"done\":false}}\n");
+                            await c.Response.OutputStream.FlushAsync(_stop.Token);
+                            await Task.Delay(60, _stop.Token);
+                        }
+
+                        await Write(c, "{\"message\":{\"role\":\"assistant\",\"content\":\"The end.\"},\"done\":true,\"done_reason\":\"stop\"}\n");
+                        return;
+                    }
+
                     await Write(c,
                         "{\"message\":{\"role\":\"assistant\",\"thinking\":\"hmm\"},\"done\":false}\n"
                         + "{\"message\":{\"role\":\"assistant\",\"content\":\"Hello \"},\"done\":false}\n"

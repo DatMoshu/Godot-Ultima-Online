@@ -437,21 +437,41 @@ manual capture still needs a generated image before decal extraction. Every
 AI feature must use the shared `AiFeatures` gate
 and cancellation lifetime; see [the workspace plan](editor_ai_workspace_plan.md).
 
-The **AI** dock (`addons/guo_editor/AI/`, bottom panel beside UO Shard) has three tabs.
+The **AI** panel (`addons/guo_editor/AI/`) is one conversation in its own dock column at the right. It can move
+to the left or float; Godot remembers where. World, Assets, Store, MapGen and Multis hide the side docks, so the
+panel holds its own column open there. The toolbar's AI button and Ctrl+Alt+I (Editor Settings > Shortcuts) show and
+hide it on every tab, and an answer goes on while it is hidden. The first tab
+with room for it gives it 390 px, once; where a column does not fit (World in a small window) it opens over the view
+as a drawer. Every page works from 320 px, at any editor scale (the smoke measures each).
+
+* **The conversation.** Questions sit in a filled box, answers are plain text with Markdown; code blocks have Copy,
+  thinking and tool calls fold to a line each, and an error is a card with Retry. An answer never moves the view
+  once the user has scrolled up; **Jump to latest** follows it again.
+* **The composer** holds context chips, the text, and one row: add context, the model or agent, Send. Send is Stop
+  while an answer streams. Enter sends, Shift+Enter adds a line, Esc stops, Page Up and Page Down scroll the
+  conversation, Tab leaves the box. The tab in front offers its selection as a chip: the asset, the map cell or the
+  scene. What a chip adds to the question shows in its tooltip.
+* **Behind the clock:** the chats kept on this computer (data_formats section 22) and the sessions other tools left.
+  **Behind the sliders:** setup, models and services, agents, requests, whether models may use the editor's tools
+  (off at first: the list adds several thousand tokens to each question; each change still asks), and whether local models think first.
+* **Nothing configured** shows one action, Set up an assistant. Otherwise an empty chat offers four UO questions.
+
+A chat model gets the whole conversation with each question. An agent keeps its own memory, so each chat opens its
+own ACP session; a stored chat that goes on with an agent sends its earlier turns once.
 
 * **Chat** talks to Ollama (`/api/tags`, streaming `/api/chat`; the URL follows `OLLAMA_HOST`), to
   any OpenAI-compatible endpoint the user adds (key sealed by the pre-game accounts' `SecretStore`:
-  DPAPI on Windows), and to an agent started in the Agents tab. All providers implement `IChatProvider`.
+  DPAPI on Windows), and to an agent. The model picker also starts an installed agent. All providers implement `IChatProvider`.
 * **Agents** starts a coding agent CLI over ACP (`AcpClient`: JSON-RPC 2.0, one JSON message per
   line, `initialize`, `session/new`, `session/prompt`, `session/update`, `session/request_permission`,
   `session/cancel`). Presets: OpenCode, Codex, Claude Code, Gemini CLI, a custom command. They are
   found on PATH; a missing one shows the install and sign-in commands to run. Permission requests open a
   dialog, one action at a time (no "always" option is offered). The client advertises no file system
   and no terminal, so an agent can only ask.
-* **Queue** posts to and reads `tools/agent_queue` (data_formats section 21) by running that tool;
+* **Requests** posts to and reads `tools/agent_queue` (data_formats section 21) by running that tool;
   it lists requests and shows the selected one's replies, polling every 2.5 s while visible.
 
-F3 has "AI: new chat", "AI: show queue/agents" and "AI: start agent X". Child processes die in
+F3 has "AI: new chat", "AI: show chat history", "AI: show or hide the panel", "AI: show queue/agents" and "AI: start agent X". Child processes die in
 `AiDock.Shutdown`, which the plugin calls on close and before an assembly reload. The smoke's AI stage
 runs everything against a fake ACP agent, stub HTTP servers and a temporary queue (`tools/ai_hub`).
 Chat models can call `search`, `inspect_asset` and `jump_world`, plus

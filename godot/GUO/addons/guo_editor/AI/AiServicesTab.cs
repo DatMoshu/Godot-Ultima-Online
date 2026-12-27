@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 using Godot;
 
 /// <summary>
-/// The AI dock's Services tab (ADR-0028): every third-party service endpoint and key in one list,
+/// The AI panel's Models and services page (ADR-0028): every third-party service endpoint and key in one list,
 /// the OpenAI-compatible endpoints, ComfyUI, Retro Diffusion and Ollama. Add, Edit, Remove, Test.
 /// Keys go into the operating system's store through <see cref="ServiceBook"/>; nothing is written
 /// into a project. Test asks a free, read-only endpoint (a model list, a status, a credit balance)
@@ -27,6 +27,7 @@ public partial class AiServicesTab : VBoxContainer
     private CheckBox _art;
     private Button _edit, _remove, _test;
     private bool _built;
+    private Label _none;
     private IReadOnlyList<ServiceInfo> _shown = Array.Empty<ServiceInfo>();
 
     public AiServicesTab() : this(null)
@@ -66,7 +67,9 @@ public partial class AiServicesTab : VBoxContainer
         }
 
         _built = true;
-        var top = new HBoxContainer();
+        AddThemeConstantOverride("separation", AiUi.Px(6));
+        AddChild(AiUi.Words("Servers and API keys the editor may use. Keys stay in this computer's key store.", muted: true));
+        HFlowContainer top = AiUi.Flow(6);
         AddChild(top);
         var add = new Button { Text = "Add...", TooltipText = "Register an OpenAI-compatible endpoint, ComfyUI, Retro Diffusion or Ollama. Keys are kept in the operating system's store." };
         add.Pressed += () => OpenDialog(null);
@@ -80,19 +83,28 @@ public partial class AiServicesTab : VBoxContainer
         _test = new Button { Text = "Test", Disabled = true, TooltipText = "Ask a free read-only endpoint (a model list, a status, a credit balance). Never starts a generation." };
         _test.Pressed += () => _ = TestSelectedAsync();
         top.AddChild(_test);
-        _status = new Label { Text = EndpointBook.CanKeepKeys ? "" : "this system keeps no keys; type them again each time", SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true };
-        top.AddChild(_status);
+        _status = AiUi.Words("", muted: true);
+        AiUi.Status(_status, EndpointBook.CanKeepKeys ? "" : "This system keeps no keys; type them again each time.", false);
+        AddChild(_status);
+        _none = AiUi.Words("Nothing saved yet. Add an OpenAI-compatible server, ComfyUI, Retro Diffusion or an Ollama on another address.");
+        AddChild(_none);
 
         _list = new ItemList
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(300, 100),
+            CustomMinimumSize = new Vector2(0, AiUi.Px(100)),
             TextureFilter = TextureFilterEnum.Nearest,
         };
         _list.ItemSelected += _ => UpdateButtons();
         AddChild(_list);
 
         BuildDialog();
+        Redraw();
+    }
+
+    public override void _EnterTree()
+    {
+        if (_hub == null) return;
         _hub.ServicesChanged += Redraw;
         Redraw();
     }
@@ -136,6 +148,7 @@ public partial class AiServicesTab : VBoxContainer
             _list.AddItem($"{ServiceBook.KindLabel(s.Kind),-17} {s.Name}  |  {s.Url}  |  key {(s.HasKey ? "set" : "none")}{(s.AllowClientArt ? "  |  client art allowed" : "")}");
         }
 
+        _none.Visible = _shown.Count == 0;
         UpdateButtons();
     }
 
@@ -221,7 +234,7 @@ public partial class AiServicesTab : VBoxContainer
             _url.Text = edit.Url;
         }
 
-        _dialog.PopupCentered(new Vector2I(520, 280));
+        _dialog.PopupCentered(new Vector2I(AiUi.Px(520), AiUi.Px(280)));
     }
 
     private ServiceKind PickedKind => (ServiceKind)Math.Max(0, _kind.Selected);
@@ -268,7 +281,7 @@ public partial class AiServicesTab : VBoxContainer
         _art = new CheckBox
         {
             Text = "Allow client art",
-            TooltipText = "Let the Chat tab send asset pictures from your UO install to this server. Off unless it is yours or you trust it. A local Ollama needs no leave.",
+            TooltipText = "Let the chat send asset pictures from your UO install to this server. Off unless it is yours or you trust it. A local Ollama needs no leave.",
         };
         grid.AddChild(_art);
         _dialog.Confirmed += () => Add(PickedKind, _name.Text, _url.Text, _model.Text.Trim(), _key.Text, _art.ButtonPressed && _art.Visible);
@@ -277,11 +290,7 @@ public partial class AiServicesTab : VBoxContainer
 
     private void SetStatus(string text, bool error = false)
     {
-        if (_status != null)
-        {
-            _status.Text = text;
-            _status.AddThemeColorOverride("font_color", error ? new Color(1f, 0.6f, 0.3f) : new Color(0.7f, 0.7f, 0.7f));
-        }
+        AiUi.Status(_status, text, error);
     }
 }
 #endif
