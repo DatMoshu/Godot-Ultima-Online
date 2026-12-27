@@ -244,6 +244,15 @@ namespace GUO.Game.Managers
             return _mouseDownControls[(int) button];
         }
 
+        // PORT DEVIATION (GUO): see Platform.DisplayScale.
+        public static void MoveSavedPositions(float ratio)
+        {
+            foreach (uint serial in new List<uint>(_gumpPositionCache.Keys))
+            {
+                _gumpPositionCache[serial] = GUO.Platform.DisplayScale.Move(_gumpPositionCache[serial], ratio);
+            }
+        }
+
         public static void SavePosition(uint serverSerial, Point point)
         {
             _gumpPositionCache[serverSerial] = point;

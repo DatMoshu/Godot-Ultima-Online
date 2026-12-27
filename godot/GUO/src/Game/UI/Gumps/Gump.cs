@@ -146,7 +146,8 @@ namespace GUO.Game.UI.Gumps
 
             Location = position;
             if (GUO.Input.Touch.GumpPresentation.Active
-                && (PresentationScale != 1f || GUO.Platform.Android.DualScreen.ShelfOn))
+                && (PresentationScale != 1f || GUO.Platform.Android.DualScreen.ShelfOn)
+                || GUO.Platform.UiScale.Of(this) != 1f && this is not AnchorableGump)
                 GUO.Input.Touch.GumpPresentation.Clamp(this);
         }
 

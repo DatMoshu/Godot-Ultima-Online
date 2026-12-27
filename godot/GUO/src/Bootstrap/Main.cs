@@ -154,6 +154,10 @@ public partial class Main : Node
         }
 
         NoFocus = _options.NoFocus;
+        GUO.Platform.DisplayScale.Override = _options.FollowDisplayScale ?? (_options.Scripted ? false : null);
+        GUO.Platform.UiScale.MayAsk = _options.AskLargerUi
+            || !_options.Scripted && !_options.NoFocus && !_options.ScratchProfile
+                && string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("GUO_MCP_PORT"));
 
         if (NoFocus)
         {
@@ -447,6 +451,10 @@ public partial class Main : Node
                 else if (_options.HighlightProbe)
                 {
                     HighlightProbeThenQuit();
+                }
+                else if (_options.UiSizeProbe)
+                {
+                    UiSizeProbeThenQuit();
                 }
                 else if (_options.ZoomProbe)
                 {
@@ -908,6 +916,7 @@ public partial class Main : Node
         _options.ShardCommands.Count > 0
         || _options.HighlightProbe
         || _options.ZoomProbe
+        || _options.UiSizeProbe
         || _options.PortraitProbe
         || _options.PerfProbe
         || !string.IsNullOrEmpty(_options.PostFxSheet)
@@ -1051,6 +1060,20 @@ public partial class Main : Node
     }
 
     /// <summary>Time the world at every other zoom step, then quit; see ZoomProbe.</summary>
+    private async void UiSizeProbeThenQuit()
+    {
+        try
+        {
+            await UiSizeProbe.Run(this, _options.ScreenshotDir);
+        }
+        catch (System.Exception ex)
+        {
+            GD.PrintErr($"[GUO] ui size probe: FAIL {ex}");
+        }
+
+        Quit(UiSizeProbe.Passed ? 0 : 1);
+    }
+
     private async void ZoomProbeThenQuit()
     {
         await Preamble();
@@ -1910,6 +1933,7 @@ public partial class Main : Node
                 || TradePartner
                 || HighlightProbe
                 || ZoomProbe
+                || UiSizeProbe
                 || PortraitProbe
                 || PerfProbe
                 || !string.IsNullOrEmpty(PostFxSheet)
@@ -1949,6 +1973,12 @@ public partial class Main : Node
         /// settles the audio.
         /// </summary>
         public bool NoFocus => _noFocus ?? Scripted;
+
+        /// <summary><c>--follow-display-scale on|off</c> (ADR-0063); scripted runs are off without it.</summary>
+        public bool? FollowDisplayScale { get; private set; }
+
+        /// <summary><c>--ask-larger-ui</c>: let a scripted run meet the first-start question (ADR-0063).</summary>
+        public bool AskLargerUi { get; private set; }
 
         private bool? _noFocus;
 
@@ -2010,6 +2040,9 @@ public partial class Main : Node
 
         /// <summary>Time the world at each zoom level rather than play.</summary>
         public bool ZoomProbe { get; private set; }
+
+        /// <summary><c>--ui-size-probe</c>: the checks of ADR-0063; see UiSizeProbe.</summary>
+        public bool UiSizeProbe { get; private set; }
         public bool PortraitProbe { get; private set; }
 
         /// <summary>Frame time in five fixed scenes rather than play (PerfProbe): --perf-probe [--perf-out DIR] [--perf-label NAME].</summary>
@@ -2416,6 +2449,11 @@ public partial class Main : Node
                     case "--highlight-probe":
                         o.HighlightProbe = true;
                         break;
+                    case "--ui-size-probe":
+                        o.UiSizeProbe = true;
+                        o.ScratchProfile = true;
+                        o.FollowDisplayScale = true;
+                        break;
                     case "--zoom-probe":
                         o.ZoomProbe = true;
                         break;
@@ -2694,6 +2732,12 @@ public partial class Main : Node
                         break;
                     case "--gamepad-trace":
                         GUO.Input.Gamepad.GamepadInput.Trace = true;
+                        break;
+                    case "--follow-display-scale":
+                        o.FollowDisplayScale = Next() != "off";
+                        break;
+                    case "--ask-larger-ui":
+                        o.AskLargerUi = true;
                         break;
                     case "--silent":
                         o.Silent = true;

@@ -31,6 +31,7 @@
 - [Controller](Controller.md)
 - [Mobile UI](Mobile-UI.md)
 - [Gump Size and Screen](Gump-Size-and-Screen.md)
+- [Interface Size](Interface-Size.md)
 - [Canvas Background](Canvas-Background.md)
 - [Screen Effects](Screen-Effects.md)
 - [Water](Water.md)

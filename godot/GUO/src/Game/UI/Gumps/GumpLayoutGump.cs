@@ -71,7 +71,7 @@ internal sealed class GumpLayoutGump : Gump
     {
         bool locked = _owner.PresentationLocked;
         _owner.PresentationLocked = false;
-        GumpPresentation.SetScale(_owner, _owner.PresentationScale + delta, anchor);
+        GumpPresentation.SetScale(_owner, GumpPresentation.Scale(_owner) + delta, anchor);
         _owner.PresentationLocked = locked;
     }
 }

@@ -179,6 +179,14 @@ namespace GUO.Game.UI.Gumps
         private HSliderBar _sliderFPS, _circleOfTranspRadius;
         private HSliderBar _sliderSpeechDelay;
         private HSliderBar _sliderScreenZoom;
+        private Checkbox _followDisplayScale; // PORT DEVIATION (GUO): ADR-0063; Windows only.
+
+        // PORT DEVIATION (GUO): larger windows and text, a size per kind (ADR-0063); 0 = automatic.
+        private Checkbox _largerUi;
+        private Combobox[] _largerUiKinds;
+        private static readonly int[] LargerUiPercents = { 0, 100, 125, 150, 175, 200, 250, 300 };
+        private static readonly string[] LargerUiChoices = { "Automatic", "100%", "125%", "150%", "175%", "200%", "250%", "300%" };
+        private static readonly string[] LargerUiLabels = { "Windows", "Containers", "Bars and buttons", "Tooltips", "Text over the world" };
 
         // PORT DEVIATION (GUO): the screen zoom slider's value when the gump
         // opened. The touch layer sets Client.Game.ScreenScale to fit the
@@ -2362,6 +2370,33 @@ namespace GUO.Game.UI.Gumps
             section2.AddRight(_sliderScreenZoom);
             _screenZoomAtOpen = _sliderScreenZoom.Value; // PORT DEVIATION (GUO)
 
+            // PORT DEVIATION (GUO): ADR-0063.
+            _followDisplayScale = null;
+            if (System.OperatingSystem.IsWindows() && !GUO.Input.Touch.TouchInput.Enabled)
+            {
+                section2.Add(_followDisplayScale = AddCheckBox(null, "Follow Windows display scale", Settings.GlobalSettings.FollowDisplayScale, startX, startY));
+            }
+
+            // PORT DEVIATION (GUO): ADR-0063.
+            _largerUi = null;
+            _largerUiKinds = null;
+            if (!GUO.Input.Touch.TouchInput.Enabled)
+            {
+                section2.Add(_largerUi = AddCheckBox(null, "Larger windows and text (whole steps look sharpest)", GUO.Platform.UiScale.Chosen(_currentProfile), startX, startY));
+                section2.PushIndent();
+                _largerUiKinds = new Combobox[LargerUiLabels.Length];
+
+                for (int i = 0; i < _largerUiKinds.Length; i++)
+                {
+                    int chosen = System.Math.Max(0, System.Array.IndexOf(LargerUiPercents,
+                        GUO.Platform.UiScale.Percent(_currentProfile, (GUO.Platform.UiKind)i)));
+                    section2.Add(AddLabel(null, LargerUiLabels[i], startX, startY));
+                    section2.AddRight(_largerUiKinds[i] = AddCombobox(null, LargerUiChoices, chosen, startX, startY, 110));
+                }
+
+                section2.PopIndent();
+            }
+
             section2.Add(AddLabel(null, ResGumps.DefaultZoom, startX, startY));
 
             var cameraZoomCount = (int)((camera.ZoomMax - camera.ZoomMin) / camera.ZoomStep);
@@ -4373,6 +4408,12 @@ namespace GUO.Game.UI.Gumps
                     _currentProfile.DefaultScale = videoDefaults.DefaultScale;
                     _sliderZoom.Value = (int)Math.Round((videoDefaults.DefaultScale - Client.Game.Scene.Camera.ZoomMin) / Client.Game.Scene.Camera.ZoomStep);
                     _sliderScreenZoom.Value = 0;
+                    if (_followDisplayScale != null) _followDisplayScale.IsChecked = true; // PORT DEVIATION (GUO)
+                    if (_largerUi != null) // PORT DEVIATION (GUO)
+                    {
+                        _largerUi.IsChecked = false;
+                        foreach (Combobox kind in _largerUiKinds) kind.SelectedIndex = 0;
+                    }
                     _lightBar.Value = 0;
                     _enableLight.IsChecked = false;
                     _lightLevelType.SelectedIndex = 0;
@@ -4894,6 +4935,25 @@ namespace GUO.Game.UI.Gumps
                 RecenterGump();
             }
             _screenZoomAtOpen = _sliderScreenZoom.Value;
+            }
+
+            // PORT DEVIATION (GUO): ADR-0063; drawn at the new size from the next frame.
+            if (_largerUi != null)
+            {
+                if (_largerUi.IsChecked != GUO.Platform.UiScale.Chosen(_currentProfile)) _currentProfile.LargerUi = _largerUi.IsChecked;
+                int Percent(int i) => LargerUiPercents[System.Math.Clamp(_largerUiKinds[i].SelectedIndex, 0, LargerUiPercents.Length - 1)];
+                _currentProfile.LargerUiWindows = Percent((int)GUO.Platform.UiKind.Windows);
+                _currentProfile.LargerUiContainers = Percent((int)GUO.Platform.UiKind.Containers);
+                _currentProfile.LargerUiBars = Percent((int)GUO.Platform.UiKind.Bars);
+                _currentProfile.LargerUiTooltips = Percent((int)GUO.Platform.UiKind.Tooltips);
+                _currentProfile.LargerUiWorldText = Percent((int)GUO.Platform.UiKind.WorldText);
+            }
+
+            // PORT DEVIATION (GUO): ADR-0063; taken up at the next frame.
+            if (_followDisplayScale != null && _followDisplayScale.IsChecked != Settings.GlobalSettings.FollowDisplayScale)
+            {
+                Settings.GlobalSettings.FollowDisplayScale = _followDisplayScale.IsChecked;
+                Client.Game.InvalidateDisplayScale();
             }
 
             var camera = Client.Game.Scene.Camera;

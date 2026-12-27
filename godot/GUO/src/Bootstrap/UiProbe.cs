@@ -262,7 +262,7 @@ internal static class UiProbe
                 }
             }
 
-            float physical = slotSize * Client.Game.ScreenScale * (float)DisplayServer.ScreenGetScale();
+            float physical = slotSize * Client.Game.DpiScale;
 
             GD.Print(
                 $"[GUO] ui probe: grid: backpack is {(isGrid ? "a grid" : "NOT A GRID")}; {slots} slots of {slotSize} client px (~{physical:0} physical px), "

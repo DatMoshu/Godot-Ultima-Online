@@ -180,6 +180,41 @@ namespace GUO.Configuration
         public bool WindowBorderless { get; set; } = false;
         [JsonConverter(typeof(Point2Converter))] public Point GameWindowSize { get; set; } = new Point(600, 480);
         [JsonConverter(typeof(Point2Converter))] public Point TopbarGumpPosition { get; set; } = new Point(0, 0);
+
+        // PORT DEVIATION (GUO): larger windows and text, off by default (ADR-0063). Percentages; 0 = automatic.
+        public bool? LargerUi { get; set; } // null: the first-start answer
+        public int LargerUiWindows { get; set; }
+        public int LargerUiContainers { get; set; }
+        public int LargerUiBars { get; set; }
+        public int LargerUiTooltips { get; set; }
+        public int LargerUiWorldText { get; set; }
+
+        // PORT DEVIATION (GUO): the size of a client unit when the window positions were saved (ADR-0063).
+        public float LayoutDisplayScale { get; set; } = 1f;
+        private float _layoutRatio = 1f;
+
+        /// <summary>
+        /// PORT DEVIATION (GUO): move saved positions so they stay in the same
+        /// place on the screen at <paramref name="now"/>. ReadGumps follows.
+        /// </summary>
+        public void AdaptLayout(float now)
+        {
+            float saved = float.IsFinite(LayoutDisplayScale) && LayoutDisplayScale > 0f ? LayoutDisplayScale : 1f;
+            _layoutRatio = saved / now;
+            LayoutDisplayScale = now;
+
+            if (Math.Abs(_layoutRatio - 1f) < 0.001f)
+            {
+                _layoutRatio = 1f;
+                return;
+            }
+
+            GameWindowPosition = GUO.Platform.DisplayScale.Move(GameWindowPosition, _layoutRatio);
+            TopbarGumpPosition = GUO.Platform.DisplayScale.Move(TopbarGumpPosition, _layoutRatio);
+            OverrideContainerLocationPosition = GUO.Platform.DisplayScale.Move(OverrideContainerLocationPosition, _layoutRatio);
+        }
+
+        private int Adapt(int position) => (int)Math.Round(position * _layoutRatio);
         public bool TopbarGumpIsMinimized { get; set; }
         public bool TopbarGumpIsDisabled { get; set; }
         // PORT DEVIATION (GUO): a device with a second screen puts the
@@ -686,6 +721,11 @@ namespace GUO.Configuration
         {
             Log.Trace($"Saving path:\t\t{path}");
 
+            if (Client.Game != null)
+            {
+                LayoutDisplayScale = Client.Game.LayoutScale; // PORT DEVIATION (GUO): ADR-0063.
+            }
+
             ProfileManager.Save(this, path);
 
             // Save opened gumps
@@ -855,8 +895,8 @@ namespace GUO.Configuration
                         try
                         {
                             GumpType type = (GumpType) int.Parse(xml.GetAttribute(nameof(type)));
-                            int x = int.Parse(xml.GetAttribute(nameof(x)));
-                            int y = int.Parse(xml.GetAttribute(nameof(y)));
+                            int x = Adapt(int.Parse(xml.GetAttribute(nameof(x)))); // PORT DEVIATION (GUO)
+                            int y = Adapt(int.Parse(xml.GetAttribute(nameof(y))));
                             uint serial = uint.Parse(xml.GetAttribute(nameof(serial)));
 
                             Gump gump = null;
@@ -1018,6 +1058,10 @@ namespace GUO.Configuration
                         AnchorManager.AnchorGroup ancoGroup = new AnchorManager.AnchorGroup();
                         ancoGroup.ResizeMatrix(matrix_width, matrix_height, 0, 0);
 
+                        // PORT DEVIATION (GUO): a snapped group moves as one (ADR-0063).
+                        Point moved = Point.Zero;
+                        bool first = true;
+
                         foreach (XmlElement xml in group.GetElementsByTagName("gump"))
                         {
                             try
@@ -1025,6 +1069,15 @@ namespace GUO.Configuration
                                 GumpType type = (GumpType) int.Parse(xml.GetAttribute("type"));
                                 int x = int.Parse(xml.GetAttribute("x"));
                                 int y = int.Parse(xml.GetAttribute("y"));
+
+                                if (first) // PORT DEVIATION (GUO)
+                                {
+                                    moved = new Point(Adapt(x) - x, Adapt(y) - y);
+                                    first = false;
+                                }
+
+                                x += moved.X;
+                                y += moved.Y;
                                 uint serial = uint.Parse(xml.GetAttribute("serial"));
 
                                 int matrix_x = int.Parse(xml.GetAttribute("matrix_x"));

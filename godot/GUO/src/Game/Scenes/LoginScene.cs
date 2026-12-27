@@ -111,6 +111,18 @@ namespace GUO.Game.Scenes
                 return;
             }
 
+            FitWindow();
+        }
+
+
+        /// <summary>PORT DEVIATION (GUO): upstream's lines from Load, also run when the display scale changes.</summary>
+        internal void FitWindow()
+        {
+            if (GUO.Pregame3D.Pregame3DSettings.Enabled)
+            {
+                return;
+            }
+
             if (Client.Game.IsWindowMaximized())
             {
                 Client.Game.RestoreWindow();
@@ -125,7 +137,6 @@ namespace GUO.Game.Scenes
             Godot.DisplayServer.WindowSetMinSize(new Godot.Vector2I(width, height));
             Client.Game.SetWindowSize(width, height);
         }
-
 
         public override void Unload()
         {

@@ -548,7 +548,9 @@ namespace GUO.Input.Touch
             // The largest whole-number scale at which ten plates fit across,
             // each at least 64 art px of cell (the plate's 58 plus the gap);
             // capped so a tablet does not get a cartoon. 1920 wide lands on 3.
-            float screen = System.Math.Max(1f, Client.Game?.ScreenScale ?? 1f);
+            // ADR-0063: the zoom over the engine's own scale, so following Windows' scale does not change the bar.
+            float screen = System.Math.Max(1f, (Client.Game?.DpiScale ?? 1f)
+                / Platform.DisplayScale.Engine(DisplayServer.WindowGetCurrentScreen()));
             int cap = (int)System.Math.Ceiling(screen) * 2;
             g.Cell = g.View.X / PerRow;
             g.Scale = System.Math.Clamp((int)(g.Cell / 64f), 1, System.Math.Max(1, cap));

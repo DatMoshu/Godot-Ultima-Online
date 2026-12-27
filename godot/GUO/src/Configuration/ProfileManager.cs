@@ -48,6 +48,12 @@ namespace GUO.Configuration
             Profile loaded = ConfigurationResolver.Load<Profile>(fileToLoad, ProfileJsonContext.DefaultToUse.Profile);
             CurrentProfile = loaded ?? NewFromDefault();
 
+            // PORT DEVIATION (GUO): a new profile has no saved layout to move (ADR-0063).
+            if (loaded == null && Client.Game != null)
+            {
+                CurrentProfile.LayoutDisplayScale = Client.Game.LayoutScale;
+            }
+
             if (PlatformDefaults.Apply(CurrentProfile, loaded == null) && loaded != null)
             {
                 Save(CurrentProfile, path);

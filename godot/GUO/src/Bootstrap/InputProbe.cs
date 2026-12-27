@@ -4170,7 +4170,15 @@ internal static partial class InputProbe
     /// probe aiming in client pixels has to multiply first. The dual-screen
     /// probe sets it to the client's DpiScale for the login and resets it.
     /// </summary>
-    public static float PointerScale { get; set; } = 1f;
+    public static float PointerScale
+    {
+        // Unset (or set back to 1) it follows the display scale (ADR-0063),
+        // so a desktop probe on a scaled monitor still hits what it aims at.
+        get => _pointerScale > 0f ? _pointerScale : Client.Game?.LayoutScale ?? 1f;
+        set => _pointerScale = value == 1f ? 0f : value;
+    }
+
+    private static float _pointerScale;
 
     private static void Send(InputEvent e)
     {

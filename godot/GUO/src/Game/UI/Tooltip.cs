@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
+using System; // PORT DEVIATION (GUO)
 using GUO.Assets;
 using GUO.Configuration;
 using GUO.Game.Data;
@@ -63,6 +64,9 @@ namespace GUO.Game.UI
                 hue = ProfileManager.CurrentProfile.TooltipTextHue;
                 zoom = ProfileManager.CurrentProfile.TooltipDisplayZoom / 100f;
             }
+
+            float larger = GUO.Platform.UiScale.For(GUO.Platform.UiKind.Tooltips); // PORT DEVIATION (GUO): ADR-0063.
+            zoom *= larger;
 
             Client.Game.UO.FileManager.Fonts.SetUseHTML(true);
             Client.Game.UO.FileManager.Fonts.RecalculateWidthByInfo = true;
@@ -131,22 +135,26 @@ namespace GUO.Game.UI
             int z_width = _renderedText.Width + 8;
             int z_height = _renderedText.Height + 8;
 
+            // PORT DEVIATION (GUO): a larger tooltip is kept on screen at the size it is drawn.
+            int drawnWidth = larger == 1f ? z_width : (int)(z_width * zoom);
+            int drawnHeight = larger == 1f ? z_height : (int)(z_height * zoom);
+
             if (x < 0)
             {
                 x = 0;
             }
-            else if (x > Client.Game.ClientBounds.Width - z_width)
+            else if (x > Client.Game.ClientBounds.Width - drawnWidth)
             {
-                x = Client.Game.ClientBounds.Width - z_width;
+                x = Math.Max(0, Client.Game.ClientBounds.Width - drawnWidth);
             }
 
             if (y < 0)
             {
                 y = 0;
             }
-            else if (y > Client.Game.ClientBounds.Height - z_height)
+            else if (y > Client.Game.ClientBounds.Height - drawnHeight)
             {
-                y = Client.Game.ClientBounds.Height - z_height;
+                y = Math.Max(0, Client.Game.ClientBounds.Height - drawnHeight);
             }
 
 

@@ -4893,3 +4893,23 @@ Ground tiles are land and are not part of a multi.
 `z` added to the land's height at the front door, the map's own statics removed from the cells the piece covers,
 and the ground there level (`--level` makes it so). The doors, at map cells, go to
 `<project>/doors/<name>_<facet>_<x>_<y>.cfg`.
+
+## 66. Interface size settings (ADR-0063)
+
+`settings.json` (global):
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `follow_display_scale` | bool | `true` | Draw at the monitor's scale (DPI / 96 on Windows). `false` draws as before ADR-0063. |
+| `larger_ui_answer` | bool or absent | absent | Answer to "Larger windows and text?". Absent: not asked or not answered. |
+
+Character profile:
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `larger_ui` | bool or null | null | Larger windows and text. Null follows `larger_ui_answer`, else off. |
+| `larger_ui_windows`, `larger_ui_containers`, `larger_ui_bars`, `larger_ui_tooltips`, `larger_ui_world_text` | int, percent | 0 | Size per kind; 0 is automatic. |
+| `layout_display_scale` | float | 1 | Size of a client unit, over the engine's own, when the window positions were saved. |
+
+Command line, for one run: `--follow-display-scale on|off` (scripted runs are off without it), `--ask-larger-ui`,
+`--ui-size-probe` with an optional `--screenshot-dir` (needs a shard).

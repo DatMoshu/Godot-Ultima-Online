@@ -108,6 +108,8 @@ namespace GUO.Game.Scenes
             Camera.SetZoomRange(Camera.ZoomMin, 2.5f, Camera.ZoomStep);
 
             Camera.Zoom = ProfileManager.CurrentProfile.DefaultScale;
+            ProfileManager.CurrentProfile.AdaptLayout(Client.Game.LayoutScale); // PORT DEVIATION (GUO): ADR-0063.
+
             Camera.Bounds.X = Math.Max(0, ProfileManager.CurrentProfile.GameWindowPosition.X);
             Camera.Bounds.Y = Math.Max(0, ProfileManager.CurrentProfile.GameWindowPosition.Y);
             Camera.Bounds.Width = Math.Max(0, ProfileManager.CurrentProfile.GameWindowSize.X);
@@ -177,6 +179,8 @@ namespace GUO.Game.Scenes
                 viewport.ResizeGameWindow(new Point(Client.Game.Window.ClientBounds.Width, Client.Game.Window.ClientBounds.Height));
                 viewport.SetGameWindowPosition(new Point(-WorldViewportGump.BORDER_WIDTH, -WorldViewportGump.BORDER_WIDTH));
             }
+
+            GUO.Platform.LargerUiAskGump.Offer(_world); // PORT DEVIATION (GUO): ADR-0063.
 
             Plugin.OnConnected();
         }
