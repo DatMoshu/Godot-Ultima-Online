@@ -44,7 +44,7 @@ public partial class MapGenView : VBoxContainer
     private static readonly (int W, int H, string Note)[] Sizes =
     {
         (512, 512, "about 10 seconds"), (1024, 1024, "about 30 seconds"), (1536, 1024, "about 45 seconds"),
-        (2048, 2048, "about 2 minutes"), (4096, 4096, "about 7 minutes, needs 5 GB of memory"), (7168, 4096, "not tried yet, needs much memory"),
+        (2048, 2048, "about 2 minutes"), (4096, 4096, "about 7 minutes, needs 5 GB of memory"), (7168, 4096, "about 11 minutes, needs 7 GB of memory"),
     };
 
     private static readonly (string Id, string Label, string Low, string High)[] Sliders =
