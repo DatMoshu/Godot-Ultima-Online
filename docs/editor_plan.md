@@ -440,8 +440,9 @@ and cancellation lifetime; see [the workspace plan](editor_ai_workspace_plan.md)
 The **AI** panel (`addons/guo_editor/AI/`) is one conversation in its own dock column at the right. It can move
 to the left or float; Godot remembers where. World, Assets, Store, MapGen and Multis hide the side docks, so the
 panel holds its own column open there. The toolbar's AI button and Ctrl+Alt+I (Editor Settings > Shortcuts) show and
-hide it on every tab, and an answer goes on while it is hidden. The first time it opens at 390 px; every page works
-from 320 px, at any editor scale (the smoke measures each).
+hide it on every tab, and an answer goes on while it is hidden. The first tab
+with room for it gives it 390 px, once; where a column does not fit (World in a small window) it opens over the view
+as a drawer. Every page works from 320 px, at any editor scale (the smoke measures each).
 
 * **The conversation.** Questions sit in a filled box, answers are plain text with Markdown; code blocks have Copy,
   thinking and tool calls fold to a line each, and an error is a card with Retry. An answer never moves the view

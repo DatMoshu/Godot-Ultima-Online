@@ -157,8 +157,8 @@ public partial class AiDock : EditorDock
         _hub.Drain();
         if (!_ready) return;
         KeepOnScreen();
-        // Godot restores its own layout in the first second; a width set before that is lost. The frame that
-        // loads the client data takes seconds by itself, so each frame counts for little.
+        // Godot restores its own layout some time after the start and a width set before that is lost, so it is
+        // looked at again later. The frame that loads the client data takes seconds: each frame counts for little.
         if (_sized || (_age += Math.Min(delta, 0.05)) < 1.5) return;
         _age = 0;
         _sized = StartWidth();
@@ -220,7 +220,7 @@ public partial class AiDock : EditorDock
             return;
         }
 
-        bool fits = ColumnFits();
+        bool fits = RoomFor(280);
         if (fits) LeaveDrawer();
         if (column.Visible != fits) column.Visible = fits;
         if (!fits) PlaceDrawer();
@@ -238,10 +238,11 @@ public partial class AiDock : EditorDock
         return split;
     }
 
-    private bool ColumnFits()
+    /// <summary>Whether a column this wide (at 100%) fits beside the least the view and the other columns need.</summary>
+    private bool RoomFor(float width)
     {
         if (MainSplit() is not { } split) return true;
-        float need = AiUi.Px(280 + 24);
+        float need = AiUi.Px(width + 24);
         foreach (Node child in split.GetChildren())
         {
             if (child is Control { Visible: true } c && !c.IsAncestorOf(this)) need += c.GetCombinedMinimumSize().X;
@@ -286,8 +287,12 @@ public partial class AiDock : EditorDock
         drawer.QueueFree();
     }
 
+    /// <summary>The columns and their offsets in words, for a capture that finds the panel too narrow.</summary>
+    internal string WidthReport() => MainSplit() is not { } split ? "no split" : $"{split.Name} offsets {string.Join(",", split.SplitOffsets)}; "
+        + string.Join(", ", split.GetChildren().OfType<Control>().Select(c => $"{c.Name} {(c.Visible ? c.Size.X : 0):0}{(c.IsAncestorOf(this) ? " (AI)" : "")}")) + $"; room {RoomFor(390)}";
+
     /// <summary>The first time only, a width a conversation needs; from then on Godot keeps the user's.</summary>
-    /// <returns>False while the column is not on screen at the right, to try again later.</returns>
+    /// <returns>False until the width is seen to have held, to look again later.</returns>
     private bool StartWidth()
     {
         EditorSettings settings = EditorInterface.Singleton.GetEditorSettings();
@@ -296,8 +301,16 @@ public partial class AiDock : EditorDock
         SplitContainer split = MainSplit();
         int[] offsets = split?.SplitOffsets;
         if (offsets is not { Length: > 0 } || split.GetChildren().OfType<Control>().LastOrDefault(c => c.Visible) is not { } last || !last.IsAncestorOf(this)) return false;
-        offsets[^1] = -AiUi.Px(390);
-        split.SplitOffsets = offsets;
+        if (last.Size.X < AiUi.Px(360))
+        {
+            // Beside a full 2D tab there may be no room. The first tab with room gets the width; until then
+            // the other columns are left as they are.
+            if (!RoomFor(390)) return false;
+            offsets[^1] = -AiUi.Px(390);
+            split.SplitOffsets = offsets;
+            return false;
+        }
+
         if (!scripted) settings.SetProjectMetadata("guo_ai", "column_sized", true);
         return true;
     }

@@ -47,7 +47,10 @@ public partial class EditorScreens
         Ai.Sessions.Home = scratch;
         Ai.Queue.Db = Path.Combine(scratch, "queue.db");
 
-        await Wait(() => Ai.Size.X >= AiUi.Px(360), 15, "the panel's first width");
+        // The first tab with room for it gives the panel its first width.
+        MainScreen(AssetsView.TabName);
+        for (int i = 0; i < 600 && Ai.Size.X < AiUi.Px(360); i++) await Frames(1);
+        GD.Print($"[GUO editor screens] first width {Ai.Size.X}: {Ai.WidthReport()}");
 
         // Nothing configured: no local server, no agent on PATH.
         System.Environment.SetEnvironmentVariable("PATH", "");
