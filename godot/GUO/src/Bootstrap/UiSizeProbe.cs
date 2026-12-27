@@ -103,6 +103,8 @@ internal static class UiSizeProbe
         await Replies(host, world, profile);
         await Monitors(host, world, profile);
 
+        await Question(host, world, profile, shots);
+
         if (!string.IsNullOrEmpty(shots))
         {
             await Shots(host, world, profile, shots);
@@ -359,6 +361,62 @@ internal static class UiSizeProbe
         await InputProbe.Wait(host, 45);
         Check("and it is taken up on release", !OperatingSystem.IsWindows() || gump.X == 600 && gump.Y == 300, $"{gump.X},{gump.Y}");
         gump.Dispose();
+    }
+
+    private static async System.Threading.Tasks.Task Question(Node host, World world, Profile profile, string folder)
+    {
+        DisplayScale.PretendDpi = 96;
+        Client.Game.InvalidateDisplayScale();
+        DisplayServer.WindowSetSize(new Vector2I(2560, 1440));
+        await InputProbe.Wait(host, 60);
+        profile.LargerUi = null;
+        profile.LargerUiWindows = 0;
+        Settings.GlobalSettings.LargerUiAnswer = null;
+
+        UiScale.MayAsk = false;
+        LargerUiAskGump.Offer(world);
+        Check("no question in a scripted run", UIManager.GetGump<LargerUiAskGump>() == null);
+
+        if (DisplayServer.ScreenGetSize().Y < 1440)
+        {
+            GD.Print("[GUO] ui size probe: the question was not checked; this screen is below 1440p");
+
+            return;
+        }
+
+        UiScale.MayAsk = true;
+        LargerUiAskGump.Offer(world);
+        await InputProbe.Wait(host, 30);
+        LargerUiAskGump ask = UIManager.GetGump<LargerUiAskGump>();
+        Check("the question shows on a large screen, already drawn larger",
+            ask != null && GumpPresentation.Scale(ask) == 1.25f, ask == null ? "not shown" : $"{GumpPresentation.Scale(ask)}");
+
+        if (ask == null)
+        {
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(folder))
+        {
+            System.IO.Directory.CreateDirectory(folder);
+            host.GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(folder, "guo_uiscale_question_1440p.png"));
+        }
+
+        NiceButton yes = null;
+
+        foreach (Control c in ask.Children)
+        {
+            if (c is NiceButton { ButtonParameter: 1 } b) yes = b;
+        }
+
+        Point drawn = GumpPresentation.ToScreen(yes, new Point(yes.ScreenCoordinateX + yes.Width / 2, yes.ScreenCoordinateY + yes.Height / 2));
+        await Click(host, new Vector2(drawn.X, drawn.Y));
+        Check("Yes is remembered and turns it on",
+            Settings.GlobalSettings.LargerUiAnswer == true && UiScale.Chosen(profile) && ask.IsDisposed);
+
+        LargerUiAskGump.Offer(world);
+        Check("it is not asked again", UIManager.GetGump<LargerUiAskGump>() == null);
+        UiScale.MayAsk = false;
     }
 
     private static async System.Threading.Tasks.Task Shots(Node host, World world, Profile profile, string folder)
