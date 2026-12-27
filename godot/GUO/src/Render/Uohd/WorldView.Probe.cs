@@ -19,6 +19,8 @@ internal sealed partial class WorldView
     private System.Numerics.Vector3 _initialHand;
     private int _probeAction;
     private byte[] _previousOrbitFrame;
+    private Vector2 _stepsFrom;
+    private int _stepsWrong;
     private int _visibleRoofs, _registeredRoofs, _liftedRoofs, _supportTriangles;
 
     // Use the live packet handler rather than the fixed screenshot hour.
@@ -266,6 +268,51 @@ internal sealed partial class WorldView
             if (index == angles.Length) Client.Game.GetTree().Quit();
         }
         Yaw = angles[Math.Min(index, angles.Length - 1)];
+    }
+
+    // Moves the player through a tile in part steps, seen along both axes. Every picture, moved back by as much as the
+    // ground moved, has to show the same pixels: otherwise the ground flickers while walking. Rows that swap are about
+    // 60% of the picture, moving water and the player at most 6%.
+    private void CheckSteps(World world)
+    {
+        const int First = 30, Hold = 3, Steps = 12;     // the viewport still contains the previous draw, so hold each step
+        int step = (_frame - First) / Hold;
+        if (_frame < First || (_frame - First) % Hold != 0) return;
+        var player = world.Player;
+        if (step > 0)
+        {
+            int index = (step - 1) % (Steps + 1);
+            using var image = _viewport.GetTexture().GetImage();
+            image.Convert(Image.Format.Rgba8);
+            var pixels = image.GetData();
+            var at = OnScreen(world.Map.GetTile(player.X, player.Y, false));
+            if (index == 0) (_previousOrbitFrame, _stepsFrom) = (pixels, at);
+            var moved = at - _stepsFrom;
+            int dx = Mathf.RoundToInt(moved.X), dy = Mathf.RoundToInt(moved.Y), changed = 0, compared = 0;
+            int width = image.GetWidth(), height = image.GetHeight(), rim = 40;
+            for (int y = rim; y < height - rim; y++)
+            for (int x = rim; x < width - rim; x++)
+            {
+                int now = ((y + dy) * width + x + dx) * 4, then = (y * width + x) * 4;
+                compared++;
+                if (Math.Abs(pixels[now] - _previousOrbitFrame[then]) > 8 ||
+                    Math.Abs(pixels[now + 1] - _previousOrbitFrame[then + 1]) > 8 ||
+                    Math.Abs(pixels[now + 2] - _previousOrbitFrame[then + 2]) > 8) changed++;
+            }
+            float percent = 100f * changed / compared;
+            GD.Print($"[UOHD] Step {index} at {_yaw} degrees: moved {moved.X:F2}, {moved.Y:F2} pixels, {percent:F2}% changed.");
+            if (percent > 20 || moved.DistanceTo(new Vector2(dx, dy)) > .05f) _stepsWrong++;
+            if (step == 2 * (Steps + 1))
+            {
+                if (_stepsWrong == 0) GD.Print("[UOHD] Step check passed.");
+                else GD.PushError($"[UOHD] Step check failed: the picture flickers in {_stepsWrong} of {step} steps.");
+                Client.Game.GetTree().Quit(_stepsWrong == 0 ? 0 : 1);
+                return;
+            }
+        }
+        int next = step % (Steps + 1);
+        player.SetSubTilePosition((sbyte)((next + 1) / 2), (sbyte)(next / 2));
+        Yaw = step <= Steps ? 45 : 135;
     }
 
     private void ObservePose(Skeletal.GltfModel model, int action)

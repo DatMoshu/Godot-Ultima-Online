@@ -12,12 +12,28 @@ namespace GUO.Renderer.Uohd;
 // ray selection, with one bounds test per object before visiting triangles.
 internal sealed class WorldSurface : IDisposable
 {
-    private readonly List<Vector3> _points = new(), _normals = new();
-    private readonly List<Vector2> _uv = new(), _hues = new();
-    private readonly List<Color> _colors = new();
-    private readonly List<int> _indices = new();
-    private readonly List<Part> _parts = new();
+    private readonly List<Vector3> _points, _normals;
+    private readonly List<Vector2> _uv, _hues;
+    private readonly List<Color> _colors;
+    private readonly List<int> _indices;
+    private readonly List<Part> _parts;
     private readonly record struct Part(GameObject Owner, Aabb Bounds, int Start, int End, ushort? Art, float DepthOffset);
+
+    // These lists grow to thousands of entries, and walking builds chunks again all the time. A new surface goes on with
+    // the lists of one that was let go.
+    private sealed class Lists
+    {
+        internal readonly List<Vector3> Points = new(), Normals = new();
+        internal readonly List<Vector2> Uv = new(), Hues = new();
+        internal readonly List<Color> Colors = new();
+        internal readonly List<int> Indices = new();
+        internal readonly List<Part> Parts = new();
+    }
+    private const int MaxSpare = 64;
+    private static readonly Stack<Lists> Spare = new();
+    private Lists _lists;
+    internal static void ForgetSpare() => Spare.Clear();
+
     private readonly MeshInstance3D _instance;
     private readonly ArrayMesh _mesh = new();
     private Aabb _bounds;
@@ -58,6 +74,9 @@ internal sealed class WorldSurface : IDisposable
     internal WorldSurface(Node parent, ShaderMaterial material, Bitmap mask, bool emitter, bool actor)
     {
         _mask = mask;
+        _lists = Spare.TryPop(out var spare) ? spare : new Lists();
+        (_points, _normals, _uv, _hues) = (_lists.Points, _lists.Normals, _lists.Uv, _lists.Hues);
+        (_colors, _indices, _parts) = (_lists.Colors, _lists.Indices, _lists.Parts);
         _instance = new MeshInstance3D
         {
             Mesh = _mesh, MaterialOverride = material,
@@ -129,12 +148,19 @@ internal sealed class WorldSurface : IDisposable
         _dynamic = true;
         _atlasSize = null;
         if (!_localMesh) _mesh.ClearSurfaces();
-        _points.Clear(); _colors.Clear(); _normals.Clear(); _hues.Clear(); _uv.Clear(); _indices.Clear(); _parts.Clear();
+        Clear();
         _firstIndex = _firstVertex = 0;
     }
 
-    // Godot copies packed arrays on submission. Reuse staging arrays for
-    // animated meshes, whose topology usually stays fixed across frames.
+    private void Clear()
+    {
+        _points.Clear(); _colors.Clear(); _normals.Clear(); _hues.Clear(); _uv.Clear(); _indices.Clear(); _parts.Clear();
+    }
+
+    // Godot copies the lists on submission. Animated meshes, whose topology usually stays
+    // fixed across frames, keep what they sent to compare it with the next frame's.
+    private bool Kept => _dynamic || _colors.Count != 0;
+    private static Vector3[] _rebased = new Vector3[4096];
     private Vector3[] _vertices, _directions;
     private Vector2[] _texcoords, _modes;
     private Color[] _tints;
@@ -147,9 +173,9 @@ internal sealed class WorldSurface : IDisposable
         MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(current)).SequenceEqual(
             MemoryMarshal.AsBytes(submitted.AsSpan()));
 
-    private T[] Stage<T>(List<T> values, ref T[] buffer)
+    private Span<T> Stage<T>(List<T> values, ref T[] buffer)
     {
-        if (!_dynamic && _colors.Count == 0) return values.ToArray();
+        if (!Kept) return CollectionsMarshal.AsSpan(values);
         if (buffer?.Length != values.Count) buffer = new T[values.Count];
         values.CopyTo(buffer);
         return buffer;
@@ -183,7 +209,12 @@ internal sealed class WorldSurface : IDisposable
         {
             var anchor = vertices[0].Floor();
             _instance.Position = anchor;
-            for (int i = 0; i < vertices.Length; ++i) vertices[i] -= anchor;
+            if (!Kept)      // picking needs the list as it is
+            {
+                if (_rebased.Length < vertices.Length) _rebased = new Vector3[Math.Max(vertices.Length, 2 * _rebased.Length)];
+                vertices = _rebased.AsSpan(0, vertices.Length);
+            }
+            for (int i = 0; i < vertices.Length; ++i) vertices[i] = _points[i] - anchor;
         }
         arrays[(int)Mesh.ArrayType.Vertex] = vertices;
         if (_colors.Count > 0) arrays[(int)Mesh.ArrayType.Color] = Stage(_colors, ref _tints);
@@ -253,5 +284,9 @@ internal sealed class WorldSurface : IDisposable
     {
         if (GodotObject.IsInstanceValid(_instance)) _instance.QueueFree();
         _mesh.Dispose();
+        if (_lists == null) return;
+        Clear();
+        if (Spare.Count < MaxSpare) Spare.Push(_lists);
+        _lists = null;
     }
 }

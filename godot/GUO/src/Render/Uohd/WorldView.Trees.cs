@@ -104,6 +104,7 @@ internal sealed partial class WorldView
     {
         var root = owner;
         int strip = 0;
+        _looksFar |= TreeArt.Parts(owner.Graphic).Trunk != 0;      // its trunk can stand some tiles away
         if (TreeArt.TryRoot(owner, out var anchor))
         {
             root = anchor;

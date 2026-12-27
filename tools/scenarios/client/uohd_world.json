@@ -230,6 +230,7 @@
     {"name":"switch-views","x":1495,"y":1629,"z":10,"light":20,"check_switch":13},
     {"name":"shard-light","x":1495,"y":1629,"z":10,"check_light":true},
     {"name":"pier","x":1482,"y":1760,"z":-2,"dimetric":true},
+    {"name":"iso-steps","x":1434,"y":1699,"z":0,"dimetric":true,"check_steps":true},
     {"name":"late-shapes","x":1495,"y":1629,"z":10,"original":true,"check_shapes":true},
     {"name":"drag-select","x":1495,"y":1629,"z":10,"perspective":true,"check_select":true,
       "mobiles":[{"body":401,"x":1493,"y":1631,"z":10,"direction":2},{"body":400,"x":1491,"y":1629,"z":10,"direction":2},
