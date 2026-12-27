@@ -133,12 +133,29 @@ internal sealed partial class WorldView
     // Whether anything in _scratch, the chunk's entries, can reach into the picture.
     private bool InPicture(Chunk chunk)
     {
-        const float Side = 4, Tall = 64 * Height;       // how far art reaches from the tile it stands on
+        var data = Client.Game.UO.FileManager.TileData.StaticData;
         float low = float.MaxValue, high = float.MinValue;
+        int side = 2;       // how many tiles art reaches past the one it stands on
         foreach (ref readonly var entry in CollectionsMarshal.AsSpan(_scratch))
         {
-            low = Math.Min(low, entry.Owner is Land land ? Math.Min(land.Z, land.MinZ) * Height : entry.At.Y);
-            high = Math.Max(high, entry.At.Y);
+            float bottom = entry.At.Y, top = bottom;
+            if (entry.Owner is Land land)
+            {
+                if (land.IsStretched)
+                {
+                    var (a, b, c, d) = (land.YOffsets.Top, land.YOffsets.Right, land.YOffsets.Left, land.YOffsets.Bottom);
+                    (bottom, top) = (Math.Min(Math.Min(a, b), Math.Min(c, d)) * Height / 4, Math.Max(Math.Max(a, b), Math.Max(c, d)) * Height / 4);
+                }
+            }
+            else
+            {
+                ref readonly var tile = ref data[entry.Id];
+                bool tree = tile.IsFoliage;
+                if (tree) side = 4;
+                top += (tree ? 64 : tile.IsWall || tile.IsRoof || tile.IsSurface ? tile.Height + 6 : Math.Max(tile.Height + 6, 32)) * Height;
+            }
+            low = Math.Min(low, bottom);
+            high = Math.Max(high, top);
         }
         if (low > high) return true;        // nothing there, nothing to wait for
         var view = _camera.Transform.AffineInverse() * _root.Transform;
@@ -147,8 +164,8 @@ internal sealed partial class WorldView
         int left = 0, right = 0, above = 0, below = 0;
         for (int i = 0; i < 8; i++)
         {
-            var corner = view * new Vector3(chunk.X * 8 + ((i & 1) == 0 ? -Side : 8 + Side), (i & 2) == 0 ? low : high + Tall,
-                chunk.Y * 8 + ((i & 4) == 0 ? -Side : 8 + Side));
+            var corner = view * new Vector3(chunk.X * 8 + ((i & 1) == 0 ? -side : 8 + side), (i & 2) == 0 ? low : high,
+                chunk.Y * 8 + ((i & 4) == 0 ? -side : 8 + side));
             float y = parallel ? half : -corner.Z * half, x = y * aspect;
             if (corner.X < -x) left++;
             if (corner.X > x) right++;

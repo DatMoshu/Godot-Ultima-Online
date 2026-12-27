@@ -31,7 +31,7 @@ internal sealed partial class WorldView
     private sealed class Batch : IDisposable
     {
         internal int Seen;
-        internal bool Models, Props, Low, RegisterRoofs, Waiting;
+        internal bool Models, Props, Low, RegisterRoofs, Waiting, Far;
         internal int PackRevision;
         internal WorldProjection Projection;
         internal int RoofCut, PeelRevision, CutawayRevision;
@@ -120,10 +120,13 @@ internal sealed partial class WorldView
             if (!_chunks.TryGetValue(chunk, out var batch)) _chunks.Add(chunk, batch = new Batch());
             batch.Seen = _frame;
             _visible.Add(batch);
-            // Hanging art also depends on the supporting wall across a block edge.
-            int roofReach = roofs ? WorldModelRoofSupport.ContextTileReach : 2;
-            ulong structure = world.Map.StructureArea(cx * 8 - roofReach, cy * 8 - roofReach,
-                cx * 8 + 7 + roofReach, cy * 8 + 7 + roofReach);
+            // Walls, roofs and what hangs on them depend on pieces many tiles away, everything else on the next two tiles.
+            ulong Around(bool wide)
+            {
+                int reach = wide && roofs ? WorldModelRoofSupport.ContextTileReach : 2;
+                return world.Map.StructureArea(cx * 8 - reach, cy * 8 - reach, cx * 8 + 7 + reach, cy * 8 + 7 + reach);
+            }
+            ulong structure = Around(batch.Far);
             BeginTiles(chunk, batch, structure);
             for (int x = 0; x < 8; x++)
             for (int y = 0; y < 8; y++)
@@ -203,10 +206,11 @@ internal sealed partial class WorldView
             // A roof in a neighbouring chunk can supply this wall's gable.
             int peelRevision = roofs ? world.RoofPeeling.Revision : 0;
             int cutawayRevision = roofs && localCut ? RoofCutaway.Revision : 0;
-            bool dirty = batch.CutawayRevision != cutawayRevision || batch.PeelRevision != peelRevision || batch.RoofCut != cut || batch.Structure != structure || batch.Models != profile.UohdWorldModels || batch.Props != profile.UohdProps
+            bool dirty = batch.Structure != structure || batch.Models != profile.UohdWorldModels || batch.Props != profile.UohdProps
+                || batch.Far && (batch.RoofCut != cut || batch.RegisterRoofs != registerRoofs
+                    || batch.CutawayRevision != cutawayRevision || batch.PeelRevision != peelRevision)
                 || batch.Waiting && batch.PackRevision != _packRevision
-                || batch.RegisterRoofs != registerRoofs || batch.Low != _lowPages ||
-                batch.Projection != _mode;
+                || batch.Low != _lowPages || batch.Projection != _mode;
             dirty = EndTiles(chunk, batch, dirty);
             if (dirty)
             {
@@ -215,7 +219,7 @@ internal sealed partial class WorldView
                 batch.RoofCut = cut;
                 batch.PeelRevision = peelRevision;
                 batch.CutawayRevision = cutawayRevision;
-                batch.Structure = structure;
+                _looksFar = false;
                 batch.Models = profile.UohdWorldModels;
                 batch.Props = profile.UohdProps;
                 batch.Low = _lowPages;
@@ -232,6 +236,8 @@ internal sealed partial class WorldView
                 foreach (var surface in batch.Surfaces.Values) surface.Upload();
                 _cardsStale |= batch.Cards.Count != 0;
                 batch.Waiting = _models?.Waited == true;
+                batch.Far = _looksFar;
+                batch.Structure = Around(_looksFar);
             }
             objects += batch.Entries.Count;
         }
@@ -397,6 +403,8 @@ internal sealed partial class WorldView
         }
     }
 
+    private bool _looksFar;     // a piece asked for others more than two tiles away
+
     private void Prop(Batch batch, Entry entry)
     {
         var (owner, id, color, center, highlight, rotation, steering, extra) = entry;
@@ -404,6 +412,8 @@ internal sealed partial class WorldView
         if ((extra & Extra.Stack) != 0)
             Prop(batch, entry with { Extra = extra & ~Extra.Stack, At = center - new Vector3(10f / 44, .002f, 0) });
         ref var tile = ref Client.Game.UO.FileManager.TileData.StaticData[id];
+        // What a wall or a roof looks like depends on the roofs around it, and on which of them are hidden.
+        _looksFar |= tile.IsWall || tile.IsRoof || tile.IsWindow || WorldModelRoofSupport.IsWallPiece(id);
         var hue = highlight ? Hue(Constants.HIGHLIGHT_CURRENT_OBJECT_HUE)
             : Hue(color, tile.IsPartialHue && color is not (Constants.DEAD_RANGE_COLOR or Constants.OUT_RANGE_COLOR));
         if ((extra & Extra.SeeThrough) != 0) hue.X += WorldSurface.SeeThrough;
@@ -483,7 +493,11 @@ internal sealed partial class WorldView
                 && (tile.IsRoof || WorldModelRoofSupport.IsWallPiece(id))
                 && Architecture(batch, owner, tile.IsRoof, at, hue, emitter)) return;
             var mesh = Surface(batch.Surfaces, page, emitter);
-            if (owner.Graphic == id && WorldModel.IsFittedBed(id)) at += rotation * Anchor(_models.BedShift(owner));
+            if (owner.Graphic == id && WorldModel.IsFittedBed(id))
+            {
+                _looksFar = true;
+                at += rotation * Anchor(_models.BedShift(owner));
+            }
             _models.Append(mesh, g, at, hue, rotation, steering);
             mesh.Finish(owner);
             return;
@@ -718,6 +732,7 @@ internal sealed partial class WorldView
         if (floor) at.Y += WorldModelPerspectiveGeometry.ContactLift;
         else
         {
+            _looksFar = true;
             int back = HangingArt.StepsBack(owner);
             int z = owner.Z - HangingArt.ZPerStep * back;
             var mount = WallMount(owner, west, back, z, batch.Models);
