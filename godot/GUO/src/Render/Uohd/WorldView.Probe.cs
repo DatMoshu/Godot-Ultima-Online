@@ -271,7 +271,8 @@ internal sealed partial class WorldView
     }
 
     // Moves the player through a tile in part steps, seen along both axes. Every picture, moved back by as much as the
-    // ground moved, has to show the same pixels: otherwise the ground flickers while walking.
+    // ground moved, has to show the same pixels: otherwise the ground flickers while walking. Rows that swap are about
+    // 60% of the picture, moving water and the player at most 6%.
     private void CheckSteps(World world)
     {
         const int First = 30, Hold = 3, Steps = 12;     // the viewport still contains the previous draw, so hold each step
@@ -300,7 +301,7 @@ internal sealed partial class WorldView
             }
             float percent = 100f * changed / compared;
             GD.Print($"[UOHD] Step {index} at {_yaw} degrees: moved {moved.X:F2}, {moved.Y:F2} pixels, {percent:F2}% changed.");
-            if (percent > 3 || moved.DistanceTo(new Vector2(dx, dy)) > .05f) _stepsWrong++;
+            if (percent > 20 || moved.DistanceTo(new Vector2(dx, dy)) > .05f) _stepsWrong++;
             if (step == 2 * (Steps + 1))
             {
                 if (_stepsWrong == 0) GD.Print("[UOHD] Step check passed.");
