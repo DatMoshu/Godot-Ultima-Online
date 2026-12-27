@@ -4835,3 +4835,23 @@ If a context section throws while it is being captured, it becomes
 `tools/feedback_reports` lists reports. Its `triage` command makes a
 visual-review page for each report that is still `new` and marks the report
 `seen`, adding the page as `review_dir`.
+
+## 62. Interface size settings (ADR-0063)
+
+`settings.json` (global):
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `follow_display_scale` | bool | `true` | Draw at the monitor's scale (DPI / 96 on Windows). `false` draws as before ADR-0063. |
+| `larger_ui_answer` | bool or absent | absent | Answer to "Larger windows and text?". Absent: not asked or not answered. |
+
+Character profile:
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `larger_ui` | bool or null | null | Larger windows and text. Null follows `larger_ui_answer`, else off. |
+| `larger_ui_windows`, `larger_ui_containers`, `larger_ui_bars`, `larger_ui_tooltips`, `larger_ui_world_text` | int, percent | 0 | Size per kind; 0 is automatic. |
+| `layout_display_scale` | float | 1 | Size of a client unit, over the engine's own, when the window positions were saved. |
+
+Command line, for one run: `--follow-display-scale on|off` (scripted runs are off without it), `--ask-larger-ui`,
+`--ui-size-probe` with an optional `--screenshot-dir` (needs a shard).

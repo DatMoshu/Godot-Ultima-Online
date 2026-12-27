@@ -380,8 +380,13 @@ namespace GUO.Network
             Statistics.Update();
         }
 
+        /// <summary>PORT DEVIATION (GUO): lets a probe read what is about to be sent, before encryption.</summary>
+        internal static Action<byte[]> Tap;
+
         public void Send(Span<byte> message, bool ignorePlugin = false, bool skipEncryption = false)
         {
+            Tap?.Invoke(message.ToArray());
+
             if (!IsConnected || message.IsEmpty)
             {
                 return;

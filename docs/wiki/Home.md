@@ -13,7 +13,7 @@ pixel parity. The December 3 audit used `6e58e2d1`. The updated feature guidance
 | I want to… | Start here |
 |---|---|
 | Install, build or update GUO | [Getting Started](Getting-Started.md), [Install and Update](Install-and-Update.md) |
-| Connect and play | [Servers and Accounts](Servers-and-Accounts.md), [Gameplay and Settings](Gameplay-and-Settings.md) |
+| Connect and play | [Servers and Accounts](Servers-and-Accounts.md), [Gameplay and Settings](Gameplay-and-Settings.md), [Interface Size](Interface-Size.md) |
 | Change rendering or recover a broken view | [Renderer and Performance](Renderer-and-Performance.md), [Troubleshooting](Troubleshooting.md) |
 | Use a controller, touch or a second screen | [Controller](Controller.md), [Mobile UI](Mobile-UI.md), [Dual Screen](Dual-Screen.md) |
 | Browse and edit UO assets | [Assets and Fiddler Workflows](Assets-and-Fiddler.md), [Editor](Editor.md) |

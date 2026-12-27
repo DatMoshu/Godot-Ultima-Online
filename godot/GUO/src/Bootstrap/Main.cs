@@ -371,6 +371,10 @@ public partial class Main : Node
                 {
                     HighlightProbeThenQuit();
                 }
+                else if (_options.UiSizeProbe)
+                {
+                    UiSizeProbeThenQuit();
+                }
                 else if (_options.ZoomProbe)
                 {
                     ZoomProbeThenQuit();
@@ -805,6 +809,7 @@ public partial class Main : Node
         _options.ShardCommands.Count > 0
         || _options.HighlightProbe
         || _options.ZoomProbe
+        || _options.UiSizeProbe
         || _options.PortraitProbe
         || _options.PerfProbe
         || !string.IsNullOrEmpty(_options.PostFxSheet)
@@ -944,6 +949,20 @@ public partial class Main : Node
     }
 
     /// <summary>Time the world at every other zoom step, then quit; see ZoomProbe.</summary>
+    private async void UiSizeProbeThenQuit()
+    {
+        try
+        {
+            await UiSizeProbe.Run(this, _options.ScreenshotDir);
+        }
+        catch (System.Exception ex)
+        {
+            GD.PrintErr($"[GUO] ui size probe: FAIL {ex}");
+        }
+
+        Quit(UiSizeProbe.Passed ? 0 : 1);
+    }
+
     private async void ZoomProbeThenQuit()
     {
         await Preamble();
@@ -1779,6 +1798,7 @@ public partial class Main : Node
                 || TradePartner
                 || HighlightProbe
                 || ZoomProbe
+                || UiSizeProbe
                 || PortraitProbe
                 || PerfProbe
                 || !string.IsNullOrEmpty(PostFxSheet)
@@ -1885,6 +1905,9 @@ public partial class Main : Node
 
         /// <summary>Time the world at each zoom level rather than play.</summary>
         public bool ZoomProbe { get; private set; }
+
+        /// <summary><c>--ui-size-probe</c>: the checks of ADR-0063; see UiSizeProbe.</summary>
+        public bool UiSizeProbe { get; private set; }
         public bool PortraitProbe { get; private set; }
 
         /// <summary>Frame time in five fixed scenes rather than play (PerfProbe): --perf-probe [--perf-out DIR] [--perf-label NAME].</summary>
@@ -2267,6 +2290,11 @@ public partial class Main : Node
                         break;
                     case "--highlight-probe":
                         o.HighlightProbe = true;
+                        break;
+                    case "--ui-size-probe":
+                        o.UiSizeProbe = true;
+                        o.ScratchProfile = true;
+                        o.FollowDisplayScale = true;
                         break;
                     case "--zoom-probe":
                         o.ZoomProbe = true;
