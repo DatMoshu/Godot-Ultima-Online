@@ -465,6 +465,7 @@ def test_no_towns_when_asked(client, tmp_path):
     assert json.loads((tmp_path / "run" / "towns.json").read_text())["towns"] == []
 
 
-def test_bad_size_leaves_nothing(tmp_path, capsys):
+def test_bad_size_leaves_nothing(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "build", lambda *a, **k: pytest.fail("built the tile step for a map that cannot be made"))
     assert cli.main(["generate", "--size", "250", "--out", str(tmp_path / "x")]) == 2
     assert not (tmp_path / "x").exists() and "multiples of 8" in said(capsys)[-1]["message"]

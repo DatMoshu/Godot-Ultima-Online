@@ -56,8 +56,8 @@ def land_settings(sliders, edge="sea", snow="north"):
         snow=warmth < 0.9)
 
 
-def generate(out, land, size, seed, sliders, client_data, tile_step, progress, edge="sea", snow="north", drawing=None):
-    """Make a map in the new folder `out`. tile_step is the built guo-mapgen program; `drawing` replaces the land shape."""
+def check_request(land, size, client_data, drawing=None):
+    """Refuse a map that cannot be made, before anything is built or written."""
     w, h = size
     if drawing is None and land not in sketch.shape_names():
         raise MakeError(f"there is no land shape '{land}'; choose {', '.join(sketch.shape_names())}")
@@ -66,6 +66,12 @@ def generate(out, land, size, seed, sliders, client_data, tile_step, progress, e
     for name in ("tiledata.mul", "radarcol.mul"):
         if not (Path(client_data) / name).is_file():
             raise MakeError(f"{name} was not found in the client data folder: {client_data}")
+
+
+def generate(out, land, size, seed, sliders, client_data, tile_step, progress, edge="sea", snow="north", drawing=None):
+    """Make a map in the new folder `out`. tile_step is the built guo-mapgen program; `drawing` replaces the land shape."""
+    w, h = size
+    check_request(land, size, client_data, drawing)
     land_cfg = land_settings(sliders, edge, snow)
     if drawing is not None:
         sketch.from_picture(drawing, w, h, land_cfg)  # a bad drawing stops here, before the folder exists

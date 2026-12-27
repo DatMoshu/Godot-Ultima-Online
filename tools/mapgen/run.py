@@ -119,6 +119,7 @@ def main(argv=None) -> int:
             seed = random.randrange(1, 2**31) if args.seed is None else args.seed
             if not -(2**63) <= seed < 2**63:
                 return fail("The seed must fit in 64 bits.")
+            make.check_request(args.land, args.size, cfg.client_data, args.drawing)
             out = new_folder(cfg, args.out, "runs", f"{time.strftime('%Y%m%d-%H%M%S')}-{make.DRAWING if args.drawing else args.land}-{seed}")
             sliders = {name: getattr(args, name) for name in make.SLIDERS}
             run, report = make.generate(out, args.land, args.size, seed, sliders, cfg.client_data, build(cfg), lambda message, **more: emit("progress", message=message, **more), args.edge, args.snow, args.drawing)
