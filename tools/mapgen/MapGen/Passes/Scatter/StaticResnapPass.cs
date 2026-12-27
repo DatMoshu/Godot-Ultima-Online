@@ -21,19 +21,32 @@ public sealed class StaticResnapPass : IGenerationPass
         var ops = ir.StaticOps;
         int before = ops.Count;
 
-        var present = new HashSet<StaticOp>(ops);
         var orphans = new HashSet<StaticOp>();
         int broken = 0;
-        foreach (var group in ir.Occupancy.Groups)
+        foreach (var group in ir.Removed.Count == 0 ? Array.Empty<StaticOp[]>() : ir.Occupancy.Groups)
         {
-            int left = group.Count(present.Contains);
+            int left = group.Count(op => !ir.Removed.Contains(op));
             if (left == 0 || left == group.Length) continue;
             broken++;
             orphans.UnionWith(group);
         }
         if (orphans.Count > 0) ops.RemoveAll(orphans.Contains);
-        var seen = new HashSet<StaticOp>();
-        ops.RemoveAll(op => !seen.Add(op));
+        // An object equal to an earlier one on its cell goes. `newest` holds per cell the place of its last object, `older`
+        // per object that of the one before it on the same cell; both count from 1.
+        var newest = new int[ir.TileCount];
+        var older = new int[ops.Count];
+        int kept = 0;
+        for (int k = 0; k < ops.Count; k++)
+        {
+            var op = ops[k];
+            int cell = ir.Index(op.X, op.Y), same = newest[cell];
+            while (same != 0 && ops[same - 1] != op) same = older[same - 1];
+            if (same != 0) continue;
+            older[kept] = newest[cell];
+            ops[kept++] = op;
+            newest[cell] = kept;
+        }
+        ops.RemoveRange(kept, ops.Count - kept);
 
         int moved = 0, sunk = 0;
         for (int k = 0; k < ops.Count; k++)

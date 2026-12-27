@@ -42,17 +42,18 @@ public sealed class PlainGroundPass : IGenerationPass
             return !grass || water;
         });
         foreach (int i in strips) ir.Biome![i] = (byte)BiomeId.Grassland;
-        var missing = new HashSet<BiomeId>();
-        for (int i = 0; i < ir.TileCount; i++)
+        var plain = new ushort[]?[256];
+        foreach (var (ground, tiles) in ir.Tiles.Ground.Land) plain[(byte)ground] = tiles;
+        var missing = Strips.Collect<BiomeId>(ir.Height, (y1, y2, unknown) =>
         {
-            var ground = (BiomeId)ir.Biome![i];
-            if (!ir.Tiles.Ground.Land.TryGetValue(ground, out var set))
+            for (int y = y1; y < y2; y++)
+            for (int x = 0; x < ir.Width; x++)
             {
-                if (ground != BiomeId.Road) missing.Add(ground);
-                set = ir.Tiles.Ground.Land[BiomeId.Grassland];
+                byte ground = ir.Biome![ir.Index(x, y)];
+                if (plain[ground] is null && (BiomeId)ground != BiomeId.Road && !unknown.Contains((BiomeId)ground)) unknown.Add((BiomeId)ground);
+                ir.LandId![ir.Index(x, y)] = LatticePick.Pick(plain[ground] ?? plain[(byte)BiomeId.Grassland]!, x, y, ir.Seed);
             }
-            ir.LandId![i] = LatticePick.Pick(set, i % ir.Width, i / ir.Width, ir.Seed);
-        }
+        }).Distinct().ToList();
         ctx.Report.TilesTouched = ir.TileCount;
         if (missing.Count > 0) ctx.Report.Warnings.Add($"no ground tiles for {string.Join(", ", missing.Select(BiomeNames.Of))}; drawn as grass");
 

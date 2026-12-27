@@ -30,23 +30,24 @@ public sealed class GroundCoverPass : IGenerationPass
         var p = (GroundCoverParams)parameters;
         var ir = ctx.IR;
         var z = ir.Height_Z!;
-        var cover = ir.Tiles.Plants.GroundCover;
-        var found = Chunks.Run<StaticOp[]>(ir, Name, ctx.Cancellation, (y1, y2, rng, add) =>
+        var cover = new PlantTable.Cover?[256];
+        foreach (var (ground, c) in ir.Tiles.Plants.GroundCover) cover[(byte)ground] = c;
+        var groups = Strips.Scatter<StaticOp[]>(ir, Name, ctx.Cancellation, (y1, y2, rng, found) =>
         {
-            for (int y = y1; y <= y2; y++)
+            for (int y = y1; y < y2; y++)
             for (int x = 0; x < ir.Width; x++)
             {
                 int i = ir.Index(x, y);
-                if (!cover.TryGetValue((BiomeId)ir.Biome![i], out var c) || c.ChancePercent <= 0) continue;
+                if (cover[ir.Biome![i]] is not { ChancePercent: > 0 } c) continue;
                 if (z[i] < ir.SeaLevelZ || ir.Slope![i] > p.MaxSlope || ir.IsWater(i)) continue;
                 if (rng.NextDouble() * 100 > c.ChancePercent * p.Density) continue;
-                if (c.Pick(rng) is { } group && Build(ir, group, x, y, p.MaxGroupZSpread) is { } ops) add(ops);
+                if (c.Pick(rng) is { } group && Build(ir, group, x, y, p.MaxGroupZSpread) is { } ops) found.Add(ops);
             }
         });
 
         var occ = ir.Occupancy;
         int blocked = 0;
-        foreach (var g in found)
+        foreach (var g in groups)
         {
             if (!occ.TryPlace(g)) { blocked++; continue; }
             ctx.Report.StaticsAdded += g.Length;

@@ -15,6 +15,9 @@
     <RootNamespace>GuoMapGen</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
     <LangVersion>latest</LangVersion>
+    <!-- The program runs for a second or two: loops are compiled to fast code at once, not in stages. -->
+    <TieredPGO>false</TieredPGO>
+    <TieredCompilationQuickJitForLoops>false</TieredCompilationQuickJitForLoops>
   </PropertyGroup>
 
   <ItemGroup>

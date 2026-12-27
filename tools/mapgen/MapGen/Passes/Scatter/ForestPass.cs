@@ -34,21 +34,20 @@ public sealed class ForestPass : IGenerationPass
         var ir = ctx.IR;
         var z = ir.Height_Z!;
         int w = ir.Width, r = Math.Max(2, p.MinDistance);
-        var shore = NearShore(ir, p.ShoreBuffer);
 
-        var trees = Chunks.Run<StaticOp[]>(ir, Name, ctx.Cancellation, (y1, y2, rng, add) =>
+        var trees = Strips.Scatter<StaticOp[]>(ir, Name, ctx.Cancellation, (y1, y2, rng, found) =>
         {
             foreach (var (x, y) in Sample(rng, w, y1, y2, r, ctx.Cancellation))
             {
                 int i = ir.Index(x, y);
                 var ground = (BiomeId)ir.Biome![i];
                 if (!ir.Tiles.Plants.Woods.TryGetValue(ground, out var wood)) continue;
-                if (z[i] < ir.SeaLevelZ || shore[i] || ir.IsWater(i) || ir.Slope![i] > p.MaxSlope) continue;
+                if (z[i] < ir.SeaLevelZ || ir.Slope![i] > p.MaxSlope || NearShore(ir, x, y, p.ShoreBuffer)) continue;
                 if (rng.NextDouble() > wood.Density * p.Density) continue;
                 uint grove = unchecked((uint)(x / Grove * 73856093) ^ (uint)(y / Grove * 19349663) ^ (uint)ground);
                 var tree = wood.Trees[rng.NextDouble() < p.Mix ? rng.Next(wood.Trees.Length) : grove % (uint)wood.Trees.Length];
                 var trunk = new StaticOp((ushort)x, (ushort)y, z[i], tree.Trunk, 0);
-                add(tree.Leaves == 0 ? new[] { trunk } : new[] { trunk, trunk with { Id = tree.Leaves } });
+                found.Add(tree.Leaves == 0 ? new[] { trunk } : new[] { trunk, trunk with { Id = tree.Leaves } });
             }
         });
 
@@ -58,32 +57,23 @@ public sealed class ForestPass : IGenerationPass
         ctx.Report.Notes.Add($"trees={planted}");
     }
 
-    private static bool[] NearShore(GenIR ir, int buffer)
+    private static bool NearShore(GenIR ir, int x, int y, int buffer)
     {
-        var near = new bool[ir.TileCount];
-        for (int y = 0; y < ir.Height; y++)
-        for (int x = 0; x < ir.Width; x++)
-        {
-            int i = ir.Index(x, y);
-            if (!ir.IsWater(i) && (BiomeId)ir.Biome![i] != BiomeId.Beach) continue;
-            for (int ny = Math.Max(0, y - buffer); ny <= Math.Min(ir.Height - 1, y + buffer); ny++)
-            for (int nx = Math.Max(0, x - buffer); nx <= Math.Min(ir.Width - 1, x + buffer); nx++)
-                near[ir.Index(nx, ny)] = true;
-        }
-        return near;
+        for (int ny = Math.Max(0, y - buffer); ny <= Math.Min(ir.Height - 1, y + buffer); ny++)
+        for (int nx = Math.Max(0, x - buffer); nx <= Math.Min(ir.Width - 1, x + buffer); nx++)
+            if (ir.IsWater(ir.Index(nx, ny)) || (BiomeId)ir.Biome![ir.Index(nx, ny)] == BiomeId.Beach) return true;
+        return false;
     }
 
-    // Bridson's Poisson-disc sampling over the chunk's rows.
+    // Bridson's Poisson-disc sampling over the strip's rows y1 to y2 - 1.
     private static List<(int X, int Y)> Sample(Random rng, int w, int y1, int y2, int r, CancellationToken cancel)
     {
-        double cell = r / Math.Sqrt(2);
-        int cw = (int)Math.Ceiling(w / cell) + 1, ch = (int)Math.Ceiling((y2 - y1 + 1) / cell) + 1;
-        var grid = new int[cw * ch];
+        var near = new bool[w * (y2 - y1)];   // cells closer than r to a sample
         var samples = new List<(int X, int Y)>();
         var active = new List<int>();
-        for (int y = y1; y <= y2; y += r * 4)
+        for (int y = y1; y < y2; y += r * 4)
         for (int x = 0; x < w; x += r * 4)
-            TryAdd(Math.Min(w - 1, x + rng.Next(r * 4)), Math.Min(y2, y + rng.Next(r * 4)));
+            TryAdd(Math.Min(w - 1, x + rng.Next(r * 4)), Math.Min(y2 - 1, y + rng.Next(r * 4)));
         while (active.Count > 0)
         {
             cancel.ThrowIfCancellationRequested();
@@ -103,19 +93,12 @@ public sealed class ForestPass : IGenerationPass
 
         bool TryAdd(int x, int y)
         {
-            if (x < 0 || x >= w || y < y1 || y > y2) return false;
-            int cx = (int)(x / cell), cy = (int)((y - y1) / cell);
-            for (int gy = Math.Max(0, cy - 2); gy <= Math.Min(ch - 1, cy + 2); gy++)
-            for (int gx = Math.Max(0, cx - 2); gx <= Math.Min(cw - 1, cx + 2); gx++)
-            {
-                int at = grid[gy * cw + gx];
-                if (at == 0) continue;
-                int dx = samples[at - 1].X - x, dy = samples[at - 1].Y - y;
-                if (dx * dx + dy * dy < r * r) return false;
-            }
+            if (x < 0 || x >= w || y < y1 || y >= y2 || near[(y - y1) * w + x]) return false;
+            for (int ny = Math.Max(y1, y - r + 1); ny <= Math.Min(y2 - 1, y + r - 1); ny++)
+            for (int nx = Math.Max(0, x - r + 1); nx <= Math.Min(w - 1, x + r - 1); nx++)
+                if ((nx - x) * (nx - x) + (ny - y) * (ny - y) < r * r) near[(ny - y1) * w + nx] = true;
+            active.Add(samples.Count);
             samples.Add((x, y));
-            grid[cy * cw + cx] = samples.Count;
-            active.Add(samples.Count - 1);
             return true;
         }
     }

@@ -16,14 +16,18 @@ public sealed class SlopePass : IGenerationPass
         var ir = ctx.IR;
         var z = ir.Height_Z!;
         int w = ir.Width, h = ir.Height;
-        for (int i = 0; i < z.Length; i++)
+        Strips.Each(h, (y1, y2) =>
         {
-            int x = i % w, y = i / w, d = 0;
-            if (x > 0) d = Math.Max(d, Math.Abs(z[i] - z[i - 1]));
-            if (x < w - 1) d = Math.Max(d, Math.Abs(z[i] - z[i + 1]));
-            if (y > 0) d = Math.Max(d, Math.Abs(z[i] - z[i - w]));
-            if (y < h - 1) d = Math.Max(d, Math.Abs(z[i] - z[i + w]));
-            ir.Slope![i] = (byte)d;
-        }
+            for (int y = y1; y < y2; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int i = y * w + x, d = 0;
+                if (x > 0) d = Math.Max(d, Math.Abs(z[i] - z[i - 1]));
+                if (x < w - 1) d = Math.Max(d, Math.Abs(z[i] - z[i + 1]));
+                if (y > 0) d = Math.Max(d, Math.Abs(z[i] - z[i - w]));
+                if (y < h - 1) d = Math.Max(d, Math.Abs(z[i] - z[i + w]));
+                ir.Slope![i] = (byte)d;
+            }
+        });
     }
 }

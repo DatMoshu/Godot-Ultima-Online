@@ -26,13 +26,16 @@ public sealed class MountainEdgePass : IGenerationPass
         var boulders = ir.Tiles.Rock.Boulders;
         var placed = new bool[ir.TileCount];
         int count = 0;
-        for (int y = 0; y < ir.Height; y++)
-        for (int x = 0; x < ir.Width; x++)
+        var feet = Strips.Collect<int>(ir.Height, (y1, y2, found) =>
         {
-            if (!Rock(ir, x, y) || Ground(ir, x, y) is not { } at || ctx.Rng.NextDouble() > p.Density) continue;
-            if (Near(at.X, at.Y)) continue;
-            int i = ir.Index(at.X, at.Y);
-            if (!ir.Occupancy.TryPlace(new StaticOp((ushort)at.X, (ushort)at.Y, ir.Height_Z![i], boulders[ctx.Rng.Next(boulders.Length)], 0))) continue;
+            for (int i = y1 * ir.Width; i < y2 * ir.Width; i++)
+                if (Rock(ir, i) && Ground(ir, i) is { } at) found.Add(at);
+        });
+        foreach (int i in feet)
+        {
+            int x = i % ir.Width, y = i / ir.Width;
+            if (ctx.Rng.NextDouble() > p.Density || Near(x, y)) continue;
+            if (!ir.Occupancy.TryPlace(new StaticOp((ushort)x, (ushort)y, ir.Height_Z![i], boulders[ctx.Rng.Next(boulders.Length)], 0))) continue;
             placed[i] = true;
             count++;
         }
@@ -48,18 +51,13 @@ public sealed class MountainEdgePass : IGenerationPass
         }
     }
 
-    private static bool Rock(GenIR ir, int x, int y) => (BiomeId)ir.Biome![ir.Index(x, y)] is BiomeId.Mountain or BiomeId.HighMountain;
+    private static bool Rock(GenIR ir, int i) => (BiomeId)ir.Biome![i] is BiomeId.Mountain or BiomeId.HighMountain;
 
     // The first dry neighbour that is neither rock nor road.
-    private static (int X, int Y)? Ground(GenIR ir, int x, int y)
+    private static int? Ground(GenIR ir, int i)
     {
-        foreach (var (dx, dy, _) in Data.EdgeShapes.Around)
-        {
-            int nx = x + dx, ny = y + dy;
-            if ((uint)nx >= ir.Width || (uint)ny >= ir.Height || Rock(ir, nx, ny)) continue;
-            int i = ir.Index(nx, ny);
-            if (!ir.IsWater(i) && (BiomeId)ir.Biome![i] != BiomeId.Road) return (nx, ny);
-        }
+        foreach (var (j, _) in ir.Around(i))
+            if (!Rock(ir, j) && !ir.IsWater(j) && (BiomeId)ir.Biome![j] != BiomeId.Road) return j;
         return null;
     }
 }

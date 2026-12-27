@@ -22,6 +22,8 @@ public sealed class GenIR(ushort width, ushort height, ulong seed, TileCatalogue
     public List<StaticOp> StaticOps { get; } = new();
     /// <summary>Objects placed on water on purpose (things lying on the sea bed).</summary>
     internal HashSet<StaticOp> WaterPlacements { get; } = new();
+    /// <summary>What <see cref="RemoveObjects"/> has taken off the map.</summary>
+    internal HashSet<StaticOp> Removed { get; } = new();
     public List<RoadSegment> Roads { get; } = new();
     public Dictionary<string, PassReport> Reports { get; } = new();
 
@@ -37,16 +39,19 @@ public sealed class GenIR(ushort width, ushort height, ulong seed, TileCatalogue
 
     public int TileCount => Width * Height;
     public int Index(int x, int y) => y * Width + x;
+    public Neighbours Around(int cell) => new(cell, Width, Height);
 
     public bool IsWater(int i) =>
         Biome is not null && (BiomeId)Biome[i] is BiomeId.DeepWater or BiomeId.ShallowWater or BiomeId.River
-        || LandId is not null && Array.IndexOf(Tiles.Ground.Water, LandId[i]) >= 0;
+        || LandId is not null && Tiles.Ground.IsWater[LandId[i]];
 
-    public void AddWaterPlacement(StaticOp op)
+    /// <summary>Takes every object the test names off the map and remembers it. Returns how many went.</summary>
+    internal int RemoveObjects(Predicate<StaticOp> gone) => StaticOps.RemoveAll(op =>
     {
-        StaticOps.Add(op);
-        WaterPlacements.Add(op);
-    }
+        bool go = gone(op);
+        if (go) Removed.Add(op);
+        return go;
+    });
 
     public void EnsureField(IrFields field)
     {

@@ -31,37 +31,46 @@ public sealed class RoadPass : IGenerationPass
     {
         var p = (RoadParams)parameters;
         var ir = ctx.IR;
-        var z = ir.Height_Z!; var l = ir.LandId!; var b = ir.Biome!;
-        var roadZ = new Dictionary<int, int>();
-        var kind = new Dictionary<int, RoadKind>();
-        foreach (var road in ir.Roads)
+        var z = ir.Height_Z!;
+        var paths = ir.Roads.Select(road => Cells(road.Path)).ToList();
+        var heights = paths.Select(path => Profile(ir, path, p.Smoothing, Math.Max(1, p.MaxStep))).ToList();
+        var laid = new Laid(ir);
+        for (int r = 0; r < paths.Count; r++)
         {
-            var path = Cells(road.Path);
-            if (path.Count == 0) continue;
-            var heights = Profile(ir, path, p.Smoothing, Math.Max(1, p.MaxStep));
-            int width = Math.Clamp(road.Width, 1, MaxWidth), lo = -(width - 1) / 2;
-            for (int k = 0; k < path.Count; k++)
-            for (int y = path[k].Y + lo; y < path[k].Y + lo + width; y++)
-            for (int x = path[k].X + lo; x < path[k].X + lo + width; x++)
+            int width = Math.Clamp(ir.Roads[r].Width, 1, MaxWidth), lo = -(width - 1) / 2;
+            for (int k = 0; k < paths[r].Count; k++)
+            for (int y = paths[r][k].Y + lo; y < paths[r][k].Y + lo + width; y++)
+            for (int x = paths[r][k].X + lo; x < paths[r][k].X + lo + width; x++)
             {
                 if ((uint)x >= ir.Width || (uint)y >= ir.Height) continue;
                 int i = ir.Index(x, y);
                 if (ir.IsWater(i)) continue;
-                roadZ.TryAdd(i, heights[k]);   // the first road through a crossing sets its height
-                if (road.Kind == RoadKind.Paved || !kind.ContainsKey(i)) kind[i] = road.Kind;
+                if (!laid.Road[i]) z[i] = (sbyte)Math.Clamp(heights[r][k], sbyte.MinValue, sbyte.MaxValue);   // the first road through a crossing sets its height
+                laid.Add(i, ir.Roads[r].Kind);
             }
         }
-        foreach (var (i, k) in kind)
+        Shoulders(ir, laid.Road, p.Shoulder);
+        Absorb(ir, laid);
+        int edges = Edges(ir, laid, RoadKind.Dirt, "dirt") + Edges(ir, laid, RoadKind.Paved, "paved"), paved = laid.Cells.Count(i => laid.Paved[i]);
+        ctx.Report.TilesTouched = laid.Cells.Count + edges;
+        ctx.Report.Notes.Add($"roads={ir.Roads.Count}, paved cells={paved}, dirt cells={laid.Cells.Count - paved}, edge tiles={edges}");
+    }
+
+    /// <summary>The cells that are road so far.</summary>
+    private sealed class Laid(GenIR ir)
+    {
+        public readonly bool[] Road = new bool[ir.TileCount], Paved = new bool[ir.TileCount];
+        public readonly List<int> Cells = new();
+
+        /// <summary>Makes the cell road; paving wins over dirt.</summary>
+        public void Add(int i, RoadKind kind)
         {
-            l[i] = LatticePick.Pick(k == RoadKind.Paved ? ir.Tiles.Ground.Paved : ir.Tiles.Ground.Dirt, i % ir.Width, i / ir.Width, ir.Seed);
-            b[i] = (byte)BiomeId.Road;
-            z[i] = (sbyte)Math.Clamp(roadZ[i], sbyte.MinValue, sbyte.MaxValue);
+            if (!Road[i]) Cells.Add(i);
+            Road[i] = true;
+            Paved[i] |= kind == RoadKind.Paved;
+            ir.Biome![i] = (byte)BiomeId.Road;
+            ir.LandId![i] = LatticePick.Pick(Paved[i] ? ir.Tiles.Ground.Paved : ir.Tiles.Ground.Dirt, i % ir.Width, i / ir.Width, ir.Seed);
         }
-        Shoulders(ir, roadZ, p.Shoulder);
-        Absorb(ir, kind);
-        int edges = Edges(ir, kind, RoadKind.Dirt, "dirt") + Edges(ir, kind, RoadKind.Paved, "paved");
-        ctx.Report.TilesTouched = kind.Count + edges;
-        ctx.Report.Notes.Add($"roads={ir.Roads.Count}, paved cells={kind.Values.Count(k => k == RoadKind.Paved)}, dirt cells={kind.Values.Count(k => k == RoadKind.Dirt)}, edge tiles={edges}");
     }
 
     /// <summary>Every cell along the supplied points, in order; the points themselves are kept.</summary>
@@ -109,81 +118,75 @@ public sealed class RoadPass : IGenerationPass
         return z;
     }
 
-    private static void Shoulders(GenIR ir, Dictionary<int, int> roadZ, int reach)
+    // Land up to `reach` tiles beside the road moves toward the height of its nearest road cell, the lowest of several.
+    private static void Shoulders(GenIR ir, bool[] road, int reach)
     {
         var z = ir.Height_Z!;
-        var nearest = new Dictionary<int, (int Dist, int Z)>();
-        foreach (var (i, rz) in roadZ)
-            for (int dy = -reach; dy <= reach; dy++)
-            for (int dx = -reach; dx <= reach; dx++)
-            {
-                int x = i % ir.Width + dx, y = i / ir.Width + dy;
-                if ((uint)x >= ir.Width || (uint)y >= ir.Height) continue;
-                int j = ir.Index(x, y), d = Math.Max(Math.Abs(dx), Math.Abs(dy));
-                if (roadZ.ContainsKey(j) || ir.IsWater(j)) continue;
-                if (!nearest.TryGetValue(j, out var cur) || d < cur.Dist || d == cur.Dist && rz < cur.Z) nearest[j] = (d, rz);
-            }
-        foreach (var (j, (d, rz)) in nearest)
+        int w = ir.Width, h = ir.Height;
+        var far = FieldOps.Distance(road, true, w, h, diagonal: true);
+        Strips.Each(h, (y1, y2) =>
         {
-            int to = (int)Math.Round(z[j] + (rz - z[j]) * (1.0 - (double)d / (reach + 1)));
-            if ((BiomeId)ir.Biome![j] is BiomeId.Mountain or BiomeId.HighMountain) to = Math.Max(to, z[j] - (z[j] - rz) / 2);   // cut only halfway into rock
-            z[j] = (sbyte)Math.Clamp(to, sbyte.MinValue, sbyte.MaxValue);
-        }
+            for (int j = y1 * w; j < y2 * w; j++)
+            {
+                int d = far[j], rz = int.MaxValue;
+                if (d == 0 || d > reach || ir.IsWater(j)) continue;
+                for (int y = Math.Max(0, j / w - d); y <= Math.Min(h - 1, j / w + d); y++)
+                for (int x = Math.Max(0, j % w - d); x <= Math.Min(w - 1, j % w + d); x++)
+                    if (road[y * w + x]) rz = Math.Min(rz, z[y * w + x]);
+                int to = (int)Math.Round(z[j] + (rz - z[j]) * (1.0 - (double)d / (reach + 1)));
+                if ((BiomeId)ir.Biome![j] is BiomeId.Mountain or BiomeId.HighMountain) to = Math.Max(to, z[j] - (z[j] - rz) / 2);   // cut only halfway into rock
+                z[j] = (sbyte)Math.Clamp(to, sbyte.MinValue, sbyte.MaxValue);
+            }
+        });
     }
 
     // A cell squeezed between two roads, which no edge shape can draw, becomes part of the road.
-    private static void Absorb(GenIR ir, Dictionary<int, RoadKind> road)
+    private static void Absorb(GenIR ir, Laid laid)
     {
+        var dirt = EdgesToward(ir, "dirt");
         for (int round = 0; round < 3; round++)
         {
-            var masks = Masks(ir, road, null);
-            var squeezed = masks.Where(m => Material((BiomeId)ir.Biome![m.Key]) is { } ground && ir.Tiles.Edges.Lookup(ground, "dirt") is { } table && table[m.Value] is not { Length: > 0 })
-                .Select(m => m.Key).ToList();
+            var squeezed = Masks(ir, laid, null).Where(m => dirt[ir.Biome![m.Cell]] is { } table && table[m.Mask] is not { Length: > 0 }).ToList();
             if (squeezed.Count == 0) return;
-            foreach (int j in squeezed)
-            {
-                road[j] = RoadKind.Dirt;
-                ir.Biome![j] = (byte)BiomeId.Road;
-                ir.LandId![j] = LatticePick.Pick(ir.Tiles.Ground.Dirt, j % ir.Width, j / ir.Width, ir.Seed);
-            }
+            foreach (var (j, _) in squeezed) laid.Add(j, RoadKind.Dirt);
         }
     }
 
     // The ground beside the road owns the edge. Ground without an edge toward this surface uses the dirt edge, else keeps its tile.
-    private static int Edges(GenIR ir, Dictionary<int, RoadKind> road, RoadKind kind, string surface)
+    private static int Edges(GenIR ir, Laid laid, RoadKind kind, string surface)
     {
+        ushort[]?[]?[] own = EdgesToward(ir, surface), dirt = EdgesToward(ir, "dirt");
         int painted = 0;
-        foreach (var (j, mask) in Masks(ir, road, kind))
+        foreach (var (j, mask) in Masks(ir, laid, kind))
         {
-            if (Material((BiomeId)ir.Biome![j]) is not { } ground) continue;
-            uint hash = FieldOps.Hash(j % ir.Width, j / ir.Width, ir.Seed ^ 0x40ADUL);
-            ushort id = ir.Tiles.Edges.Pick(ground, surface, mask, hash);
-            if (id == 0) id = ir.Tiles.Edges.Pick(ground, "dirt", mask, hash);
-            if (id == 0) continue;
-            ir.LandId![j] = id;
+            byte ground = ir.Biome![j];
+            if ((own[ground]?[mask] ?? dirt[ground]?[mask]) is not { Length: > 0 } tiles) continue;
+            ir.LandId![j] = tiles[FieldOps.Hash(j % ir.Width, j / ir.Width, ir.Seed ^ 0x40ADUL) % (uint)tiles.Length];
             painted++;
         }
         return painted;
     }
 
+    // Per ground number the edge tiles toward this surface, by mask.
+    private static ushort[]?[]?[] EdgesToward(GenIR ir, string surface) =>
+        Enumerable.Range(0, 256).Select(g => Material((BiomeId)g) is { } ground ? ir.Tiles.Edges.Lookup(ground, surface) : null).ToArray();
+
     // For each land cell beside a road (of one kind, or any): which of its neighbours are road.
-    private static Dictionary<int, byte> Masks(GenIR ir, Dictionary<int, RoadKind> road, RoadKind? kind)
+    private static List<(int Cell, byte Mask)> Masks(GenIR ir, Laid laid, RoadKind? kind)
     {
-        var masks = new Dictionary<int, byte>();
-        foreach (var (i, k) in road)
+        var masks = new byte[ir.TileCount];
+        var beside = new List<int>();
+        foreach (int i in laid.Cells)
         {
-            if (kind is { } only && k != only) continue;
-            foreach (var (dx, dy, _) in EdgeShapes.Around)
+            if (kind is { } only && laid.Paved[i] != (only == RoadKind.Paved)) continue;
+            foreach (var (j, bit) in ir.Around(i))
             {
-                int x = i % ir.Width + dx, y = i / ir.Width + dy;
-                if ((uint)x >= ir.Width || (uint)y >= ir.Height) continue;
-                int j = ir.Index(x, y);
-                if (road.ContainsKey(j) || ir.IsWater(j)) continue;
-                foreach (var (ox, oy, bit) in EdgeShapes.Around)
-                    if (ox == -dx && oy == -dy) masks[j] = (byte)(masks.GetValueOrDefault(j) | bit);
+                if (laid.Road[j] || ir.IsWater(j)) continue;
+                if (masks[j] == 0) beside.Add(j);
+                masks[j] |= (byte)(bit << 4 | bit >> 4);   // seen from j the road lies the other way
             }
         }
-        return masks;
+        return beside.Select(j => (j, masks[j])).ToList();
     }
 
     private static string? Material(BiomeId b) => b switch

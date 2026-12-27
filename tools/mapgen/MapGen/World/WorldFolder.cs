@@ -79,19 +79,21 @@ public sealed class WorldFolder
         int clamped = 0;
         for (int i = 0; i < n; i++)
         {
-            int v = BitConverter.ToInt16(rawHeight, i * 2), c = Math.Clamp(v, sbyte.MinValue, sbyte.MaxValue);
+            int v = BitConverter.ToInt16(rawHeight, i * 2), c = Math.Clamp(v, (int)sbyte.MinValue, sbyte.MaxValue);
             if (v != c) clamped++;
             z[i] = (sbyte)c;
         }
 
         var ground = File_("rasters.biome", "u1");
         var names = m.GetProperty("vocab").GetProperty("biome").EnumerateArray().Select(e => e.GetString()!).ToArray();
+        var ids = names.Select(name => BiomeNames.TryParse(name, out var id) ? (int)id : -1).ToArray();
         var biome = new byte[n];
         for (int i = 0; i < n; i++)
         {
             if (ground[i] >= names.Length) throw new WorldException($"rasters.biome holds {ground[i]}, but vocab.biome has only {names.Length} names");
-            biome[i] = BiomeNames.TryParse(names[ground[i]], out var id) ? (byte)id
-                : throw new WorldException($"rasters.biome uses '{names[ground[i]]}', which is not one of: {string.Join(", ", BiomeNames.All)}");
+            int id = ids[ground[i]];
+            if (id < 0) throw new WorldException($"rasters.biome uses '{names[ground[i]]}', which is not one of: {string.Join(", ", BiomeNames.All)}");
+            biome[i] = (byte)id;
         }
 
         // The water layer decides what is water. The sea keeps its two depths; rivers and lakes are fresh water.
