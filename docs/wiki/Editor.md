@@ -15,6 +15,9 @@ The add-on lives in `godot\GUO\addons\guo_editor\`. It is enabled in
 `project.godot`, so `launchers\editor\open_project.bat` opens with the UO
 tabs across the top (World, Assets, Store, Gumps, MapGen, Multis and Admin).
 
+The editor starts with the same intro as the client; a key or click skips it, and
+**GUO > Play the GUO intro on start** turns it off for both.
+
 Docks include Inspector, Shard, AI, Art, Logs, Layers and Regions. AI is
 visible while the editor preference is enabled. Unfinished tools are off
 until you turn them on in **GUO > Experimental** in the menu strip: the

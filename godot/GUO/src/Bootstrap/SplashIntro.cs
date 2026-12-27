@@ -5,7 +5,8 @@ using Godot;
 
 /// <summary>
 /// The boot splash: the GUO sigil on a dark field, then a crossfade into the
-/// login screen. It is drawn by the engine, not played from a video, so it is
+/// login screen. The Godot editor plays it too, over its own window
+/// (addons/guo_editor/EditorSplash.cs). It is drawn by the engine, not played from a video, so it is
 /// sharp at any resolution.
 /// </summary>
 /// <remarks>
@@ -21,7 +22,7 @@ using Godot;
 /// 0.82 s, revealing the login screen.</item>
 /// </list>
 /// About 6 s plus login loading. With reduced motion (the OS setting, or
-/// GUO_REDUCED_MOTION=1) it is a plain fade: no scale and no sweep, 1.7 s.
+/// GUO_REDUCED_MOTION=1) it is a plain fade: no sweep and the letters stand still, 1.7 s.
 /// A key, click, tap or gamepad button skips to the boot and a 0.2 s fade;
 /// that input is consumed and never reaches the client.
 ///
@@ -32,6 +33,7 @@ using Godot;
 /// before anyone has logged in. It is on by default. Scripted runs skip it
 /// unless they pass <c>--splash</c>.
 /// </remarks>
+[Tool]
 public partial class SplashIntro : CanvasLayer
 {
     private const string ConfigPath = "user://guo_splash.cfg";
@@ -50,6 +52,7 @@ public partial class SplashIntro : CanvasLayer
 
     private Action _boot;
     private bool _reduced;
+    private bool _steady;
     private Control _root;
     private TextureRect _sigil;
     private readonly TextureRect[] _letters = new TextureRect[5];
@@ -107,9 +110,10 @@ public partial class SplashIntro : CanvasLayer
     /// <paramref name="boot"/> when the hold ends (or at once on a skip). If
     /// the sigil cannot be loaded the splash is skipped and boot runs now.
     /// </summary>
-    public static SplashIntro Play(Node parent, Action boot, bool reducedMotion)
+    /// <param name="steady">A long frame does not skip ahead: for the editor, which is still loading while it plays.</param>
+    public static SplashIntro Play(Node parent, Action boot, bool reducedMotion, bool steady = false)
     {
-        var splash = new SplashIntro { _boot = boot, _reduced = reducedMotion, Layer = 120, Name = "SplashIntro" };
+        var splash = new SplashIntro { _boot = boot, _reduced = reducedMotion, _steady = steady, Layer = 120, Name = "SplashIntro" };
 
         if (!splash.Build())
         {
@@ -190,7 +194,7 @@ public partial class SplashIntro : CanvasLayer
         // Engine time, not the wall clock: a hitch arrives as one long delta
         // either way, and a movie-maker render (--write-movie, fixed fps)
         // plays the timeline frame-exact however slowly it renders.
-        _t += delta;
+        _t += _steady ? Math.Min(delta, 0.05) : delta;
         double t = _t;
         Vector2 view = GetViewport().GetVisibleRect().Size;
 

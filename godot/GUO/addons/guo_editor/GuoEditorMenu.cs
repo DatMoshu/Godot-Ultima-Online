@@ -9,7 +9,7 @@ using Godot;
 internal static class GuoEditorMenu
 {
     private const string MenuName = "GUO";
-    private const int Reset = 100, Guide = 101;
+    private const int Reset = 100, Guide = 101, Intro = 102;
 
     public static PopupMenu Install(Action resetLayout)
     {
@@ -43,9 +43,16 @@ internal static class GuoEditorMenu
         menu.AddSeparator();
         menu.AddItem("Reset GUO layout", Reset);
         menu.AddItem("Editor guide", Guide);
+        menu.AddCheckItem("Play the GUO intro on start", Intro);
+        menu.SetItemChecked(menu.GetItemIndex(Intro), GUO.Host.SplashIntro.Enabled);
         menu.IdPressed += id =>
         {
             if (id == Reset) resetLayout();
+            else if (id == Intro)
+            {
+                GUO.Host.SplashIntro.Enabled = !GUO.Host.SplashIntro.Enabled;
+                menu.SetItemChecked(menu.GetItemIndex(Intro), GUO.Host.SplashIntro.Enabled);
+            }
             else if (id == Guide) OS.ShellOpen("https://github.com/DatMoshu/Godot-Ultima-Online/wiki/Editor");
         };
         bar.AddChild(menu);

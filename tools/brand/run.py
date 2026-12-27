@@ -25,6 +25,8 @@ build has no dependency outside the repository. From it this tool writes:
                                     plays on start (src/Bootstrap/SplashIntro.cs),
                                     which scales it at runtime, so it stays
                                     sharp at any resolution.
+    docs\images\guo-emblem.png      512 px on transparent: the public page's emblem
+                                    and tab icon (site/index.html).
     godot\GUO\android_icons\
         main_192.png                legacy launcher icon: the slab again
         foreground_432.png          adaptive foreground: the sigil inside the
@@ -154,6 +156,8 @@ def build(root: Path) -> list[Path]:
     save(splash(master), project / "splash.png")
     (project / "assets" / "brand").mkdir(parents=True, exist_ok=True)
     save(master, project / "assets" / "brand" / "splash_sigil.png")
+
+    save(fitted(master, 512, 1.0), root / "docs" / "images" / "guo-emblem.png")
 
     save(on_slab(master, LEGACY), android / "main_192.png")
     fg = fitted(master, ADAPTIVE, SAFE_ZONE)

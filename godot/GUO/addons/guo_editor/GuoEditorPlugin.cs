@@ -104,6 +104,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
 
     public override void _EnterTree()
     {
+        Callable.From(EditorSplash.Play).CallDeferred();
         // Only a fresh start can tell: a reload (no _EnterTree) keeps the live layout.
         _layoutLost = GuoLayout.WasApplied() && !GuoLayout.SavedLayoutExists();
         Build();
@@ -701,6 +702,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
 
     private void TearDown()
     {
+        EditorSplash.Stop();
         bool traceSmoke = _smoke != null;
         if (traceSmoke) EditorSmoke.SmokeLifecycle("plugin teardown started");
         _inspector?.Metadata?.StashDrafts();

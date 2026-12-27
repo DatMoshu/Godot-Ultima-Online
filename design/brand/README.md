@@ -15,12 +15,13 @@ with built-in image generation from the owner's supplied logo, followed by
 a transparent-background extraction. Concepts are not launch assets.
 
 On 2026-10-28 the owner selected the letter-settle splash as the default.
-`SplashIntro.cs` reproduces take 04 natively: original UO emblem, staggered
+`SplashIntro.cs` draws the approved composition itself; there is no splash video. The Godot editor plays
+it too when it starts (`addons/guo_editor/EditorSplash.cs`): the original UO emblem, staggered
 GODOT letters below, then a crossfade into login (about six seconds plus
 loading). Reduced motion uses a short plain fade; input still skips it.
 `godot/GUO/assets/brand/godot_letters.png` contains five 82 x 100 glyph cells,
 rendered from Bahnschrift at 68 px in ivory (238, 233, 220), matching the
-approved video. The font software is not bundled. The letters use smooth
+approved design. The font software is not bundled. The letters use smooth
 sampling only within the splash; native game art is unchanged.
 
 It is not UO art and it is not pixel art: the tool resamples it with
