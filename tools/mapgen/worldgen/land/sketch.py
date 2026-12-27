@@ -327,6 +327,10 @@ def build(rng, w, h, cfg, tpl):
     F = np.where(pos, F / hi, F / lo)
     F = np.clip(F, -1, 1)
     bsm = tpl.get("border_sea_min", cfg["border_sea_min"])
+    if cfg["edge"] == "open":
+        bsm = 0.0
+    elif cfg["land_amount"] > 1:  # more land was asked for: cut fewer bays back out of it
+        bsm *= max(0.0, 1 - (cfg["land_amount"] - 1) / 0.6)
     F = carve_border(F, bsm, rng, cell)
     F = np.clip(F, -1, 1)
     return F.astype(np.float32)

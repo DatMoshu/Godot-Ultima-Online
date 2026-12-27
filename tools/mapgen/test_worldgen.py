@@ -255,6 +255,16 @@ def test_a_drawing_becomes_the_land(tmp_path):
         sketch.from_picture(tmp_path / "c.png", 384, 256, cfg)
 
 
+@pytest.mark.parametrize("shape", sketch.shape_names())
+@pytest.mark.parametrize("edge", make.EDGES)
+def test_the_sea_slider_sets_how_much_is_sea(shape, edge):
+    def dry(sea):
+        cfg = make.land_settings({**dict.fromkeys(make.SLIDERS, 50), "sea": sea}, edge)
+        return np.mean([(pipeline._outline((1536, 1024), seed, sketch.load_shape(shape), cfg) > 0).mean() for seed in (5, 9)])
+    little, normal, much = dry(10), dry(50), dry(90)
+    assert little > normal + 0.05 and normal > much + 0.05
+
+
 def test_border_and_cold_end_follow_the_choice():
     def made(**choice):
         return pipeline.generate((256, 256), 5, sketch.load_shape("continent"), make.land_settings({**dict.fromkeys(make.SLIDERS, 50), "warmth": 0}, **choice))
