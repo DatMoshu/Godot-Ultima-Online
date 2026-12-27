@@ -3553,7 +3553,9 @@ the first sample). Each scene adds `p50_ms`, `warmup_seconds`,
 `host_other_cpu_sample_mean_pct`, `host_other_cpu_sample_max_pct` (the
 measured interval only), `host_cpu_warmup_max_pct`,
 `host_other_cpu_warmup_max_pct`, and the atlas page uploads of the interval:
-`atlas_page_uploads` (whole pages re-sent by `TextureAtlas.Flush`),
+`atlas_page_uploads` (pages brought up to date by `TextureAtlas.Flush`, whole
+or in part), `atlas_partial_uploads` (those that sent only the new sprites),
+`atlas_upload_bytes` (what was sent for all of them, with the pages created),
 `atlas_page_creations`, `atlas_uploads_max_in_a_frame`,
 `frames_with_atlas_upload`, `atlas_upload_frames_mean_ms` and
 `atlas_upload_frames_max_ms` (those frames and the next). Host CPU is the
@@ -3566,7 +3568,21 @@ false`, `quiet_fixture: true` and `p50_ms`. PerfDump receipts add
 (`GUO_PERF_QUIET=1`, `tools/perf_dump --only guo --quiet`). The report's
 top-level `atlas_page_1024` is true when `GUO_ATLAS_PAGE_1024=1` (off by
 default) gave the art, animation, gump and glyph atlases 1024 pages
-(`docs/perf/2026-10-24_atlas_1024_pages.md`).
+(`docs/perf/2026-10-24_atlas_1024_pages.md`). `GUO_ATLAS_REGIONS=0` sends whole
+pages again (`docs/perf/2026-12-26_atlas_sprites.md`).
+Each scene also has `map_objects_retired_total`, `map_objects_reused_total`,
+`map_objects_allocated_total` and `map_objects_check_failures`, counted since
+start (`docs/perf/2026-12-26_map_object_recycler.md`).
+`rd_resident_quads_packed` and `rd_resident_quads_recoloured` count what the
+resident Depth World packed anew and what it only recoloured,
+`rd_recolour_checks_total` and `rd_recolour_mismatches_total` what
+`GUO_DW_RECOLOUR_VERIFY=1` compared (`docs/perf/2026-12-26_resident_world.md`).
+`direct_world_frames` are frames that did not draw the world target,
+`ui_pass_reused_frames` frames that showed the interface's last picture again, and
+`ui_drawn_for_items_frames`, `ui_drawn_for_commands_frames` and
+`ui_drawn_for_textures_frames` say what the others drew it for (one frame can count in
+several). `ui_reuse_checks_total` and `ui_reuse_mismatches_total` are what
+`GUO_CACHE_UI_PASS_VERIFY=N` compared (`docs/perf/2026-12-26_interface_reuse.md`).
 top-level `minimap_texture` is true when `GUO_MINIMAP_TEXTURE=1` (off by
 default) gave the minimap its own texture instead of its gump atlas region
 (`docs/perf/2026-10-24_minimap_texture.md`).

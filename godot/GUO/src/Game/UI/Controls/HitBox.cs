@@ -54,20 +54,36 @@ namespace GUO.Game.UI.Controls
                                         true
                                     );
 
-                renderLists.AddGumpNoAtlas(
-                    batcher => 
-                    {
-                        batcher.Draw
-                        (
-                            _texture,
-                            new Vector2(x, y),
-                            new Rectangle(0, 0, Width, Height),
-                            hueVector,
-                            layerDepth
-                        );
-                        return true;
-                    }
-                );
+                // PORT DEVIATION (GUO): avoid per-frame draw closure allocation via typed RenderLists command.
+                if (RenderLists.FastUiGumps)
+                {
+                    renderLists.AddGumpWithAtlas(
+                        this,
+                        _texture,
+                        x,
+                        y,
+                        new Rectangle(0, 0, 1, 1),
+                        hueVector,
+                        layerDepth
+                    );
+                }
+                else
+                {
+                    renderLists.AddGumpNoAtlas(
+                        batcher => 
+                        {
+                            batcher.Draw
+                            (
+                                _texture,
+                                new Vector2(x, y),
+                                new Rectangle(0, 0, Width, Height),
+                                hueVector,
+                                layerDepth
+                            );
+                            return true;
+                        }
+                    );
+                }
             }
 
             return base.AddToRenderLists(renderLists, x, y, ref layerDepthRef);

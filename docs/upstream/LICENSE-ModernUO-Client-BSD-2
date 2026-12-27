@@ -1,0 +1,48 @@
+ModernUO-Client — BSD 2-Clause License
+
+Origin: https://github.com/modernuo/ModernUO-Client
+Branch: poc/modern-client-clean
+Commit: c9680088169f68d082dbd5b43c9c631e7ea2aa98 (2026-12-21)
+
+Adapted BSD 2-Clause files in GUO:
+- godot/GUO/src/Utility/Buffers/BufferPool.cs      <- src/Uo.Buffers/BufferPool.cs
+- godot/GUO/src/Utility/Buffers/LargeBufferPool.cs <- src/Uo.Buffers/LargeBufferPool.cs
+- godot/GUO/src/Utility/Buffers/Gen2Epoch.cs       <- src/Uo.Buffers/Gen2Epoch.cs
+- godot/GUO/src/Game/Map/MapObjectRecycler.cs      <- src/ClassicUO.Client/Game/Map/MapObjectRecycler.cs
+- godot/GUO/src/Game/GameObjects/GameObject.Recycling.cs <- src/ClassicUO.Client/Game/Map/MapObjectRecycler.cs (the reset of an object)
+- godot/GUO/src/Game/Scenes/GameScene.MapWarmup.cs <- src/ClassicUO.Client/Game/Map/MapWarmup.cs (the idea)
+- godot/GUO/src/Utility/Cp1252StringCache.cs       <- src/ClassicUO.Utility/Cp1252StringCache.cs
+- godot/GUO/src/Network/OplRequestQueue.cs         <- src/ClassicUO.Client/Network/OplRequestQueue.cs
+
+Note: Files listed in ModernUO-Client's THIRD-PARTY-NOTICES.md as derived from
+ModernUO server code under a private GPL-3.0 exception (SpanReader, SpanWriter,
+STArrayPool, PooledRefList, PooledRefQueue, ValueStringBuilder,
+CollectionThrowStrings, Cp1252) are intentionally NOT copied into GUO.
+
+-------------------------------------------------------------------------------
+
+BSD 2-Clause License
+
+Copyright (c) 2025, andreakarasho
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+- Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

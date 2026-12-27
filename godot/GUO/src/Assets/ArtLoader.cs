@@ -2,6 +2,7 @@
 
 using GUO.IO;
 using GUO.Utility;
+using GUO.Utility.Buffers;
 using GUO.Utility.Logging;
 using System;
 using System.Collections.Generic;
@@ -235,14 +236,15 @@ namespace GUO.Assets
         //         ? Rectangle.Empty
         //         : _spriteInfos[index + 0x4000].ArtBounds;
 
-        private static uint[] LoadLand(UOFile file, ref readonly UOFileIndex entry, out short width, out short height)
+        private static Span<uint> LoadLand(UOFile file, ref readonly UOFileIndex entry, out short width, out short height, bool pooled, out uint[] rented)
         {
+            rented = null;
             if (entry.Length == 0)
             {
                 width = 0;
                 height = 0;
 
-                return Array.Empty<uint>();
+                return Span<uint>.Empty;
             }
 
             width = 44;
@@ -253,10 +255,22 @@ namespace GUO.Assets
 
             file.Seek(entry.Offset, SeekOrigin.Begin);
 
-            var raw = new byte[2024];
-            file.Read(raw);
+            byte[] raw = BufferPool.Rent<byte>(2024);
+            try
+            {
+                Span<byte> rawSpan = raw.AsSpan(0, 2024);
+                int read = file.Read(rawSpan);
+                if (read < rawSpan.Length)
+                {
+                    rawSpan.Slice(read).Clear();
+                }
 
-            return Diamond(raw);
+                return Diamond(rawSpan, pooled, out rented);
+            }
+            finally
+            {
+                BufferPool.Return(raw);
+            }
         }
 
         /// <summary>
@@ -273,7 +287,31 @@ namespace GUO.Assets
         /// </summary>
         private static uint[] Diamond(byte[] raw)
         {
-            var data = new uint[44 * 44];
+            var arr = new uint[44 * 44];
+            FillDiamond(raw.AsSpan(), arr.AsSpan());
+            return arr;
+        }
+
+        private static Span<uint> Diamond(ReadOnlySpan<byte> raw, bool pooled, out uint[] rented)
+        {
+            const int count = 44 * 44;
+            if (pooled && BufferPool.Enabled)
+            {
+                rented = BufferPool.Rent<uint>(count);
+                Span<uint> span = rented.AsSpan(0, count);
+                span.Clear();
+                FillDiamond(raw, span);
+                return span;
+            }
+
+            rented = null;
+            var data = new uint[count];
+            FillDiamond(raw, data.AsSpan());
+            return data;
+        }
+
+        private static void FillDiamond(ReadOnlySpan<byte> raw, Span<uint> data)
+        {
             var at = 0;
 
             for (int i = 0; i < 22; ++i)
@@ -300,18 +338,17 @@ namespace GUO.Assets
                                   | 0xFF_00_00_00;
                 }
             }
-
-            return data;
         }
 
-        private static unsafe uint[] LoadArt(UOFile file, ref readonly UOFileIndex entry, out short width, out short height)
+        private static unsafe Span<uint> LoadArt(UOFile file, ref readonly UOFileIndex entry, out short width, out short height, bool pooled, out uint[] rented)
         {
+            rented = null;
             if (entry.Length == 0)
             {
                 width = 0;
                 height = 0;
 
-                return Array.Empty<uint>();
+                return Span<uint>.Empty;
             }
 
             if (entry.File != null)
@@ -323,10 +360,22 @@ namespace GUO.Assets
             width = file.ReadInt16();
             height = file.ReadInt16();
 
-            var buf = new byte[entry.Length];
-            file.Read(buf);
+            byte[] buf = BufferPool.Rent<byte>(entry.Length);
+            try
+            {
+                Span<byte> bufSpan = buf.AsSpan(0, entry.Length);
+                int read = file.Read(bufSpan);
+                if (read < bufSpan.Length)
+                {
+                    bufSpan.Slice(read).Clear();
+                }
 
-            return Runs(buf, width, height);
+                return Runs(bufSpan, width, height, pooled, out rented);
+            }
+            finally
+            {
+                BufferPool.Return(buf);
+            }
         }
 
         /// <summary>
@@ -340,10 +389,44 @@ namespace GUO.Assets
         /// stores no transparent pixel at all, which is why a tree costs so much less than the
         /// box it stands in.
         /// </summary>
-        private static unsafe uint[] Runs(byte[] buf, short width, short height)
+        private static uint[] Runs(byte[] buf, short width, short height)
         {
-            var data = new uint[width * height];
+            if (width <= 0 || height <= 0)
+            {
+                return Array.Empty<uint>();
+            }
 
+            var data = new uint[width * height];
+            FillRuns(buf.AsSpan(), width, height, data.AsSpan());
+            return data;
+        }
+
+        private static Span<uint> Runs(ReadOnlySpan<byte> buf, short width, short height, bool pooled, out uint[] rented)
+        {
+            if (width <= 0 || height <= 0)
+            {
+                rented = null;
+                return Span<uint>.Empty;
+            }
+
+            int count = width * height;
+            if (pooled && BufferPool.Enabled)
+            {
+                rented = BufferPool.Rent<uint>(count);
+                Span<uint> span = rented.AsSpan(0, count);
+                span.Clear();
+                FillRuns(buf, width, height, span);
+                return span;
+            }
+
+            rented = null;
+            var data = new uint[count];
+            FillRuns(buf, width, height, data.AsSpan());
+            return data;
+        }
+
+        private static unsafe void FillRuns(ReadOnlySpan<byte> buf, short width, short height, Span<uint> data)
+        {
             fixed (byte* startPtr = buf)
             {
                 ushort* lineoffsets = (ushort*)startPtr;
@@ -387,8 +470,6 @@ namespace GUO.Assets
                     }
                 }
             }
-
-            return data;
         }
 
         private static void AddBlackBorder(Span<uint> pixels, int width, int height)
@@ -430,7 +511,9 @@ namespace GUO.Assets
             }
         }
 
-        public ArtInfo GetArt(uint idx)
+        public ArtInfo GetArt(uint idx) => GetArt(idx, pooled: false);
+
+        internal ArtInfo GetArt(uint idx, bool pooled)
         {
             // PORT DEVIATION (GUO): mounted pack art follows the same atlas and picking path.
             if (FileManager.Content != null && FileManager.Content.TryImage(idx < 0x4000 ? "land" : "static", (int)(idx < 0x4000 ? idx : idx - 0x4000), out var packed))
@@ -468,16 +551,18 @@ namespace GUO.Assets
             }
 
             ref var entry = ref _file.GetValidRefEntry((int)idx);
+            uint[] rented;
             var pixels = loadLand ?
-                LoadLand(_file, in entry, out var width, out var height)
+                LoadLand(_file, in entry, out var width, out var height, pooled, out rented)
                 :
-                LoadArt(_file, in entry, out width, out height);
+                LoadArt(_file, in entry, out width, out height, pooled, out rented);
 
             return new ArtInfo()
             {
                 Pixels = pixels,
                 Width = width,
-                Height = height
+                Height = height,
+                RentedPixels = rented
             };
         }
     }
@@ -487,5 +572,15 @@ namespace GUO.Assets
         public Span<uint> Pixels;
         public int Width;
         public int Height;
+        internal uint[] RentedPixels;
+
+        public void Dispose()
+        {
+            if (RentedPixels != null)
+            {
+                BufferPool.Return(RentedPixels);
+                RentedPixels = null;
+            }
+        }
     }
 }

@@ -343,7 +343,7 @@ namespace GUO.Game.UI.Gumps
                     {
                         if (batcher.ClipBegin(x, y, Width, Height))
                         {
-                            RenderLists childRenderLists = new();
+                            using var _ = RenderLists.RentUiTemp(out RenderLists childRenderLists);
                             foreach (JournalData journalEntry in journalDatas)
                             {
                                 if (journalEntry == null || string.IsNullOrEmpty(journalEntry.EntryText.Text))

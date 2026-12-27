@@ -183,6 +183,7 @@ public partial class NativeLightingClockProbe : Node
 
     public override async void _Ready()
     {
+        UltimaBatcher2D.DirectDepthWorld = false; // This probe reads the world target's own pixels.
         try {
             string[] args = OS.GetCmdlineUserArgs();
             Require(!args.Any(a => a is "--account" or "--password" or "--auto-login" or "--autologin" or "--shard-session" or "--window-size"), "no account/shard overrides");

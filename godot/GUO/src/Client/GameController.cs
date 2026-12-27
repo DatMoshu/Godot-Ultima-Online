@@ -51,7 +51,21 @@ namespace GUO
         private readonly float[] _intervalFixedUpdate = new float[2];
         private double _totalElapsed, _currentFpsTime;
         private uint _totalFrames;
+        // PORT DEVIATION (GUO): retain UI canvas commands on an isolated UI
+        // batcher and disable UiRenderTarget's SubViewport pass on unchanged UI
+        // frames (idea from MUOC GameControllerUiCache; GUO_CACHE_UI_PASS=0 disables).
+        internal static readonly bool CacheUiPass =
+            System.Environment.GetEnvironmentVariable("GUO_CACHE_UI_PASS") != "0";
+
         private UltimaBatcher2D _uoSpriteBatch;
+        private UltimaBatcher2D _uiSpriteBatch;
+        private RenderTarget2D _lastCachedUiTarget;
+        private long _lastUiAtlasUploads = -1;
+        private long _lastUiMinimapUploads = -1;
+        private long _lastUiClearEpoch = -1;
+        private long _uiPaletteEpoch;
+        private long _lastUiPaletteEpoch = -1;
+        private bool _uiTargetRenderedOnce;
         private readonly RenderTargets _renderTargets = new();
         private readonly RenderLists _renderLists = new();
         private bool _suppressedDraw;
@@ -414,6 +428,9 @@ namespace GUO
             // the 640x480 it started at. The viewport's size_changed signal is
             // the one that actually arrives.
             GetViewport().SizeChanged += OnViewportSizeChanged;
+#if DEBUG
+            RenderingServer.FramePreDraw += VerifyAtlasCleanPreDraw;
+#endif
 
             Initialize();
             LoadContent();
@@ -430,6 +447,10 @@ namespace GUO
         {
             SetRefreshRate(Settings.GlobalSettings.FPS);
             _uoSpriteBatch = new UltimaBatcher2D(GetCanvasItem());
+            if (CacheUiPass)
+            {
+                _uiSpriteBatch = new UltimaBatcher2D(GetCanvasItem(), isAuxiliaryUiBatcher: true);
+            }
 
             // PORT DEVIATION (GUO): upstream installs an SDL event filter
             // here (SDL_SetEventFilter(HandleSdlEvent)) and does all of its
@@ -531,10 +552,19 @@ namespace GUO
 
             _uoSpriteBatch.HueTexture = hues;
             _uoSpriteBatch.LightTexture = lights;
+            if (_uiSpriteBatch != null)
+            {
+                _uiSpriteBatch.HueTexture = hues;
+                _uiSpriteBatch.LightTexture = lights;
+            }
+            _uiPaletteEpoch++;
         }
 
         public override void _ExitTree()
         {
+#if DEBUG
+            RenderingServer.FramePreDraw -= VerifyAtlasCleanPreDraw;
+#endif
             GetViewport().SizeChanged -= OnViewportSizeChanged;
 
             _renderTargets.ClearCloudFrame(); // PORT DEVIATION (GUO): revoke before scene/controller disposal.
@@ -547,6 +577,8 @@ namespace GUO
             // itself; here the batcher holds RenderingServer RIDs, and Godot
             // reports each one still alive at exit as a leak. Freeing them is
             // the equivalent of the device going away.
+            _uiSpriteBatch?.Dispose();
+            _uiSpriteBatch = null;
             _uoSpriteBatch?.Dispose();
             _uoSpriteBatch = null;
 
@@ -638,9 +670,20 @@ namespace GUO
             return Scene as T;
         }
 
+        // PORT DEVIATION (GUO): disable 3D scene pass setup on the root window
+        // viewport while GameScene is active; GUO_ROOT_2D_ONLY=0 disables.
+        internal static readonly bool Root2DOnly =
+            System.Environment.GetEnvironmentVariable("GUO_ROOT_2D_ONLY") != "0";
+
         public void SetScene(Scene scene)
         {
             Scene?.Dispose();
+            _renderTargets.ResetScenePassState();
+            _uiTargetRenderedOnce = false;
+            if (Root2DOnly && IsInsideTree())
+            {
+                GetViewport().Disable3D = scene is GameScene;
+            }
             Scene = scene;
             Scene?.Load();
         }
@@ -953,8 +996,33 @@ namespace GUO
             return false;
         }
 
+        // PORT DEVIATION (GUO): warm additive, darkness, and aura blend pipelines
+        // once offscreen after palette setup; GUO_WARM_BLEND=0 disables.
+        private bool _lightingWarmupStarted;
+        private uint _poolTrimTick;
+#if DEBUG
+        private bool _verifyAtlasAtPreDraw;
+
+        private void VerifyAtlasCleanPreDraw()
+        {
+            if (!_verifyAtlasAtPreDraw)
+            {
+                return;
+            }
+
+            _verifyAtlasAtPreDraw = false;
+            System.Diagnostics.Debug.Assert(TextureAtlas.PendingPages == 0, "Pending atlas pages remained unuploaded at FramePreDraw.");
+        }
+#endif
+
         public override void _Process(double delta)
         {
+            if (!_lightingWarmupStarted && !_embedded && _hueTexture != null && _uoSpriteBatch != null)
+            {
+                _lightingWarmupStarted = true;
+                _uoSpriteBatch.WarmLightingMaterials(this);
+            }
+
             // PORT DEVIATION (GUO): optional main-thread wall-time attribution.
             long processAt = RuntimeTimings.Now();
 #if GUO_LABS
@@ -1004,16 +1072,19 @@ namespace GUO
             Time.Ticks = (uint)(_totalGameTime * 1000.0);
             Time.Delta = (float)(elapsedMilliseconds / 1000.0);
 
+            if (GUO.Utility.Buffers.BufferPool.Enabled && Time.Ticks - _poolTrimTick >= 5000)
+            {
+                _poolTrimTick = Time.Ticks;
+                GUO.Utility.Buffers.LargeBufferPool.TrimIdle(GUO.Utility.Buffers.LargeBufferPool.DefaultIdleMs);
+            }
+
             Mouse.Refresh();
             runtimeAt = RuntimeTimings.Add(RuntimeTimings.Stage.Input, runtimeAt);
 
             // PORT DEVIATION (GUO): opt-in diagnostics for work outside UPDATE_WORLD.
             // Receive and parse are inclusive; nested network stages must not be added.
+            var packetsCount = NetClient.Socket.Drain(UO.World);
             long networkStage = PerfStages.Now();
-            var data = NetClient.Socket.CollectAvailableData();
-            networkStage = PerfStages.Add(PerfStages.Stage.NetworkReceive, networkStage);
-            var packetsCount = PacketHandlers.Handler.ParsePackets(NetClient.Socket, UO.World, data);
-            networkStage = PerfStages.Add(PerfStages.Stage.NetworkParse, networkStage);
 
             NetClient.Socket.Statistics.TotalPacketsReceived += (uint)packetsCount;
             NetClient.Socket.Flush();
@@ -1158,17 +1229,43 @@ namespace GUO
             // PORT DEVIATION (GUO): only the main complete frame opts into
             // deferred retained hiding. The final composite is the last producer.
             bool canvasFrameCompleted = false;
+            bool uiFrameOpen = false;
             try
             {
-                _uoSpriteBatch.BeginFrame(deferRetainedHiding: true);
+                _uoSpriteBatch.BeginFrame(
+                    deferRetainedHiding: true,
+                    deferAtlasFlush: UltimaBatcher2D.SingleAtlasFlush
+                );
 
                 if (Scene != null && Scene.IsLoaded && !Scene.IsDestroyed)
                 {
                     Scene.Draw(_uoSpriteBatch, _renderTargets);
                 }
 
-                _uoSpriteBatch.SetRenderTarget(_renderTargets.UiRenderTarget);
-                _uoSpriteBatch.Clear(Godot.Colors.Transparent);
+                bool useUiBatcher = CacheUiPass && _uiSpriteBatch != null && !_embedded
+                    && !GUO.Platform.Android.DualScreen.Active
+                    && !UltimaBatcher2D.MultiMeshSprites && !UltimaBatcher2D.BatchedWorld;
+                if (!useUiBatcher && _uiSpriteBatch != null && _uiTargetRenderedOnce)
+                {
+                    _uiSpriteBatch.BeginFrame(deferRetainedHiding: true, deferAtlasFlush: true);
+                    _uiSpriteBatch.EndFrame(completed: true);
+                    _uiTargetRenderedOnce = false;
+                }
+
+                UltimaBatcher2D uiBatcher = useUiBatcher ? _uiSpriteBatch : _uoSpriteBatch;
+                long uiMutBefore = 0, uiSubBefore = 0, uiClrBefore = 0, uiUncBefore = 0;
+                if (useUiBatcher)
+                {
+                    uiMutBefore = _uiSpriteBatch.LocalNativeMutations;
+                    uiSubBefore = RetainedCanvasCommands.Submitted;
+                    uiClrBefore = RetainedCanvasCommands.Clears;
+                    uiUncBefore = RetainedCanvasCommands.Uncached;
+                    _uiSpriteBatch.BeginFrame(deferRetainedHiding: true, deferAtlasFlush: true);
+                    uiFrameOpen = true;
+                }
+
+                uiBatcher.SetRenderTarget(_renderTargets.UiRenderTarget, discardClear: !useUiBatcher);
+                uiBatcher.Clear(Godot.Colors.Transparent);
 
                 if ((UO.World?.InGame ?? false) && SelectedObject.Object is TextObject t)
                 {
@@ -1185,29 +1282,29 @@ namespace GUO
                 SelectedObject.HealthbarObject = null;
                 SelectedObject.SelectedContainer = null;
 
-                _uoSpriteBatch.Begin();
+                uiBatcher.Begin();
                 if (Scene != null && Scene.IsLoaded && !Scene.IsDestroyed)
                 {
-                    Scene.DrawUI(_uoSpriteBatch);
+                    Scene.DrawUI(uiBatcher);
                 }
-                _uoSpriteBatch.End();
+                uiBatcher.End();
 
-                UIManager.Draw(_uoSpriteBatch);
+                UIManager.Draw(uiBatcher);
 
                 // PORT DEVIATION (GUO): the same gumps again for the second
                 // screen of a dual-screen device; a no-op without one. ADR-0009.
-                GUO.Platform.Android.DualScreen.Draw(_uoSpriteBatch, _renderTargets.UiRenderTarget);
+                GUO.Platform.Android.DualScreen.Draw(uiBatcher, _renderTargets.UiRenderTarget);
 
                 // PORT DEVIATION (GUO): the idle screen saver, over everything
                 // but the cursor. A no-op unless the profile turns it on.
-                _uoSpriteBatch.Begin();
+                uiBatcher.Begin();
                 // PORT DEVIATION (GUO): ClientBounds' size, without its window-position query.
-                GUO.Game.Managers.ScreenSaver.Draw(_uoSpriteBatch, _embedded
+                GUO.Game.Managers.ScreenSaver.Draw(uiBatcher, _embedded
                     ? new Rectangle(0, 0, _embeddedClientBounds.Width, _embeddedClientBounds.Height)
                     : new Rectangle(0, 0, (int)((float)windowBounds.Width / DpiScale), (int)((float)windowBounds.Height / DpiScale)));
-                _uoSpriteBatch.End();
+                uiBatcher.End();
 
-                _uoSpriteBatch.Begin();
+                uiBatcher.Begin();
                 // PORT DEVIATION (GUO): no cursor while a pad is in use and its
                 // pointer idle (ADR-0025, Input.InputMode.PointerHidden), or
                 // while the UI is hidden for a clean shot (Renderer.CleanShots).
@@ -1220,14 +1317,26 @@ namespace GUO
                     Point position = useWindowPointer
                         ? Mouse.ToLogicalPosition(GetViewport().GetMousePosition())
                         : Mouse.Position;
-                    UO.GameCursor?.Draw(_uoSpriteBatch, position);
+                    UO.GameCursor?.Draw(uiBatcher, position);
                 }
                 // PORT DEVIATION (GUO): with the pointer on a dual-screen device's
                 // second screen, a badge of the held item on this one. ADR-0009.
-                GUO.Platform.Android.DualScreen.DrawMainBadge(_uoSpriteBatch);
-                _uoSpriteBatch.End();
+                GUO.Platform.Android.DualScreen.DrawMainBadge(uiBatcher);
+                uiBatcher.End();
 
-                _uoSpriteBatch.SetRenderTarget(null);
+                uiBatcher.SetRenderTarget(null, discardClear: false);
+
+                bool uiItemsChanged = true, uiCommandsChanged = true;
+                if (uiFrameOpen)
+                {
+                    _uiSpriteBatch.EndFrame(completed: true);
+                    uiFrameOpen = false;
+                    _uoSpriteBatch.IncludeAuxiliaryFrameStats(_uiSpriteBatch);
+                    uiItemsChanged = _uiSpriteBatch.LocalNativeMutations != uiMutBefore;
+                    uiCommandsChanged = RetainedCanvasCommands.Submitted != uiSubBefore
+                        || RetainedCanvasCommands.Clears != uiClrBefore
+                        || RetainedCanvasCommands.Uncached != uiUncBefore;
+                }
 
                 _renderTargets.Draw(_uoSpriteBatch);
 
@@ -1236,6 +1345,52 @@ namespace GUO
                 // a new action or direction, a new gump or glyph) would show as
                 // blank this frame. Upload them before the frame is rendered.
                 TextureAtlas.FlushAll();
+
+                RenderTarget2D uiTarget = _renderTargets.UiRenderTarget;
+                if (useUiBatcher && uiTarget != null && !uiTarget.IsDisposed)
+                {
+                    long atlasUploads = TextureAtlas.PageUploads + TextureAtlas.PageCreations;
+                    long minimapUploads = GUO.Game.UI.Gumps.MiniMapGump.OwnTextureUploads;
+                    long clearEpoch = uiTarget.ClearEpoch;
+                    bool uiTexturesChanged = atlasUploads != _lastUiAtlasUploads || minimapUploads != _lastUiMinimapUploads;
+                    bool canSkipUiViewport = _uiTargetRenderedOnce && !uiItemsChanged && !uiCommandsChanged && !uiTexturesChanged
+                        && LastUiPictureWasDrawn
+                        && !GUO.Game.Managers.ScreenSaver.Active
+                        && ReferenceEquals(uiTarget, _lastCachedUiTarget)
+                        && clearEpoch == _lastUiClearEpoch
+                        && _uiPaletteEpoch == _lastUiPaletteEpoch;
+                    CountUiPass(canSkipUiViewport, uiItemsChanged, uiCommandsChanged, uiTexturesChanged);
+                    bool verifyUi = canSkipUiViewport && VerifyUiReuse(uiTarget);
+                    SubViewport.UpdateMode desiredUiMode = canSkipUiViewport && !verifyUi
+                        ? SubViewport.UpdateMode.Disabled
+                        : SubViewport.UpdateMode.Always;
+                    if (uiTarget.ViewportNode.RenderTargetUpdateMode != desiredUiMode)
+                    {
+                        uiTarget.ViewportNode.RenderTargetUpdateMode = desiredUiMode;
+                    }
+
+                    if (!canSkipUiViewport)
+                    {
+                        _uiRecordedAtFrame = Engine.GetFramesDrawn();
+                        _lastCachedUiTarget = uiTarget;
+                        _lastUiAtlasUploads = atlasUploads;
+                        _lastUiMinimapUploads = minimapUploads;
+                        _lastUiClearEpoch = clearEpoch;
+                        _lastUiPaletteEpoch = _uiPaletteEpoch;
+                        _uiTargetRenderedOnce = true;
+                    }
+                }
+                else if (uiTarget != null && !uiTarget.IsDisposed)
+                {
+                    _uiTargetRenderedOnce = false;
+                    if (uiTarget.ViewportNode.RenderTargetUpdateMode != SubViewport.UpdateMode.Always)
+                    {
+                        uiTarget.ViewportNode.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+                    }
+                }
+#if DEBUG
+                _verifyAtlasAtPreDraw = true;
+#endif
                 // The land array copies the pages as well; bring it up to date
                 // for the same frame. A no-op when no page changed.
                 LandPages.Sync();
@@ -1246,7 +1401,14 @@ namespace GUO
             finally
             {
                 // Abort cleanup never replaces the original draw exception.
-                if (!canvasFrameCompleted) _renderTargets.ClearCloudFrame(); // PORT DEVIATION (GUO): abort publication.
+                if (!canvasFrameCompleted)
+                {
+                    // PORT DEVIATION (GUO): the interface it recorded was not drawn. The next frame would find
+                    // nothing new in it and show the picture from before.
+                    _lastCachedUiTarget = null;
+                    _renderTargets.ClearCloudFrame(); // PORT DEVIATION (GUO): abort publication.
+                }
+                if (uiFrameOpen) _uiSpriteBatch.EndFrame(canvasFrameCompleted);
                 _uoSpriteBatch.EndFrame(canvasFrameCompleted);
             }
 

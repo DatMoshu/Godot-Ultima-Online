@@ -154,6 +154,7 @@ public partial class CloudCompositeContractProbe : Node
 
     public override async void _Ready()
     {
+        UltimaBatcher2D.DirectDepthWorld = false; // This probe reads the world target's own pixels.
         bool retained = UltimaBatcher2D.RetainCanvas;
         try
         {

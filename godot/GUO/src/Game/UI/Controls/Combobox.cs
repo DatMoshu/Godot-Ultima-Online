@@ -100,7 +100,7 @@ namespace GUO.Game.UI.Controls
                 (batcher) =>
                 {
                     // work-around to allow clipping children
-                    RenderLists comboBoxRenderLists = new();
+                    using var _ = RenderLists.RentUiTemp(out RenderLists comboBoxRenderLists);
                     base.AddToRenderLists(comboBoxRenderLists, x, y, ref layerDepth);
 
                     if (batcher.ClipBegin(x, y, Width, Height))
@@ -278,7 +278,7 @@ namespace GUO.Game.UI.Controls
                     (batcher) =>
                     {
                         // work-around to allow clipping children
-                        RenderLists comboBoxRenderLists = new();
+                        using var _ = RenderLists.RentUiTemp(out RenderLists comboBoxRenderLists);
                         base.AddToRenderLists(comboBoxRenderLists, x, y, ref layerDepth);
 
                         if (batcher.ClipBegin(x, y, Width, Height))

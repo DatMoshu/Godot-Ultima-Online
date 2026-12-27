@@ -24,25 +24,26 @@ namespace GUO.Game.Scenes
 {
     internal partial class GameScene : Scene
     {
-        private static readonly Func<BlendState> _darknessBlend = new(() =>
+        private static readonly BlendState _darknessBlendState = new BlendState
         {
-            return new BlendState
-            {
-                ColorSourceBlend = Blend.Zero,
-                ColorDestinationBlend = Blend.SourceColor,
-                ColorBlendFunction = BlendFunction.Add
-            };
-        });
+            ColorSourceBlend = Blend.Zero,
+            ColorDestinationBlend = Blend.SourceColor,
+            ColorBlendFunction = BlendFunction.Add
+        };
 
-        private static readonly Func<BlendState> _altLightsBlend = new(() =>
+        private static readonly BlendState _altLightsBlendState = new BlendState
         {
-            return new BlendState
-            {
-                ColorSourceBlend = Blend.DestinationColor,
-                ColorDestinationBlend = Blend.One,
-                ColorBlendFunction = BlendFunction.Add
-            };
-        });
+            ColorSourceBlend = Blend.DestinationColor,
+            ColorDestinationBlend = Blend.One,
+            ColorBlendFunction = BlendFunction.Add
+        };
+
+        private static readonly Func<BlendState> _darknessBlend = static () => _darknessBlendState;
+
+        // PORT DEVIATION (GUO): expose exact in-game darkness blend for startup warmup.
+        internal static BlendState DarknessForWarmup() => _darknessBlendState;
+
+        private static readonly Func<BlendState> _altLightsBlend = static () => _altLightsBlendState;
 
         private const float MAX_LAYER_DEPTH = 0x8000;
         private uint _time_cleanup = Time.Ticks + 5000;
@@ -1145,6 +1146,9 @@ namespace GUO.Game.Scenes
                 return false;
             }
 
+            bool firstWorldFrame = !_worldDrawn; // PORT DEVIATION (GUO): GameScene.MapWarmup.cs
+            _worldDrawn = true;
+
             if (CheckDeathScreen(batcher))
             {
                 return true;
@@ -1190,6 +1194,8 @@ namespace GUO.Game.Scenes
             // PORT DEVIATION (GUO): ADR-0048 queues this frame's bounded GPU lights.
             DrawSpeedLights(batcher,renderTargets,ref matrix);
 
+            if (firstWorldFrame) WarmMap(batcher); // PORT DEVIATION (GUO): before this frame is shown
+
             return base.Draw(batcher, renderTargets);
         }
 
@@ -1197,6 +1203,7 @@ namespace GUO.Game.Scenes
         {
             batcher.SetRenderTarget(renderTargets.WorldRenderTarget);
             SelectedObject.Object = null;
+            _world.MapRecycler?.NextFrame(); // PORT DEVIATION (GUO): its quarantine counts drawn frames
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
             PrepareGpuWorld(batcher, matrix, renderTargets); // PORT DEVIATION (GUO): --gpu-world (ADR-0007)
             // PORT DEVIATION (GUO): admit before static gather suppression.
@@ -1328,6 +1335,7 @@ namespace GUO.Game.Scenes
             // the statics (RenderLists.DrawDecals); underlays draw here, below
             // even the land.
             QueueTerrainLayers();
+            if (Map.MapObjectRecycler.Check) CheckMapObjects(); // PORT DEVIATION (GUO): proof runs only
 #if GUO_LABS
             // PORT DEVIATION (GUO): owner-requested UO+ weather; absent from exports.
             QueueWeatherLab();
@@ -1402,17 +1410,27 @@ namespace GUO.Game.Scenes
 
             PrepareSpellLights(); // PORT DEVIATION (GUO): ADR-0039 spell bursts follow their option
 
+            bool noLighting = !UseLights && !UseAltLights;
             if (
-                !UseLights && !UseAltLights
+                noLighting
                 || _world.Player.IsDead && ProfileManager.CurrentProfile.EnableBlackWhiteEffect
             )
             {
+                if (noLighting && RenderTargets.SkipInactiveLightPass)
+                {
+                    renderTargets.DeactivateClassicLights(batcher);
+                    return false;
+                }
+
+                renderTargets.ActivateClassicLights();
                 batcher.SetRenderTarget(renderTargets.LightRenderTarget);
                 batcher.Clear(new Godot.Color(0, 0, 0, 0));
                 batcher.SetRenderTarget(null);
 
                 return false;
             }
+
+            renderTargets.ActivateClassicLights();
 
             batcher.SetRenderTarget(renderTargets.LightRenderTarget);
             batcher.Clear(Godot.Colors.Black);

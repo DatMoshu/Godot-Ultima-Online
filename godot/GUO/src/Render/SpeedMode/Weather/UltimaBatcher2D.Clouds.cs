@@ -53,6 +53,7 @@ public sealed partial class UltimaBatcher2D
         for (int i = _cloudFirstItem; i < _cloudEndItem; i++)
         {
             RenderingServer.CanvasItemClear(_items[i]);
+            _itemStates[i].Clip = false; // Godot's clear takes the clip off as well
             _itemStates[i].Commands?.Reset();
         }
         if (ReferenceEquals(_sizedTexture, _cloudDrawTarget.Texture)) _sizedTexture = null;

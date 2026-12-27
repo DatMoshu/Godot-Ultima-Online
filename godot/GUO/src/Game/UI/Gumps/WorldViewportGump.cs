@@ -358,6 +358,51 @@ namespace GUO.Game.UI.Gumps
                 hueVector.Y = 1;
             }
             float layerDepth = layerDepthRef;
+            if (RenderLists.FastUiGumps)
+            {
+                ref readonly var hInfo = ref Client.Game.UO.Gumps.GetGump(H_BORDER);
+                renderLists.AddGumpRect(
+                    hInfo.Texture,
+                    new Rectangle(x, y, Width, BorderSize),
+                    hInfo.UV,
+                    hueVector,
+                    layerDepth,
+                    tiled: true
+                );
+                renderLists.AddGumpRect(
+                    hInfo.Texture,
+                    new Rectangle(x, y + Height - BorderSize, Width, BorderSize),
+                    hInfo.UV,
+                    hueVector,
+                    layerDepth,
+                    tiled: true
+                );
+
+                ref readonly var vInfo = ref Client.Game.UO.Gumps.GetGump(V_BORDER);
+                renderLists.AddGumpRect(
+                    vInfo.Texture,
+                    new Rectangle(x, y, BorderSize, Height),
+                    vInfo.UV,
+                    hueVector,
+                    layerDepth,
+                    tiled: true
+                );
+                renderLists.AddGumpRect(
+                    vInfo.Texture,
+                    new Rectangle(
+                        x + Width - BorderSize,
+                        y + (vInfo.UV.Width >> 1),
+                        BorderSize,
+                        Height - BorderSize
+                    ),
+                    vInfo.UV,
+                    hueVector,
+                    layerDepth,
+                    tiled: true
+                );
+
+                return base.AddToRenderLists(renderLists, x, y, ref layerDepthRef);
+            }
 
             renderLists.AddGumpWithAtlas(
                 (batcher) =>

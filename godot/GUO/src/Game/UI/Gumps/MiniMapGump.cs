@@ -39,6 +39,7 @@ namespace GUO.Game.UI.Gumps
         // a whole atlas page. The map then shows a step in the frame it is
         // painted, not the next one (the atlas uploads at the next flush).
         internal static bool OwnTexture { get; set; } = Environment.GetEnvironmentVariable("GUO_MINIMAP_TEXTURE") == "1";
+        internal static long OwnTextureUploads { get; private set; }
 
         private Godot.Image _mapImage;
         private Godot.ImageTexture _mapTexture;
@@ -445,11 +446,13 @@ namespace GUO.Game.UI.Gumps
             {
                 _mapImage = Godot.Image.CreateFromData(width, height, false, Godot.Image.Format.Rgba8, _mapBytes);
                 _mapTexture = Godot.ImageTexture.CreateFromImage(_mapImage);
+                OwnTextureUploads++;
             }
             else
             {
                 _mapImage.SetData(width, height, false, Godot.Image.Format.Rgba8, _mapBytes);
                 _mapTexture.Update(_mapImage);
+                OwnTextureUploads++;
             }
         }
 

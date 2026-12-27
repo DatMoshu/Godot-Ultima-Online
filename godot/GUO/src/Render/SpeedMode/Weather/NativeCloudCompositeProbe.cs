@@ -146,6 +146,7 @@ public partial class NativeCloudCompositeProbe : Node
 
     public override async void _Ready()
     {
+        UltimaBatcher2D.DirectDepthWorld = false; // This probe reads the world target's own pixels.
 #if !DEBUG
         GD.PrintErr("[cloud-composite] Debug-only diagnostic."); GetTree().Quit(1); return;
 #else

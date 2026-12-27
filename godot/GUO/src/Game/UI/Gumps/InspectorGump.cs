@@ -17,13 +17,14 @@ namespace GUO.Game.UI.Gumps
     {
         private const int WIDTH = 500;
         private const int HEIGHT = 400;
-        private readonly GameObject _obj;
+        // PORT DEVIATION (GUO): land and statics are reused for other tiles (Map.MapObjectRecycler).
+        private readonly MapObjectRef _obj;
 
         public InspectorGump(World world, GameObject obj) : base(world, 0, 0)
         {
             X = 200;
             Y = 100;
-            _obj = obj;
+            _obj = new MapObjectRef(obj); // PORT DEVIATION (GUO)
             CanMove = true;
             AcceptMouseInput = false;
             CanCloseWithRightClick = true;
@@ -191,7 +192,15 @@ namespace GUO.Game.UI.Gumps
         {
             if (buttonID == 0) // dump
             {
-                Dictionary<string, string> dict = GetGameObjectProperties(_obj);
+                // PORT DEVIATION (GUO): never dump the object as whatever tile it stands on now.
+                GameObject inspected = _obj.Object;
+                if (inspected == null)
+                {
+                    GameActions.Print(World, "The inspected object is gone: its part of the map was unloaded.");
+                    return;
+                }
+
+                Dictionary<string, string> dict = GetGameObjectProperties(inspected);
 
                 if (dict != null)
                 {
@@ -199,7 +208,7 @@ namespace GUO.Game.UI.Gumps
                     {
                         writer.Write("###################################################");
                         writer.Write($"CUO version: {CUOEnviroment.Version}");
-                        writer.Write($"OBJECT TYPE: {_obj.GetType()}");
+                        writer.Write($"OBJECT TYPE: {inspected.GetType()}"); // PORT DEVIATION (GUO)
 
                         foreach (KeyValuePair<string, string> item in dict.OrderBy(s => s.Key))
                         {

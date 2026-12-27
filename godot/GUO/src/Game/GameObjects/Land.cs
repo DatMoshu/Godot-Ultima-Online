@@ -45,9 +45,10 @@ namespace GUO.Game.GameObjects
 
         private Land(World world) : base(world) { }
 
-        public static Land Create(World world, ushort graphic)
+        // PORT DEVIATION (GUO): a retired land from Map.MapObjectRecycler, already like a new one.
+        public static Land Create(World world, ushort graphic, Land reused = null)
         {
-            Land land = new Land(world); // _pool.GetOne();
+            Land land = reused ?? new Land(world); // _pool.GetOne();
             land.AlphaHue = 0xFF;
             land.Graphic = graphic;
             land.OriginalGraphic = graphic;

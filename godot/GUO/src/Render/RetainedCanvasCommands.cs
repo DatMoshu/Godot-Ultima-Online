@@ -89,6 +89,8 @@ internal sealed class RetainedCanvasCommands
     private int _count, _cursor;
     private bool _dirty, _uncached;
     internal bool HasCommands => _count != 0 && !_uncached;
+    // Every command went through this stream and none is left: the native item is empty.
+    internal bool IsEmpty => _count == 0 && !_uncached;
 
     internal RetainedCanvasCommands(Budget budget, ISink sink, Rid item)
     {

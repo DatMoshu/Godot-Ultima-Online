@@ -5834,7 +5834,7 @@ namespace GUO.Game.UI.Gumps
                 {
                     if (batcher.ClipBegin(x, y, Width, Height))
                     {
-                        RenderLists childRenderLists = new();
+                        using var _ = RenderLists.RentUiTemp(out RenderLists childRenderLists);
                         base.AddToRenderLists(childRenderLists, x, y, ref layerDepth);
 
                         childRenderLists.DrawRenderLists(batcher, sbyte.MaxValue);

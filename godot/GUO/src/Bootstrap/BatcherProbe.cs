@@ -87,6 +87,10 @@ public partial class BatcherProbe : Node
             Stage("main frame abort recovery");
             await VerifyOrderedFrameAbort(batcher, viewport, palette);
             Stage("Depth World frame abort recovery");
+            await VerifyDirectWorld(palette);
+            Stage("direct Depth World presentation");
+            batcher.Dispose();
+            TextureAtlas.DisposeAll();
             GD.Print($"[batcher-probe] {(_failures == 0 ? "PASS" : "FAIL")}");
             GetTree().Quit(_failures == 0 ? 0 : 1);
             return;
@@ -147,6 +151,8 @@ public partial class BatcherProbe : Node
         VerifyAtlasPages1024();
         Stage("atlas 1024 dynamic pages");
         VerifyAtlasProfiling();
+        VerifyAtlasRegions();
+        VerifyResidentRecolour();
         VerifyPerfIntervals();
         VerifyPerfWalkReplay();
         VerifyIncidentalAllocations();
@@ -156,12 +162,16 @@ public partial class BatcherProbe : Node
         Stage("first-land identity cache");
         VerifyCoverCandidates();
         Stage("incremental cover candidates");
+        VerifyMapRecycler();
+        Stage("map object recycler");
         await VerifyRetainedCanvas(batcher, viewport);
         Stage("retained canvas commands");
         await VerifyCanvasClearPrefix(batcher, viewport);
         Stage("active-prefix canvas clear");
         await VerifyDeferredVisibility(batcher, viewport);
         Stage("deferred retained visibility");
+        await VerifyUiReuse(palette);
+        Stage("interface shown again");
         await VerifyFrameAbort(batcher, viewport);
         Stage("main frame abort recovery");
         await VerifyUiTextureCommands(batcher, viewport);
@@ -192,6 +202,7 @@ public partial class BatcherProbe : Node
 
         await VerifySplats(host, viewport);
         Stage("splats");
+        TextureAtlas.DisposeAll(); // as the client does when it closes
 
         GD.Print($"[batcher-probe] {(_failures == 0 ? "PASS" : "FAIL")}");
         GetTree().Quit(_failures == 0 ? 0 : 1);

@@ -31,6 +31,7 @@ namespace GUO.Game
 
         public World()
         {
+            MapRecycler = MapObjectRecycler.ForWorld(this); // PORT DEVIATION (GUO)
             WMapManager = new WorldMapEntityManager(this);
             CorpseManager = new CorpseManager(this);
             Party = new PartyManager(this);
@@ -118,6 +119,10 @@ namespace GUO.Game
         public Dictionary<uint, Mobile> Mobiles { get; } = new Dictionary<uint, Mobile>();
 
         public Map.Map Map { get; private set; }
+
+        // PORT DEVIATION (GUO): the land and statics of evicted chunks, for later
+        // loads. Null when turned off. It outlives Clear(), so a relog reuses too.
+        internal MapObjectRecycler MapRecycler { get; }
 
         // PORT DEVIATION (GUO): a login population can arrive before the 0xC8
         // range reply. Deleting it with the provisional default loses entities

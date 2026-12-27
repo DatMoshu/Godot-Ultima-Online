@@ -140,6 +140,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
                 ClearSpeedLightConsumer();
                 SpeedLights = null;
                 SpeedClassicCompose = SpeedCompose = default; GlowMaterials = null;
+                DirectWorldClassicCompose = DirectWorldCompose = DirectWorldViewport = default;
             }
             finally { Volatile.Write(ref _sceneRetiring, 0); }
         }));
@@ -152,6 +153,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
     }
     internal SpeedMode.SpeedLightFrame SpeedLights;
     internal Rid SpeedClassicCompose,SpeedCompose;
+    internal Rid DirectWorldClassicCompose, DirectWorldCompose, DirectWorldViewport;
     internal Texture2D SpeedLightTexture=>_device.SpeedLightTexture;
     internal bool CanAttachSpeedLight=>_queued && _speedMode && _unsupported==null && RecoverCanvas!=null;
     private bool _speedMode;
@@ -230,6 +232,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
     private int _cameraX, _cameraY, _maxGroundZ = 127;
     internal bool CanBegin => !_disposed && Volatile.Read(ref _sceneRetiring) == 0
         && Volatile.Read(ref _pending) == 0 && !_queued && !Recording;
+    internal bool IsReadyForDirectPresent => _queued && _unsupported == null;
     internal bool Recording { get; private set; }
     internal bool Deferring => Recording && _unsupported == null;
     internal Texture2Drd Texture => _device.Presenter;
@@ -258,6 +261,9 @@ internal sealed partial class OrderedWorldCapture : IDisposable
         RenderingServer.FramePreDraw += BeforeDraw;
     }
 
+    // Fixed while the client runs. Asking Godot makes about 240 bytes of garbage, and this was asked in every frame.
+    private static readonly bool OnCompatibility = RenderingServer.GetCurrentRenderingMethod() == "gl_compatibility";
+
     internal bool Begin(Vector2I size, Transform2D transform, Texture2D hue, Texture2D light,
         float brightness, Vector2 circle, float radius)
     {
@@ -268,7 +274,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
             Fallback("previous frame ticket still pending or capture disposed");
             return false;
         }
-        if (RenderingServer.GetCurrentRenderingMethod() == "gl_compatibility")
+        if (UltimaBatcher2D.FastOrderedBegin ? OnCompatibility : RenderingServer.GetCurrentRenderingMethod() == "gl_compatibility")
         {
             Fallback("RenderingDevice unavailable on Compatibility");
             return false;
@@ -278,6 +284,7 @@ internal sealed partial class OrderedWorldCapture : IDisposable
         Records.Begin();
         _speedMode = SpeedMode.SpeedModeDebug.Active;
         SpeedLights=null; SpeedClassicCompose=SpeedCompose=default; GlowMaterials=null;
+        DirectWorldClassicCompose = DirectWorldCompose = DirectWorldViewport = default;
         if (_speedMode) { _surfaceRows ??= new(8192); _surfaceRows.Clear(); }
         _batchArtCount = _textureRuns = 0;
         _canvas = default;
@@ -538,20 +545,22 @@ internal sealed partial class OrderedWorldCapture : IDisposable
     internal static OrderedWorldDevice.Vertex PackVertex(Vector2 p, Vector2 uv, Color color,
         Vector3 normal, bool meshColor, bool rectangle)
     {
-        // ArrayMesh colors travel through UNORM8; rect/triangle canvas colors are floats.
-        if (meshColor)
-        {
-            color.R = ByteColor(color.R); color.G = ByteColor(color.G);
-            color.B = ByteColor(color.B); color.A = ByteColor(color.A);
-        }
         // Keep the original addition of positive zero, including signed-zero/NaN
         // arithmetic, without calling the Debug GodotSharp Vector2 operator.
         return new OrderedWorldDevice.Vertex
         {
             PositionUv = new OrderedWorldDevice.Float4(p.X + 0f, p.Y + 0f, uv.X, uv.Y),
-            PackedHue = new OrderedWorldDevice.Float4(color.R, color.G, color.B, color.A),
+            PackedHue = PackHue(color, meshColor),
             Normal = new OrderedWorldDevice.Float4(normal.X, normal.Y, normal.Z, rectangle ? 1 : 0)
         };
+    }
+
+    internal static OrderedWorldDevice.Float4 PackHue(Color color, bool meshColor)
+    {
+        // ArrayMesh colors travel through UNORM8; rect/triangle canvas colors are floats.
+        return meshColor
+            ? new OrderedWorldDevice.Float4(ByteColor(color.R), ByteColor(color.G), ByteColor(color.B), ByteColor(color.A))
+            : new OrderedWorldDevice.Float4(color.R, color.G, color.B, color.A);
     }
 
     // Godot's ArrayMesh packer truncates channel*255; Color.ToRgba32 rounds instead.
@@ -668,6 +677,10 @@ internal sealed partial class OrderedWorldCapture : IDisposable
             // These branches contain this frame only. GameObject.Draw is never replayed.
             RenderingServer.CanvasItemSetVisible(_canvas, !success);
             RenderingServer.CanvasItemSetVisible(_presenter, success);
+            if (DirectWorldCompose.IsValid) RenderingServer.CanvasItemSetVisible(DirectWorldCompose, success);
+            if (DirectWorldClassicCompose.IsValid) RenderingServer.CanvasItemSetVisible(DirectWorldClassicCompose, !success);
+            if (!success && DirectWorldViewport.IsValid)
+                RenderingServer.ViewportSetUpdateMode(DirectWorldViewport, RenderingServer.ViewportUpdateMode.Once);
             bool lit=success && SpeedLights!=null && _device.SpeedLightReady;
             if(SpeedClassicCompose.IsValid) RenderingServer.CanvasItemSetVisible(SpeedClassicCompose,!lit);
             if(SpeedCompose.IsValid) RenderingServer.CanvasItemSetVisible(SpeedCompose,lit);

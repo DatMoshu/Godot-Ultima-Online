@@ -4,9 +4,12 @@ using GUO.Network.Encryption;
 using GUO.Utility;
 using GUO.Utility.Logging;
 using System;
+using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Threading;
 using GUO.Network.Socket;
 using Uohd.Movement;
 
@@ -26,6 +29,30 @@ namespace GUO.Network
         private readonly CircularBuffer _sendStream;
         private SocketWrapper _socket = null;
         private SocketWrapperType? _socketType;
+        private int _connectionGeneration;
+
+        // PORT DEVIATION (GUO): bounded multi-slice per-frame drain adapted from
+        // ModernUO-Client src/ClassicUO.Client/Network/NetClient.cs (c9680088, BSD-2-Clause).
+        // GUO_NET_DRAIN=0 restores single 4 KiB read per frame.
+        internal static readonly bool DrainEnabled =
+            Environment.GetEnvironmentVariable("GUO_NET_DRAIN") != "0";
+        public const int DefaultFrameByteCap = 128 * 1024;
+        public const int DefaultFramePacketCap = 1500;
+        public const double DefaultFrameMs = 2.0;
+
+        internal static readonly int FrameByteCap =
+            int.TryParse(Environment.GetEnvironmentVariable("GUO_NET_CAP_BYTES"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int bc) && bc > 0
+                ? bc : DefaultFrameByteCap;
+        internal static readonly int FramePacketCap =
+            int.TryParse(Environment.GetEnvironmentVariable("GUO_NET_CAP_PACKETS"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int pc) && pc > 0
+                ? pc : DefaultFramePacketCap;
+        internal static readonly double FrameMsCap =
+            double.TryParse(Environment.GetEnvironmentVariable("GUO_NET_CAP_MS"), NumberStyles.Float, CultureInfo.InvariantCulture, out double mc) && mc >= 0
+                ? mc : DefaultFrameMs;
+
+        public int ConnectionGeneration => Volatile.Read(ref _connectionGeneration);
+        public int LastDrainBytes { get; private set; }
+        public int LastDrainSlices { get; private set; }
 
 
         public NetClient()
@@ -130,6 +157,7 @@ namespace GUO.Network
 
         public void Connect(string ip, ushort port)
         {
+            Interlocked.Increment(ref _connectionGeneration);
             _awaitingCharacterList = false;
             ServerAllowsSubTileMovement = true;
             _sendStream.Clear();
@@ -160,6 +188,7 @@ namespace GUO.Network
 
         public void Disconnect()
         {
+            Interlocked.Increment(ref _connectionGeneration);
             _isCompressionEnabled = false;
             _awaitingCharacterList = false;
             ServerAllowsSubTileMovement = true;
@@ -169,6 +198,7 @@ namespace GUO.Network
 
         public void EnableCompression()
         {
+            Interlocked.Increment(ref _connectionGeneration);
             _isCompressionEnabled = true;
             _awaitingCharacterList = true;
             _huffman.Reset();
@@ -214,8 +244,11 @@ namespace GUO.Network
         }
 
 
-        public ArraySegment<byte> CollectAvailableData()
+        public ArraySegment<byte> CollectAvailableData() => CollectAvailableData(out _);
+
+        private ArraySegment<byte> CollectAvailableData(out int rawBytes)
         {
+            rawBytes = 0;
             if (_socket == null)
             {
                 return ArraySegment<byte>.Empty;
@@ -230,6 +263,7 @@ namespace GUO.Network
                     return ArraySegment<byte>.Empty;
                 }
 
+                rawBytes = size;
                 Statistics.TotalBytesReceived += (uint)size;
 
                 var segment = new ArraySegment<byte>(_compressedBuffer, 0, size);
@@ -268,6 +302,76 @@ namespace GUO.Network
             }
 
             return ArraySegment<byte>.Empty;
+        }
+
+        /// <summary>
+        /// Reads and parses available socket slices up to the frame's byte, packet and time budgets,
+        /// stopping immediately if a packet handler swaps the connection or compression state (0x8C relay).
+        /// Browser WebSocket keeps single-read-per-frame behavior.
+        /// </summary>
+        public int Drain(GUO.Game.World world)
+        {
+            LastDrainBytes = 0;
+            LastDrainSlices = 0;
+
+            if (!DrainEnabled || OperatingSystem.IsBrowser() || _socket is GodotWebSocketWrapper)
+            {
+                long recvAt = GUO.Renderer.PerfStages.Now();
+                var single = CollectAvailableData(out int rawSingle);
+                LastDrainBytes = rawSingle;
+                LastDrainSlices = rawSingle > 0 ? 1 : 0;
+                recvAt = GUO.Renderer.PerfStages.Add(GUO.Renderer.PerfStages.Stage.NetworkReceive, recvAt);
+                int count = PacketHandlers.Handler.ParsePackets(this, world, single);
+                GUO.Renderer.PerfStages.Add(GUO.Renderer.PerfStages.Stage.NetworkParse, recvAt);
+                return count;
+            }
+
+            int startGen = ConnectionGeneration;
+            long drainStart = FrameMsCap > 0 ? Stopwatch.GetTimestamp() : 0;
+            int totalPackets = 0;
+            bool parsedOnce = false;
+
+            while (_socket != null && ConnectionGeneration == startGen && LastDrainBytes < FrameByteCap && totalPackets < FramePacketCap)
+            {
+                if (LastDrainSlices > 0 && FrameMsCap > 0 && Stopwatch.GetElapsedTime(drainStart).TotalMilliseconds >= FrameMsCap)
+                {
+                    break;
+                }
+
+                long recvAt = GUO.Renderer.PerfStages.Now();
+                var slice = CollectAvailableData(out int rawRead);
+                GUO.Renderer.PerfStages.Add(GUO.Renderer.PerfStages.Stage.NetworkReceive, recvAt);
+
+                if (rawRead <= 0)
+                {
+                    break;
+                }
+
+                LastDrainBytes += rawRead;
+                LastDrainSlices++;
+
+                if (slice.Count > 0)
+                {
+                    long parseAt = GUO.Renderer.PerfStages.Now();
+                    totalPackets += PacketHandlers.Handler.ParsePackets(this, world, slice);
+                    GUO.Renderer.PerfStages.Add(GUO.Renderer.PerfStages.Stage.NetworkParse, parseAt);
+                    parsedOnce = true;
+
+                    if (ConnectionGeneration != startGen)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if (!parsedOnce)
+            {
+                long parseAt = GUO.Renderer.PerfStages.Now();
+                totalPackets += PacketHandlers.Handler.ParsePackets(this, world, ArraySegment<byte>.Empty);
+                GUO.Renderer.PerfStages.Add(GUO.Renderer.PerfStages.Stage.NetworkParse, parseAt);
+            }
+
+            return totalPackets;
         }
 
         public void Flush()

@@ -12,7 +12,7 @@ public sealed partial class TextureAtlas
     {
         internal int Atlas, Page, Width, Height;
         internal string Owner;
-        internal long Updates, Creations, UpdateTicks, CreationTicks;
+        internal long Updates, Creations, UpdateTicks, CreationTicks, Bytes;
     }
     private static int _nextAtlasId;
     private readonly int _atlasId = ++_nextAtlasId;
@@ -45,12 +45,13 @@ public sealed partial class TextureAtlas
             _observedPages.Add(page);
         }
     }
-    private void ObserveUpload(int index, long ticks, bool creation)
+    private void ObserveUpload(int index, long ticks, bool creation, long bytes)
     {
         if (!RuntimeTimings.Enabled) return;
         EnsureObservations();
         PageObservation page = _pageObservations[index];
-        ObservedBytes += (long)page.Width * page.Height * 4;
+        ObservedBytes += bytes;
+        page.Bytes += bytes;
         if (creation)
         {
             page.Creations++; page.CreationTicks += ticks; ObservedCreations++;
@@ -70,7 +71,7 @@ public sealed partial class TextureAtlas
                 ["atlas"] = p.Atlas, ["page"] = p.Page, ["owner"] = p.Owner,
                 ["width"] = p.Width, ["height"] = p.Height,
                 ["updates"] = p.Updates, ["creations"] = p.Creations,
-                ["rgba_bytes_submitted"] = (p.Updates + p.Creations) * p.Width * p.Height * 4L,
+                ["rgba_bytes_submitted"] = p.Bytes,
                 ["update_call_ms"] = Math.Round(p.UpdateTicks * 1000.0 / Stopwatch.Frequency, 4),
                 ["creation_call_ms"] = Math.Round(p.CreationTicks * 1000.0 / Stopwatch.Frequency, 4),
             });

@@ -80,9 +80,10 @@ namespace GUO.Renderer
         private readonly ShaderMaterial _plainSpriteMaterial;
 
         // One material per distinct non-default blend state. There are five in
-        // the whole client, so this never grows.
-        private readonly Dictionary<string, ShaderMaterial> _blendMaterials =
-            new Dictionary<string, ShaderMaterial>();
+        // the whole client, so this never grows. Value-tuple key avoids per-frame
+        // string interpolation on every lit/dark draw.
+        private readonly Dictionary<(Blend, Blend, BlendFunction, Blend, Blend, BlendFunction), ShaderMaterial> _blendMaterials =
+            new Dictionary<(Blend, Blend, BlendFunction, Blend, Blend, BlendFunction), ShaderMaterial>();
 
         private Shader _blendShader;
         private Shader _addShader;
@@ -161,8 +162,15 @@ namespace GUO.Renderer
         private readonly Vector2[] _quadUVs = new Vector2[4];
         private readonly Color[] _quadColors = new Color[4];
 
-        public UltimaBatcher2D(Rid parentCanvasItem)
+        private readonly bool _isAuxiliaryUiBatcher;
+        private Rid _lastTargetTransformRid;
+        private Transform2D _lastTargetTransform = Transform2D.Identity;
+        private int _auxSwitches, _auxItems, _auxCommands;
+        internal long LocalNativeMutations { get; private set; }
+
+        public UltimaBatcher2D(Rid parentCanvasItem, bool isAuxiliaryUiBatcher = false)
         {
+            _isAuxiliaryUiBatcher = isAuxiliaryUiBatcher;
             _parent = parentCanvasItem;
             _target = parentCanvasItem;
 
@@ -182,6 +190,19 @@ namespace GUO.Renderer
             _landArrayMaterial = new ShaderMaterial { Shader = GD.Load<Shader>(LAND_ARRAY_SHADER_PATH) };
             _currentMaterial = _nextMaterial = _material;
         }
+
+        internal static readonly bool FastOrderedBegin =
+            System.Environment.GetEnvironmentVariable("GUO_FAST_ORDERED_BEGIN") != "0";
+
+        private Texture2D _cachedHueTexture;
+        private Texture2D _cachedLightTexture;
+        private float _cachedBrightlight;
+        private bool _brightlightInitialized;
+        private float _cachedCotRadius;
+        private bool _cotRadiusInitialized;
+        private Vector2 _cachedCotCenter;
+        private bool _cotCenterInitialized;
+        private int _cachedWaterModel;
 
         /// <summary>
         /// hues.mul as a texture: 16 palettes across, 1024 down, 32 entries
@@ -205,7 +226,17 @@ namespace GUO.Renderer
         /// </summary>
         public Vector2 CircleOfTransparencyCenter
         {
-            set => SetOnAllMaterials("circle_of_transparency_center", value);
+            set
+            {
+                if (FastOrderedBegin && _cotCenterInitialized
+                    && BitConverter.SingleToInt32Bits(value.X) == BitConverter.SingleToInt32Bits(_cachedCotCenter.X)
+                    && BitConverter.SingleToInt32Bits(value.Y) == BitConverter.SingleToInt32Bits(_cachedCotCenter.Y))
+                {
+                    return;
+                }
+
+                SetOnAllMaterials("circle_of_transparency_center", value);
+            }
         }
 
         public int TextureSwitches, FlushesDone;
@@ -359,6 +390,7 @@ namespace GUO.Renderer
 
         public void Dispose()
         {
+            FinishLightingWarmup();
             RetireCloudOverlayDraws(null, null, 0); // PORT DEVIATION (GUO): drop cloud texture borrows.
             _orderedWorld?.Dispose();
             _orderedPresentMaterial?.Dispose();
@@ -402,11 +434,23 @@ namespace GUO.Renderer
 
         public void SetBrightlight(float f)
         {
+            if (FastOrderedBegin && _brightlightInitialized
+                && BitConverter.SingleToInt32Bits(f) == BitConverter.SingleToInt32Bits(_cachedBrightlight))
+            {
+                return;
+            }
+
             SetOnAllMaterials("brightlight", f);
         }
 
         public void SetCircleOfTransparencyRadius(float radius)
         {
+            if (FastOrderedBegin && _cotRadiusInitialized
+                && BitConverter.SingleToInt32Bits(radius) == BitConverter.SingleToInt32Bits(_cachedCotRadius))
+            {
+                return;
+            }
+
             SetOnAllMaterials("circle_of_transparency_radius", radius);
         }
 
@@ -450,6 +494,31 @@ namespace GUO.Renderer
 
         private void SetOnAllMaterials(string name, Variant value)
         {
+            switch (name)
+            {
+                case "hue_texture":
+                    _cachedHueTexture = value.AsGodotObject() as Texture2D;
+                    break;
+                case "light_texture":
+                    _cachedLightTexture = value.AsGodotObject() as Texture2D;
+                    break;
+                case "brightlight":
+                    _cachedBrightlight = value.AsSingle();
+                    _brightlightInitialized = true;
+                    break;
+                case "circle_of_transparency_radius":
+                    _cachedCotRadius = value.AsSingle();
+                    _cotRadiusInitialized = true;
+                    break;
+                case "circle_of_transparency_center":
+                    _cachedCotCenter = value.AsVector2();
+                    _cotCenterInitialized = true;
+                    break;
+                case "water_model":
+                    _cachedWaterModel = value.AsInt32();
+                    break;
+            }
+
             StringName param = UniformName(name);
             // Canvas materials are shared: a changed global must also affect the
             // already captured prefix instead of leaving an older RD snapshot.
@@ -473,6 +542,13 @@ namespace GUO.Renderer
         // === Frame ================
         // ==========================
 
+        // PORT DEVIATION (GUO): when true (default; GUO_SINGLE_ATLAS_FLUSH=0 disables),
+        // GameController.DrawFrame skips BeginFrame's early TextureAtlas.FlushAll() and
+        // uploads dirty pages once after Update + Draw have finished packing sprites,
+        // avoiding two 16 MiB whole-page uploads of the same page on region arrival.
+        internal static readonly bool SingleAtlasFlush =
+            System.Environment.GetEnvironmentVariable("GUO_SINGLE_ATLAS_FLUSH") != "0";
+
         /// <summary>
         /// Opens a frame. Everything drawn until the next <c>BeginFrame</c>
         /// paints in submission order, across as many Begin/End batches as the
@@ -488,11 +564,11 @@ namespace GUO.Renderer
         /// Resetting the pool in Begin would erase the previous pass, so the
         /// reset lives here and Begin only sets up its own batch.
         /// </remarks>
-        public void BeginFrame() => BeginFrame(deferRetainedHiding: false);
+        public void BeginFrame() => BeginFrame(deferRetainedHiding: false, deferAtlasFlush: false);
 
         /// <summary>Opt into deferred retained hiding only when a complete
         /// synchronous frame will call <see cref="EndFrame"/> in a finally block.</summary>
-        public void BeginFrame(bool deferRetainedHiding)
+        public void BeginFrame(bool deferRetainedHiding, bool deferAtlasFlush = false)
         {
             RetireCloudOverlayDraws(null, null, 0); // PORT DEVIATION (GUO): before pool reuse.
             bool previousRetainedFrame = _retainCanvasFrame;
@@ -501,37 +577,47 @@ namespace GUO.Renderer
             // partially matched old stream into the next frame, even in Release.
             if (recovering)
                 RecoverDeferredCanvasFrame(throwOnFailure: true);
-            _retainCanvasFrame = RetainCanvas;
+            _retainCanvasFrame = _isAuxiliaryUiBatcher || RetainCanvas;
             int itemsToClear = _items.Count;
             // ADR-0043: every item used last frame must be cleared once. The
             // unused tail was cleared on its first idle frame and is still empty.
-            if (GUO.Renderer.DepthWorld.OrderedWorldCapture.Enabled) itemsToClear = _itemCount;
-            if (GUO.Renderer.DepthWorld.OrderedWorldCapture.Enabled) _retainCanvasFrame = false;
-            ResetOrderedWorldItems();
+            if (!_isAuxiliaryUiBatcher && GUO.Renderer.DepthWorld.OrderedWorldCapture.Enabled)
+            {
+                itemsToClear = _itemCount;
+                _retainCanvasFrame = false;
+            }
+            if (!_isAuxiliaryUiBatcher)
+            {
+                ResetOrderedWorldItems();
+            }
             EnsureNotStarted();
             FinishCanvasCommands();
             // Select the prior used prefix only after pending work is finalized.
             // Recovery and retained transitions retain the conservative full clear.
             if (ClearUsedCanvas && !recovering && !previousRetainedFrame && !_retainCanvasFrame && !GpuWorld.Enabled
-                && !GUO.Renderer.DepthWorld.OrderedWorldCapture.Enabled
+                && (_isAuxiliaryUiBatcher || !GUO.Renderer.DepthWorld.OrderedWorldCapture.Enabled)
                 ) itemsToClear = _itemCount;
             // RD owns its late visibility election; legacy GPU capture keeps
             // its existing eager lifecycle. Ordinary embedded/probe callers
             // retain the default behavior without needing an EndFrame call.
-            _deferredCanvasFrameOpen = deferRetainedHiding && _retainCanvasFrame && !GpuWorld.Enabled;
+            _deferredCanvasFrameOpen = deferRetainedHiding && _retainCanvasFrame && (_isAuxiliaryUiBatcher || !GpuWorld.Enabled);
             _canvasFrameTransaction = deferRetainedHiding;
 
-            LastFrame = (TextureSwitches, _itemCount, Commands);
-            LastNativeTextureMeasurements = NativeTextureMeasurements;
-            System.Array.Copy(_cuts, LastCuts, _cuts.Length);
+            if (!_isAuxiliaryUiBatcher)
+            {
+                LastFrame = (TextureSwitches + _auxSwitches, _itemCount + _auxItems, Commands + _auxCommands);
+                _auxSwitches = _auxItems = _auxCommands = 0;
+                LastNativeTextureMeasurements = NativeTextureMeasurements;
+                System.Array.Copy(_cuts, LastCuts, _cuts.Length);
+                LastItemsAllocated = _items.Count;
+                LastKinds = (Kinds[0], Kinds[1], Kinds[2], Kinds[3], EstimatedBatches, Kinds[4], CoverRuns);
+                System.Array.Clear(Kinds);
+                EstimatedBatches = 0;
+                CoverRuns = 0;
+                _lastKind = -1;
+                FramesBegun++;
+            }
             System.Array.Clear(_cuts);
-            LastItemsAllocated = _items.Count;
-            LastKinds = (Kinds[0], Kinds[1], Kinds[2], Kinds[3], EstimatedBatches, Kinds[4], CoverRuns);
-            System.Array.Clear(Kinds);
-            EstimatedBatches = 0;
-            CoverRuns = 0;
-            _lastKind = -1;
-            FramesBegun++;
             NextMultiMeshFrame(); // PORT DEVIATION (GUO): --multimesh-sprites
             _coverRuns.NextFrame();
             _itemCount = 0;
@@ -541,11 +627,14 @@ namespace GUO.Renderer
             FlushesDone = 0;
             Commands = 0;
 
-            // Once a frame, before anything draws. Godot cannot upload part of
-            // a texture, so TextureAtlas blits sprites into a CPU-side page as
-            // they decode and defers the upload to here; see its remarks for
-            // what the alternative costs.
-            TextureAtlas.FlushAll();
+            // Once a frame, before anything renders. When the main DrawFrame
+            // defers the flush to its final boundary (after Scene.Draw and UI
+            // draw), skip the early upload here so pages touched in both Update
+            // and Draw upload once per frame instead of twice.
+            if (!deferAtlasFlush)
+            {
+                TextureAtlas.FlushAll();
+            }
 
             // Include every item that could still hold previous commands,
             // even when this frame ends up using fewer items.
@@ -560,17 +649,44 @@ namespace GUO.Renderer
                     {
                         RenderingServer.CanvasItemSetVisible(_items[i], false);
                         CanvasHides++;
+                        LocalNativeMutations++;
                         state.RetainedHidden = true;
                     }
+                }
+                // PORT DEVIATION (GUO): nothing to remove. A clip's own item never holds a command, and clearing it in every
+                // frame kept the interface from ever counting as unchanged (GameController.UiPass).
+                else if (_retainCanvasFrame && previousRetainedFrame && !recovering && state.Commands?.IsEmpty == true)
+                {
                 }
                 else
                 {
                     RenderingServer.CanvasItemClear(_items[i]);
                     CanvasOwnerClears++;
+                    LocalNativeMutations++;
+                    state.Clip = false; // Godot's clear takes the clip off as well
                     state.Commands?.Reset();
                 }
             }
-            OrderedCanvasItemsCleared += itemsToClear;
+            if (!_isAuxiliaryUiBatcher)
+            {
+                OrderedCanvasItemsCleared += itemsToClear;
+            }
+        }
+
+        internal void IncludeAuxiliaryFrameStats(UltimaBatcher2D aux)
+        {
+            if (aux == null)
+            {
+                return;
+            }
+
+            _auxSwitches += aux.TextureSwitches;
+            _auxItems += aux._itemCount;
+            _auxCommands += aux.Commands;
+            for (int i = 0; i < _cuts.Length; i++)
+            {
+                _cuts[i] += aux._cuts[i];
+            }
         }
 
         public void Begin()
@@ -598,7 +714,16 @@ namespace GUO.Renderer
         {
             EnsureNotStarted();
 
-            RenderingServer.CanvasItemSetTransform(_target, viewTransform);
+            if (!_isAuxiliaryUiBatcher || _target != _lastTargetTransformRid || viewTransform != _lastTargetTransform)
+            {
+                RenderingServer.CanvasItemSetTransform(_target, viewTransform);
+                _lastTargetTransformRid = _target;
+                _lastTargetTransform = viewTransform;
+                if (_isAuxiliaryUiBatcher)
+                {
+                    LocalNativeMutations++;
+                }
+            }
             _viewTransform = viewTransform; // PORT DEVIATION (GUO): --gpu-world's composite
             if (_mirroring)
             {
@@ -623,6 +748,7 @@ namespace GUO.Renderer
             FlushRun();
             if (InjectEndFailure) { InjectEndFailure = false; throw new InvalidOperationException("injected End failure"); }
             FinishCanvasCommands();
+            SettleItem();
 
             _started = false;
         }
@@ -754,9 +880,15 @@ void fragment() {
         }
         // END PORT DEVIATION (GUO)
 
-        public void SetRenderTarget(RenderTarget2D target)
+        public void SetRenderTarget(RenderTarget2D target) => SetRenderTarget(target, discardClear: true);
+
+        internal void SetRenderTarget(RenderTarget2D target, bool discardClear)
         {
             EnsureNotStarted();
+            if (!_isAuxiliaryUiBatcher)
+            {
+                FinalizeOrderedTargetBeforeSwitch(target);
+            }
 
             _target = target == null ? _parent : target.CanvasItem;
             _currentTarget = target;
@@ -771,7 +903,7 @@ void fragment() {
             // edge of the map, say. Left transparent, the tiled window
             // background showed through there instead (parity night
             // 2026-09-26, hythloth).
-            if (target != null)
+            if (discardClear && target != null)
             {
                 target.ClearColor = Colors.Black;
             }
@@ -1360,11 +1492,74 @@ void fragment() {
             Cut(CutReason.Material);
         }
 
+        // PORT DEVIATION (GUO): warm additive and darkness blend pipelines once
+        // in a 4x4 nearest-filtered offscreen SubViewport so the first dark area
+        // or dungeon transition does not stall ~190 ms compiling shaders and
+        // screen-copy pipelines. GUO_WARM_BLEND=0 disables; GUO_WARM_BLEND=load
+        // creates materials without the offscreen draw.
+        private SubViewport _lightingWarmViewport;
+
+        internal void WarmLightingMaterials(Node host)
+        {
+            string mode = System.Environment.GetEnvironmentVariable("GUO_WARM_BLEND") ?? "draw";
+            if (mode != "load" && mode != "draw")
+            {
+                return;
+            }
+
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            ShaderMaterial add = GetBlendMaterial(BlendState.Additive);
+            ShaderMaterial dark = GetBlendMaterial(GUO.Game.Scenes.GameScene.DarknessForWarmup());
+            ShaderMaterial atten = GetBlendMaterial(BlendState.DestinationAttenuation);
+            double materialsMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            GD.Print($"[perf] lighting warmup={mode} materials_ms={materialsMs:F3}");
+
+            if (mode != "draw" || DisplayServer.GetName() == "headless")
+            {
+                return;
+            }
+
+            _lightingWarmViewport = new SubViewport
+            {
+                Size = new Vector2I(4, 4),
+                Disable3D = true,
+                TransparentBg = true,
+                CanvasItemDefaultTextureFilter = Viewport.DefaultCanvasItemTextureFilter.Nearest,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Once
+            };
+            host.AddChild(_lightingWarmViewport);
+            _lightingWarmViewport.AddChild(new ColorRect { Size = new Vector2(4, 4), Material = add });
+            _lightingWarmViewport.AddChild(new ColorRect { Size = new Vector2(4, 4), Material = dark });
+            _lightingWarmViewport.AddChild(new ColorRect { Size = new Vector2(4, 4), Material = atten });
+            RenderingServer.FramePostDraw += FinishLightingWarmup;
+        }
+
+        private void FinishLightingWarmup()
+        {
+            if (_lightingWarmViewport == null)
+            {
+                return;
+            }
+
+            RenderingServer.FramePostDraw -= FinishLightingWarmup;
+            if (GodotObject.IsInstanceValid(_lightingWarmViewport))
+            {
+                _lightingWarmViewport.QueueFree();
+            }
+
+            _lightingWarmViewport = null;
+        }
+
         private ShaderMaterial GetBlendMaterial(BlendState blend)
         {
-            string key = $"{(int)blend.ColorSourceBlend}.{(int)blend.ColorDestinationBlend}"
-                + $".{(int)blend.ColorBlendFunction}.{(int)blend.AlphaSourceBlend}"
-                + $".{(int)blend.AlphaDestinationBlend}.{(int)blend.AlphaBlendFunction}";
+            var key = (
+                blend.ColorSourceBlend,
+                blend.ColorDestinationBlend,
+                blend.ColorBlendFunction,
+                blend.AlphaSourceBlend,
+                blend.AlphaDestinationBlend,
+                blend.AlphaBlendFunction
+            );
 
             if (_blendMaterials.TryGetValue(key, out ShaderMaterial cached))
             {
@@ -1400,10 +1595,14 @@ void fragment() {
                 material.SetShaderParameter("alpha_blend_function", (int)blend.AlphaBlendFunction);
             }
 
-            // The hue tables are global state living on the plain material, and
-            // a blend material draws the same sprites, so it needs them too.
+            // The hue tables and world lighting/transparency parameters are
+            // global state living on the plain material, and a blend material
+            // draws the same sprites, so copy all of them on creation.
             material.SetShaderParameter("hue_texture", _material.GetShaderParameter("hue_texture"));
             material.SetShaderParameter("light_texture", _material.GetShaderParameter("light_texture"));
+            material.SetShaderParameter("brightlight", _material.GetShaderParameter("brightlight"));
+            material.SetShaderParameter("circle_of_transparency_radius", _material.GetShaderParameter("circle_of_transparency_radius"));
+            material.SetShaderParameter("circle_of_transparency_center", _material.GetShaderParameter("circle_of_transparency_center"));
 
             // PORT DEVIATION (GUO): the water uniforms are global state too (ADR-0037).
             foreach (KeyValuePair<string, Variant> w in _waterUniforms)
@@ -2211,6 +2410,8 @@ void fragment() {
                 else
                 {
                     NativeTextureMeasurements++;
+                    // PORT DEVIATION (GUO): a viewport's picture changes under the same RID.
+                    if (_isAuxiliaryUiBatcher && texture is ViewportTexture) LocalNativeMutations++;
                     _sizedWidth = texture.GetWidth();
                     _sizedHeight = texture.GetHeight();
                     _sizedRid = texture.GetRid();
@@ -2693,6 +2894,7 @@ void fragment() {
         {
             FlushRun();
             FinishCanvasCommands();
+            SettleItem();
             Rid item;
             int index = _itemCount;
 
@@ -2714,6 +2916,7 @@ void fragment() {
                 // earlier one. The index is the item's for life.
                 RenderingServer.CanvasItemSetDrawIndex(item, index);
                 _itemStates[index] = new ItemState { Transform = Transform2D.Identity, Filter = NoFilter };
+                LocalNativeMutations++;
             }
 
             ref ItemState state = ref _itemStates[index];
@@ -2721,25 +2924,22 @@ void fragment() {
             {
                 RenderingServer.CanvasItemSetParent(item, parent);
                 state.Parent = parent;
+                LocalNativeMutations++;
             }
 
             if (state.Transform != transform)
             {
                 RenderingServer.CanvasItemSetTransform(item, transform);
                 state.Transform = transform;
+                LocalNativeMutations++;
             }
 
-            if (state.Clip)
-            {
-                RenderingServer.CanvasItemSetClip(item, false);
-                state.Clip = false;
-            }
-
-            if (state.CustomRect)
-            {
-                RenderingServer.CanvasItemSetCustomRect(item, false);
-                state.CustomRect = false;
-            }
+            // PORT DEVIATION (GUO): what the item was last used for comes off
+            // in SettleItem, not here. A text box clips again at once: its item
+            // was switched off and on in every frame, four calls for nothing.
+            _staleClip = state.Clip;
+            _staleRect = state.CustomRect;
+            _staleCopy = state.CopyToBackbuffer;
 
             // Reset whenever it differs, not only on creation: a pooled item
             // may have last been used under a different blend, or as a
@@ -2748,12 +2948,7 @@ void fragment() {
             {
                 RenderingServer.CanvasItemSetMaterial(item, _nextMaterial.GetRid());
                 state.Material = _nextMaterial;
-            }
-
-            if (state.CopyToBackbuffer)
-            {
-                RenderingServer.CanvasItemSetCopyToBackbuffer(item, false, new Rect2());
-                state.CopyToBackbuffer = false;
+                LocalNativeMutations++;
             }
 
             _itemMaterial = _nextMaterial;
@@ -2769,6 +2964,7 @@ void fragment() {
             {
                 RenderingServer.CanvasItemSetDefaultTextureFilter(item, _sampler.Filter);
                 state.Filter = _sampler.Filter;
+                LocalNativeMutations++;
             }
 
             _lastItem = index;
@@ -2777,6 +2973,36 @@ void fragment() {
             StartCanvasCommands(index, item);
 
             return item;
+        }
+
+        // What the newest item still carries from its last use and has not been given again.
+        private bool _staleClip, _staleRect, _staleCopy;
+
+        /// <summary>The newest item is finished: takes off what it was not given again.</summary>
+        private void SettleItem()
+        {
+            if (!_staleClip && !_staleRect && !_staleCopy) return;
+            ref ItemState state = ref _itemStates[_lastItem];
+            Rid item = _items[_lastItem];
+            if (_staleClip)
+            {
+                RenderingServer.CanvasItemSetClip(item, false);
+                state.Clip = false;
+                LocalNativeMutations++;
+            }
+            if (_staleRect)
+            {
+                RenderingServer.CanvasItemSetCustomRect(item, false);
+                state.CustomRect = false;
+                LocalNativeMutations++;
+            }
+            if (_staleCopy)
+            {
+                RenderingServer.CanvasItemSetCopyToBackbuffer(item, false, new Rect2());
+                state.CopyToBackbuffer = false;
+                LocalNativeMutations++;
+            }
+            _staleClip = _staleRect = _staleCopy = false;
         }
 
         // The pooled item's state the server holds, kept beside every change
@@ -2794,31 +3020,38 @@ void fragment() {
             if (ReferenceEquals(state.Material, material)) return;
             RenderingServer.CanvasItemSetMaterial(item, material.GetRid());
             state.Material = material;
+            LocalNativeMutations++;
         }
 
         private void ItemSetCopyToBackbuffer(Rid item, bool copy)
         {
             ref ItemState state = ref StateOf(item);
+            _staleCopy = false;
             if (state.CopyToBackbuffer == copy) return;
             RenderingServer.CanvasItemSetCopyToBackbuffer(item, copy, new Rect2());
             state.CopyToBackbuffer = copy;
+            LocalNativeMutations++;
         }
 
         private void ItemSetClip(Rid item, bool clip)
         {
             ref ItemState state = ref StateOf(item);
+            _staleClip = false;
             if (state.Clip == clip) return;
             RenderingServer.CanvasItemSetClip(item, clip);
             state.Clip = clip;
+            LocalNativeMutations++;
         }
 
         private void ItemSetCustomRect(Rid item, Rect2 rect)
         {
             ref ItemState state = ref StateOf(item);
+            _staleRect = false;
             if (state.CustomRect && state.CustomRectValue == rect) return;
             RenderingServer.CanvasItemSetCustomRect(item, true, rect);
             state.CustomRect = true;
             state.CustomRectValue = rect;
+            LocalNativeMutations++;
         }
 
 

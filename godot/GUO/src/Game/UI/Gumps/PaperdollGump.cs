@@ -720,6 +720,7 @@ namespace GUO.Game.UI.Gumps
             private ItemGumpFixed _itemGump;
             private readonly PaperDollGump _paperDollGump;
             private readonly Label _touchEmpty;
+            private string _emptyTooltip; // PORT DEVIATION (GUO): see Update
 
             public EquipmentSlot(
                 uint serial,
@@ -766,7 +767,8 @@ namespace GUO.Game.UI.Gumps
                 {
                     _itemGump?.Dispose();
                     _itemGump = null;
-                    SetTooltip($"{Layer} slot");
+                    // PORT DEVIATION (GUO): the name never changes, and upstream builds it again in every frame.
+                    SetTooltip(RenderLists.FastUiGumps ? _emptyTooltip ??= $"{Layer} slot" : $"{Layer} slot");
                 }
 
                 Mobile mobile = _paperDollGump.World.Mobiles.Get(_paperDollGump.LocalSerial);
@@ -874,6 +876,28 @@ namespace GUO.Game.UI.Gumps
                     {
                         float layerDepth = layerDepthRef;
                         var sourceRectangle = artInfo.UV;
+                        if (RenderLists.FastUiGumps)
+                        {
+                            renderLists.AddGumpRect(
+                                texture,
+                                new Rectangle(
+                                    x + _point.X,
+                                    y + _point.Y,
+                                    _originalSize.X,
+                                    _originalSize.Y
+                                ),
+                                new Rectangle(
+                                    sourceRectangle.X + _rect.X,
+                                    sourceRectangle.Y + _rect.Y,
+                                    _rect.Width,
+                                    _rect.Height
+                                ),
+                                hueVector,
+                                layerDepth
+                            );
+                            return true;
+                        }
+
                         renderLists.AddGumpWithAtlas
                         (
                             (batcher) =>

@@ -43,8 +43,16 @@ namespace GUO.Game.GameObjects
         /// GameScene.Splats (HideSingle, theme/skin queues); the tile-scan
         /// fallback below covers re-arms that have not propagated yet. Never
         /// drawn (the victim stays AllowedToDraw=false: no visual change).
+        /// Null once a map static that was bound here stands on another tile
+        /// (Map.MapObjectRecycler); the scan then finds the one that is here.
         /// </summary>
-        public GameObject Victim;
+        public GameObject Victim
+        {
+            get => _victim.Object;
+            set => _victim = new MapObjectRef(value);
+        }
+
+        private MapObjectRef _victim;
 
         /// <summary>
         /// The victim when it is still alive, else a live tile-scan for the
@@ -53,9 +61,9 @@ namespace GUO.Game.GameObjects
         /// </summary>
         public bool TryGetInteractionTarget(out GameObject victim)
         {
-            if (Victim != null && !Victim.IsDestroyed)
+            victim = Victim;
+            if (victim != null && !victim.IsDestroyed)
             {
-                victim = Victim;
                 return true;
             }
 

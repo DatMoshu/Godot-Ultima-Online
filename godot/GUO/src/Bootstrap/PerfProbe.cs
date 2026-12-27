@@ -639,6 +639,7 @@ internal static partial class PerfProbe
         int uploadsBefore = LandPages.Uploads, uploadsMax = 0, uploadFrames = 0, uploadsLast = LandPages.Uploads;
         long atlasUploadsBefore = TextureAtlas.PageUploads, atlasCreationsBefore = TextureAtlas.PageCreations;
         long pageUploadsLast = atlasUploadsBefore;
+        long atlasBytesBefore = TextureAtlas.UploadedBytes, atlasPartsBefore = TextureAtlas.PartialUploads;
         int rebuildsBefore = LandPages.Rebuilds, bumpsBefore = LandPages.Bumps;
         long terrainRebuildsBefore = CachedLand.TotalRebuilds;
         long terrainSpritesBefore = CachedLand.TotalRebuiltSprites;
@@ -679,6 +680,10 @@ internal static partial class PerfProbe
         long rdGrowthBefore = GUO.Renderer.DepthWorld.OrderedWorldDevice.BufferGrowths;
         long rdEvictionsBefore = GUO.Renderer.DepthWorld.OrderedWorldDevice.CacheEvictions;
         int landOntoBefore = GUO.Renderer.Arts.Art.LandOntoLandLayer, staticOntoBefore = GUO.Renderer.Arts.Art.StaticOntoLandLayer;
+        var cp1252Before = GUO.Utility.StringHelper.GetStringCacheStats();
+        long residentPackedBefore = GUO.Renderer.DepthWorld.DepthWorldResident.Packed, residentRecolouredBefore = GUO.Renderer.DepthWorld.DepthWorldResident.Recoloured;
+        long directWorldBefore = UltimaBatcher2D.DirectWorldFrames, uiReusedBefore = GameController.UiPassesReused;
+        long uiItemsBefore = GameController.UiDrawnForItems, uiCommandsBefore = GameController.UiDrawnForCommands, uiTexturesBefore = GameController.UiDrawnForTextures;
         long allocatedBefore = System.GC.GetTotalAllocatedBytes();
         System.TimeSpan pausedBefore = System.GC.GetTotalPauseDuration();
         PerfHostLoad.Enter(PerfHostLoad.Phase.Sample);
@@ -871,6 +876,10 @@ internal static partial class PerfProbe
             ["dw_chunks_reused_total"] = GUO.Game.Scenes.GameScene.ChunksReused,
             ["dw_chunk_reuse_mismatches"] = GUO.Game.Scenes.GameScene.ChunkReuseMismatches,
             ["dw_tiles_reused_total"] = GUO.Game.Scenes.GameScene.TilesReused,
+            ["map_objects_retired_total"] = GUO.Game.Map.MapObjectRecycler.Retired,
+            ["map_objects_reused_total"] = GUO.Game.Map.MapObjectRecycler.Reused,
+            ["map_objects_allocated_total"] = GUO.Game.Map.MapObjectRecycler.Allocated,
+            ["map_objects_check_failures"] = GUO.Game.Map.MapObjectRecycler.CheckFailures,
             ["rd_upload_bytes_per_frame"] = System.Math.Round((double)(GUO.Renderer.DepthWorld.OrderedWorldCapture.UploadedBytes - rdBytesBefore) / n, 1),
             ["rd_draw_calls_per_frame"] = System.Math.Round((double)(GUO.Renderer.DepthWorld.OrderedWorldCapture.DrawCalls - rdCallsBefore) / n, 1),
             ["rd_record_cpu_ms"] = System.Math.Round((double)(GUO.Renderer.DepthWorld.OrderedWorldCapture.RecordTicks - rdTicksBefore) * 1000 / System.Diagnostics.Stopwatch.Frequency / n, 3),
@@ -972,6 +981,21 @@ internal static partial class PerfProbe
             ["gather_input_checks"] = GUO.Game.Scenes.GameScene.GatherInputChecks,
             ["gather_input_mismatches"] = GUO.Game.Scenes.GameScene.GatherInputMismatches,
             ["gc0"] = gc0, ["gc1"] = gc1, ["gc2"] = gc2,
+            ["rd_resident_quads_packed"] = GUO.Renderer.DepthWorld.DepthWorldResident.Packed - residentPackedBefore,
+            ["rd_resident_quads_recoloured"] = GUO.Renderer.DepthWorld.DepthWorldResident.Recoloured - residentRecolouredBefore,
+            ["rd_recolour_checks_total"] = GUO.Renderer.DepthWorld.DepthWorldResident.RecolourChecks,
+            ["rd_recolour_mismatches_total"] = GUO.Renderer.DepthWorld.DepthWorldResident.RecolourMismatches,
+            ["direct_world_frames"] = UltimaBatcher2D.DirectWorldFrames - directWorldBefore,
+            ["ui_pass_reused_frames"] = GameController.UiPassesReused - uiReusedBefore,
+            ["ui_drawn_for_items_frames"] = GameController.UiDrawnForItems - uiItemsBefore,
+            ["ui_drawn_for_commands_frames"] = GameController.UiDrawnForCommands - uiCommandsBefore,
+            ["ui_drawn_for_textures_frames"] = GameController.UiDrawnForTextures - uiTexturesBefore,
+            ["ui_reuse_checks_total"] = GameController.UiReuseChecks,
+            ["ui_reuse_mismatches_total"] = GameController.UiReuseMismatches,
+            ["cp1252_hits"] = GUO.Utility.StringHelper.GetStringCacheStats().Hits - cp1252Before.Hits,
+            ["cp1252_misses"] = GUO.Utility.StringHelper.GetStringCacheStats().Misses - cp1252Before.Misses,
+            ["cp1252_bypassed"] = GUO.Utility.StringHelper.GetStringCacheStats().Bypassed - cp1252Before.Bypassed,
+            ["cp1252_chars_saved"] = GUO.Utility.StringHelper.GetStringCacheStats().CharsSaved - cp1252Before.CharsSaved,
             ["runtime_attribution"] = _runtimeAttribution,
             ["retained_canvas_enabled"] = UltimaBatcher2D.RetainCanvas,
             ["reclaim_empty_retained_canvas_enabled"] = UltimaBatcher2D.ReclaimEmptyRetainedCanvas,
@@ -997,6 +1021,8 @@ internal static partial class PerfProbe
             ["sort_input_capture"] = sortInput,
             ["atlas_page_uploads"] = TextureAtlas.PageUploads - atlasUploadsBefore,
             ["atlas_page_creations"] = TextureAtlas.PageCreations - atlasCreationsBefore,
+            ["atlas_partial_uploads"] = TextureAtlas.PartialUploads - atlasPartsBefore,
+            ["atlas_upload_bytes"] = TextureAtlas.UploadedBytes - atlasBytesBefore,
             ["atlas_uploads_max_in_a_frame"] = pageUploadsMax,
             ["frames_with_atlas_upload"] = pageUploadFrames,
             ["atlas_upload_frames_mean_ms"] = pageUploadMs.Count > 0 ? System.Math.Round(pageUploadMs.Average(), 3) : 0.0,

@@ -416,10 +416,22 @@ def read_tile(tiledata: Path, item: int) -> dict:
             "light": light, "height": height, "name": raw[21:41].split(b"\0")[0].decode("latin-1")}
 
 
+def tile_name_bytes(name: str) -> bytes:
+    if not isinstance(name, str) or "\0" in name:
+        raise ValueError(f"Invalid native item name {name!r}")
+    try:
+        encoded = name.encode("latin-1")
+    except UnicodeEncodeError as exc:
+        raise ValueError(f"Native item name {name!r} must use Latin-1") from exc
+    if len(encoded) > 20:
+        raise ValueError(f"Native item name {name!r} uses {len(encoded)} bytes; maximum 20")
+    return encoded.ljust(20, b"\0")
+
+
 def write_tile(tiledata: Path, item: int, fields: dict) -> None:
     t = {**read_tile(tiledata, item), **fields}
     raw = struct.pack("<QBBiHHHB", t["flags"], t["weight"], t["layer"], t["count"], t["anim"], t["hue"], t["light"],
-                      t["height"]) + t["name"].encode("latin-1")[:20].ljust(20, b"\0")
+                      t["height"]) + tile_name_bytes(t["name"])
     write_tile_record(tiledata, item, raw)
 
 
@@ -707,6 +719,8 @@ def check_records(stage: Stage, records: list[AssetRecord], replace: bool = Fals
             slot("MultiCollection.uop", MULTI_PATTERN, "multi.idx", r.id)
         elif r.kind == "tiledata-item":
             check_tiledata(stage.read_path("tiledata.mul"))
+            if "name" in r.meta:
+                tile_name_bytes(r.meta["name"])
             if r.data:
                 if not replace or r.meta or not isinstance(r.data, bytes) or len(r.data) != TILE_STATIC_RECORD:
                     raise ValueError("Raw item metadata requires one 41-byte record, empty meta and explicit replacement")

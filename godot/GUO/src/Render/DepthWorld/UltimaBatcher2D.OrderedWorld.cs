@@ -7,7 +7,26 @@ namespace GUO.Renderer;
 
 public sealed partial class UltimaBatcher2D
 {
+    /// <summary>
+    /// PORT DEVIATION (GUO): the window takes the Depth World's picture itself and the
+    /// world target is not drawn (GUO_DIRECT_DEPTH_WORLD=0 disables). The target then
+    /// keeps an old picture: whatever reads its pixels has to turn this off first.
+    /// </summary>
+    internal static bool DirectDepthWorld =
+        System.Environment.GetEnvironmentVariable("GUO_DIRECT_DEPTH_WORLD") != "0";
+
+    /// <summary>Frames recorded without drawing the world target, for the perf probe.</summary>
+    internal static long DirectWorldFrames;
+
     private OrderedWorldCapture _orderedWorld;
+    private Action _openOrderedRawGroupDelegate;
+    private RenderTarget2D _orderedTarget;
+    private Rid _directWorldClassicCompose, _directWorldCompose;
+    private int _commandsAtTargetSet;
+    private int _commandsAtOrderedEnd;
+    private bool _orderedCleanPrePass;
+    private bool _orderedEndedCleanly;
+    private bool _orderedCleanTarget;
     internal SpeedMode.SurfaceRow OrderedSurface;
     internal Vector2I OrderedSurfaceOrigin;
     private Rid _orderedCanvas, _orderedPresenter;
@@ -94,6 +113,8 @@ public sealed partial class UltimaBatcher2D
     internal void BeginOrderedWorld(bool supported, Vector2I probeSize = default)
     {
         OrderedWorldCapture.LastFrameOnPass = false;
+        _orderedTarget = null;
+        _orderedCleanPrePass = _orderedEndedCleanly = _orderedCleanTarget = false;
         _orderedWorld?.ClearSurfaceBinding();
         if (!OrderedWorldCapture.Enabled) return;
         if (_retainCanvasFrame)
@@ -121,18 +142,46 @@ public sealed partial class UltimaBatcher2D
         _orderedProbeSize = size;
         // PORT DEVIATION (GUO): ADR-0044 water. A water style no longer refuses
         // the frame: the capture draws it with its water programs (BeginWater).
-        bool styledWater = _material.GetShaderParameter(ParamWaterModel).AsInt32() != 0;
+        bool styledWater;
+        Texture2D hueTex;
+        Texture2D lightTex;
+        float brightlight;
+        Vector2 cotCenter;
+        float cotRadius;
+        if (FastOrderedBegin)
+        {
+            styledWater = _cachedWaterModel != 0;
+            hueTex = _cachedHueTexture;
+            lightTex = _cachedLightTexture;
+            brightlight = _cachedBrightlight;
+            cotCenter = _cachedCotCenter;
+            cotRadius = _cachedCotRadius;
+        }
+        else
+        {
+            styledWater = _material.GetShaderParameter(ParamWaterModel).AsInt32() != 0;
+            hueTex = _material.GetShaderParameter(ParamHueTexture).AsGodotObject() as Texture2D;
+            lightTex = _material.GetShaderParameter(ParamLightTexture).AsGodotObject() as Texture2D;
+            brightlight = _material.GetShaderParameter(ParamBrightlight).AsSingle();
+            cotCenter = _material.GetShaderParameter(ParamCircleOfTransparencyCenter).AsVector2();
+            cotRadius = _material.GetShaderParameter(ParamCircleOfTransparencyRadius).AsSingle();
+        }
         try { _orderedWorld ??= new OrderedWorldCapture(_material, _meshMaterial); }
         catch (InvalidOperationException error) { OrderedWorldCapture.Fallback(error.Message); return; }
-        _orderedWorld.Rejected = OpenOrderedRawGroup;
+        _orderedWorld.Rejected = FastOrderedBegin
+            ? (_openOrderedRawGroupDelegate ??= OpenOrderedRawGroup)
+            : OpenOrderedRawGroup;
         if (!_orderedWorld.Begin(size, _viewTransform,
-            _material.GetShaderParameter(ParamHueTexture).AsGodotObject() as Texture2D,
-            _material.GetShaderParameter(ParamLightTexture).AsGodotObject() as Texture2D,
-            _material.GetShaderParameter(ParamBrightlight).AsSingle(),
-            _material.GetShaderParameter(ParamCircleOfTransparencyCenter).AsVector2(),
-            _material.GetShaderParameter(ParamCircleOfTransparencyRadius).AsSingle())) return;
+            hueTex,
+            lightTex,
+            brightlight,
+            cotCenter,
+            cotRadius)) return;
         if (styledWater && !_orderedWorld.BeginWater(_waterUniforms)) return;
         _orderedWorld.SurfaceOrigin=OrderedSurfaceOrigin;
+        _orderedTarget = _currentTarget;
+        _orderedCleanPrePass = _currentTarget != null && Commands == _commandsAtTargetSet
+            && _runPoints.Count == 0 && _mmCount == 0;
         FlushRun();
         _orderedCanvas = NewItem(CurrentParent, Transform2D.Identity);
         _orderedWorld.SetCanvas(_orderedCanvas);
@@ -171,6 +220,69 @@ public sealed partial class UltimaBatcher2D
         RenderingServer.CanvasItemAddTextureRect(_orderedPresenter, new Rect2(Vector2.Zero, size), _orderedWorld.Texture.GetRid());
         _orderedWorld.End(_orderedCanvas, _orderedPresenter);
         Cut();
+        _commandsAtOrderedEnd = Commands;
+        _orderedEndedCleanly = !surfaceDebug;
+    }
+
+    internal bool TryDrawDirectOrderedWorld(RenderTarget2D worldTarget, GUO.Compat.Rectangle destination, Vector3 hue)
+    {
+        if (!DirectDepthWorld || !_orderedCleanTarget || worldTarget == null || worldTarget.IsDisposed
+            || !ReferenceEquals(_orderedTarget, worldTarget)
+            || worldTarget.ViewportNode.GetChildCount() != 2
+            || _orderedWorld == null
+            || !_orderedWorld.IsReadyForDirectPresent
+            || _orderedWorld.Texture == null)
+        {
+            return false;
+        }
+
+        FlushRun();
+        int depth = _clipStack.Count;
+        _directWorldClassicCompose = NewItem(CurrentParent, Transform2D.Identity);
+        RenderingServer.CanvasItemSetVisible(_directWorldClassicCompose, false);
+        _clipStack.Add(_directWorldClassicCompose);
+        Cut();
+        Draw(worldTarget, destination, hue, 0f);
+        FlushRun();
+        while (_clipStack.Count > depth) _clipStack.RemoveAt(_clipStack.Count - 1);
+        Cut();
+
+        _directWorldCompose = NewItem(CurrentParent, Transform2D.Identity);
+        _clipStack.Add(_directWorldCompose);
+        Cut();
+        SelectSpriteSampler(_orderedWorld.Texture);
+        EnsureSpriteMaterial(_orderedWorld.Texture);
+        FlushRun();
+        _canvasCommands?.Bypass();
+        Commands++;
+        Count(0, _orderedWorld.Texture.GetRid());
+        RenderingServer.CanvasItemAddTextureRect(
+            _current,
+            new Rect2(destination.X, destination.Y, destination.Width, destination.Height),
+            _orderedWorld.Texture.GetRid(),
+            false,
+            Encode(hue)
+        );
+        while (_clipStack.Count > depth) _clipStack.RemoveAt(_clipStack.Count - 1);
+        Cut();
+
+        _orderedWorld.DirectWorldClassicCompose = _directWorldClassicCompose;
+        _orderedWorld.DirectWorldCompose = _directWorldCompose;
+        _orderedWorld.DirectWorldViewport = worldTarget.ViewportNode.GetViewportRid();
+        DirectWorldFrames++;
+        return true;
+    }
+
+    private void FinalizeOrderedTargetBeforeSwitch(RenderTarget2D nextTarget)
+    {
+        if (_orderedTarget != null && ReferenceEquals(_currentTarget, _orderedTarget))
+        {
+            _orderedCleanTarget = _orderedCleanPrePass && _orderedEndedCleanly
+                && Commands == _commandsAtOrderedEnd
+                && _runPoints.Count == 0 && _mmCount == 0;
+        }
+
+        _commandsAtTargetSet = Commands;
     }
 
     private Vector2I _orderedProbeSize;
@@ -178,10 +290,16 @@ public sealed partial class UltimaBatcher2D
     {
         // The pool clear that follows empties and hides these items.
         _orderedCanvas = _orderedPresenter = default;
+        _orderedTarget = null;
+        _orderedCleanPrePass = _orderedEndedCleanly = _orderedCleanTarget = false;
         _orderedRawGroup = false;
         _orderedStackDepth = 0;
         _orderedWorld?.AbortFrame();
     }
+
+    /// <summary>Room for the land and statics of several views; see <see cref="DepthWorldResident.Reserve(int)"/>.</summary>
+    internal void ReserveResidentWorld(int quads) =>
+        _orderedWorld?.Resident?.Reserve((int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)quads));
 
     internal OrderedWorldCapture OrderedWorldProbe => _orderedWorld; // Probe only.
 
@@ -198,7 +316,12 @@ public sealed partial class UltimaBatcher2D
         // Pool roles can change next frame: undo the previous late visibility election.
         if (_orderedCanvas.IsValid) RenderingServer.CanvasItemSetVisible(_orderedCanvas, true);
         if (_orderedPresenter.IsValid) RenderingServer.CanvasItemSetVisible(_orderedPresenter, true);
+        if (_directWorldClassicCompose.IsValid) RenderingServer.CanvasItemSetVisible(_directWorldClassicCompose, true);
+        if (_directWorldCompose.IsValid) RenderingServer.CanvasItemSetVisible(_directWorldCompose, true);
         _orderedCanvas = _orderedPresenter = default;
+        _directWorldClassicCompose = _directWorldCompose = default;
+        _orderedTarget = null;
+        _orderedCleanPrePass = _orderedEndedCleanly = _orderedCleanTarget = false;
     }
 
     /// <summary>ADR-0044: chunk land and statics from resident GPU buffers; nothing per quad here.</summary>

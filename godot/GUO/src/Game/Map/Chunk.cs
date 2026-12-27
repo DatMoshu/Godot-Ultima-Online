@@ -158,6 +158,20 @@ namespace GUO.Game.Map
             return c;
         }
 
+        // PORT DEVIATION (GUO): fills the pool with new chunks, as Create would
+        // make them, for the first arrivals after a login (GameScene.MapWarmup.cs).
+        internal static void Prefill(World world, int count, int staticsCapacity)
+        {
+            count = Math.Min(count, Constants.PREDICTABLE_CHUNKS);
+
+            while (_pool.Count < count)
+            {
+                var chunk = new Chunk(world);
+                chunk.Mesh.Statics.EnsureCapacity(staticsCapacity);
+                _pool.Enqueue(chunk);
+            }
+        }
+
         public static void ClearPool()
         {
             while (_pool.Count > 0)
@@ -198,6 +212,8 @@ namespace GUO.Game.Map
             var cells = block.Cells;
             int bx = X << 3;
             int by = Y << 3;
+            // PORT DEVIATION (GUO): land and statics of evicted chunks are reused; null when turned off.
+            MapObjectRecycler recycler = _world.MapRecycler;
 
             for (int y = 0; y < 8; ++y)
             {
@@ -210,7 +226,9 @@ namespace GUO.Game.Map
 
                     sbyte z = cells[pos].Z;
 
-                    Land land = Land.Create(_world, tileID);
+                    // PORT DEVIATION (GUO): MapObjectRecycler.
+                    Land land = Land.Create(_world, tileID, recycler?.TakeLand(Time.Ticks));
+                    land.FromMap = true;
 
                     ushort tileX = (ushort)(bx + x);
 
@@ -242,7 +260,9 @@ namespace GUO.Game.Map
                             continue;
                         }
 
-                        Static staticObject = Static.Create(_world, sb.Color, sb.Hue, pos);
+                        // PORT DEVIATION (GUO): MapObjectRecycler.
+                        Static staticObject = Static.Create(_world, sb.Color, sb.Hue, pos, recycler?.TakeStatic(Time.Ticks));
+                        staticObject.FromMap = true;
                         staticObject.X = (ushort)(bx + sb.X);
                         staticObject.Y = (ushort)(by + sb.Y);
                         staticObject.Z = sb.Z;
@@ -509,6 +529,9 @@ namespace GUO.Game.Map
         {
             // PORT DEVIATION (GUO): raw bulk detaches must drop cached references.
             InvalidateFirstLandCache();
+            // PORT DEVIATION (GUO): hand this chunk's own land and statics to the recycler.
+            MapObjectRecycler recycler = _world.MapRecycler;
+            bool retired = false;
             for (int i = 0; i < 8; i++)
             {
                 for (int j = 0; j < 8; j++)
@@ -525,6 +548,8 @@ namespace GUO.Game.Map
                     while (first != null)
                     {
                         GameObject next = first.TNext;
+                        // PORT DEVIATION (GUO): asked while the object still knows its tile.
+                        bool retire = recycler != null && MapObjectRecycler.MayRetire(first, this, i, j);
 
                         // PORT DEVIATION (GUO): clear ownership even for the
                         // preserved Player and already-destroyed anchor aliases.
@@ -538,11 +563,28 @@ namespace GUO.Game.Map
 
                         first.TPrevious = null;
                         first.TNext = null;
+                        // PORT DEVIATION (GUO): MapObjectRecycler.
+                        if (retire)
+                        {
+                            recycler.Retire(first, Time.Ticks);
+                            retired = true;
+                        }
+
                         first = next;
                     }
 
                     Tiles[i, j] = null;
                 }
+            }
+
+            // PORT DEVIATION (GUO): a pooled chunk must not lead back to objects that
+            // will stand elsewhere. The version covers the window-light list, which a
+            // block without map data would otherwise leave valid.
+            if (retired)
+            {
+                ObjectsVersion++;
+                Walk?.Forget();
+                MapObjectRecycler.ReleaseSelection();
             }
 
             if (Node != null)
