@@ -1,6 +1,6 @@
 # Interface size
 
-Three settings change how big things look. All are in Options, on the video page.
+Three settings change how big things look. All are in Options, on the General page, under Zoom.
 
 ## Follow Windows display scale
 

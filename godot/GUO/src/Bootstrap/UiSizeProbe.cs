@@ -451,5 +451,14 @@ internal static class UiSizeProbe
 
         DisplayScale.Override = true;
         sample.Dispose();
+
+        profile.LargerUi = false;
+        DisplayScale.PretendDpi = 96;
+        Client.Game.InvalidateDisplayScale();
+        DisplayServer.WindowSetSize(new Vector2I(1280, 720));
+        await InputProbe.Wait(host, 60);
+        GameActions.OpenSettings(world, 3);
+        await InputProbe.Wait(host, 45);
+        host.GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(folder, "guo_uiscale_options_720p.png"));
     }
 }
