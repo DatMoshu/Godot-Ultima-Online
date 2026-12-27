@@ -1,0 +1,15 @@
+{
+ "about": "Models that do not stand where UO's picture shows the object, so no projection can paint them. Each part takes a clean stretch of some piece of UO art instead: graphic, then column, row, width and height in pixels. * is every other part, and an empty stretch leaves a part to the projection.",
+ "finishes": [
+  {
+   "what": "Square sails: linen for the cloth, mast wood for the yards and lines",
+   "graphics": ["0x3E58", "0x3E59", "0x3E5B", "0x3E5C", "0x3E6B", "0x3E6D", "0x3E6E", "0x3ECE", "0x3ED2", "0x3EDC", "0x3EDE", "0x3EE0", "0x3EE1", "0x3EE3"],
+   "parts": {"0": ["0x3E5B", 2, 86, 40, 80], "*": ["0x3E6C", 19, 130, 6, 90]}
+  },
+  {
+   "what": "The bow pieces that carry the end of the sail: parts 8 to 10 are hull",
+   "graphics": ["0x3E3F", "0x3E41", "0x3EE4", "0x3EE6"],
+   "parts": {"0": ["0x3E5B", 2, 86, 40, 80], "8": [], "9": [], "10": [], "*": ["0x3E6C", 19, 130, 6, 90]}
+  }
+ ]
+}

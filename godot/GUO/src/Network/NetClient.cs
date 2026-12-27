@@ -124,7 +124,9 @@ namespace GUO.Network
 
         public event EventHandler Connected;
         public event EventHandler<SocketError> Disconnected;
+        internal bool HasMovementPolicy { get; private set; }
         internal bool ServerAllowsSubTileMovement { get; private set; } = true;
+        internal bool ServerAllowsBackpedal { get; private set; }
 
         internal bool UseSubTileMovement(bool playerPreference) =>
             playerPreference && PacketsTable?.UsesUohdProtocol == true && ServerAllowsSubTileMovement;
@@ -159,7 +161,9 @@ namespace GUO.Network
         {
             Interlocked.Increment(ref _connectionGeneration);
             _awaitingCharacterList = false;
+            HasMovementPolicy = false;
             ServerAllowsSubTileMovement = true;
+            ServerAllowsBackpedal = false;
             _sendStream.Clear();
             _huffman.Reset();
             Statistics.Reset();
@@ -191,9 +195,11 @@ namespace GUO.Network
             Interlocked.Increment(ref _connectionGeneration);
             _isCompressionEnabled = false;
             _awaitingCharacterList = false;
+            HasMovementPolicy = false;
             ServerAllowsSubTileMovement = true;
+            ServerAllowsBackpedal = false;
             Statistics.Reset();
-            _socket.Disconnect();
+            _socket?.Disconnect(); // PORT DEVIATION (GUO): offline world fixtures have no socket.
         }
 
         public void EnableCompression()
@@ -201,6 +207,7 @@ namespace GUO.Network
             Interlocked.Increment(ref _connectionGeneration);
             _isCompressionEnabled = true;
             _awaitingCharacterList = true;
+            ServerAllowsBackpedal = false;
             _huffman.Reset();
             _sendStream.Clear();
         }
@@ -223,7 +230,9 @@ namespace GUO.Network
             if (packet[4] == MovementPolicyWire.PolicyCommand &&
                 packet.Length == MovementPolicyWire.PacketLength && PacketsTable.UsesUohdProtocol)
             {
+                HasMovementPolicy = true;
                 ServerAllowsSubTileMovement = MovementPolicyWire.AllowsSubTileMovement(packet[5]);
+                ServerAllowsBackpedal = MovementPolicyWire.AllowsBackpedal(packet[5]);
                 return UohdOfferResult.Accepted;
             }
 
@@ -387,6 +396,10 @@ namespace GUO.Network
         {
             Tap?.Invoke(message.ToArray());
 
+#if DEBUG
+            if (!IsConnected && Host.UohdShot.CheckingInput && !message.IsEmpty && message[0] is 0xBF or 0x02 or 0x12)
+                Host.UohdShot.LastRequest = message.ToArray();
+#endif
             if (!IsConnected || message.IsEmpty)
             {
                 return;

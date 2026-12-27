@@ -31,6 +31,7 @@ server and Android/Deck's device copies are distinct deployment arrangements.
 ## Feature boundaries
 
 - Editor tools (`#if TOOLS`) do not ship in exported clients.
+- The experimental [3D view](3D-View.md) is offered on Windows only until it is tested elsewhere.
 - Labs is an explicit Debug-only build; Release and exports exclude it.
 - Client MCP is desktop debug/source only; release, Android and web exclude its listener.
 - Mods are desktop opt-in; the current packet ABI does not promise Android/web support.

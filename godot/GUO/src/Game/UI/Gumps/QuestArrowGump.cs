@@ -58,6 +58,8 @@ namespace GUO.Game.UI.Gumps
                 _my,
                 0
             );
+            // PORT DEVIATION (GUO): ADR-0062, a turned camera sees the way there from another side.
+            if (scene.WorldView is { } view) dir = (Direction) (((int) dir - view.FacingOffset) & 7);
 
             ushort gumpID = (ushort) (0x1194 + ((int) dir + 1) % 8);
 
@@ -80,6 +82,7 @@ namespace GUO.Game.UI.Gumps
 
             int gox = World.Player.X - _mx;
             int goy = World.Player.Y - _my;
+            if (scene.WorldView != null) (gox, goy) = scene.WorldView.Turn(gox, goy); // PORT DEVIATION (GUO): ADR-0062
 
 
             int x = (Client.Game.Scene.Camera.Bounds.Width >> 1) - (gox - goy) * 22;

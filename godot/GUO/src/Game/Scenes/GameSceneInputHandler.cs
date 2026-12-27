@@ -39,6 +39,9 @@ namespace GUO.Game.Scenes
 
         private bool MoveCharacterByMouseInput()
         {
+            // PORT DEVIATION (GUO): ADR-0062, a 3D view or a UOHD connection aims in GameScene.Uohd.cs.
+            if (UsesUohdControls) return MoveCharacterByMouseUohd();
+
             if ((_rightMousePressed || _continueRunning) && _world.InGame) // && !Pathfinder.AutoWalking)
             {
                 if (_world.Player.Pathfinder.AutoWalking)
@@ -342,6 +345,14 @@ namespace GUO.Game.Scenes
                 return false;
             }
 
+            if (_jumpKeyHeld && !_jumpClickConsumed && CanUseJumpKey() && !_world.TargetManager.IsTargeting
+                && _world.CustomHouseManager == null && !Client.Game.UO.GameCursor.ItemHold.Enabled
+                && SelectedObject.Object is GameObject tile && _world.Player.RequestJump(tile.X, tile.Y))
+            {
+                _jumpClickConsumed = true;
+                return true;
+            }
+
             if (_world.CustomHouseManager != null)
             {
                 _isMouseLeftDown = true;
@@ -386,6 +397,11 @@ namespace GUO.Game.Scenes
 
         private bool OnLeftMouseUp()
         {
+            if (_jumpClickConsumed)
+            {
+                if (!_jumpKeyHeld) _jumpClickConsumed = false;
+                return true;
+            }
             if (
                 UIManager.PopupMenu != null
                 && !UIManager.PopupMenu.Bounds.Contains(Mouse.Position.X, Mouse.Position.Y)
@@ -431,6 +447,14 @@ namespace GUO.Game.Scenes
 
             BaseGameObject lastObj = SelectedObject.Object;
             SelectedObject.LastLeftDownObject = null;
+
+            if (_world.Ships.Piloting && !UIManager.IsDragging && !_world.TargetManager.IsTargeting
+                && !Client.Game.UO.GameCursor.ItemHold.Enabled && lastObj is Multi deck && _world.Ships.ClickDeck(deck))
+            {
+                _continueRunning = false;
+                _world.DelayedObjectClickManager.Clear();
+                return true;
+            }
 
             if (UIManager.IsDragging)
             {
@@ -750,6 +774,7 @@ namespace GUO.Game.Scenes
 
         private bool OnLeftMouseDoubleClick()
         {
+            if (_jumpKeyHeld) return OnLeftMouseDown();
             bool result = false;
 
             if (!UIManager.IsMouseOverWorld)
@@ -767,6 +792,14 @@ namespace GUO.Game.Scenes
             }
 
             BaseGameObject obj = SelectedObject.Object;
+            if (_world.Ships.Piloting && ReferenceEquals(obj, _world.Player))
+            {
+                _world.DelayedObjectClickManager.Clear();
+                _world.Ships.Stand();
+                return true;
+            }
+
+            if (obj is GameObject target && TryDoubleClickBed(target)) return true;
 
             switch (obj)
             {
@@ -830,8 +863,10 @@ namespace GUO.Game.Scenes
             }
 
             _rightMousePressed = true;
+            _headingLock?.StartMouse();
             _continueRunning = false;
             StopFollowing();
+            if (_world.Ships.Piloting) DriveShip();
 
             return true;
         }
@@ -847,6 +882,7 @@ namespace GUO.Game.Scenes
             }
 
             _rightMousePressed = false;
+            if (_world.Ships.Piloting) DriveShip();
 
             if (_boatIsMoving)
             {
@@ -859,6 +895,8 @@ namespace GUO.Game.Scenes
 
         private bool OnRightMouseDoubleClick()
         {
+            // Let GodotInput dispatch a normal down/up pair instead of starting pathfinding.
+            if (_world.Ships.Piloting) return false;
             if (!UIManager.IsMouseOverWorld)
             {
                 return false;
@@ -977,6 +1015,12 @@ namespace GUO.Game.Scenes
 
         internal override bool OnMouseWheel(bool up)
         {
+            if (_worldView != null && UIManager.IsMouseOverWorld && Keyboard.Alt)
+            {
+                _worldView.Orbit(up, Keyboard.Shift);
+                return true;
+            }
+
             if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
             {
                 if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
@@ -1143,6 +1187,13 @@ namespace GUO.Game.Scenes
 
             if (keycode == SDL.SDL_Keycode.SDLK_TAB && e.repeat)
             {
+                return;
+            }
+
+            // PORT DEVIATION (GUO): Esc stands up from the subtile ship helm.
+            if (keycode == SDL.SDL_Keycode.SDLK_ESCAPE && _world.Ships.Piloting)
+            {
+                _world.Ships.Stand();
                 return;
             }
 
@@ -1348,6 +1399,15 @@ namespace GUO.Game.Scenes
                 {
                     if (string.IsNullOrEmpty(UIManager.SystemChat.TextBoxControl.Text))
                     {
+                        // PORT DEVIATION (GUO): bound macros and text fields take priority over the camera.
+                        if (_worldView != null && Keyboard.Alt && !Keyboard.Ctrl && !Keyboard.Shift &&
+                            keycode is SDL.SDL_Keycode.SDLK_LEFT or SDL.SDL_Keycode.SDLK_RIGHT or
+                                SDL.SDL_Keycode.SDLK_UP or SDL.SDL_Keycode.SDLK_DOWN or SDL.SDL_Keycode.SDLK_HOME)
+                        {
+                            (_worldView.Yaw, _worldView.Pitch) = CameraDial.KeyAngles(keycode, _worldView.Yaw,
+                                _worldView.Pitch, ProfileManager.CurrentProfile.UohdView == 3, CameraPadGump.SnapMode, 5f, e.repeat);
+                            return;
+                        }
                         switch (keycode)
                         {
                             case SDL.SDL_Keycode.SDLK_UP:
@@ -1372,11 +1432,22 @@ namespace GUO.Game.Scenes
                         }
                     }
                 }
+                // A press and release can both arrive before the next Godot update.
+                if (_world.Ships.Piloting && !e.repeat) DriveShip();
             }
         }
 
         internal override void OnKeyUp(SDL.SDL_KeyboardEvent e)
         {
+            if ((SDL.SDL_Keycode)e.key == SDL.SDL_Keycode.SDLK_SPACE && _jumpKeyHeld)
+            {
+                _jumpKeyHeld = false;
+                if (!_jumpClickConsumed && CanUseJumpKey())
+                    _world.Player.RequestJump(movementInputHeld: _rightMousePressed || _continueRunning ||
+                        _flags[0] || _flags[1] || _flags[2] || _flags[3]);
+                if (!Mouse.LButtonPressed) _jumpClickConsumed = false;
+                return;
+            }
             if (!_world.InGame)
             {
                 return;
@@ -1492,6 +1563,7 @@ namespace GUO.Game.Scenes
 
                 case SDL.SDL_Keycode.SDLK_LEFT:
                     _flags[1] = false;
+                    _turnHeld = false;
 
                     break;
 
@@ -1502,9 +1574,11 @@ namespace GUO.Game.Scenes
 
                 case SDL.SDL_Keycode.SDLK_RIGHT:
                     _flags[3] = false;
+                    _turnHeld = false;
 
                     break;
             }
+            if (_world.Ships.Piloting) DriveShip();
 
             if (
                 keycode == SDL.SDL_Keycode.SDLK_TAB

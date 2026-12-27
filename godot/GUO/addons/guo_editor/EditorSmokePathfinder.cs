@@ -4,10 +4,12 @@ namespace GUO.Editor;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using GUO.Game;
 using GUO.Game.Data;
 using GUO.Game.GameObjects;
 using GUO.Game.Managers;
+using Uohd.Movement;
 
 public partial class EditorSmoke
 {
@@ -87,6 +89,13 @@ public partial class EditorSmoke
                 Check((int)list.GetType().GetProperty("Capacity").GetValue(list) <= 256, field + " retains bounded capacity");
             }
             Check(!(bool)typeof(Pathfinder).GetField("_pathListsInUse", flags).GetValue(pf), "query ownership released");
+
+            // PORT DEVIATION (GUO): the UOHD walk (Pathfinder.Uohd.cs) keeps its own value-only columns,
+            // which an ordinary session never fills.
+            if (typeof(Pathfinder).GetField("_scratch", flags)?.GetValue(pf) is not ClientSurfaceWorkspace scratch)
+                throw new InvalidOperationException("missing client surface workspace");
+            Check(!RuntimeHelpers.IsReferenceOrContainsReferences<ClientSurfaceRecord>(), "UOHD columns retain no object references");
+            Check(scratch.CurrentCapacity == 0 && scratch.TargetCapacity == 0, "an ordinary session never enters the UOHD solver");
         }
         catch (Exception ex) { Check(false, ex.Message); }
         finally

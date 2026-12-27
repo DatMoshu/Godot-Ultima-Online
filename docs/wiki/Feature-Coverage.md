@@ -25,6 +25,7 @@ Availability notes were checked against public source at `bd5059af`. The test re
 |---|---|---|---|---|
 | Core gameplay / login / gumps | Windows login, world entry and backpack verified at pin; broader playtest is historical | [Gameplay and Settings](Gameplay-and-Settings.md) | [Source / proof](../../docs/port_plan.md) | [Layout/state](Visual-Guide.md#login) |
 | Production Depth World / canvas recovery | Depth World verified at pin on Windows; canvas recovery unverified at pin | [Renderer and Performance](Renderer-and-Performance.md) | [Source / proof](../../godot/GUO/src/Render/DepthWorldProbe.cs) | No new capture of this feature |
+| 3D view | Experimental; off by default; Windows only; one PC, dated live run on a dev shard | [3D View](3D-View.md) | [Source / proof](../uohd_views.md) | Capture pending |
 | Zoom and saved camera | Depth World max 5; retained login zoom capped 2.5 | [Renderer and Performance](Renderer-and-Performance.md) | [Source / proof](../../godot/GUO/src/Configuration/Profile.cs) | No new capture of this feature |
 | Full-size world / gump scaling / transfer | Profile/platform-dependent; see detailed controls | [Gump Size and Screen](Gump-Size-and-Screen.md) | [Source / proof](../../docs/ui/tall_gumps.md) | No new capture of this feature |
 | Modern Options / modern gumps | Shared profile state; source/layout guide | [Gameplay and Settings](Gameplay-and-Settings.md) | [Source / proof](../../docs/ui/modern/options.md) | No new capture of modern Options |

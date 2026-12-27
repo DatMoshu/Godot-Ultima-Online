@@ -94,6 +94,25 @@ export GUO_FEEDBACK_DIR GUO_FEEDBACK_PROJECT GUO_FEEDBACK_SOURCE GUO_SETTINGS_PR
 # Optional host:port for the extended UOHD wire protocol.
 : "${GUO_UOHD_ENDPOINT:=}"
 
+# --- UOHD 3D views (experimental, ADR-0062; docs/uohd_views.md) ---------------
+# Options, 3D view offers them on Windows. GUO_UOHD_WORLD=1 also shows the
+# unfinished extras, on any platform; 0 takes the views out. Blank = default.
+# GUO_UOHD_MODEL_COLLISION=1 lets an installed world pack change where a UOHD
+# shard's walk is checked; only for a shard that uses the same pack.
+# GUO_UOHD_SHOT and GUO_UOHD_CASE run an offline scene in Debug builds.
+: "${GUO_UOHD_WORLD:=}"
+: "${GUO_UOHD_MODEL_COLLISION:=}"
+: "${GUO_UOHD_SHOT:=}"
+: "${GUO_UOHD_CASE:=}"
+# Optional files GUO cannot ship. Blank = the uohd folder of the workspace; the two
+# model folders can also be set on their own. pipeline/06_uohd_assets says what is there.
+: "${UOHD_ASSETS_DIRECTORY:=}"
+: "${UOHD_WORLD_MODELS_DIRECTORY:=}"
+: "${UOHD_MODELS_DIRECTORY:=}"
+# The https page the "Get models" button opens. Blank = no button: there is no
+# public model pack yet. GUO never downloads one by itself.
+: "${GUO_MODEL_PACK_URL:=}"
+
 # --- Local dev shard (ModernUO) ----------------------------------------------
 : "${UO_SHARD_NAME:=GUO Dev}"
 : "${UO_SHARD_REPO:=https://github.com/modernuo/ModernUO.git}"

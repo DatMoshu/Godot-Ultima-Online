@@ -34,6 +34,7 @@ This documentation audit does not rerun those gameplay cases.
 |---|---|---|
 | Screen and camera | Full-size game area, zoom, saved scale, gump placement | [Gump controls](Gump-Size-and-Screen.md), [profile fields](Profile-Reference.md) |
 | Video and presentation | Classic art or optional HD; lights, water and screen effects | [Renderer](Renderer-and-Performance.md), [Water](Water.md), [Screen Effects](Screen-Effects.md) |
+| 3D view | Experimental and off by default: a camera you can turn, with solid walls and roofs | [3D View](3D-View.md) |
 | Sound | Music, sound effects, footsteps/combat music; optional regional audio/recorded NPC clips | [Content Packs](Content-Packs.md), [profile source](../../godot/GUO/src/Configuration/Profile.cs) |
 | Input | Mousewheel zoom, pathfinding, controller prompts, touch macro row | [Controller](Controller.md), [Mobile UI](Mobile-UI.md) |
 | Containers | Classic/large/grid containers, item scale, grid loot and placement | [Grid containers](../ui/grid_container.md), [Profile Reference](Profile-Reference.md) |
@@ -68,11 +69,10 @@ for setup and translation limits.
 
 ## Optional enhancements and their limits
 
-In **Options → UOHD compatibility**, **Current shard** shows whether the
-connected shard supports sub-tile walking. **Prefer sub-tile walking (next
-login)** is off by default. Enable it and sign in again to walk in half-steps
-on shards that allow them. Pathfinding uses whole tiles. You can play with
-classic art and animations in either mode.
+**Options → 3D view** draws the world with a camera you can turn. It is
+experimental, starts as **Original** and is offered on Windows. See [3D View](3D-View.md).
+On a shard that speaks the UOHD protocol, the same page also offers fine
+steps and jumping. Both are off by default, and pathfinding still uses whole tiles.
 
 `EnhancedHD`, `ContentAudioEnabled`, `SpellLighting`, `AmbientFog`,
 `AmbientLeaves` and `AmbientDust` start off. Spell lighting requires

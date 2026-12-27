@@ -22,7 +22,7 @@ using System.Text;
 
 namespace GUO.Network
 {
-    sealed class PacketHandlers
+    sealed partial class PacketHandlers // PORT DEVIATION (GUO): UOHD frames are in PacketHandlers.Uohd.cs
     {
         public delegate void OnPacketBufferReader(World world, ref StackDataReader p);
 
@@ -167,6 +167,8 @@ namespace GUO.Network
                     {
                         int beforeGen = socket.ConnectionGeneration;
                         using var timing = new PerfStages.Scope(PerfStages.Stage.NetworkDispatch);
+                        // PORT DEVIATION (GUO): the UOHD offer can switch a live connection's framing.
+                        _framing = socket.PacketsTable.UsesUohdProtocol ? socket.PacketsTable.Framing : default;
                         AnalyzePacket(world, packetBuffer.AsSpan(0, packetlength), offset);
 
                         ++packetsCount;
@@ -201,7 +203,9 @@ namespace GUO.Network
             if (Mods.PacketModRegistry.Current is { } mods && mods.TryDispatch(data))
                 return;
 
-            var bufferReader = _handlers[data[0]];
+            // PORT DEVIATION (GUO): only a UOHD connection reads extended frames; every other
+            // connection goes straight to the handler ClassicUO registered.
+            var bufferReader = (_framing.Extended ? _uohdHandlers[data[0]] : null) ?? _handlers[data[0]];
 
             if (bufferReader != null)
             {
@@ -1325,12 +1329,6 @@ namespace GUO.Network
             Direction direction = (Direction)p.ReadUInt8();
             sbyte z = p.ReadInt8();
 
-            if (world.Player.UsesSubTileMovement && serial == world.Player)
-            {
-                // PORT DEVIATION (GUO): seed or correct the player's offset from the UOHD tail.
-                world.Player.SetSubTilePosition(p.ReadInt8(), p.ReadInt8());
-                direction = world.Player.UpdateFineFacing(p.ReadUInt8(), direction);
-            }
             UpdatePlayer(world, serial, graphic, graphic_inc, hue, flags, x, y, z, serverID, direction);
         }
 
@@ -1348,12 +1346,6 @@ namespace GUO.Network
             direction &= Direction.Up;
             sbyte z = p.ReadInt8();
 
-            if (world.Player.UsesSubTileMovement)
-            {
-                world.Player.SetSubTilePosition(p.ReadInt8(), p.ReadInt8());
-                direction = world.Player.UpdateFineFacing(p.ReadUInt8(), direction);
-                world.Player.Direction = direction;
-            }
             world.Player.Walker.DenyWalk(seq, x, y, z);
             world.Player.Direction = direction;
 
@@ -1376,14 +1368,7 @@ namespace GUO.Network
             }
 
             world.Player.NotorietyFlag = (NotorietyFlag)noto;
-            if (world.Player.UsesSubTileMovement)
-            {
-                world.Player.Walker.ConfirmWalk(seq, p.ReadInt8(), p.ReadInt8());
-            }
-            else
-            {
-                world.Player.Walker.ConfirmWalk(seq);
-            }
+            world.Player.Walker.ConfirmWalk(seq);
 
             world.Player.AddToTile();
         }
@@ -2418,6 +2403,8 @@ namespace GUO.Network
                 //GameActions.OpenPaperdoll(world.Player);
                 GameActions.RequestMobileStatus(world, world.Player);
                 NetClient.Socket.Send_OpenChat("");
+                // PORT DEVIATION (GUO): a shard that announced a UOHD movement policy may also sail sub-tile ships.
+                if (NetClient.Socket.HasMovementPolicy) UltimateShipManager.Send(Uohd.Ships.Helm.Hello);
 
                 NetClient.Socket.Send_SkillsRequest(world.Player);
                 scene.DoubleClickDelayed(world.Player);
@@ -3086,11 +3073,6 @@ namespace GUO.Network
             if (p[0] != 0x78)
             {
                 p.Skip(6);
-            }
-            else if (NetClient.Socket.PacketsTable.UsesUohdProtocol)
-            {
-                // PORT DEVIATION (GUO): ignore sub-position and fine facing before the equipment list.
-                p.Skip(3);
             }
 
             uint itemSerial = p.ReadUInt32BE();
@@ -6504,6 +6486,7 @@ namespace GUO.Network
                 item.X = x;
                 item.Y = y;
                 item.Z = z;
+                item.SetSubPosition(_fine.SubX, _fine.SubY); // PORT DEVIATION (GUO): the tile's centre on an ordinary frame.
                 item.LightID = (byte)direction;
 
                 if (graphic == 0x2006)
@@ -6532,7 +6515,10 @@ namespace GUO.Network
                     Direction cleaned_dir = direction & Direction.Up;
                     bool isrun = (direction & Direction.Running) != 0;
 
-                    if (world.Get(mobile) == null || mobile.X == 0xFFFF && mobile.Y == 0xFFFF)
+                    // PORT DEVIATION (GUO): a UOHD frame places or walks the mobile by its fine pose instead.
+                    bool fine = _fine.Walks && ApplyFinePose(world, mobile, created, x, y, z, cleaned_dir, isrun);
+
+                    if (!fine && (world.Get(mobile) == null || mobile.X == 0xFFFF && mobile.Y == 0xFFFF))
                     {
                         mobile.X = x;
                         mobile.Y = y;
@@ -6542,7 +6528,7 @@ namespace GUO.Network
                         mobile.ClearSteps();
                     }
 
-                    if (!mobile.EnqueueStep(x, y, z, cleaned_dir, isrun))
+                    if (!fine && !mobile.EnqueueStep(x, y, z, cleaned_dir, isrun))
                     {
                         mobile.X = x;
                         mobile.Y = y;
@@ -6741,6 +6727,10 @@ namespace GUO.Network
 
             Gump gump = null;
             bool mustBeAdded = true;
+
+            // PORT DEVIATION (GUO): the standard tiller gump of a UOHD shard opens the helm panel.
+            if (_framing.Extended && TryOpenStandardHelm(world, sender, gumpID, cmdlist, lines) is { } helm)
+                return helm;
 
             if (UIManager.GetGumpCachePosition(gumpID, out Point pos))
             {

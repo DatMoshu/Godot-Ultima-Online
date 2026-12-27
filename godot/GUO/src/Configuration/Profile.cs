@@ -133,6 +133,7 @@ namespace GUO.Configuration
         public bool ShowMobilesHP { get; set; }
         public int MobileHPType { get; set; }     // 0 = %, 1 = line, 2 = both
         public int MobileHPShowWhen { get; set; } // 0 = Always, 1 - <100%
+        public bool RoomAwareRoofPeeling { get; set; } // PORT DEVIATION (GUO): ADR-0062, needs room data and is offered only with the extras (WorldView.Extras).
         public bool DrawRoofs { get; set; } = true;
         public bool TreeToStumps { get; set; }
         public bool EnableCaveBorder { get; set; }
@@ -158,6 +159,19 @@ namespace GUO.Configuration
         public int TooltipDisplayZoom { get; set; } = 100;
         public int TooltipBackgroundOpacity { get; set; } = 70;
         public byte TooltipFont { get; set; } = 1;
+
+        // PORT DEVIATION (GUO): ADR-0062, inert while UohdView is 0 (Original).
+        public int UohdView { get; set; }
+        public bool UohdFollowHeading { get; set; }
+        public bool UohdRelativeArrows { get; set; } = true;
+        public bool UohdJumpKey { get; set; }
+        public bool UohdWorldModels { get; set; } = true;
+        public bool UohdProps { get; set; } = true;
+        public bool UohdMobileModels { get; set; } = true;
+        public bool UohdLighting { get; set; } = true;
+        public bool UohdSmoothArt { get; set; }
+        public bool UohdDownloadedModels { get; set; } = true; // does nothing until the player installs a model pack
+        public bool UseCelestialCycle { get; set; } // off: the 3D views are as bright as the shard says
 
         // movements
         public bool EnablePathfind { get; set; }

@@ -3784,7 +3784,7 @@ namespace GUO.Network
         }
 
         public static void Send_WalkRequest(this NetClient socket, Direction direction, byte seq, bool run, uint fastWalk,
-            byte fineStep = UohdMovement.UnitsPerTile)
+            byte fineStep = UohdMovement.UnitsPerTile, byte fineFacing = Uohd.Movement.FineDirection.None)
         {
             const byte ID = 0x02;
 
@@ -3810,9 +3810,9 @@ namespace GUO.Network
 
             if (socket.PacketsTable.UsesUohdProtocol)
             {
-                // PORT DEVIATION (GUO): encode the step using the existing eight-way input direction.
+                // PORT DEVIATION (GUO): the step's length and 16-way heading; a caller without one sends its eight-way direction.
                 writer.WriteUInt8(socket.ServerAllowsSubTileMovement ? fineStep : UohdMovement.UnitsPerTile);
-                writer.WriteUInt8(UohdMovement.FineDirection(direction));
+                writer.WriteUInt8(Uohd.Movement.FineDirection.Resolve(fineFacing, (byte) direction));
             }
 
             if (length < 0)

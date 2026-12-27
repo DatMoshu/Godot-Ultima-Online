@@ -16,6 +16,7 @@ using GUO.Game.UI.Controls;
 using ClassicButton = GUO.Game.UI.Controls.Button;
 using GUO.Renderer.Lights;
 using GUO.Renderer.SpeedMode;
+using GUO.Renderer.Uohd;
 using GUO.Renderer.Water;
 using Control = GUO.Game.UI.Controls.Control;
 using Label = GUO.Game.UI.Controls.Label;
@@ -487,6 +488,72 @@ public partial class GuoOptionsFlowProbe : Node
                 Check(texts.Contains(t), "page 13 button: " + t + " (have " + string.Join("|", texts) + ")");
             foreach (var f in new[] { "_gridContainers", "_gridSlotSize", "_enhancedHD" })
                 Check(F<Control>(options, f) != null, "relocated control built: " + f);
+            var views = All<Combobox>(options).Where(c => ReferenceEquals(F<string[]>(c, "_items"), WorldView.Views)).ToList();
+            options.ShowUohd();
+            Check(options.ActivePage == (OptionsGump.HasUohdPage ? OptionsGump.UohdPage : 1), "UOHD page gate");
+            Check(options.Children.OfType<ScrollArea>().Any(a => a.Page == OptionsGump.UohdPage) == OptionsGump.HasUohdPage,
+                "the 3D view has its own page only where it is offered or on a UOHD shard");
+            var page = options.Children.OfType<ScrollArea>().Single(a => a.Page == (OptionsGump.HasUohdPage ? OptionsGump.UohdPage : 1));
+            Check(All<Checkbox>(options).Count(c => c.Text == Data.UohdMovement.PreferenceLabel) == (WorldView.Extras ? 1 : 0),
+                "fine steps show only with the extras or on a UOHD shard");
+            Check(!new Profile().UohdSubTileMovement && !new Profile().UohdJumpKey, "UOHD walking and the jump key start off");
+            Check(views.Count == (WorldView.Offered ? 1 : 0) && new Profile().UohdView == 0, "the view list shows where 3D is offered, and starts on Original");
+            foreach (string label in new[] { WorldView.WorldModelsLabel, WorldView.PropsLabel, WorldView.MobilesLabel, WorldView.LightingLabel, WorldView.SmoothLabel, WorldView.FollowLabel, ModelPackFile.UseLabel })
+            {
+                bool shown = label == WorldView.PropsLabel || label == WorldView.MobilesLabel ? WorldView.Extras : WorldView.Offered;
+                var boxes = All<Checkbox>(options).Where(c => c.Text == label).ToList();
+                Check(boxes.Count == (shown ? 1 : 0) && Has(page, label) == shown, label + " appears only on the 3D page");
+                if (boxes.Count == 1) boxes[0].IsChecked = !boxes[0].IsChecked;
+            }
+            Check(All<Label>(page).Count(l => UohdAssets.Status(world.MapIndex).Any(i => i.Summary == l.Text)) == (WorldView.Extras ? 4 : 0),
+                "the extras say which optional files are installed");
+            const string peeling = "Room-aware roof peeling (experimental)";
+            Check(All<Checkbox>(options).Count(c => c.Text == WorldView.CycleLabel) == (WorldView.Extras ? 2 : 0),
+                "celestial cycle gate");
+            Check(All<Checkbox>(options).Count(c => c.Text == peeling) == (WorldView.Extras ? 2 : 0), "room peeling gate");
+            if (views.Count == 1 && !WorldView.Extras)
+            {
+                var p = ProfileManager.CurrentProfile;
+                views[0].SelectedIndex = 3;
+                Check(p.UohdView == 0, "the 3D view waits for Apply");
+                Invoke(options, "Apply");
+                Check(p.UohdView == 3 && !p.UohdWorldModels && !p.UohdLighting && p.UohdSmoothArt && p.UohdFollowHeading && !p.UohdDownloadedModels && p.UohdProps && p.UohdMobileModels,
+                    "Apply sets what the page shows and leaves the hidden extras alone");
+                Invoke(options, "SetDefault");
+                Invoke(options, "Apply");
+                Check(p.UohdView == 0 && p.UohdWorldModels && p.UohdLighting && p.UohdDownloadedModels && !p.UohdSmoothArt && !p.UohdFollowHeading, "Default goes back to Original and to original pixels");
+            }
+            if (WorldView.Extras)
+            {
+                var p = ProfileManager.CurrentProfile;
+                var terrain = F<Checkbox>(options, "_terrainPeeling");
+                var lighting = F<Checkbox>(options, "_lightingCycle");
+                var cycle = Box(page, WorldView.CycleLabel);
+                Check(!cycle.IsChecked && !p.UseCelestialCycle, "the shard's own light is the default");
+                cycle.IsChecked = true;
+                Check(lighting.IsChecked && !p.UseCelestialCycle, "UOHD stages the cycle on both pages");
+                lighting.IsChecked = false;
+                Check(!cycle.IsChecked, "lighting page updates the UOHD cycle");
+                lighting.IsChecked = true;
+                var local = Box(page, peeling);
+                local.IsChecked = true;
+                Check(terrain.IsChecked && !p.RoomAwareRoofPeeling, "UOHD stages room peeling on both pages");
+                terrain.IsChecked = false;
+                Check(!local.IsChecked, "Terrain updates UOHD room peeling");
+                terrain.IsChecked = true;
+                views[0].SelectedIndex = 3;
+                Check(p.UohdView == 0 && p.UohdWorldModels && p.UohdProps && p.UohdMobileModels && p.UohdLighting && !p.UohdFollowHeading,
+                    "UOHD stages changes until Apply");
+                Invoke(options, "Apply");
+                Check(p.RoomAwareRoofPeeling && p.UohdView == 3 && !p.UohdWorldModels && !p.UohdProps && !p.UohdMobileModels && !p.UohdLighting && p.UohdFollowHeading, "UOHD Apply");
+                Check(p.UseCelestialCycle, "cycle Apply");
+                p.UohdView = 2;
+                options.SyncViewMode();
+                Check(views[0].SelectedIndex == 2, "Camera pad updates the open UOHD page");
+                Invoke(options, "SetDefault");
+                Check(!cycle.IsChecked && !lighting.IsChecked && p.UseCelestialCycle, "cycle staged default");
+                Check(!terrain.IsChecked && !local.IsChecked && views[0].SelectedIndex == 0 && Box(page, WorldView.PropsLabel).IsChecked && Box(page, WorldView.MobilesLabel).IsChecked && p.UohdView == 2, "UOHD staged defaults");
+            }
         }
         finally { options.Dispose(); }
     }
@@ -511,6 +578,13 @@ public partial class GuoOptionsFlowProbe : Node
                 Check(rows.Any(r => r.Page == "GUO" && r.Label == l && r.Kind == "Action"), "Modern GUO Action row: " + l);
             Check(!rows.Any(r => r.Label.StartsWith("Realtime lights") || r.Label.StartsWith("UO+ effects")), "no Realtime lights / UO+ effects rows remain");
             Check(!rows.Any(r => r.Label == "Water"), "no Water row on Modern (moved into World panel)");
+            string three = Data.UohdMovement.OptionsSection;
+            foreach (string label in new[] { "View", WorldView.WorldModelsLabel, WorldView.LightingLabel, WorldView.SmoothLabel, WorldView.FollowLabel, "Camera",
+                ModelPackFile.UseLabel, ModelPackFile.InstallLabel + " models", ModelPackFile.RemoveLabel + " models" })
+                Check(rows.Count(r => r.Page == three && r.Label == label) == (WorldView.Offered ? 1 : 0), "Modern 3D view setting " + label);
+            foreach (string label in new[] { WorldView.PropsLabel, WorldView.MobilesLabel, WorldView.CycleLabel, "Emotes", "Boat" })
+                Check(rows.Count(r => r.Page == three && r.Label == label) == (WorldView.Extras ? 1 : 0), "Modern 3D extra " + label);
+            Check(rows.Count(r => r.Page == three && r.Kind == "Note") == (WorldView.Extras ? 5 : 0) + (WorldView.Offered ? 1 : 0), "Modern 3D file notes");
             _notes.Add("ModernOptions constructed headless; rows read via reflection (" + rows.Count + " rows, GUO page " + rows.Count(r => r.Page == "GUO") + ")");
         }
         finally { view?.QueueFree(); }
@@ -656,6 +730,7 @@ public partial class GuoOptionsFlowProbe : Node
             Check(panel.ApplyChanges(save: true), section + " panel Apply(save)");
             panel.Dispose();
         }
+        p.RoomAwareRoofPeeling = true;
         string expected = LightingSnap(p) + "|" + WeatherSnap(p) + "|" + WorldSnap(p);
         string file = ProfileFile(dir);
         bool saved = System.IO.File.Exists(file);
@@ -670,7 +745,7 @@ public partial class GuoOptionsFlowProbe : Node
         if (back == null) return;
         string got = LightingSnap(back) + "|" + WeatherSnap(back) + "|" + WorldSnap(back);
         Check(got == expected, $"lighting/weather/world round-trip: [{expected}] vs [{got}]");
-        Check(back.SpeedModeNightFloor == 43 && back.SpeedModeMorningHaze == 27 && back.WorldOverviewStyle == 2 && back.TouchUi == true, "spot values survive JSON");
+        Check(back.RoomAwareRoofPeeling && back.SpeedModeNightFloor == 43 && back.SpeedModeMorningHaze == 27 && back.WorldOverviewStyle == 2 && back.TouchUi == true, "spot values survive JSON");
     }
 
     // 12: shard water consent through a scratch ShardSession + Settings.GlobalSettings

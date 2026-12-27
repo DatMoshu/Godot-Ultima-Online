@@ -1806,7 +1806,7 @@ no reply). `tools/guo_mcp/run.py` is the stdio bridge: it sends the token, then 
 | `guo_input` | `kind` `motion\|button\|click\|key\|text` (`click`: press and release at `x`,`y`, `clicks` 1..2 times, all in one frame, so a double-click is one whatever the frame rate); `x`,`y`; `button` `Left\|Right\|Middle\|WheelUp\|WheelDown`; `key` (Godot key name); `pressed`; `text` (at most 1024 characters); `shift`,`ctrl`,`alt` | text content; `isError` on bad arguments |
 | `guo_wait` | `frames` 1..600 | text content after that many process frames |
 | `guo_screenshot` | none | `image/png` content (base64); `isError` when headless |
-| `guo_state` | none | JSON text: `frame` (process frame index; with `--write-movie` it is the movie frame), `scene`, `width`, `height`, `player` (`map`,`x`,`y`,`z`, `serial`, `warMode`, `hits`, `hitsMax`, `equipped` (worn item serials, without hair, beard and backpack), `backpack` (serials directly in the backpack); null before the world), `combat` (`lastAttack`, the serial last attacked), `hover` (the serial of the entity under the pointer, 0 for none), `pointer` (the classic control under the pointer: `type`, `serial`; null for none), `mobiles` (the 32 nearest other mobiles within 18 tiles: `serial`, `name`, `x`,`y`,`z`, `distance`, `hits`, `hitsMax`, `notoriety`, `dead`, `screen` `{x,y}`: where its feet are drawn, viewport pixels), `journal` (the text of the last 20 journal lines, no speaker names). Editor builds also include read-only `water` diagnostics, below. |
+| `guo_state` | none | JSON text: `frame` (process frame index; with `--write-movie` it is the movie frame), `scene`, `width`, `height`, `player` (`map`,`x`,`y`,`z`, `serial`, `warMode`, `hits`, `hitsMax`, `equipped` (worn item serials, without hair, beard and backpack), `backpack` (serials directly in the backpack), `fine` (null except on a UOHD connection: `subX`,`subY` 0..21 inside the tile, `walks` whether sub-tile walking is on, `jumping`, `bed` the bed pose in lower case); null before the world), `combat` (`lastAttack`, the serial last attacked), `hover` (the serial of the entity under the pointer, 0 for none), `pointer` (the classic control under the pointer: `type`, `serial`; null for none), `mobiles` (the 32 nearest other mobiles within 18 tiles: `serial`, `name`, `x`,`y`,`z`, `distance`, `hits`, `hitsMax`, `notoriety`, `dead`, `screen` `{x,y}`: where its feet are drawn, viewport pixels), `journal` (the text of the last 20 journal lines, no speaker names). Editor builds also include read-only `water` diagnostics, below. |
 | `guo_net_drop` | none | text; shuts the sending side of the game connection's TCP socket, so the shard closes the connection and the client meets the end of the stream on its own read path, as when a shard drops it; `isError` when there is no connection. For the new-player gate's dropped-connection link |
 | `guo_quit` | none | text, then the client quits after two frames (finalises a MovieWriter file); the connection closes |
 | `guo_overlay` | `text` (caption, at most 300 characters), `step` (its label, e.g. `3/18`), `control` `{x,y,width,height,label?}` (an outline, viewport pixels), `clear`, `hide` (draw nothing; Space and Esc still count); none of them only reads | JSON text `{skip, abort}`: Space and Esc pressed since the last call (reading clears them). Draws the human driver's caption card and outline on a canvas layer above the game; the card's step label is a Godot `Label` named `HumanOverlayStep`, visible in `guo_ui`. Space does not count while a text field has focus |
@@ -3909,15 +3909,16 @@ packet before character selection sets shard policy (flags byte, bit 0).
 Earlier UOHD shards that omit the policy retain their original support for
 fractional steps. GUO evaluates framing and policy afresh on each connection.
 
-| Shard policy | Profile preference at world entry | Direct walk |
+| Shard policy | Profile preference | Direct walk |
 |---|---|---|
-| Allows half-steps | Off | 22 units (one tile) |
-| Allows half-steps | On | 11 units (half a tile) |
+| Allows fractional steps | Off | 22 units (one tile) |
+| Allows fractional steps | On | 6 units, or 2 with Alt |
 | Whole tiles only | Either | 22 units |
 
 The character profile stores the preference in `uohd_sub_tile_movement`
-(default false). Pathfinding requests a whole tile in every mode. Classic
-art, eight-way input and the player's choice of rendering work in every row.
+(default false). Apply changes the next manual request. Mouse steering uses
+16 headings when enabled. Pathfinding requests a whole tile in every mode.
+`uohd_jump_key` (default false) lets Space jump on these shards.
 The server confirms signed offsets in its UOHD acknowledgement. A denial
 restores the authoritative position and clears queued movement. An
 acknowledgement that disagrees with the predicted offset triggers a resync.
@@ -4928,3 +4929,204 @@ Character profile:
 
 Command line, for one run: `--follow-display-scale on|off` (scripted runs are off without it), `--ask-larger-ui`,
 `--ui-size-probe` with an optional `--screenshot-dir` (needs a shard).
+
+## 67. Experimental UOHD world views
+
+Player guide: [3D view](wiki/3D-View.md). Testers' guide: [uohd_views.md](uohd_views.md). Options → 3D view owns these
+settings in Classic and Modern Options. Every character starts on Original.
+
+| `GUO_UOHD_WORLD` | Effect |
+| --- | --- |
+| blank (default) | Windows offers the 3D view page. Other platforms do not. |
+| `1` | Offered on any platform, with the extras: model files for furniture and characters, room data, world clock, top bar buttons. A connection to a UOHD shard shows the extras too. |
+| `0` | Not offered. The original renderer runs even for a character with a saved 3D view. |
+
+The scene reads the following character profile fields.
+
+| Field | Meaning |
+| --- | --- |
+| `uohd_view` | 0 Original (default), 1 3D classic, 2 3D dimetric, 3 3D perspective. Invalid values use Original. |
+| `uohd_world_models` | Solid walls, roofs, floors and stairs: an installed pack's world category, else [shapes read from art](#shapes-read-from-art). |
+| `uohd_props` | Use the props category for furnishings and other props. |
+| `uohd_downloaded_models` | Use an installed [model pack](#downloaded-models). Defaults on, and does nothing without one. |
+| `uohd_mobile_models` | **3D mobiles** draws supported players, NPCs, animals and mounts with their fitted equipment. |
+| `uohd_lighting` | Apply the world ambient level, local light textures, colour ramps and shadows. Off gives unlit art. |
+| `uohd_smooth_art` | Defaults off: the 3D views sample UO art nearest-neighbour. On blends it between texels and redraws ground textures in the UOHD project's softer look. |
+| `use_celestial_cycle` | Defaults off: the views follow the shard light level by the original view's rule, with the player's own light, custom light level, dark nights and alternative lights. On requires 3D lighting and uses world time for ambient colour and sun or moon shadows instead. Perspective also draws the sky. |
+| `uohd_follow_heading` | Ease the camera around turns in Classic, Isometric and Perspective. Hold right-click to move forward and drag horizontally to turn. Follows the ship while piloting. Defaults off and has no effect in Original. |
+| `uohd_relative_arrows` | In Perspective or with heading lock enabled, Left and Right turn, Up advances and Down backs up without turning on supporting shards. Defaults on. Turn off to move relative to the screen. Pilots always steer the ship. |
+
+Buildings, props, mobiles and lighting default on within the 3D views. Hold Alt and scroll over the world to orbit.
+Add Shift to change perspective pitch. The existing Ctrl-wheel zoom applies.
+The outer compass ring is 8° above the horizon. In free mode, drag beyond
+the outer ring or use Alt+Down to lower the camera to 0°. Alt+Home resets it.
+
+The world clock uses extended command 0xBF/0x0084. Its six-byte payload
+holds version 1, mode (0 running, 1 held) and a signed big-endian 32-bit
+minute value. Running mode adds that offset to Britannia time. Held mode
+uses the value directly. Without an override, one game minute takes five
+real seconds. Facet and longitude adjust local time. Logout clears the
+override. The separate 0x5B clock used by the original renderer is unchanged.
+
+The Camera button is on the 3D view page. With the extras, Camera, Emotes and Boat are also on the top bar.
+Camera opens automatically on entering perspective. Drag the compass to orbit,
+scroll to zoom or use Alt with the arrows or Home. Line snaps to a pitch
+ring. Spot also snaps to eight headings. The pad's live edits update open
+Classic Options. Right-click dismisses the pad. The three pad views use the
+3D renderer. To return to the original renderer choose Original in Options.
+
+Emotes sends the existing 0x12/0xC7 animation requests for bow, salute,
+lookaround and handsonhips. Run controls Always Run. Jump requests a standing
+jump on a UOHD connection. A stationary 0xBF/0x007C version 4 reply triggers
+the jump pose or sprite lift. With 3D mobiles, Emotes also shows supported
+Tavern Reel, Courtly Pavane and Tambourine Spin clips. A 0xBF/0x007B version 1
+announcement contains a big-endian mobile serial and an action byte (240–242).
+The reel moves 10 fine units forward. The pavane turns, takes one lateral
+step and restores the original facing. Travel requires the shard's fine-step
+policy and a level, clear path. The spin stays in place. Ordinary walking
+interrupts playback.
+
+### Shapes read from art
+
+Without a pack, or for a building piece the pack lacks, the client reads the shape from the piece's own art
+(`Game/WorldModels/ArtShapes.cs`). UO paints every piece to one projection. A point (x, y) of the tile, 0..1 each way, at
+height z sits at `column = width / 2 + (x - y) * 22`, `row = height - 44 + (x + y) * 22 - 4 * z`, so the outline of the
+paint gives the faces, and the same formulas give each corner its pixel.
+
+| Tiledata | Read as |
+| --- | --- |
+| Wall, window, door | A block, when two sides and a top explain the whole outline. Otherwise one or two upright strips on the tile lines their feet follow, with a level top as deep as the paint above the tiledata height. Arches and pillars take the line through their lowest point, hanging beams the line of their top. |
+| Roof | The four corner heights (0 or 3 above the eave) that fit the outline best: slopes, hips, valleys and ridge caps. |
+| Surface, bridge | Level treads on a grid: a plank, a stone block, straight steps or the corner of a flight. The far edges of the paint show the steps that come down towards the camera. Those that lead away are known by the `Bridge` and `StairBack` flags and share the height equally. |
+| Surface that is no whole tile | A table, a counter, a display case: a level top at the tiledata height, placed by its far edges, on legs or solid sides. |
+| Foliage, animated or wet tiles, and anything that fits none of these | No shape. It stays a picture. |
+
+The sides UO cannot show repeat the paint of those it does show, across from them. Such a pair shows each from its own
+side only, so a fence has one row of bars from anywhere, and the holes in a hull show what UO shows through them.
+
+A level top needs paint to stand on. Where a single strip's top is less than half painted, falls into separate points, or
+crowns an open fence, the piece is one upright panel: palisades, fences, rails, broken walls.
+
+A shape must give back its own picture from UO's angle. One that leaves out more than a quarter of the paint is a
+misreading and is dropped, so the piece stays a picture. Roofs are not asked, because their paint covers the next piece.
+
+Flat floors and shaped floors lie .0125 tiles above their height and what lies on them slightly higher, so ground of the
+same height never shows through.
+
+A piece is read when a 3D view first needs it. The main thread copies art for at most 2 ms a frame (`WorldModels.Art.cs`),
+a worker finds the shapes and packs their paint into 1024-pixel sheets (`ArtSheet.cs`), and the piece is a picture until
+then. A sheet nothing shows is released after a couple of seconds and read again when needed. Nothing is written to disk.
+Content pack art is used where one is mounted. The turned views end a wall at the roof above it, and carry it up to the
+roof where a gable was left open (`ArtGables.cs`).
+
+### Downloaded models
+
+A model pack is one zip file with 3D shapes for buildings, furniture and ships. **It holds no picture, no colour and no
+hash of a UO file.** For every corner of every face it names a place in UO's own art, and the client paints the shapes from
+the player's own files. The player installs a pack from a file (Options → 3D view → Downloaded models). It is copied to
+`model_pack.zip` in the shared folder of the 3D views. GUO downloads nothing by itself: `GUO_MODEL_PACK_URL` only gives the
+page a "Get models" button opens, and it is blank until there is a public pack.
+
+| In the zip | Holds |
+| --- | --- |
+| `pack.json` | `format` (`guo-model-pack`), `version` (1), `name`, and `sets` in order of preference. Each set has `id`, `title`, `credit`, `licence`, `licenceFile`, `source`, `commit`, `file` and `objects`. |
+| `<id>.shapes` | The shapes of one set, below. |
+| `LICENCE-<id>.txt` | The licence of that set, in full. |
+| `choices.json` | `version` (1) and `use`: objects that should not take the first set that has them. `{"0x0A5C": "guo"}` names a set, `"art"` keeps the shape read from the art. |
+
+A shape file is little-endian and is a header and four tables, in this order. Nothing else fits in it: every length is in
+the header, gaps are zero, and both readers refuse a file with anything left over.
+
+| Table | Bytes | Fields |
+| --- | --- | --- |
+| Header | 24 | `GSHP`, version (u16, 1), zero (u16), then the number of objects, arts, faces and corners (u32 each) |
+| Art | 6 | graphic, width, height (u16 each), in order of graphic |
+| Object | 16 | graphic (u16), category (u8: 0 world, 1 props), zero (u8), first face (u32), faces (u16), zero (u16), first corner (u32), in order of graphic |
+| Face | 6 | role (u8, 0 to 15, as in a world pack), flags (u8: 1 solid, 2 shows from both sides), corners (u8, 3 to 32), zero (u8), row in the art table (u16) |
+| Corner | 10 | x and y in 22nds of a tile and z in UO heights (i16, 1/256 each), then column and row in the art (i16, 1/16 pixel, at most 4 pixels outside it) |
+
+A face is a flat polygon whose corners run so that its normal points outwards. On a solid face the holes of the art are
+filled with the nearest painted pixel; on any other they stay holes.
+
+**Which shape an object gets.** The set `choices.json` names, then the first set that has the object, then the shape read
+from its art, then its picture. A shape is skipped when a piece of art it is painted from has another size in the player's
+files than the art table says, because the paint would land in the wrong place. Animated and wet tiles stay pictures. A pack
+made for other files therefore costs some models and never shows a wrong one. While a pack is in use, chunks that are due only
+because of what happened around them, such as a roof that lifts, are rebuilt over a few frames (`WorldView.Tiles.cs`, `CanFollow`). An installed world pack (below) comes first.
+Gables are fitted to the shape read from the art, so a wall that a roof cuts shows that shape.
+
+The client reads the pack on a worker (`Game/WorldModels/ModelPack.cs`), checks every number before it uses one, and paints
+on the worker that reads shapes from art (`WorldModels.Pack.cs`). Walking and collision never use a pack.
+`tools/model_pack` builds and checks one. The profile field `uohd_downloaded_models` (default on) turns an installed pack off.
+
+### Optional files
+
+GUO ships none of these files and works without every one of them. The shared folder is
+`UOHD_ASSETS_DIRECTORY`, else `uohd` in the workspace (`UO_WORKSPACE_DIR`, ADR-0032). A blank setting means the
+default. The log lists what was found when a 3D view opens, and with the extras Options → 3D view → Files shows the same.
+`launchers/pipeline/06_uohd_assets` checks them all.
+
+| Input | Where | Read when | Without it |
+| --- | --- | --- | --- |
+| World models | `UOHD_WORLD_MODELS_DIRECTORY`, else `<shared>/world_models`, else `<UO data>/world_models` | a 3D view opens | buildings shaped from original art, other props as pictures |
+| Downloaded models | `<shared>/model_pack.zip` | a 3D view opens | shapes read from art |
+| Characters | `UOHD_MODELS_DIRECTORY`, else `<shared>/models3d`, else `<UO data>/models3d` | a body is first drawn | original sprites |
+| Footprints | `<shared>/shapes/shapes.jsonl`, with `shapes.overrides.jsonl` beside it or GUO's own | the first UOHD step, room check or roof fit | whole-tile collision |
+| Room data | `<UO data>/map_repair_enclosures/<facet>/topology.uoma`, else `<shared>/enclosures/<facet>/topology.uoma` | room-aware peeling | ClassicUO's roof cut |
+| Panel and sky images | `<shared>/ui/<name>.png` | the panel or sky is drawn | stock gumps, plain sky |
+
+Room data names the SHA-256 of every map, art and footprint file it was baked from and is refused when one differs.
+The world pack and its pages load on workers, and original art stands in until they arrive. Limits: pack 1 GB,
+image 8192 pixels a side (1024 for characters), model file 64 MB, 1024 nodes, 1024 clips, 1,048,576 vertices and
+6,291,456 indices.
+
+| Setting | Meaning |
+| --- | --- |
+| `GUO_UOHD_MODEL_COLLISION=1` | Let an installed world pack change where a UOHD shard's walk is checked. Off by default, so installing a look never changes movement. |
+| `GUO_UOHD_REUSE=0` | Read every object in view in every frame. Without it a tile that holds only land and statics is skipped until something joins or leaves it, or the height cut, the season, a theme or an option that hides things changes. `check` reads everything too and reports each skipped tile that changed all the same. |
+
+Set `UOHD_MODELS_DIRECTORY` to use another character folder. Body graphics use
+`bodies/body_<id>.glb` or an adjacent JSON alias. Optional files include
+`animations/body_<id>.glb`, body skin detail, outfit manifests, equipment
+motion tracks and `mount_seats.json`. Equipment uses the tile's animation ID
+in `equipment/<body>/anim_<four digits>.glb` with the shared equipment directory
+as a fallback. A missing visible item, body or action selects sprites for that
+character. Switch to Original and back after changing packs.
+
+For opaque textured mobiles, `mesh.extras.uohd.palette_regions` lists names in
+index order. The base atlas encodes the default region with alpha 255, then
+the first named region with 254, the second with 253 and so on. JSON body
+aliases can set `baseColorGain` and `regionGains` (a map from those names to
+three linear RGB multipliers in 0–4). A region override replaces the base
+gain. Resolution happens once per atlas before sampling.
+
+The UOHD mobile path shades each posed textured mesh with a 72 × 72
+light-space depth map. For a glTF specular-factor PNG sharing the base UVs,
+the alpha channel controls the broad and narrow reflection lobes. The shader
+uses the interpolated normal and attenuates reflections under occlusion.
+Separate UV layouts retain the vertex highlight. Run
+`dotnet run --project tools/mobile_shading_tests --artifacts-path <external-build-directory>`
+for the CPU palette and depth checks.
+
+Boat raises an open helm or requests the nearest tiller on a ship-enabled
+shard. The helm uses the existing 0xBF/0x0087 controls and the standard
+0x554F484D server gump replies. Standard mode has no pilot seat control.
+The compass follows the ship independently of camera orbit. In a 3D view,
+the pilot and relief crew follow the deck. The tiller and rudder move with
+steering. Chairs and riding poses use the loaded rig and garment fits.
+The optional `lying_down_poses.json` in the same model directory supplies
+17 skeletal samples from seated to reclining. Without it the client rotates
+the neutral rig. UOHD extended command `0xBF/0x007A` version 1 carries
+lie and clear requests and the shard's set and clear notifications.
+The pose moves the rendered figure only. Walking and collision still use
+the shard position.
+
+A world pack is a folder holding `models.bin` (UOWM v1),
+`categories.json` and `page_NNN.dds` (BC1 with mipmaps), `page_NNN.png`
+or `page_NNN_lo.png`, in that order of preference. `tools/uohd_assets/pack.py`
+documents the layout and writes one; its packs also carry `generated.json`. Categories must
+cover the pack and match its SHA-256. Legacy packs without categories count
+as world tiles. Missing graphics or pages use native art. A rejected pack
+logs a warning and uses native art throughout. Reload by switching to Original
+and back. Neither the pack nor the viewport changes shard negotiation.
+See [ADR-0062](architecture/ADR-0062-uohd-world.md).

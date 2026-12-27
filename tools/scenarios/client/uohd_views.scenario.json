@@ -1,0 +1,714 @@
+{
+  "id": "client.uohd.views",
+  "title": "Log in on an ordinary shard with the 3D views on, pick each one from Options, walk in it, and return to the Original view",
+  "surface": "client",
+  "requires": {
+    "shard": "dev",
+    "account": "$account",
+    "build": "debug"
+  },
+  "timeouts": {
+    "step_s": 60,
+    "run_s": 600
+  },
+  "steps": [
+    {
+      "id": "launch",
+      "do": {
+        "kind": "launch",
+        "args": [
+          "--scratch-profile"
+        ],
+        "settings": {
+          "autologin": false
+        }
+      },
+      "say": "Start GUO.",
+      "timeout_s": 240,
+      "expect": {
+        "scene": "LoginScene",
+        "within_s": 60
+      }
+    },
+    {
+      "id": "login_screen",
+      "do": {
+        "kind": "wait",
+        "seconds": 2
+      },
+      "say": "The login screen is up.",
+      "shot": true
+    },
+    {
+      "id": "type_account",
+      "do": {
+        "kind": "ui.fill",
+        "control": {
+          "type": "StbTextBox"
+        },
+        "text": "$account",
+        "clear": 32
+      },
+      "say": "Type the account name (clearing the one the login gump remembers)."
+    },
+    {
+      "id": "type_password",
+      "do": {
+        "kind": "ui.fill",
+        "control": {
+          "type": "PasswordStbTextBox"
+        },
+        "text": "$password",
+        "clear": 32
+      },
+      "say": "Type the password."
+    },
+    {
+      "id": "log_in",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "Button",
+          "system": "classic",
+          "index": 2
+        }
+      },
+      "say": "Press Login.",
+      "expect": {
+        "ui.exists": "ServerSelectionGump",
+        "within_s": 60
+      }
+    },
+    {
+      "id": "server_list",
+      "do": {
+        "kind": "wait",
+        "seconds": 2
+      },
+      "say": "The server list is up.",
+      "shot": true
+    },
+    {
+      "id": "pick_server",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "ServerEntryGump",
+          "index": 0
+        }
+      },
+      "say": "Pick the first server."
+    },
+    {
+      "id": "server_next",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "Button",
+          "system": "classic",
+          "index": 1
+        }
+      },
+      "say": "Press Next.",
+      "expect": {
+        "ui.exists": "CharacterSelectionGump",
+        "within_s": 60
+      }
+    },
+    {
+      "id": "character_list",
+      "do": {
+        "kind": "wait",
+        "seconds": 2
+      },
+      "say": "The character list is up.",
+      "shot": true
+    },
+    {
+      "id": "pick_character",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "CharacterEntryGump",
+          "index": 0
+        }
+      },
+      "say": "Pick the first character."
+    },
+    {
+      "id": "character_next",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "Button",
+          "system": "classic",
+          "index": 3
+        }
+      },
+      "say": "Press Next.",
+      "expect": {
+        "scene": "GameScene",
+        "within_s": 60
+      }
+    },
+    {
+      "id": "in_world",
+      "do": {
+        "kind": "wait",
+        "seconds": 4
+      },
+      "say": "We are in the world.",
+      "shot": true,
+      "expect": {
+        "ui.exists": "WorldViewportGump"
+      }
+    },
+    {
+      "id": "to_trammel_type",
+      "do": {
+        "kind": "ui.fill",
+        "control": {
+          "gump": "WorldViewportGump",
+          "type": "StbTextBox"
+        },
+        "text": "[self set map trammel"
+      },
+      "say": "Click the chat line, so that no open window keeps the keyboard, and ask for Trammel."
+    },
+    {
+      "id": "to_trammel",
+      "do": {
+        "kind": "ui.key",
+        "key": "Enter"
+      },
+      "say": "Go to Trammel."
+    },
+    {
+      "id": "to_street_type",
+      "do": {
+        "kind": "ui.fill",
+        "control": {
+          "gump": "WorldViewportGump",
+          "type": "StbTextBox"
+        },
+        "text": "[go 1602 1591 20"
+      },
+      "say": "Ask for an open street in Britain with houses around it."
+    },
+    {
+      "id": "to_street",
+      "do": {
+        "kind": "ui.key",
+        "key": "Enter"
+      },
+      "say": "Go there.",
+      "expect": {
+        "world.position": {
+          "x": 1602,
+          "y": 1591,
+          "map": 1,
+          "tolerance": 1
+        },
+        "within_s": 20
+      },
+      "shot": true
+    },
+    {
+      "id": "classic_options",
+      "do": {
+        "kind": "ui.key",
+        "key": "O",
+        "alt": true
+      },
+      "say": "Open Options.",
+      "expect": {
+        "ui.exists": "OptionsGump",
+        "within_s": 15
+      }
+    },
+    {
+      "id": "classic_page",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "OptionsGump",
+          "text": "3D view"
+        }
+      },
+      "say": "Open the 3D view page.",
+      "expect": {
+        "ui.exists": {
+          "gump": "OptionsGump",
+          "contains": "3D view (experimental)"
+        },
+        "within_s": 10
+      }
+    },
+    {
+      "id": "classic_list",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "OptionsGump",
+          "type": "Combobox"
+        }
+      },
+      "say": "Open the list of views.",
+      "expect": {
+        "ui.exists": "ComboboxGump",
+        "within_s": 10
+      }
+    },
+    {
+      "id": "classic_pick",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "HoveredLabel",
+          "gump": "ComboboxGump",
+          "contains": "Classic"
+        }
+      },
+      "say": "Pick Classic.",
+      "shot": true
+    },
+    {
+      "id": "classic_okay",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "Button",
+          "system": "classic",
+          "gump": "OptionsGump",
+          "button_id": 4
+        }
+      },
+      "say": "Press Okay.",
+      "expect": {
+        "ui.absent": "OptionsGump",
+        "within_s": 10
+      }
+    },
+    {
+      "id": "classic_drawn",
+      "do": {
+        "kind": "wait",
+        "seconds": 5
+      },
+      "say": "The street in the Classic 3D view.",
+      "expect": {
+        "ui.exists": "WorldViewportGump"
+      },
+      "shot": true
+    },
+    {
+      "id": "classic_walk",
+      "do": {
+        "kind": "ui.hold",
+        "key": "Left",
+        "seconds": 2
+      },
+      "say": "Hold an arrow key: the character walks, tile to tile, in this view.",
+      "expect": {
+        "world.moved": {
+          "at_least": 1
+        },
+        "within_s": 10
+      },
+      "shot": true
+    },
+    {
+      "id": "isometric_options",
+      "do": {
+        "kind": "ui.key",
+        "key": "O",
+        "alt": true
+      },
+      "say": "Open Options.",
+      "expect": {
+        "ui.exists": "OptionsGump",
+        "within_s": 15
+      }
+    },
+    {
+      "id": "isometric_page",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "OptionsGump",
+          "text": "3D view"
+        }
+      },
+      "say": "Open the 3D view page.",
+      "expect": {
+        "ui.exists": {
+          "gump": "OptionsGump",
+          "contains": "3D view (experimental)"
+        },
+        "within_s": 10
+      }
+    },
+    {
+      "id": "isometric_list",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "OptionsGump",
+          "type": "Combobox"
+        }
+      },
+      "say": "Open the list of views.",
+      "expect": {
+        "ui.exists": "ComboboxGump",
+        "within_s": 10
+      }
+    },
+    {
+      "id": "isometric_pick",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "HoveredLabel",
+          "gump": "ComboboxGump",
+          "contains": "Isometric"
+        }
+      },
+      "say": "Pick Isometric.",
+      "shot": true
+    },
+    {
+      "id": "isometric_okay",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "Button",
+          "system": "classic",
+          "gump": "OptionsGump",
+          "button_id": 4
+        }
+      },
+      "say": "Press Okay.",
+      "expect": {
+        "ui.absent": "OptionsGump",
+        "within_s": 10
+      }
+    },
+    {
+      "id": "isometric_drawn",
+      "do": {
+        "kind": "wait",
+        "seconds": 5
+      },
+      "say": "The street in the Isometric 3D view.",
+      "expect": {
+        "ui.exists": "WorldViewportGump"
+      },
+      "shot": true
+    },
+    {
+      "id": "isometric_walk",
+      "do": {
+        "kind": "ui.hold",
+        "key": "Right",
+        "seconds": 2
+      },
+      "say": "Hold an arrow key: the character walks, tile to tile, in this view.",
+      "expect": {
+        "world.moved": {
+          "at_least": 1
+        },
+        "within_s": 10
+      },
+      "shot": true
+    },
+    {
+      "id": "perspective_options",
+      "do": {
+        "kind": "ui.key",
+        "key": "O",
+        "alt": true
+      },
+      "say": "Open Options.",
+      "expect": {
+        "ui.exists": "OptionsGump",
+        "within_s": 15
+      }
+    },
+    {
+      "id": "perspective_page",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "OptionsGump",
+          "text": "3D view"
+        }
+      },
+      "say": "Open the 3D view page.",
+      "expect": {
+        "ui.exists": {
+          "gump": "OptionsGump",
+          "contains": "3D view (experimental)"
+        },
+        "within_s": 10
+      }
+    },
+    {
+      "id": "perspective_list",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "OptionsGump",
+          "type": "Combobox"
+        }
+      },
+      "say": "Open the list of views.",
+      "expect": {
+        "ui.exists": "ComboboxGump",
+        "within_s": 10
+      }
+    },
+    {
+      "id": "perspective_pick",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "HoveredLabel",
+          "gump": "ComboboxGump",
+          "contains": "Perspective"
+        }
+      },
+      "say": "Pick Perspective.",
+      "shot": true
+    },
+    {
+      "id": "perspective_okay",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "Button",
+          "system": "classic",
+          "gump": "OptionsGump",
+          "button_id": 4
+        }
+      },
+      "say": "Press Okay.",
+      "expect": {
+        "ui.absent": "OptionsGump",
+        "within_s": 10
+      }
+    },
+    {
+      "id": "perspective_drawn",
+      "do": {
+        "kind": "wait",
+        "seconds": 5
+      },
+      "say": "The street in the Perspective 3D view.",
+      "expect": {
+        "ui.exists": "WorldViewportGump"
+      },
+      "shot": true
+    },
+    {
+      "id": "perspective_walk",
+      "do": {
+        "kind": "ui.hold",
+        "key": "Up",
+        "seconds": 2
+      },
+      "say": "Hold Up: in Perspective the arrow keys steer, and Up walks forward.",
+      "expect": {
+        "world.moved": {
+          "at_least": 1
+        },
+        "within_s": 10
+      },
+      "shot": true
+    },
+    {
+      "id": "original_options",
+      "do": {
+        "kind": "ui.key",
+        "key": "O",
+        "alt": true
+      },
+      "say": "Open Options.",
+      "expect": {
+        "ui.exists": "OptionsGump",
+        "within_s": 15
+      }
+    },
+    {
+      "id": "original_page",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "OptionsGump",
+          "text": "3D view"
+        }
+      },
+      "say": "Open the 3D view page.",
+      "expect": {
+        "ui.exists": {
+          "gump": "OptionsGump",
+          "contains": "3D view (experimental)"
+        },
+        "within_s": 10
+      }
+    },
+    {
+      "id": "original_list",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "OptionsGump",
+          "type": "Combobox"
+        }
+      },
+      "say": "Open the list of views.",
+      "expect": {
+        "ui.exists": "ComboboxGump",
+        "within_s": 10
+      }
+    },
+    {
+      "id": "original_pick",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "HoveredLabel",
+          "gump": "ComboboxGump",
+          "contains": "Original"
+        }
+      },
+      "say": "Pick Original.",
+      "shot": true
+    },
+    {
+      "id": "original_okay",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "Button",
+          "system": "classic",
+          "gump": "OptionsGump",
+          "button_id": 4
+        }
+      },
+      "say": "Press Okay.",
+      "expect": {
+        "ui.absent": "OptionsGump",
+        "within_s": 10
+      }
+    },
+    {
+      "id": "original_drawn",
+      "do": {
+        "kind": "wait",
+        "seconds": 5
+      },
+      "say": "The Original view is back.",
+      "expect": {
+        "ui.exists": "WorldViewportGump"
+      },
+      "shot": true
+    },
+    {
+      "id": "original_walk",
+      "do": {
+        "kind": "ui.hold",
+        "key": "Left",
+        "seconds": 2
+      },
+      "say": "Hold an arrow key: the character walks, tile to tile, in this view.",
+      "expect": {
+        "world.moved": {
+          "at_least": 1
+        },
+        "within_s": 10
+      },
+      "shot": true
+    },
+    {
+      "id": "open_backpack",
+      "do": {
+        "kind": "ui.key",
+        "key": "I",
+        "alt": true
+      },
+      "say": "Open the backpack.",
+      "expect": {
+        "ui.exists": "ContainerGump",
+        "within_s": 10
+      },
+      "shot": true
+    },
+    {
+      "id": "close_backpack",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "ContainerGump"
+        },
+        "button": "Right"
+      },
+      "say": "Close the backpack.",
+      "expect": {
+        "ui.absent": "ContainerGump",
+        "within_s": 10
+      }
+    },
+    {
+      "id": "open_paperdoll",
+      "do": {
+        "kind": "ui.key",
+        "key": "P",
+        "alt": true
+      },
+      "say": "Open the paperdoll.",
+      "expect": {
+        "ui.exists": "PaperDollGump"
+      }
+    },
+    {
+      "id": "log_out",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "Button",
+          "system": "classic",
+          "index": 3
+        }
+      },
+      "say": "Press LOG OUT.",
+      "expect": {
+        "ui.exists": "QuestionGump"
+      }
+    },
+    {
+      "id": "confirm_log_out",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "type": "Button",
+          "system": "classic",
+          "index": 2
+        }
+      },
+      "say": "Press OK, the right-hand button.",
+      "expect": {
+        "scene": "LoginScene",
+        "within_s": 30
+      }
+    },
+    {
+      "id": "back_at_login",
+      "do": {
+        "kind": "wait",
+        "seconds": 2
+      },
+      "say": "Back at the login screen.",
+      "shot": true
+    }
+  ]
+}

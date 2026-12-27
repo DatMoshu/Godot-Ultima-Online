@@ -32,6 +32,9 @@
     <!-- ADR-0044 water: the RD fragment's water branch is generated from the canvas include itself. -->
     <EmbeddedResource Include="src/Render/shaders/uo_water.gdshaderinc" LogicalName="depthworld/uo_water.gdshaderinc" />
     <EmbeddedResource Include="src/Render/SpeedMode/Weather/speed_reflection.gdshaderinc" LogicalName="depthworld/speed_reflection.gdshaderinc" />
+    <!-- Hand-written fixes to a shard's collision footprints (ADR-0062). The footprints themselves, the room
+         archives, models and panel images are made from UO data: UohdAssets reads them from the player's folder. -->
+    <EmbeddedResource Include="src/Game/Shapes/shapes.overrides.jsonl" LogicalName="uohd/shapes.overrides.jsonl" />
   </ItemGroup>
 
   <!-- Labs mirror TOOLS: explicit opt-in, Debug only, never an export. -->
@@ -53,6 +56,15 @@
   -->
   <ItemGroup Condition="'$(GodotTargetPlatform)' != 'web'">
     <Compile Remove="src/Platform/Web/Program.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(GodotTargetPlatform)' == 'web' and '$(Configuration)' == 'ExportDebug'">
+    <EmbeddedResource Include="../../tools/scenarios/client/uohd_world.json" LogicalName="uohd/world-probe.json" />
+  </ItemGroup>
+
+  <!-- UOHD body, equipment and animation GLBs. -->
+  <ItemGroup>
+    <PackageReference Include="SharpGLTF.Core" Version="1.0.7" />
   </ItemGroup>
 
   <!-- The mod ABI (ADR-0038): the one assembly a GUO mod compiles against. -->

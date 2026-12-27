@@ -10,6 +10,9 @@ using GUO.Utility;
 using GUO.Utility.Collections;
 using GUO.Compat;
 using System;
+using FineDirection = Uohd.Movement.FineDirection;
+using RemotePose = Uohd.Movement.RemotePose;
+using RemoteWalk = Uohd.Movement.RemoteWalk;
 
 namespace GUO.Game.GameObjects
 {
@@ -102,6 +105,7 @@ namespace GUO.Game.GameObjects
         internal bool _surfaceOverheadCache;
         internal ushort _surfaceOverheadCacheX = ushort.MaxValue;
         internal ushort _surfaceOverheadCacheY = ushort.MaxValue;
+        internal int SurfacePeelRevision;
         internal int _surfaceOverheadCacheMaxZ = int.MinValue;
         // PORT DEVIATION (GUO): invalidate roof visibility when a step starts or stops.
         internal int _surfaceOverheadStepCacheX = -1;
@@ -256,6 +260,13 @@ namespace GUO.Game.GameObjects
             }
 
             base.Update();
+            if (_bedDescriptor && ReferenceEquals(this, World.Player) && !BedPoseEnabled)
+            {
+                ClearBedPose();
+                if (Network.NetClient.Socket.PacketsTable.UsesUohdProtocol)
+                    Network.NetClient.Socket.Send(Uohd.BedPose.BedWire.ClearMessage(request: true));
+            }
+            UpdateDance();
 
             if (_lastAnimationIdleDelay < Time.Ticks)
             {
@@ -263,6 +274,7 @@ namespace GUO.Game.GameObjects
             }
 
             ProcessAnimation(true);
+            UpdateJump();
         }
 
         internal sbyte SubTileX { get; private set; }
@@ -281,6 +293,54 @@ namespace GUO.Game.GameObjects
             Steps.Clear();
             Offset.Z = 0;
             SetSubTilePosition(SubTileX, SubTileY);
+        }
+
+        private protected byte _fineFacing = FineDirection.None;
+        internal byte FineFacing => FineDirection.Resolve(_fineFacing, (byte)Direction);
+
+        // PORT DEVIATION (GUO): both players and NPCs use the authoritative UOHD
+        // pose, independent of the local player's preferred request size.
+        internal void ApplyRemotePose(in RemotePose target, bool run, bool incoming, bool initial)
+        {
+            if (ReceiveJumpStep(target.X, target.Y, target.Z, target.SubX, target.SubY, target.Facing)) return;
+            var from = new RemotePose(X, Y, Z, SubTileX, SubTileY, FineFacing);
+            if (Steps.Count != 0)
+            {
+                ref Step last = ref Steps.Back();
+                from = new RemotePose(last.X, last.Y, last.Z, last.SubTileX, last.SubTileY,
+                    FineDirection.Resolve(last.FineFacing, last.Direction));
+            }
+            var walk = new RemoteWalk(from, target, incoming && World.Ships.Attached(this));
+            if (initial || walk.Place || Steps.Count + walk.Count > Constants.MAX_STEP_COUNT)
+            {
+                X = (ushort)target.X;
+                Y = (ushort)target.Y;
+                Z = target.Z;
+                Direction = (Direction)FineDirection.ToLegacy(target.Facing);
+                _fineFacing = target.Facing;
+                IsRunning = run;
+                ClearSteps();
+                SetSubTilePosition(target.SubX, target.SubY);
+                return;
+            }
+
+            if (walk.Count == 0) return;
+            if (Steps.Count == 0)
+            {
+                if (!IsWalking) SetAnimation(0xFF);
+                LastStepTime = Time.Ticks;
+            }
+
+            for (int i = 0; i < walk.Count; i++)
+            {
+                RemotePose pose = walk[i];
+                Steps.AddToBack(new Step
+                {
+                    X = pose.X, Y = pose.Y, Z = pose.Z, Run = run,
+                    Direction = FineDirection.ToLegacy(pose.Facing), FineFacing = pose.Facing,
+                    SubTileX = pose.SubX, SubTileY = pose.SubY, SubTileDistance = walk.DistanceAt(i)
+                });
+            }
         }
 
         public bool EnqueueStep(int x, int y, sbyte z, Direction direction, bool run)
@@ -744,22 +804,24 @@ namespace GUO.Game.GameObjects
                     // When delay == 0 means that we received multiple movement packets in a single frame, so the patch becomes quite useless.
                     if (!mounted && Serial != World.Player && Steps.Count > 1 && delay > 0)
                     {
-                        mounted =
-                            delay
-                            <= (
-                                run
-                                    ? MovementSpeed.STEP_DELAY_MOUNT_RUN
-                                    : MovementSpeed.STEP_DELAY_MOUNT_WALK
-                            );
+                        int distance = step.SubTileDistance == 0 ? UohdMovement.UnitsPerTile : step.SubTileDistance;
+                        mounted = delay <= MovementSpeed.TimeToCompleteMovement(run, true) * distance / UohdMovement.UnitsPerTile;
                     }
 
-                    int maxDelay = (step.SubTileDuration > 0 ? step.SubTileDuration
-                        : MovementSpeed.TimeToCompleteMovement(run, mounted)) - (int)Client.Game.FrameDelay[1];
+                    // PORT DEVIATION (GUO): a UOHD step takes its share of the tile; a fractional one keeps its
+                    // whole time (finishing a frame early would pause before the next request is due).
+                    int tileMs = step.SubTileDuration > 0
+                        ? step.SubTileTileMs
+                        : MovementSpeed.TimeToCompleteMovement(run, mounted, step.Swimming);
+                    int maxDelay = step.SubTileDistance > 0
+                        ? MovementSpeed.StepInterpolationDuration(tileMs, step.SubTileDistance, (int)Client.Game.FrameDelay[1])
+                        : tileMs - (int)Client.Game.FrameDelay[1];
 
+                    if (IsPavaneTravelStep(step)) maxDelay = PavaneStepDurationMs;
                     bool removeStep = delay >= maxDelay;
                     bool directionChange = false;
 
-                    if (step.SubTileDuration > 0)
+                    if (step.SubTileDistance > 0)
                     {
                         float progress = Math.Clamp(delay / (float)Math.Max(maxDelay, 1), 0f, 1f);
                         float dx = (step.X - X) * UohdMovement.UnitsPerTile + step.SubTileX - SubTileX;
@@ -862,6 +924,7 @@ namespace GUO.Game.GameObjects
 
                         Direction = (Direction)step.Direction;
                         IsRunning = step.Run;
+                        _fineFacing = step.FineFacing;
                         SetSubTilePosition(step.SubTileX, step.SubTileY);
                         Offset.Z = 0;
                         Steps.RemoveFromFront();
@@ -894,8 +957,19 @@ namespace GUO.Game.GameObjects
             }
         }
 
-        public bool TryGetSittingInfo(out AnimationsLoader.SittingInfoData data)
+        public bool TryGetSittingInfo(out AnimationsLoader.SittingInfoData data) => TryGetSeat(out data, out _);
+
+        internal bool TryGetSeat(out AnimationsLoader.SittingInfoData data, out GameObject seat)
         {
+            seat = null;
+            if (World.Ships.Find(this)?.State is { Pilot: > 0 } ship && ship.Pilot == Serial
+                && World.Items.Get(ship.Tiller) is { } helm)
+            {
+                sbyte facing = (sbyte)(ship.Facing * 2);
+                seat = helm;
+                data = new AnimationsLoader.SittingInfoData(helm.Graphic, facing, facing, facing, facing, 0, 0, false);
+                return true;
+            }
             ushort result = 0;
 
             if (
@@ -919,8 +993,12 @@ namespace GUO.Game.GameObjects
                         && Math.Abs(Z - start.Z) <= 1
                     )
                     {
-                        if (ChairTable.Table.TryGetValue(start.Graphic, out data))
+                        if (ChairTable.Table.TryGetValue(start.Graphic, out data) &&
+                            (!BedPoseEnabled || Uohd.WorldModels.SurfaceSupport.IsWithinSeatCatch(
+                                GUO.Renderer.Uohd.WorldView.ChairBounds(start.Graphic),
+                                SubTileX - start.GroundSubX, SubTileY - start.GroundSubY)))
                         {
+                            seat = start;
                             return true;
                         }
                     }
@@ -1103,10 +1181,16 @@ namespace GUO.Game.GameObjects
             public int X,
                 Y;
             public sbyte Z;
-            public byte Direction;
+            public byte Direction, FineFacing;
+            public readonly byte ResolvedFineFacing => FineDirection.Resolve(FineFacing, Direction);
             public bool Run;
             public sbyte SubTileX, SubTileY;
             public ushort SubTileDuration;
+            // PORT DEVIATION (GUO): a UOHD step's length in fine units and its tile duration, for the
+            // shared interpolation time (Uohd.Movement.MoveTiming.InterpolationDuration).
+            public byte SubTileDistance;
+            public ushort SubTileTileMs;
+            public bool Swimming;
         }
     }
 }

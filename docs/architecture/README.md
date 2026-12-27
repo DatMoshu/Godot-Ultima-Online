@@ -68,6 +68,7 @@ it is taken even if its file has not landed yet.
 | 0059 | [External art browser in the GUO editor](ADR-0059-external-art-browser.md) | Proposed, 2026-12-10 |
 | 0060 | [Opt-in walking on UOHD shards](ADR-0060-uohd-walking.md) | Proposed |
 | 0061 | [In-game feedback reports](ADR-0061-feedback-reports.md) | Accepted |
+| 0062 | [UOHD world geometry in the Godot client](ADR-0062-uohd-world.md) | Experimental L1, accepted 2026-12-25: off by default |
 | 0063 | [Interface size follows Windows](ADR-0063-interface-size.md) | Accepted |
 
-Next free: 0062 (0058 is terrain paint, on the shared work-in-progress branch).
+Next free: 0064 (0058 is terrain paint, on the shared work-in-progress branch).

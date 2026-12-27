@@ -175,11 +175,25 @@ namespace GUO.Game.GameObjects
         // PORT DEVIATION (GUO): remembered membership is independent of XYZ,
         // which SetInWorldTile changes BEFORE unlinking the previous cell.
         private Chunk _tileChunk;
+
+        // The roof solver reads across tile and chunk boundaries. Moving a
+        // mobile or effect does not change any of the structural columns.
+        internal static int StructureRevision;
+
+        internal sbyte GroundSubX => this is Item item ? item.SubX : (sbyte)0;
+        internal sbyte GroundSubY => this is Item item ? item.SubY : (sbyte)0;
+        private void TouchStructure(Chunk chunk)
+        {
+            // Only the UOHD views and room-aware peeling read the stamps (ADR-0062).
+            if (Renderer.Uohd.WorldView.Offered && chunk != null && this is Land or Static or Multi or Item)
+                chunk.StructureStamp = ++StructureRevision;
+        }
         private byte _tileCell;
 
         internal void SetTileMembership(Chunk chunk, int x, int y)
         {
             _tileChunk = chunk;
+            TouchStructure(chunk);
             _tileCell = (byte)(x + (y << 3));
         }
 
@@ -195,6 +209,7 @@ namespace GUO.Game.GameObjects
             // PORT DEVIATION (GUO): direct unlink/Destroy bypasses Chunk.RemoveGameObject.
             // Retire cached geometry and its physical-cover SurfaceData before membership is lost.
             _tileChunk?.Mesh.MarkDirtyIfNeeded(this);
+            TouchStructure(_tileChunk);
             _tileChunk = null;
             _tileCell = 0;
         }
@@ -416,6 +431,8 @@ namespace GUO.Game.GameObjects
 
             msg.Owner = this;
             TextContainer.Add(msg);
+            // PORT DEVIATION (GUO): the 3D views skip a tile of land and statics until this says it changed (ADR-0062).
+            if (_tileChunk != null && this is Land or Static) _tileChunk.ObjectsVersion++;
 
             if (this is Item it && SerialHelper.IsValid(it.Container))
             {

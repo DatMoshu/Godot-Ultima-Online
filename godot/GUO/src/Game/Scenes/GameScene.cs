@@ -9,6 +9,7 @@ using GUO.Game.UI.Gumps;
 using GUO.Input;
 using GUO.Network;
 using GUO.Renderer;
+using GUO.Renderer.Uohd;
 using GUO.Resources;
 using GUO.Utility;
 using GUO.Utility.Logging;
@@ -313,6 +314,8 @@ namespace GUO.Game.Scenes
             Client.Game.RetireSpeedScene(); // PORT DEVIATION (GUO): cancel departed frame publication first.
             ReleaseSpeedWeather(); // PORT DEVIATION (GUO): ADR-0048 lifetime.
             _overview?.Dispose(); _overview = null; _wasOverview = false; // PORT DEVIATION (GUO): ADR-0045
+            ReleaseWorldView();
+            CameraPadGump.Reset();
             ResetAmbientParticles(); // PORT DEVIATION (GUO): ADR-0042 resource lifetime
             ReleaseSpeedClouds(); // PORT DEVIATION (GUO): free above-cloud material and canvas item
             DisposeSpeedShadows(); // PORT DEVIATION (GUO): adapter queues idempotent render-thread release
@@ -468,6 +471,7 @@ namespace GUO.Game.Scenes
 #if DEBUG
             ObserveAttributionLight(obj,"addlight-entry");
 #endif
+            if (obj != null && _world.RoofPeeling.ShouldPeel(obj)) return;
             if (
                 _lightCount >= LightsLoader.MAX_LIGHTS_DATA_INDEX_COUNT
                 || !UseLights && !UseAltLights && !UseSpeedLights // PORT DEVIATION (GUO): ADR-0048 lights by day too
@@ -502,7 +506,7 @@ namespace GUO.Game.Scenes
                         continue;
                     }
 
-                    if (o.Z < _maxZ && o.Z >= z5)
+                    if (o.Z < _maxZ && o.Z >= z5 && !_world.RoofPeeling.ShouldPeel(o))
                     {
 #if DEBUG
                         ObserveAttributionLight(obj,"addlight-neighbour-reject",o);
@@ -702,7 +706,7 @@ namespace GUO.Game.Scenes
                 _world.Player.RealScreenPosition.Y
                 - _world.Player.FrameInfo.Y
                 + 22
-                + (_world.Player.Offset.Y - _world.Player.Offset.Z)
+                + (_world.Player.Offset.Y - _world.Player.CameraVerticalOffset)
             );
             _rectanglePlayer.Width = _world.Player.FrameInfo.Width;
             _rectanglePlayer.Height = _world.Player.FrameInfo.Height;
@@ -952,6 +956,8 @@ namespace GUO.Game.Scenes
                 return;
             }
 
+            if (WorldView.Offered) CameraPadGump.Sync(_world); // PORT DEVIATION (GUO): ADR-0062
+
             if (Time.Ticks > _timePing)
             {
                 NetClient.Socket.Statistics.SendPing();
@@ -969,10 +975,13 @@ namespace GUO.Game.Scenes
             IO.Audio.PackVoice.Update(_world);
             _animatedStaticsManager.Process();
             _world.BoatMovingManager.Update();
-            _world.Player.Pathfinder.ProcessAutoWalk();
-            _world.DelayedObjectClickManager.Update();
+            // PORT DEVIATION (GUO): ADR-0062, a 3D view or a UOHD connection moves in GameScene.Uohd.cs.
+            if (WorldView.Offered) _world.UpdateRooms(currentProfile.RoomAwareRoofPeeling);
+            bool uohd = UpdateUohdControls(currentProfile);
+            if (!uohd) _world.Player.Pathfinder.ProcessAutoWalk();
+            if (!uohd) _world.DelayedObjectClickManager.Update();
 
-            if (!MoveCharacterByMouseInput() && !currentProfile.DisableArrowBtn)
+            if (!uohd && !MoveCharacterByMouseInput() && !currentProfile.DisableArrowBtn)
             {
                 Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
                     _flags[0],
@@ -1163,6 +1172,7 @@ namespace GUO.Game.Scenes
             // PORT DEVIATION (GUO): explicit extended zoom uses bounded overview tiles.
             if (OverviewActive)
             {
+                ReleaseWorldView();
                 DrawOverview(batcher, renderTargets);
                 return base.Draw(batcher, renderTargets);
             }
@@ -1176,6 +1186,16 @@ namespace GUO.Game.Scenes
             // screen afterwards. Camera.GetViewportRect() is what the saved
             // value would have been set to, and nothing else reads it.
             _world.BoatMovingManager.EvaluatePresentationFrame();
+            _world.Ships.EvaluatePresentationFrame();
+            // PORT DEVIATION (GUO): ADR-0062, an isolated depth pass in the existing world target.
+            var projection = WorldView.Mode(ProfileManager.CurrentProfile);
+            if (projection != WorldProjection.Original && DrawWorldView(batcher, renderTargets, projection))
+            {
+                DrawOverWorldView(batcher, renderTargets);
+                _lightCount = _rtSourceCount = 0;
+                return base.Draw(batcher, renderTargets);
+            }
+            ReleaseWorldView();
             Transform2D matrix = Camera.ViewTransform;
             // PORT DEVIATION (GUO): match IsometricWorld.fx's clip-space
             // (-0.5 / width, +0.5 / height) offset: -0.25 target pixels on

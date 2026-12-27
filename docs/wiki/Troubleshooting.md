@@ -21,6 +21,8 @@ The desktop smoke runs seven setup and health steps, followed by 36 contract che
 - **The emulator smoke will not start.** It needs about 10 GB of free memory.
 - **An NPC says nothing.** NPC speech is silent until a voice pack covers
   that NPC, and the Sound option is on ([Content Packs](Content-Packs.md)).
+- **The 3D view is slow, or something in it looks wrong.** Choose **Original**
+  in **Options > 3D view**. The change is immediate ([3D View](3D-View.md)).
 - **Enhanced HD or a screen effect does nothing.** The pack is not
   installed, or the option is off; both are off by default.
 

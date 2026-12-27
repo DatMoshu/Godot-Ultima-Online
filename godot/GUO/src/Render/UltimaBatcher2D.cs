@@ -49,6 +49,7 @@ namespace GUO.Renderer
     /// </remarks>
     public sealed partial class UltimaBatcher2D : IDisposable
     {
+        internal Uohd.WorldView WorldView { get; set; } // PORT DEVIATION (GUO): scoped to 3D mobile layers.
         private const string SHADER_PATH = "res://src/Render/shaders/uo_hue.gdshader";
         private const string BLEND_SHADER_PATH = "res://src/Render/shaders/uo_hue_blend.gdshader";
         private const string ADD_SHADER_PATH = "res://src/Render/shaders/uo_hue_add.gdshader";

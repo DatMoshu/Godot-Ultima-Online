@@ -9,6 +9,7 @@ using GUO.Game.Managers;
 using GUO.Game.Scenes;
 using GUO.Game.UI.Gumps;
 using GUO.Renderer;
+using GUO.Renderer.Uohd;
 
 namespace GUO.Input.Touch.Modern;
 
@@ -37,11 +38,12 @@ internal sealed partial class ModernOptions : ModernGump
 
     private const int RowHeight = 26; // art pixels: 78 device pixels at 3x, 5.4 mm on the Thor
 
-    private enum Kind { Bool, Int, Choice, Action, Hue }
+    private enum Kind { Bool, Int, Choice, Action, Hue, Note }
 
     private sealed class Setting
     {
-        public string Page, Label;
+        public string Page, MirrorPage, Label;
+        public bool OnPage(string page) => Page == page || MirrorPage == page;
         public Kind Kind;
         public Func<Profile, object> Get;
         public Action<Profile, object> Set;
@@ -79,8 +81,8 @@ internal sealed partial class ModernOptions : ModernGump
 
     // --- the settings it covers (the classic Apply's fields) ----------------------
 
-    private void Bool(string page, string label, Func<Profile, bool> get, Action<Profile, bool> set) =>
-        _settings.Add(new Setting { Page = page, Label = label, Kind = Kind.Bool, Get = p => get(p), Set = (p, v) => set(p, (bool)v) });
+    private void Bool(string page, string label, Func<Profile, bool> get, Action<Profile, bool> set, string mirrorPage = null) =>
+        _settings.Add(new Setting { Page = page, MirrorPage = mirrorPage, Label = label, Kind = Kind.Bool, Get = p => get(p), Set = (p, v) => set(p, (bool)v) });
 
     private void Int(string page, string label, int min, int max, Func<Profile, int> get, Action<Profile, int> set) =>
         _settings.Add(new Setting { Page = page, Label = label, Kind = Kind.Int, Min = min, Max = max, Get = p => get(p), Set = (p, v) => set(p, (int)v) });
@@ -94,6 +96,8 @@ internal sealed partial class ModernOptions : ModernGump
     private void Action_(string page, string label, Action run) =>
         _settings.Add(new Setting { Page = page, Label = label, Kind = Kind.Action, Run = run });
 
+    private void Note(string page, string text) => _settings.Add(new Setting { Page = page, Label = text, Kind = Kind.Note });
+
     private void Define()
     {
 #if GUO_LABS
@@ -101,7 +105,36 @@ internal sealed partial class ModernOptions : ModernGump
 #endif
         Bool("General", "Highlight game objects", p => p.HighlightGameObjects, (p, v) => p.HighlightGameObjects = v);
         Bool("General", "Enable pathfinding", p => p.EnablePathfind, (p, v) => p.EnablePathfind = v);
-        Bool(UohdMovement.OptionsSection, UohdMovement.PreferenceLabel, p => p.UohdSubTileMovement, (p, v) => p.UohdSubTileMovement = v);
+        if (WorldView.Offered)
+        {
+            Choice(UohdMovement.OptionsSection, "View", WorldView.Views, p => (int)WorldView.Mode(p), (p, v) => p.UohdView = v);
+            Bool(UohdMovement.OptionsSection, WorldView.WorldModelsLabel, p => p.UohdWorldModels, (p, v) => p.UohdWorldModels = v);
+            Bool(UohdMovement.OptionsSection, WorldView.LightingLabel, p => p.UohdLighting, (p, v) => p.UohdLighting = v);
+            Bool(UohdMovement.OptionsSection, WorldView.SmoothLabel, p => p.UohdSmoothArt, (p, v) => p.UohdSmoothArt = v);
+            Bool(UohdMovement.OptionsSection, WorldView.FollowLabel, p => p.UohdFollowHeading, (p, v) => p.UohdFollowHeading = v);
+            Bool(UohdMovement.OptionsSection, GameScene.RelativeArrowsLabel, p => p.UohdRelativeArrows, (p, v) => p.UohdRelativeArrows = v);
+            Action_(UohdMovement.OptionsSection, "Camera", () => { Close(); CameraPadGump.Toggle(World); });
+            Bool(UohdMovement.OptionsSection, ModelPackFile.UseLabel, p => p.UohdDownloadedModels, (p, v) => p.UohdDownloadedModels = v);
+            Note(UohdMovement.OptionsSection, string.Join("\n", ModelPackFile.Describe()));
+            Action_(UohdMovement.OptionsSection, ModelPackFile.InstallLabel + " models", () => { Close(); ModelPackPicker.Choose(news => GameActions.Print(World, news)); });
+            Action_(UohdMovement.OptionsSection, ModelPackFile.RemoveLabel + " models", () => { Close(); GameActions.Print(World, ModelPackFile.Remove()); });
+            if (ModelPackFile.Address != null) Action_(UohdMovement.OptionsSection, ModelPackFile.PageLabel, () => Godot.OS.ShellOpen(ModelPackFile.Address));
+        }
+        if (OptionsGump.HasUohdPage && (WorldView.Extras || !WorldView.Offered))
+        {
+            Bool(UohdMovement.OptionsSection, UohdMovement.PreferenceLabel, p => p.UohdSubTileMovement, (p, v) => p.UohdSubTileMovement = v);
+            Bool(UohdMovement.OptionsSection, UohdMovement.JumpKeyLabel, p => p.UohdJumpKey, (p, v) => p.UohdJumpKey = v);
+        }
+        if (WorldView.Extras)
+        {
+            Bool(UohdMovement.OptionsSection, WorldView.PropsLabel, p => p.UohdProps, (p, v) => p.UohdProps = v);
+            Bool(UohdMovement.OptionsSection, WorldView.MobilesLabel, p => p.UohdMobileModels, (p, v) => p.UohdMobileModels = v);
+            Bool(UohdMovement.OptionsSection, WorldView.CycleLabel, p => p.UseCelestialCycle, (p, v) => p.UseCelestialCycle = v, mirrorPage: "Video");
+            foreach (var input in UohdAssets.Status(World.MapIndex)) Note(UohdMovement.OptionsSection, input.Summary);
+            Note(UohdMovement.OptionsSection, UohdAssets.Hint);
+            Action_(UohdMovement.OptionsSection, "Emotes", () => { Close(); GameActions.OpenEmotes(World); });
+            Action_(UohdMovement.OptionsSection, "Boat", () => { Close(); ShipHelmGump.OpenNearest(World); });
+        }
         Bool("General", "Always run", p => p.AlwaysRun, (p, v) => p.AlwaysRun = v);
         Bool("General", "Unless hidden", p => p.AlwaysRunUnlessHidden, (p, v) => p.AlwaysRunUnlessHidden = v);
         Bool("General", "Auto open doors", p => p.AutoOpenDoors, (p, v) => p.AutoOpenDoors = v);
@@ -374,8 +407,9 @@ internal sealed partial class ModernOptions : ModernGump
 
         foreach (string page in Pages)
         {
+            if (page == UohdMovement.OptionsSection && !OptionsGump.HasUohdPage) continue;
             string p = page;
-            var b = Row(new Button { Text = page == UohdMovement.OptionsSection ? "UOHD" : page, Alignment = HorizontalAlignment.Center });
+            var b = Row(new Button { Text = page, Alignment = HorizontalAlignment.Center });
             b.AddThemeStyleboxOverride("normal", Flat(Colors.Transparent));
             b.AddThemeStyleboxOverride("hover", Flat(Colors.Transparent));
             b.AddThemeStyleboxOverride("pressed", Flat(Selected));
@@ -408,12 +442,13 @@ internal sealed partial class ModernOptions : ModernGump
 
         foreach (string page in Pages)
         {
+            if (page == UohdMovement.OptionsSection && !OptionsGump.HasUohdPage) continue;
             var rows = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Visible = false };
             rows.AddThemeConstantOverride("separation", 2);
             pages.AddChild(rows);
             _pageRows[page] = rows;
 
-            if (page == UohdMovement.OptionsSection)
+            if (page == UohdMovement.OptionsSection && (WorldView.Extras || !WorldView.Offered))
             {
                 var status = Lbl(UohdMovement.ShardStatus(GUO.Network.NetClient.Socket), Text);
                 status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -433,7 +468,7 @@ internal sealed partial class ModernOptions : ModernGump
 
             foreach (Setting s in _settings)
             {
-                if (s.Page == page)
+                if (s.OnPage(page))
                 {
                     rows.AddChild(BuildRow(s));
                 }
@@ -532,13 +567,16 @@ internal sealed partial class ModernOptions : ModernGump
             case Kind.Bool:
             {
                 var box = Row(new CheckBox { Text = s.Label, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+                if (s.Page == UohdMovement.OptionsSection) box.AutowrapMode = TextServer.AutowrapMode.WordSmart;
                 box.AddThemeColorOverride("font_color", Text);
                 box.AddThemeColorOverride("font_hover_color", Text);
                 box.AddThemeColorOverride("font_pressed_color", Text);
                 box.AddThemeColorOverride("font_hover_pressed_color", Text);
                 box.AddThemeColorOverride("font_focus_color", Text);
-                box.Toggled += on => _values[s] = on;
-                s.Show = v => box.SetPressedNoSignal((bool)v);
+                // Video and UOHD can edit the same staged setting. Keep
+                // both controls in sync without firing a second toggle.
+                box.Toggled += on => { _values[s] = on; s.Show?.Invoke(on); };
+                s.Show += v => box.SetPressedNoSignal((bool)v);
                 box.SetMeta("setting", s.Label);
                 return box;
             }
@@ -614,6 +652,14 @@ internal sealed partial class ModernOptions : ModernGump
                 row.AddChild(change);
                 s.Show = v => { swatch.Color = ModernHuePicker.ColourOf((ushort)(int)v); number.Text = ((int)v).ToString(); };
                 return row;
+            }
+
+            case Kind.Note:
+            {
+                Label note = Lbl(s.Label, Heading);
+                note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                note.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                return note;
             }
 
             default:
@@ -746,7 +792,7 @@ internal sealed partial class ModernOptions : ModernGump
 
         foreach (Setting s in _settings)
         {
-            if (s.Page == _page && s.Get != null)
+            if (s.OnPage(_page) && s.Get != null)
             {
                 _values[s] = s.Get(fresh);
                 s.Show?.Invoke(_values[s]);

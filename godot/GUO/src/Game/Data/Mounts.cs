@@ -88,6 +88,40 @@ internal static class Mounts
     {
         return _mounts.TryGetValue(animId, out mountInfo);
     }
+
+    // Includes nightmares and dark steeds that share a horse rig and its planted rear.
+    internal static bool IsHorseBody(ushort body) => body is 200 or 204 or 226 or 228 or 114 or 116 or 177 or 178 or 179;
+
+    // PORT DEVIATION (GUO): 3D mounts need the animal body's locomotion clips.
+    // Map the selected rider group so fixed-pose captures
+    // and server animations do not accidentally derive Stand from an idle movement queue.
+    // Callers retain the original classic route when this route or its art/clip is absent.
+    public static bool TryGetRiddenAnimation(ushort mountGraphic, byte riderAction, out ushort body, out byte action)
+    {
+        body = 0;
+        action = 0;
+        // ClassicUO maps the brown horse explicitly. Keep the original 2D table intact.
+        if (mountGraphic == 0x3E9F) body = 200;
+        else if (_mounts.TryGetValue(mountGraphic, out MountInfo info)) body = info.Graphic;
+        else
+            return false;
+
+        // Only these supplied animal/horse-alias families have verified walk/run/stand
+        // clips0/1/2. A later monster mount can use group1 for Stand, even if it exists.
+        if (!IsHorseBody(body) && body is not (220 or 210 or 219 or 218))
+            return false;
+
+        switch (riderAction)
+        {
+            case 23: action = 0; break; // mounted walk -> animal walk
+            case 24: action = 1; break; // mounted run -> animal run
+            case 25: action = 2; break; // mounted stand -> animal stand
+            default: return false;
+        }
+
+
+        return true;
+    }
 }
 
 internal readonly struct MountInfo

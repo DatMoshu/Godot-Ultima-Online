@@ -34,6 +34,7 @@
 - [Interface Size](Interface-Size.md)
 - [Canvas Background](Canvas-Background.md)
 - [Screen Effects](Screen-Effects.md)
+- [3D View](3D-View.md)
 - [Water](Water.md)
 - [Asset Store](Asset-Store.md)
 - [Content Packs](Content-Packs.md)

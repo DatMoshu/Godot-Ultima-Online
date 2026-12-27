@@ -12,7 +12,7 @@ using MathHelper = GUO.Utility.MathHelper;
 
 namespace GUO.Game
 {
-    internal sealed class Pathfinder
+    internal sealed partial class Pathfinder // PORT DEVIATION (GUO): the UOHD walk is in Pathfinder.Uohd.cs
     {
         private const int PATHFINDER_MAX_NODES = 10000;
         // PORT DEVIATION (GUO): the open and closed lists are indexed (a cost-ordered
@@ -385,6 +385,8 @@ namespace GUO.Game
 
         public bool CalculateNewZ(int x, int y, ref sbyte z, int direction)
         {
+            // PORT DEVIATION (GUO): only a UOHD connection walks by the shared solver's rules.
+            if (UsesUohdRules) return CalculateNewZUohd(x, y, ref z, direction);
             bool borrowed = !_pathListsInUse;
             List<PathObject> current = borrowed ? _currentPathObjects : new List<PathObject>();
             List<PathObject> target = borrowed ? _targetPathObjects : new List<PathObject>();
@@ -627,6 +629,8 @@ namespace GUO.Game
 
         public bool CanWalk(ref Direction direction, ref int x, ref int y, ref sbyte z)
         {
+            // PORT DEVIATION (GUO): only a UOHD connection walks by the shared solver's rules.
+            if (UsesUohdRules) return CanWalkUohd(ref direction, ref x, ref y, ref z);
             int newX = x;
             int newY = y;
             sbyte newZ = z;

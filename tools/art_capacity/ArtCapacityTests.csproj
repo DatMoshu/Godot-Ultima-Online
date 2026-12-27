@@ -10,6 +10,11 @@
     <Compile Include="Program.cs" />
     <Compile Include="LegacyDependencies.cs" />
     <Compile Include="../../godot/GUO/src/Network/PacketsTable.cs" Link="PacketsTable.cs" />
+    <!-- PacketsTable takes the UOHD movement frame lengths from the shared codec. -->
+    <Compile Include="../../godot/GUO/src/Network/ClassicWire.cs" Link="ClassicWire.cs" />
+    <Compile Include="../../godot/GUO/src/Network/ClassicWireFields.cs" Link="ClassicWireFields.cs" />
+    <Compile Include="../../godot/GUO/src/Game/Movement/FineGrid.cs" Link="FineGrid.cs" />
+    <Compile Include="../../godot/GUO/src/Game/Movement/FineDirection.cs" Link="FineDirection.cs" />
     <Compile Include="../../godot/GUO/src/Utility/ClientVersion.cs" Link="ClientVersion.cs" />
     <Compile Include="../../godot/GUO/src/Labs/ArtCapacity/CapacityContract.cs" Link="CapacityContract.cs" />
   </ItemGroup>

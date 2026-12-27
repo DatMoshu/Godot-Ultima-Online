@@ -149,7 +149,7 @@ internal partial class GameScene
                 cached.Version=chunk.ObjectsVersion;
             }
             foreach(var obj in cached.Objects) {
-                if(!obj.AllowedToDraw || obj.Z>=_maxZ) continue;
+                if(!obj.AllowedToDraw || obj.Z>=_maxZ || _world.RoofPeeling.ShouldPeel(obj)) continue;
                 WindowLightTable.BuiltIn.TryGetValue(obj.Graphic,out var opening);
                 if(SpeedWindowVerify && opening!=null) _speedWindowSeen.Add(obj);
                 CollectSpeedWindow(inputs,opening,obj,ray,view);
@@ -180,7 +180,7 @@ internal partial class GameScene
         foreach(var chunk in _visibleChunks) {
             if(chunk==null || chunk.IsDestroyed) continue;
             for(int y=0;y<8;y++) for(int x=0;x<8;x++) for(var obj=chunk.Tiles[x,y];obj!=null;obj=obj.TNext) {
-                if(!obj.AllowedToDraw || obj.Z>=_maxZ) continue;
+                if(!obj.AllowedToDraw || obj.Z>=_maxZ || _world.RoofPeeling.ShouldPeel(obj)) continue;
                 if(obj is Mobile) continue;
                 if(obj is not (Static or Multi or Item) || obj.Graphic>=tiles.Length) continue;
                 if(!WindowLightTable.BuiltIn.ContainsKey(obj.Graphic)) continue;

@@ -1450,6 +1450,8 @@ namespace GUO.Input.Gamepad
                 0 => (0, -1), 1 => (1, -1), 2 => (1, 0), 3 => (1, 1),
                 4 => (0, 1), 5 => (-1, 1), 6 => (-1, 0), _ => (-1, -1),
             };
+            // A 3D view may look from another side (ADR-0062).
+            if (((Game.Scenes.GameScene) Client.Game.Scene).WorldView is { } view) (dx, dy) = view.Turn(dx, dy);
 
             Compat.Point p = world.Player.RealScreenPosition;
             p.X += (int) world.Player.Offset.X + 22 + (dx - dy) * 22;
