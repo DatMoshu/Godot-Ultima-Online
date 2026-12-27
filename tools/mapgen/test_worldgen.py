@@ -5,6 +5,7 @@ The last tests make a real 256x256 map; they need the client data and the .NET S
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +17,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 
 import run as cli  # noqa: E402
 from guo.config import load_config  # noqa: E402
-from worldgen import bridges, check, make, mapfiles, roads, uotiles, walk, world  # noqa: E402
+from worldgen import bridges, check, grid, make, mapfiles, pictures, pieces, roads, towns, uotiles, walk, world  # noqa: E402
 from worldgen.land import biomes, pipeline, settings, sketch  # noqa: E402
 
 GRASS, WATER = 0x0003, 0x00A8
@@ -29,6 +30,59 @@ def land(shape, seed=5, size=(256, 256), **sliders):
 @pytest.fixture(scope="module")
 def island():
     return land("island")
+
+
+# ------------------------------------------------------------------------------------------- work in strips of rows
+@pytest.fixture(params=(1, 700, 1 << 18), ids=("tiny strips", "small strips", "one strip"))
+def rng(request, monkeypatch):
+    monkeypatch.setattr(grid, "_CELLS", request.param)
+    return np.random.default_rng(4)
+
+
+def masks(rng, h=61, w=83):
+    yield np.zeros((h, w), bool)
+    for share in (0.004, 0.1, 0.5, 0.9, 1):
+        yield rng.random((h, w)) < share
+        yield ndimage.gaussian_filter(rng.random((h, w)), 2) > 0.5 + 0.04 * (0.5 - share)
+
+
+@pytest.mark.parametrize("reach", (grid.disc(2), grid.disc(40), grid.diamond(3), grid.box(2)))
+def test_near_opened_and_closed_are_scipys(rng, reach):
+    up, side = np.ogrid[-len(reach) + 1:len(reach), -reach[0]:reach[0] + 1]
+    shape = abs(side) <= np.array(reach)[abs(up)]
+    for mask in masks(rng):
+        assert np.array_equal(grid.near(mask, reach), ndimage.binary_dilation(mask, shape))
+        assert np.array_equal(grid.opened(mask, reach), ndimage.binary_opening(mask, shape))
+        assert np.array_equal(grid.closed(mask, reach), ndimage.binary_closing(mask, shape))
+
+
+def test_distances_and_nearest_cells_are_scipys(rng):
+    for mask in masks(rng):
+        if not mask.any():
+            assert np.isinf(grid.distance(mask, 5)).all()   # nothing to measure to
+            continue
+        far, nearest = ndimage.distance_transform_edt(~mask, return_indices=True)
+        for limit in (3, 200):
+            assert np.array_equal(grid.distance(mask, limit), np.where(far > limit, np.inf, far.astype("f4")))
+        y, x = np.nonzero(~mask)
+        assert np.array_equal(grid.nearest(mask, y, x), nearest[:, y, x])
+
+
+def test_smoothing_is_scipys(rng):
+    a = rng.random((61, 83), "f4") * 50
+    assert np.array_equal(grid.gaussian(a, 2.5), ndimage.gaussian_filter(a, 2.5))
+    assert np.array_equal(grid.mean(a, 7), ndimage.uniform_filter(a, 7))
+    assert np.array_equal(grid.enlarge(a[:20, :30], 120, 80), ndimage.zoom(a[:20, :30], 4, order=1))
+
+
+def test_pieces_are_scipys(rng):
+    for mask in masks(rng):
+        for corners in (False, True):
+            labels, count = ndimage.label(mask, np.ones((3, 3)) if corners else None)
+            mine, cells = grid.pieces(mask, corners)
+            assert np.array_equal(mine, labels) and np.array_equal(cells, np.bincount(labels.ravel(), minlength=count + 1))
+        assert np.array_equal(grid.drop_small(mask, 9), mask & (cells[labels] >= 9))
+        assert np.array_equal(grid.filled(mask), ndimage.binary_fill_holes(mask))
 
 
 # ---------------------------------------------------------------------------------------------------- the land
@@ -209,6 +263,41 @@ def test_a_river_without_a_bridge_cannot_be_walked():
     assert not walk.route(m, Items(), (30, 48), (60, 48)) and walk.route(m, Items(), (30, 48), (30, 20))
 
 
+def test_easy_ways_and_regions_agree_with_the_exact_search():
+    rng, items, size = np.random.default_rng(3), Items(), 24
+    style = uotiles.load().bridges["styles"]["stone"]
+    kinds = [style["deck"][0], style["rail"]["x"][0], style["stairs"]["x"][0]]
+    easy = 0
+    for _ in range(40):
+        m = meadow((9, 12), size)
+        m.z += rng.integers(0, 4, m.z.shape, "i1")
+        m.statics = np.zeros(200, mapfiles.STATIC)
+        for name, values in (("x", size), ("y", size), ("z", 6)):
+            m.statics[name] = rng.integers(0, values, 200)
+        m.statics["id"] = rng.choice(kinds, 200)
+        ground = walk.ground(m, items)
+        labels, cells = walk.regions(ground)
+        assert np.array_equal(labels == 0, ground.blocked) and cells.sum() == (labels > 0).sum()
+        for start, goal in rng.integers(0, size, (12, 2, 2)).tolist():
+            there, back = walk.route(m, items, start, goal), walk.route(m, items, goal, start)
+            joined = labels[start[1], start[0]] > 0 and labels[start[1], start[0]] == labels[goal[1], goal[0]]
+            assert joined or not (there or back)
+            if walk.easy_way(ground, start, goal, 0, 0, size, size):
+                assert there and back
+                easy += 1
+    assert easy > 20
+
+
+def test_pictures_are_written_as_they_are(tmp_path, monkeypatch):
+    from PIL import Image
+    monkeypatch.setattr(grid, "_CELLS", 900)
+    height, biome, water = (np.random.default_rng(k).integers(0, 6, (70, 130)) for k in range(3))
+    picture = pictures.relief(height, biome, water)
+    pictures.save(picture, tmp_path / "a.png")
+    with Image.open(tmp_path / "a.png") as im:
+        assert im.mode == "RGB" and np.array_equal(np.asarray(im), picture)
+
+
 def test_checker_finds_what_is_wrong():
     items, net = Items(), crossing(40, 44)
     m = meadow((40, 44))
@@ -295,10 +384,14 @@ def test_output_is_never_written_over_or_into_the_client(tmp_path, monkeypatch, 
 
 
 @pytest.fixture(scope="module")
-def real(tmp_path_factory):
+def client():
     cfg = load_config()
     if not cfg.client_data or not (Path(cfg.client_data) / "tiledata.mul").is_file():
         pytest.skip("needs the client data")
+
+
+@pytest.fixture(scope="module")
+def real(client, tmp_path_factory):
     out = tmp_path_factory.mktemp("maps")
     assert cli.main(["generate", "--size", "256", "--seed", "42", "--out", str(out / "a")]) == 0
     return out
@@ -328,11 +421,18 @@ def test_export(real, capsys):
     assert "changed after it finished" in said(capsys)[-1]["message"]
 
 
+def test_helpers_make_the_same_buildings(client):
+    helped, alone = pieces.Pieces(["smithy", "house_l"]), pieces.Pieces()
+    assert [helper.wait(120) for helper in helped._helpers] == [0, 0]
+    until = time.monotonic() + 10
+    while len(helped._made) < 8 and time.monotonic() < until:
+        time.sleep(0.01)
+    assert helped._made == {(name, facing): alone(name, facing) for name in ("smithy", "house_l") for facing in "SNEW"}
+    assert {"smithy", "house_l"} < set(towns.buildings())
+
+
 @pytest.fixture(scope="module")
-def settled(tmp_path_factory):
-    cfg = load_config()
-    if not cfg.client_data or not (Path(cfg.client_data) / "tiledata.mul").is_file():
-        pytest.skip("needs the client data")
+def settled(client, tmp_path_factory):
     out = tmp_path_factory.mktemp("towns") / "run"
     assert cli.main(["generate", "--land", "continent", "--size", "768", "--seed", "4", "--out", str(out)]) == 0
     return out
@@ -360,10 +460,7 @@ def test_a_shard_gets_the_doors_and_the_people(settled, tmp_path):
     assert people and {p["map"] for p in people} == {"Ilshenar"} and len({p["guid"] for p in people}) == len(people)
 
 
-def test_no_towns_when_asked(tmp_path):
-    cfg = load_config()
-    if not cfg.client_data or not (Path(cfg.client_data) / "tiledata.mul").is_file():
-        pytest.skip("needs the client data")
+def test_no_towns_when_asked(client, tmp_path):
     assert cli.main(["generate", "--size", "256", "--seed", "4", "--towns", "0", "--out", str(tmp_path / "run")]) == 0
     assert json.loads((tmp_path / "run" / "towns.json").read_text())["towns"] == []
 

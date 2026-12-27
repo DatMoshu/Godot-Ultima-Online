@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace GUO.MapGen.Noise;
 
 // Small dense-field helpers shared by the terrain/climate/hydrology passes. All work on
@@ -62,39 +64,50 @@ public static class FieldOps
     }
 
     /// <summary>
-    /// 4-connected BFS distance (in cells) from every seed cell, capped at <paramref name="cap"/>.
-    /// Unreached cells hold <paramref name="cap"/>. <paramref name="passable"/> (optional) limits
-    /// which cells the wave may enter.
+    /// Steps from the nearest cell whose mark is <paramref name="from"/>, by straight steps only or by diagonal ones
+    /// too; <see cref="Far"/> when there is no such cell. Two sweeps over the rows, then two along each row.
     /// </summary>
-    public static int[] Distance4(bool[] seed, int w, int h, int cap, Func<int, bool>? passable = null)
+    public static ushort[] Distance(bool[] mark, bool from, int w, int h, bool diagonal)
     {
-        var d = new int[w * h];
-        var q = new Queue<int>();
-        for (int i = 0; i < d.Length; i++)
+        var d = new ushort[w * h];
+        Pipeline.Strips.Each(h, (y1, y2) => { for (int i = y1 * w; i < y2 * w; i++) d[i] = mark[i] == from ? (ushort)0 : Far; });
+        for (int y = 1; y < h; y++) Step(d.AsSpan((y - 1) * w, w), d.AsSpan(y * w, w), diagonal);
+        for (int y = h - 2; y >= 0; y--) Step(d.AsSpan((y + 1) * w, w), d.AsSpan(y * w, w), diagonal);
+        Pipeline.Strips.Each(h, (y1, y2) =>
         {
-            if (seed[i]) { d[i] = 0; q.Enqueue(i); }
-            else d[i] = cap;
-        }
-        while (q.Count > 0)
-        {
-            int i = q.Dequeue();
-            int nd = d[i] + 1;
-            if (nd >= cap) continue;
-            int x = i % w, y = i / w;
-            if (x > 0) Visit(i - 1);
-            if (x < w - 1) Visit(i + 1);
-            if (y > 0) Visit(i - w);
-            if (y < h - 1) Visit(i + w);
-
-            void Visit(int j)
+            for (int y = y1; y < y2; y++)
             {
-                if (d[j] <= nd) return;
-                if (passable is not null && !passable(j)) return;
-                d[j] = nd;
-                q.Enqueue(j);
+                var row = d.AsSpan(y * w, w);
+                for (int x = 1; x < w; x++) row[x] = (ushort)Math.Min(row[x], row[x - 1] + 1);
+                for (int x = w - 2; x >= 0; x--) row[x] = (ushort)Math.Min(row[x], row[x + 1] + 1);
             }
-        }
+        });
         return d;
+    }
+
+    public const ushort Far = ushort.MaxValue;
+
+    // One step from the row beside this one.
+    private static void Step(ReadOnlySpan<ushort> beside, Span<ushort> row, bool diagonal)
+    {
+        int w = row.Length, x = 1;
+        Vector<ushort> last = new(Far - 1), one = Vector<ushort>.One;
+        for (; x + Vector<ushort>.Count < w; x += Vector<ushort>.Count)
+        {
+            var near = new Vector<ushort>(beside[x..]);
+            if (diagonal) near = Vector.Min(near, Vector.Min(new Vector<ushort>(beside[(x - 1)..]), new Vector<ushort>(beside[(x + 1)..])));
+            Vector.Min(new Vector<ushort>(row[x..]), Vector.Min(near, last) + one).CopyTo(row[x..]);
+        }
+        One(row, beside, 0);
+        for (; x < w; x++) One(row, beside, x);
+
+        void One(Span<ushort> row, ReadOnlySpan<ushort> beside, int x)
+        {
+            int near = beside[x];
+            if (diagonal && x > 0) near = Math.Min(near, beside[x - 1]);
+            if (diagonal && x < w - 1) near = Math.Min(near, beside[x + 1]);
+            row[x] = (ushort)Math.Min(row[x], near + 1);
+        }
     }
 
     /// <summary>

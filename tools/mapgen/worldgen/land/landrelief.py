@@ -6,104 +6,152 @@ rock is where the land stands above `rock_elev`, high rock above `core_elev`. Va
 below that and are the passes.
 """
 import numpy as np
-from scipy import ndimage
 
+from .. import grid
 from . import noise
 
 
-def limit_steps(F, max_step, passes=8):
-    """Integer-quantisation guard: relax cells so no 4-neighbour step exceeds max_step (steps/Z)."""
-    F = F.copy()
+def limit_steps(m, max_step, passes=8):
+    """Relax m.hf on land so no 4-neighbour step exceeds max_step (steps/Z); the sea counts as 0 there and keeps its height."""
+    w, h = m.w, m.h
+    m.flat = np.empty((h, w), np.float32)
+
+    def start(s):
+        s.flat[:] = np.where(s.land, np.maximum(s.hf, 0), 0)
+    m.rows(start)
+    F = m.flat.ravel()
+    # The first cells of the steps down (w) and right (1) that may be too steep: after one look at the whole map, only
+    # those that touch a changed cell.
+    maybe = {w: [], 1: []}
+
+    def look(y0, y1):
+        part = m.flat[y0:y1 + 1]
+        for step, d in ((w, part[1:] - part[:-1]), (1, part[:y1 - y0, 1:] - part[:y1 - y0, :-1])):
+            y, x = np.nonzero(np.abs(d) > max_step)
+            maybe[step].append((y + y0) * w + x)
+    grid.strips(w, h, look)
     for _ in range(passes):
-        changed = False
-        for ax in (0, 1):
-            a = np.moveaxis(F, ax, 0)
-            d = a[1:] - a[:-1]
-            hi = d > max_step
-            lo = d < -max_step
-            if hi.any() or lo.any():
-                changed = True
-                a[1:][hi] = a[:-1][hi] + max_step
-                a[:-1][lo] = a[1:][lo] + max_step
-        if not changed:
+        calm = True
+        for step in (w, 1):
+            at = np.unique(np.concatenate(maybe[step]))
+            d = F[at + step] - F[at]
+            high, low = at[d > max_step], at[d < -max_step]
+            maybe[step] = [at[:0]]
+            if len(high) or len(low):
+                calm = False
+                F[high + step] = F[high] + max_step
+                F[low] = F[low + step] + max_step
+                c = np.concatenate([high + step, low])
+                maybe[w] += [c[c >= w] - w, c[c < len(F) - w]]
+                maybe[1] += [c[c % w > 0] - 1, c[c % w < w - 1]]
+        if calm:
             break
-    return F
+
+    def finish(s):
+        s.hf[:] = np.where(s.land, s.flat, s.hf)
+    m.rows(finish)
+    del m.flat
 
 
-def rock_band(out, land, cfg, seed, w, h, ridge=None):
-    """Returns (band, valley): the rock score per tile and the mask of dirt-floored passes through the rock."""
-    hf = out["hf"]
+def rock_band(m, cfg, seed, ridge=None):
+    """Finishes m.hf and adds m.rock, where rock is, and m.band, the rock score per tile. The passes through it are dirt."""
+    w, h = m.w, m.h
     rock_e, core_e = float(cfg["rock_elev"]), float(cfg["core_elev"])
+    xs = np.arange(w, dtype=np.float64)
+
+    def smoothed(sigma):
+        """The land's heights, the sea as 0, without detail finer than sigma."""
+        m.flat = np.empty((h, w), np.float32)
+
+        def level(s):
+            s.flat[:] = np.where(s.land, s.hf, 0)
+        m.rows(level)
+        return grid.gaussian(vars(m).pop("flat"), sigma)
+
     # the mesh facets are smoothed away before detail goes on
     sm = float(cfg["land_tile_smooth"])
     if sm > 0:
-        hf = np.where(land, ndimage.gaussian_filter(np.where(land, hf, 0.0), sm), hf).astype(np.float32)
-    high = np.clip((hf - 0.6 * rock_e) / max(core_e - 0.6 * rock_e, 1e-6), 0, 1.5)
-    ys, xs = np.arange(h, dtype=np.float64), np.arange(w, dtype=np.float64)
-    crest = np.empty((h, w), dtype=np.float32)
+        m.soft = smoothed(sm)
     rn = noise.Fbm(noise.child_rng(seed, "land-crest"), w, h, float(cfg["land_crest_cell"]), 4, gain=0.55)
-    for y0 in range(0, h, 128):
-        crest[y0:y0 + 128] = 1.0 - np.abs(rn.grid(ys[y0:y0 + 128], xs) * 2.0)
-    hf = hf + float(cfg["land_crest_amp"]) * (crest - 0.6) * high * land
-    # crags: rock is rough at the scale of a few tiles; the mesh
-    # cannot carry that, so mid ridges and tile bumps go on wherever the ground is rock
-    rocky = np.clip((hf - rock_e) / 6.0, 0, 1) * land
-    mid = np.empty((h, w), dtype=np.float32)
-    mic = np.empty((h, w), dtype=np.float32)
     mn = noise.Fbm(noise.child_rng(seed, "land-mid"), w, h, float(cfg["uplift_mid_cell"]), 2, gain=0.5)
     cn = noise.Fbm(noise.child_rng(seed, "land-micro"), w, h, 2.0, 1)
-    for y0 in range(0, h, 128):
-        mid[y0:y0 + 128] = 1.0 - np.abs(mn.grid(ys[y0:y0 + 128], xs) * 2.0)
-        mic[y0:y0 + 128] = cn.grid(ys[y0:y0 + 128], xs) * 2.0
-    hf = hf + rocky * (float(cfg["land_crag_mid"]) * (mid - 0.55) + float(cfg["land_crag_micro"]) * mic)
-    valley = np.zeros((h, w), dtype=bool)
+    m.new(crest=np.float32, mid=np.float32, valley=bool, band=np.float32)
+
+    def detail(s):
+        hf = np.where(s.land, s.soft, s.hf) if sm > 0 else s.hf
+        high = np.clip((hf - 0.6 * rock_e) / max(core_e - 0.6 * rock_e, 1e-6), 0, 1.5)
+        s.crest[:] = 1.0 - np.abs(rn.grid(s.ys, xs) * 2.0)
+        hf = hf + float(cfg["land_crest_amp"]) * (s.crest - 0.6) * high * s.land
+        # crags: rock is rough at the scale of a few tiles; the mesh
+        # cannot carry that, so mid ridges and tile bumps go on wherever the ground is rock
+        rocky = np.clip((hf - rock_e) / 6.0, 0, 1) * s.land
+        s.mid[:] = 1.0 - np.abs(mn.grid(s.ys, xs) * 2.0)
+        s.hf[:] = hf + rocky * (float(cfg["land_crag_mid"]) * (s.mid - 0.55) + float(cfg["land_crag_micro"]) * (cn.grid(s.ys, xs) * 2.0))
+    m.rows(detail)
     if ridge is not None and ridge.get("passes"):
         from . import ranges as rg
-        valley = rg.pass_corridors(ridge, w, h, cfg, seed) & land
+        m.valley = rg.pass_corridors(ridge, w, h, cfg, seed) & m.land
         # a pass is a notch: the floor is brought down to walking ground and its sides eased
-        near = ndimage.binary_dilation(valley, iterations=4)
-        floor = np.minimum(hf, rock_e - 2.0)
-        eased = ndimage.gaussian_filter(np.where(valley, floor, hf), 2.5)
-        hf = np.where(valley, floor, np.where(near, np.minimum(hf, eased + 3.0), hf))
+        m.near = grid.near(m.valley, grid.diamond(4))
+        m.soft = np.empty((h, w), np.float32)
+
+        def floor(s):
+            s.soft[:] = np.where(s.valley, np.minimum(s.hf, rock_e - 2.0), s.hf)
+        m.rows(floor)
+        m.eased = grid.gaussian(m.soft, 2.5)
+
+        def ease(s):
+            s.hf[:] = np.where(s.valley, s.soft, np.where(s.near, np.minimum(s.hf, s.eased + 3.0), s.hf))
+        m.rows(ease)
+        del m.near, m.eased
+    m.soft = None
     if cfg["max_step"] > 0:
-        lim = limit_steps(np.where(land, np.maximum(hf, 0), 0).astype(np.float32), float(cfg["max_step"]))
-        hf = np.where(land, lim, hf)
+        limit_steps(m, float(cfg["max_step"]))
 
     rs = float(cfg["rock_smooth"])
-    rb = ndimage.gaussian_filter(np.where(land, hf, 0.0), rs) if rs > 0 else hf
-    band = np.where(land, cfg["band_core"] * (rb - rock_e) / max(core_e - rock_e, 1e-6), -1.0).astype(np.float32)
+    m.soft = smoothed(rs) if rs > 0 else m.hf
+    m.new(rock=bool)
 
-    rock_mask = (band > 0) & land & ~valley
-    if rock_mask.any():
-        d_edge = ndimage.distance_transform_edt(rock_mask).astype(np.float32)
-        valley_ease = np.clip(ndimage.distance_transform_edt(~valley).astype(np.float32) / 3.5, 0.0, 1.0) if valley.any() else 1.0
+    def score(s):
+        s.band[:] = np.where(s.land, cfg["band_core"] * (s.soft - rock_e) / max(core_e - rock_e, 1e-6), -1.0)
+        s.rock[:] = (s.band > 0) & s.land & ~s.valley
+    m.rows(score)
+    if m.rock.any():
+        m.edge = grid.distance(~m.rock, 5)
+        m.beside = grid.distance(m.valley, 4)
+        m.gate = np.zeros((h, w), np.float32)
 
-        # Steep first cliff run just inside the rock edge (d_edge 2.2..5.0 rises ~12 Z, leaving d_edge <= 2 foothills intact)
-        cliff_ramp = np.clip((d_edge - 2.2) / 2.8, 0.0, 1.0)
-        hf = hf + 12.0 * cliff_ramp * valley_ease * rock_mask
+        def peaks(s):
+            if not s.rock.any():
+                return
+            # Steep first cliff run just inside the rock edge (2.2..5.0 cells in rises ~12 Z, leaving the first 2 cells as foothills)
+            cliff_ramp = np.clip((s.edge - 2.2) / 2.8, 0.0, 1.0)
+            valley_ease = np.clip(s.beside / 3.5, 0.0, 1.0)
+            hf = s.hf + 12.0 * cliff_ramp * valley_ease * s.rock
 
-        # Sharp jagged ridges and peaks building upward from the base cliff
-        crest_sharp = np.clip(crest, 0.0, 1.0) ** 1.5
-        mid_sharp = np.clip(mid, 0.0, 1.0) ** 1.3
-        core_factor = np.clip(band / max(float(cfg["band_core"]), 1e-6), 0.0, 1.5)
-        peak_spine = 8.0 * (core_factor ** 1.2) * (0.35 + 0.65 * crest_sharp)
-        ridge_detail = (
-            float(cfg["land_crest_amp"]) * (crest_sharp - 0.35) * np.clip(0.4 + core_factor, 0.0, 1.4)
-            + float(cfg["land_crag_mid"]) * 0.7 * (mid_sharp - 0.4)
-        )
-        hf = hf + (peak_spine + ridge_detail) * cliff_ramp * valley_ease * rock_mask
+            # Sharp jagged ridges and peaks building upward from the base cliff
+            crest_sharp = np.clip(s.crest, 0.0, 1.0) ** 1.5
+            mid_sharp = np.clip(s.mid, 0.0, 1.0) ** 1.3
+            core_factor = np.clip(s.band / max(float(cfg["band_core"]), 1e-6), 0.0, 1.5)
+            peak_spine = 8.0 * (core_factor ** 1.2) * (0.35 + 0.65 * crest_sharp)
+            ridge_detail = (
+                float(cfg["land_crest_amp"]) * (crest_sharp - 0.35) * np.clip(0.4 + core_factor, 0.0, 1.4)
+                + float(cfg["land_crag_mid"]) * 0.7 * (mid_sharp - 0.4)
+            )
+            s.hf[:] = hf + (peak_spine + ridge_detail) * cliff_ramp * valley_ease * s.rock
+            s.gate[:] = cliff_ramp * valley_ease * s.rock
+        m.rows(peaks)
+        m.soft = grid.gaussian(m.hf, 2.0)
 
-        # Unsharp-mask ridge sharpening inside the rock body for crisp knife-edge crests
-        gate = cliff_ramp * valley_ease * rock_mask
-        hf = np.maximum(hf + 0.35 * gate * (hf - ndimage.gaussian_filter(hf, 2.0)), 0.0).astype(np.float32)
-
-        # Soft ceiling so sharp peaks stay near 74 and below snow_alpine_z (76)
-        over = np.maximum(hf - 60.0, 0.0)
-        hf = np.where(hf > 60.0, 60.0 + over / (1.0 + over / 14.0), hf).astype(np.float32)
-
+        def sharpen(s):
+            # Unsharp-mask ridge sharpening inside the rock body for crisp knife-edge crests
+            hf = np.maximum(s.hf + 0.35 * s.gate * (s.hf - s.soft), 0.0)
+            # Soft ceiling so sharp peaks stay near 74 and below snow_alpine_z (76)
+            over = np.maximum(hf - 60.0, 0.0)
+            s.hf[:] = np.where(hf > 60.0, 60.0 + over / (1.0 + over / 14.0), hf)
+        m.rows(sharpen)
+        del m.edge, m.beside, m.gate
+        m.soft = None
         if cfg["max_step"] > 0:
-            lim = limit_steps(np.where(land, np.maximum(hf, 0), 0).astype(np.float32), float(cfg["max_step"]))
-            hf = np.where(land, lim, hf)
-
-    out["hf"] = hf.astype(np.float32)
-    return band, valley & (ndimage.maximum_filter(band, 9) > 0)
+            limit_steps(m, float(cfg["max_step"]))
+    del m.crest, m.mid, m.valley, m.soft

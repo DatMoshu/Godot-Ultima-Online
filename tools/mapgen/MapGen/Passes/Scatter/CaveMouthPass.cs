@@ -29,14 +29,16 @@ public sealed class CaveMouthPass : IGenerationPass
         var p = (CaveMouthParams)parameters;
         var ir = ctx.IR;
         var rock = ir.Tiles.Rock;
-        var places = new List<(int X, int Y, bool East)>();
-        for (int y = Margin; y < ir.Height - Margin; y++)
-        for (int x = Margin; x < ir.Width - Margin; x++)
+        var places = Strips.Collect<(int X, int Y, bool East)>(ir.Height, (y1, y2, found) =>
         {
-            if (!Rock(ir, x, y)) continue;
-            if (Fits(ir, x, y, true, p.MinFace)) places.Add((x, y, true));
-            else if (Fits(ir, x, y, false, p.MinFace)) places.Add((x, y, false));
-        }
+            for (int y = Math.Max(y1, Margin); y < Math.Min(y2, ir.Height - Margin); y++)
+            for (int x = Margin; x < ir.Width - Margin; x++)
+            {
+                if (!Rock(ir, x, y)) continue;
+                if (Fits(ir, x, y, true, p.MinFace)) found.Add((x, y, true));
+                else if (Fits(ir, x, y, false, p.MinFace)) found.Add((x, y, false));
+            }
+        });
         int want = p.PerThousand <= 0 ? 0 : Math.Max(3, (int)Math.Round(places.Count * p.PerThousand / 1000));
         for (int k = places.Count - 1; k > 0; k--)
         {

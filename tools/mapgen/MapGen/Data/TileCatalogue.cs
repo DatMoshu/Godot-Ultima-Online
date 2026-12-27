@@ -56,6 +56,14 @@ public sealed class TileCatalogue
     internal static ushort[] Ids(JsonNode? e, string at, int limit = 0xFFFF) =>
         e is JsonArray a && a.Count > 0 ? a.Select(x => Id(x, at, limit)).ToArray() : throw new InvalidDataException($"{at}: not a list of tile numbers");
 
+    /// <summary>True for each of these numbers, false for every other.</summary>
+    internal static bool[] Table(IEnumerable<ushort> ids)
+    {
+        var table = new bool[0x10000];
+        foreach (ushort id in ids) table[id] = true;
+        return table;
+    }
+
     internal static BiomeId Biome(string? name, string at) =>
         BiomeNames.TryParse(name, out var id) ? id : throw new InvalidDataException($"{at}: unknown ground name '{name}'");
 }
@@ -66,6 +74,8 @@ public sealed class GroundTiles
     public const int LandLimit = 0x3FFF;
     public Dictionary<BiomeId, ushort[]> Land { get; } = new();
     public ushort[] Water { get; private set; } = Array.Empty<ushort>();
+    /// <summary>For every tile number: is it one of <see cref="Water"/>?</summary>
+    public bool[] IsWater { get; private set; } = Array.Empty<bool>();
     public ushort[] Dirt { get; private set; } = Array.Empty<ushort>();
     public ushort[] Paved { get; private set; } = Array.Empty<ushort>();
 
@@ -77,6 +87,7 @@ public sealed class GroundTiles
             Dirt = TileCatalogue.Ids(o["dirt_road"], $"{at}.dirt_road", LandLimit),
             Paved = TileCatalogue.Ids(o["paved_road"], $"{at}.paved_road", LandLimit),
         };
+        t.IsWater = TileCatalogue.Table(t.Water);
         foreach (var (name, ids) in o["land"] as JsonObject ?? throw new InvalidDataException($"{at}: no land"))
             t.Land[TileCatalogue.Biome(name, $"{at}.land")] = TileCatalogue.Ids(ids, $"{at}.land.{name}", LandLimit);
         foreach (var b in new[] { BiomeId.DeepWater, BiomeId.ShallowWater, BiomeId.River }) t.Land.TryAdd(b, t.Water);

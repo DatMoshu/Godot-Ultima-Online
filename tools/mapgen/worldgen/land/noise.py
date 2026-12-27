@@ -1,10 +1,17 @@
-"""Seeded lattice value noise, evaluated on regular grids as two sparse matrix products."""
+"""Seeded lattice value noise, evaluated on regular grids one axis at a time."""
 import numpy as np
-from scipy import sparse
 
 
 def fade(t):
     return t * t * t * (t * (t * 6 - 15) + 10)
+
+
+def _blend(a, b, share):
+    """a * (1 - share) + b * share, in place: a few whole-strip steps, so that threads do not wait for each other."""
+    a *= 1 - share
+    b *= share
+    a += b
+    return a
 
 
 class Lattice:
@@ -17,21 +24,19 @@ class Lattice:
         self.v = (rng.random((self.ny, self.nx), dtype=np.float32) * 2 - 1).astype(np.float32)
 
     def _axis(self, coords, n):
+        """The lattice line before each coordinate and the share of the next one."""
         t = np.asarray(coords, dtype=np.float64) / self.cell + 1.0
         i0 = np.clip(np.floor(t).astype(np.int64), 0, n - 2)
-        f = np.clip(t - i0, 0, 1)
-        wgt = fade(f).astype(np.float32)
-        rows = np.repeat(np.arange(len(t)), 2)
-        cols = np.stack([i0, i0 + 1], 1).ravel()
-        data = np.stack([1 - wgt, wgt], 1).ravel().astype(np.float32)
-        return sparse.csr_matrix((data, (rows, cols)), shape=(len(t), n), dtype=np.float32)
+        return i0, fade(np.clip(t - i0, 0, 1)).astype(np.float32)
 
     def grid(self, ys, xs):
-        """Values on the outer product of tile rows `ys` and columns `xs`."""
-        wy = self._axis(ys, self.ny)
-        wx = self._axis(xs, self.nx)
-        a = (wx @ self.v.T).T
-        return np.asarray(wy @ a, dtype=np.float32)
+        """Values on the outer product of tile rows `ys` (rising) and columns `xs`."""
+        iy, down = self._axis(ys, self.ny)
+        ix, right = self._axis(xs, self.nx)
+        v = self.v[iy[0]:iy[-1] + 2]    # the lattice rows these tile rows lie between
+        across = _blend(np.take(v, ix, axis=1), np.take(v, ix + 1, axis=1), right)
+        iy, down = iy - iy[0], down[:, None]
+        return _blend(np.take(across, iy, axis=0), np.take(across, iy + 1, axis=0), down)
 
     def points(self, x, y):
         tx = np.asarray(x, dtype=np.float64) / self.cell + 1.0
@@ -66,8 +71,9 @@ class Fbm:
     def grid(self, ys, xs):
         out = None
         for lat, amp in self.octaves:
-            g = lat.grid(ys, xs) * np.float32(amp * self.norm)
-            out = g if out is None else out + g
+            g = lat.grid(ys, xs)
+            g *= np.float32(amp * self.norm)
+            out = g if out is None else np.add(out, g, out=out)
         return out
 
     def points(self, x, y):

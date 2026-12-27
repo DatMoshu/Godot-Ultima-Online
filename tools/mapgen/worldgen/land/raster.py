@@ -4,11 +4,13 @@ Heights are interpolated over the Delaunay triangles (barycentric, never flat ce
 zero line of that surface plus multi-octave noise, so no mesh edge survives as a straight coast. Rivers
 are drawn from smooth curves, 4-connected from source to mouth, cut where they meet open water.
 """
+import math
+
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
-from . import biomes as biomes_mod
+from .. import grid
 from . import noise
 
 OCEAN, LAKE, RIVER, SHORE = 1, 2, 3, 4
@@ -52,17 +54,15 @@ def bary_coefficients(mesh):
     return co
 
 
-def edt(mask, stride, w, h):
-    """Distance (tiles) from each True cell to the nearest False cell; coarse for large worlds."""
+def distance(mask, stride, limit):
+    """Distance (tiles) from each cell to the nearest set one, inf or at least `limit` when that is further; coarse for
+    large worlds."""
     if stride <= 1:
-        return ndimage.distance_transform_edt(mask).astype(np.float32)
-    small = mask[::stride, ::stride]
-    d = ndimage.distance_transform_edt(small) * stride
-    zoom = (h / small.shape[0], w / small.shape[1])
-    full = ndimage.zoom(d.astype(np.float32), zoom, order=1)[:h, :w]
-    if full.shape != (h, w):
-        full = np.pad(full, ((0, h - full.shape[0]), (0, w - full.shape[1])), mode="edge")
-    return full
+        return grid.distance(mask, limit)
+    h, w = mask.shape
+    reach = limit // stride + 4     # so that no value below the limit is blended with a cut-off one
+    coarse = grid.distance(mask[::stride, ::stride], reach) * np.float32(stride)
+    return grid.enlarge(np.minimum(coarse, np.float32((reach + 1) * stride)), w, h)
 
 
 class Fields:
@@ -73,46 +73,41 @@ class Fields:
         self.arrays = {k: np.asarray(v, dtype=np.float32) for k, v in arrays.items()}
 
 
-def interpolate(mesh, fields, cfg, seed, w, h, log=None):
-    """Pass 1: height, lakes, climate and region id per tile, by horizontal strips."""
-    tri_img = triangle_ids(mesh, w, h)
-    coef = bary_coefficients(mesh)
-    tri = mesh.triangle.astype(np.int64)
-    ch = int(cfg["raster_chunk"])
+def interpolate(mesh, fields, cfg, seed, w, h):
+    """Pass 1: height, lakes and climate per tile."""
+    of = triangle_ids(mesh, w, h)
+    coef = bary_coefficients(mesh).T.copy()
+    corner = mesh.triangle.astype(np.int64)
+    at_corner = {key: f[corner].T.copy() for key, f in fields.arrays.items()}
     coast = noise.Fbm(noise.child_rng(seed, "t-coast"), w, h, cfg["coast_tile_cell"], cfg["coast_tile_octaves"], gain=cfg["coast_tile_gain"])
     rough = noise.Fbm(noise.child_rng(seed, "t-rough"), w, h, cfg["rough_cell"], 4, gain=0.55)
     char = noise.Fbm(noise.child_rng(seed, "t-char"), w, h, cfg["coast_char_cell"], 2)
     roll = noise.Fbm(noise.child_rng(seed, "t-roll"), w, h, cfg["hill_tile_cell"], 3, gain=0.5)
     micro = noise.Fbm(noise.child_rng(seed, "t-micro"), w, h, 7.0, 2)
     lakeN = noise.Fbm(noise.child_rng(seed, "t-lake"), w, h, 22.0, 3)
-    regN = noise.Fbm(noise.child_rng(seed, "t-reg"), w, h, 9.0, 2)
-    out = {k: np.empty((h, w), dtype=np.float32) for k in ("hf", "lk", "ll", "sk", "rn", "tp", "wt")}
-    out["reg"] = np.empty((h, w), dtype=np.uint32)
+    m = grid.Layers(w, h, of=of, **{k: np.empty((h, w), dtype=np.float32) for k in ("hf", "lk", "ll", "sk", "rn", "tp", "wt")})
     xs = np.arange(w, dtype=np.float64)
     zs = float(cfg["coast_zscale"])
-    def strip(y0):
-        y1 = min(h, y0 + ch)
-        ys = np.arange(y0, y1, dtype=np.float64)
-        T = tri_img[y0:y1]
-        c = coef[T]
-        X = xs[None, :]
-        Y = ys[:, None]
-        l1 = c[..., 0] + c[..., 1] * X + c[..., 2] * Y
-        l2 = c[..., 3] + c[..., 4] * X + c[..., 5] * Y
-        l0 = 1.0 - l1 - l2
-        l0, l1, l2 = (np.clip(v, 0, None) for v in (l0, l1, l2))
-        s = l0 + l1 + l2
-        s[s == 0] = 1
-        l0, l1, l2 = (v / s for v in (l0, l1, l2))
-        i0, i1, i2 = tri[T, 0], tri[T, 1], tri[T, 2]
-        for key in ("z", "lk", "ll", "sk", "rn", "tp", "wt"):
-            f = fields.arrays[key]
-            v = (l0 * f[i0] + l1 * f[i1] + l2 * f[i2]).astype(np.float32)
-            if key == "z":
-                z = v
-            else:
-                out[key][y0:y1] = v
-        out["ll"][y0:y1] /= np.maximum(out["lk"][y0:y1], 0.05)
+
+    def strip(s):
+        ys, Y = s.ys, s.ys[:, None]
+        c = [np.take(k, s.of) for k in coef]
+        l1 = c[0] + c[1] * xs + c[2] * Y
+        l2 = c[3] + c[4] * xs + c[5] * Y
+        l0 = np.clip(1.0 - l1 - l2, 0, None)
+        l1, l2 = np.clip(l1, 0, None), np.clip(l2, 0, None)
+        total = l0 + l1 + l2
+        total[total == 0] = 1
+        l0, l1, l2 = l0 / total, l1 / total, l2 / total
+
+        def blend(key):
+            f0, f1, f2 = at_corner[key]
+            return l0 * np.take(f0, s.of) + l1 * np.take(f1, s.of) + l2 * np.take(f2, s.of)
+
+        z = blend("z").astype(np.float32)
+        for key in ("lk", "ll", "sk", "rn", "tp", "wt"):
+            getattr(s, key)[:] = blend(key)
+        s.ll[:] /= np.maximum(s.lk, 0.05)
         n1 = coast.grid(ys, xs)
         n2 = rough.grid(ys, xs)
         n3 = micro.grid(ys, xs)
@@ -123,86 +118,82 @@ def interpolate(mesh, fields, cfg, seed, w, h, log=None):
         hf += np.float32(cfg["rough_amp"]) * 2.0 * n2 * np.clip(z / 25.0, 0, 1.6)
         hf += np.float32(cfg["hill_tile_amp"]) * 2.0 * roll.grid(ys, xs) * np.clip(z / 4.0, 0, 1) * np.clip(1.2 - z / 45.0, 0, 1)
         hf += np.float32(cfg["lowland_noise"]) * n3 * np.clip(z / 3.0, 0, 1)
-        out["hf"][y0:y1] = hf
-        out["lk"][y0:y1] += np.float32(cfg["lake_noise"]) * lakeN.grid(ys, xs) * (out["lk"][y0:y1] > 0.02)
-        nr = regN.grid(ys, xs)
-        k = np.float32(cfg["region_noise"])
-        w0, w1_, w2 = l0 + k * nr, l1 - 0.5 * k * nr, l2 - 0.5 * k * nr
-        pick = np.where((w0 >= w1_) & (w0 >= w2), i0, np.where(w1_ >= w2, i1, i2))
-        out["reg"][y0:y1] = pick.astype(np.uint32)
+        s.hf[:] = hf
+        s.lk[:] += np.float32(cfg["lake_noise"]) * lakeN.grid(ys, xs) * (s.lk > 0.02)
 
-    from concurrent.futures import ThreadPoolExecutor
-    import os
-    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as ex:
-        list(ex.map(strip, range(0, h, ch)))
-    return out
+    m.rows(strip)
+    del m.of
+    return m
 
 
-def land_masks(out, mesh, cfg, w, h, seed=0, chains=None):
-    """Water classification of pass-1 output: ocean, lakes, ponds and islets cleaned."""
-    hf = out["hf"]
-    lakemask = (out["lk"] > 0.5) & (hf >= -1.0)
-    land = (hf >= 0) & ~lakemask
+def land_masks(m, cfg, seed, chains):
+    """What is land, lake and ocean on the interpolated map (m.land, m.lake, m.ocean): ponds, islets and slivers cleaned."""
+    from .coastline import shape_coast
+    m.new(land=bool, lake=bool, ocean=bool, arm=bool)
+
+    def first(s):
+        s.lake[:] = (s.lk > 0.5) & (s.hf >= -1.0)
+        s.land[:] = (s.hf >= 0) & ~s.lake
+    m.rows(first)
     if seed:
-        from .coastline import shape_coast
-        land, hf, out["arm"] = shape_coast(land, hf, cfg, seed, chains, lakemask)
-        out["hf"] = hf
+        shape_coast(m, cfg, seed, chains)
     r = int(cfg["coast_open_radius"])
     if r > 0:  # take the 1-5 tile raggedness off the shore: open then close with a disc
-        yy, xx = np.ogrid[-r:r + 1, -r:r + 1]
-        disc = (yy * yy + xx * xx) <= r * r + 1
-        pad = np.pad(land, r + 1, mode="edge")
-        sm = ndimage.binary_closing(ndimage.binary_opening(pad, disc), disc)[r + 1:-(r + 1), r + 1:-(r + 1)]
-        hf = np.where(sm & ~land, np.float32(0.3), np.where(~sm & land, np.float32(-0.3), hf))
-        land = (hf >= 0) & ~lakemask
+        disc = grid.disc(r * r + 1)
+        m.smooth = grid.closed(grid.opened(np.pad(m.land, r + 1, mode="edge"), disc), disc)[r + 1:-(r + 1), r + 1:-(r + 1)]
+
+        def shore(s):
+            s.hf[s.smooth & ~s.land] = 0.3
+            s.hf[~s.smooth & s.land] = -0.3
+            s.land[:] = (s.hf >= 0) & ~s.lake
+        m.rows(shore)
+        del m.smooth
     # minimum land width (mapgen2 / Azgaar practice: drop features thinner than the grid can show): an opening with
     # a disc of radius land_min_radius removes worm-shaped spits, slivers and thin islets; the original ragged
     # shore is kept within 2 tiles of what survives
     rm = int(cfg.get("land_min_radius", 0))
     if rm > 0:
-        yy, xx = np.ogrid[-rm:rm + 1, -rm:rm + 1]
-        disc = (yy * yy + xx * xx) <= rm * rm + 1
-        pad = np.pad(land, rm + 1, mode="edge")
-        opened = ndimage.binary_opening(pad, disc)[rm + 1:-(rm + 1), rm + 1:-(rm + 1)]
-        keep = land & ndimage.binary_dilation(opened, iterations=2)
-        hf = np.where(land & ~keep, np.float32(-0.5), hf)
-        land = keep
-    ocean = ~land & ~lakemask
+        opened = grid.opened(np.pad(m.land, rm + 1, mode="edge"), grid.disc(rm * rm + 1))[rm + 1:-(rm + 1), rm + 1:-(rm + 1)]
+        m.keep = grid.near(opened, grid.diamond(2))
+
+        def slivers(s):
+            s.hf[s.land & ~s.keep] = -0.5
+            s.land &= s.keep
+        m.rows(slivers)
+        del m.keep
+    np.logical_not(m.land | m.lake, out=m.ocean)
     # ponds: enclosed ocean components that never touch the frame and are small become land
-    lab, n = ndimage.label(ocean)
-    if n:
-        sizes = np.bincount(lab.ravel(), minlength=n + 1)
-        edge = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
-        bad = sizes < cfg["pond_min"]
-        if float(cfg["pond_min_width"]) > 0:  # a narrow enclosed pond (a C or S shaped crack) reads as a snake channel
-            wmax = 2.0 * np.asarray(ndimage.maximum(ndimage.distance_transform_edt(ocean), lab, np.arange(n + 1)))
-            bad |= wmax < float(cfg["pond_min_width"])
+    m.piece, cells = grid.pieces(m.ocean)
+    if len(cells) > 1:
+        bad = cells < cfg["pond_min"]
+        width = float(cfg["pond_min_width"])
+        if width > 0:  # a narrow enclosed pond (a C or S shaped crack) reads as a snake channel
+            wide = np.zeros(len(cells), bool)
+            wide[m.piece[~grid.near(~m.ocean, grid.disc(math.ceil(width * width / 4) - 1))]] = True
+            bad |= ~wide
         bad[0] = False
-        bad[edge] = False
-        pond = bad[lab]
-        hf = np.where(pond, np.float32(0.2), hf)
-        ocean &= ~pond
+        bad[np.concatenate([m.piece[0], m.piece[-1], m.piece[:, 0], m.piece[:, -1]])] = False
+
+        def ponds(s):
+            pond = bad[s.piece]
+            s.hf[pond] = 0.2
+            s.ocean &= ~pond
+        if bad.any():
+            m.rows(ponds)
     # islets: land specks smaller than islet_min become sea
-    solid = ~ocean
-    lab, n = ndimage.label(solid)
-    if n:
-        sizes = np.bincount(lab.ravel(), minlength=n + 1)
-        small = sizes < cfg["islet_min"]
-        small[0] = False
-        sp = small[lab] & ~lakemask
-        ocean |= sp
-        hf = np.where(sp, np.float32(-1.0), hf)
-        lakemask &= ~small[lab]
-    land = ~ocean & ~lakemask
-    out["hf"] = hf
-    return land, lakemask, ocean
+    m.piece, cells = grid.pieces(~m.ocean)
+    small = cells < cfg["islet_min"]
+    small[0] = False
 
-
-def ocean_height(ocean, out, cfg, w, h, stride):
-    d = edt(ocean, stride, w, h)
-    deep = np.clip(out["sk"], 0, 1)
-    depth = cfg["shelf_base"] + cfg["shelf_k"] * np.sqrt(np.maximum(d - 0.5, 0)) + cfg["shelf_sketch"] * deep
-    return -np.minimum(depth, cfg["ocean_max_depth"]), d
+    def islets(s):
+        speck = small[s.piece]
+        sunk = speck & ~s.lake
+        s.ocean |= sunk
+        s.hf[sunk] = -1.0
+        s.lake &= ~speck
+        s.land[:] = ~s.ocean & ~s.lake
+    m.rows(islets)
+    del m.piece
 
 
 def stamp_offsets(r):
@@ -243,19 +234,10 @@ def connect4(xi, yi):
     return xi, yi, wid_idx
 
 
-def draw_rivers(chains, land, lakemask, ocean, cfg, w, h):
-    """Rasterise river chains. Returns (net class raster u1, edges, nodes, stats)."""
-    net = np.zeros((h, w), dtype=np.uint8)
-    wmask = np.zeros((h, w), dtype=np.float32)
-    edges, nodes = [], {}
-    dead = 0
-
-    def node(xy, kind):
-        rank = {"source": 0, "end": 1, "mouth": 2, "confluence": 3}
-        cur = nodes.get(xy)
-        if cur is None or rank[kind] > rank[cur]:
-            nodes[xy] = kind
-
+def draw_rivers(chains, land, ocean, cfg, w, h):
+    """Rasterise river chains. Returns the river cells and each river's path from its source down."""
+    wet = np.zeros((h, w), dtype=bool)
+    paths = []
     pending = []
     for ch in chains:
         xi = np.rint(ch["x"]).astype(np.int64)
@@ -359,11 +341,9 @@ def draw_rivers(chains, land, lakemask, ocean, cfg, w, h):
                 and (it["sk"] != "confluence" or it["start"] in ends)]
         if len(keep) == len(items):
             break
-        dead += len(items) - len(keep)
         items = keep
     for it in items:
         cx, cy, cw = it["cx"], it["cy"], it["cw"]
-        wmax = float(cw.max())
         for lo, hi, r in ((0, 1.8, 0.0), (1.8, 2.7, 1.0), (2.7, 3.5, 1.5), (3.5, 4.6, 2.1), (4.6, 6.2, 2.8), (6.2, 8.0, 3.6), (8.0, 10.5, 4.6), (10.5, 99, 6.0)):
             sel = (cw >= lo) & (cw < hi)
             if not sel.any():
@@ -371,16 +351,7 @@ def draw_rivers(chains, land, lakemask, ocean, cfg, w, h):
             dx, dy = stamp_offsets(r)
             px = (cx[sel][:, None] + dx[None, :]).ravel()
             py = (cy[sel][:, None] + dy[None, :]).ravel()
-            ww = np.repeat(cw[sel], len(dx))
             m = (px >= 0) & (px < w) & (py >= 0) & (py < h)
-            px, py, ww = px[m], py[m], ww[m]
-            m = land[py, px]
-            px, py, ww = px[m], py[m], ww[m]
-            wmask[py, px] = np.maximum(wmask[py, px], ww)
-        node(it["start"], it["sk"] if it["sk"] in ("source", "confluence") else "source")
-        node(it["end"], it["ek"])
-        edges.append({"path": it["path"], "width": round(wmax, 2), "flow": it["ch"]["flow"], "end_kind": it["ek"],
-                      "start": it["start"], "end": it["end"]})
-    cls = np.where(wmask >= cfg["river_stream_width"], 1, 2).astype(np.uint8)  # 1 river, 2 stream
-    net = np.where(wmask > 0, cls, 0).astype(np.uint8)
-    return net, edges, nodes, {"dangling": dead}
+            wet[py[m], px[m]] = True
+        paths.append(np.asarray(it["path"], dtype=np.int64))
+    return wet & land, paths

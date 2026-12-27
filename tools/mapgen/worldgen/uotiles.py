@@ -38,6 +38,11 @@ class Tiles:
             self.ground[ids], self.edge[ids] = GROUND.index(_SAME.get(name, name)), False
         rocky = rock["cave_east_outer"] + rock["cave_east_inner"] + rock["cave_south_outer"] + rock["cave_south_inner"]
         self.ground[rocky], self.edge[rocky] = GROUND.index("mountain"), True
+        self.meets = np.zeros((len(GROUND), len(GROUND)), bool)     # two grounds that need edge tiles between them
+        for (owner, other), shapes in self.pairs.items():
+            if shapes and "water" not in (owner, other):
+                a, b = GROUND.index(owner), GROUND.index(other)
+                self.meets[a, b] = self.meets[b, a] = True
 
 
 def _flat(value):

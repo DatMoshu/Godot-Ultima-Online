@@ -36,6 +36,17 @@ class Map:
         inside["y"] -= y0
         return Map(self.tile[y0:y1, x0:x1], self.z[y0:y1, x0:x1], inside)
 
+    def by_row(self, kinds):
+        """The objects for whose id `kinds` is true: their numbers in `statics`, row by row and otherwise in order, and where
+        each row of the map starts in that list."""
+        s = self.statics
+        n = np.flatnonzero(kinds[s["id"]])
+        x, y = s["x"][n], s["y"][n]
+        inside = (x >= 0) & (x < self.width) & (y >= 0) & (y < self.height)
+        n, y = n[inside], y[inside].astype("u2")
+        order = np.argsort(y, kind="stable")
+        return n[order], np.concatenate([[0], np.cumsum(np.bincount(y, minlength=self.height))])
+
     def wet(self, items):
         """Cells with a water land tile or a water object."""
         out = items.land_wet[self.tile & 0x3FFF].copy()

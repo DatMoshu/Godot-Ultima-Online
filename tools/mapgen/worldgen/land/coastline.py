@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
+from .. import grid
 from . import noise
 
 
@@ -38,11 +39,10 @@ def _draw(img, pts, ws):
         d.ellipse([b[0] - r, b[1] - r, b[0] + r, b[1] + r], fill=255)
 
 
-def _pick(rng, cand, n, spacing):
-    order = rng.permutation(len(cand))
+def _pick(rng, xs, ys, n, spacing):
     chosen = []
-    for i in order:
-        c = cand[i]
+    for i in rng.permutation(len(xs)):
+        c = int(xs[i]), int(ys[i])
         if all((c[0] - q[0]) ** 2 + (c[1] - q[1]) ** 2 >= spacing * spacing for q in chosen):
             chosen.append(c)
             if len(chosen) >= n:
@@ -50,39 +50,41 @@ def _pick(rng, cand, n, spacing):
     return chosen
 
 
-def shape_coast(land, hf, cfg, seed, chains=None, lakemask=None):
-    """Returns (land, hf, arms) with river-fed estuary inlets carved (chains: river geometry) and headlands added."""
+def _around(box, by, w, h):
+    """The window of a picture's (left, top, right, bottom), `by` cells larger on every side."""
+    left, top, right, bottom = box
+    return np.s_[max(0, top - by):min(h, bottom + by), max(0, left - by):min(w, right + by)]
+
+
+def _inland(land, x, y):
+    """The way inland at a cell: the slope (down, right) of the smoothed land."""
     h, w = land.shape
+    rows, cols = _around((x, y, x + 1, y + 1), 30, w, h)     # as far as the filter and the slope look
+    gy, gx = np.gradient(ndimage.gaussian_filter(land[rows, cols].astype(np.float32), 7.0))
+    return gy[y - rows.start, x - cols.start], gx[y - rows.start, x - cols.start]
+
+
+def shape_coast(m, cfg, seed, chains):
+    """Carves river-fed estuary inlets (chains: river geometry) and adds headlands: changes m.land and m.hf, marks m.arm."""
+    h, w = m.h, m.w
     scale = h * w / 1048576.0  # counts are per 1024x1024 map
     n_in, n_arm = int(round(cfg["inlet_count"] * scale)), int(round(cfg["arm_count"] * scale))
     if n_in + n_arm == 0:
-        return land, hf, np.zeros_like(land)
+        return
     rng = noise.child_rng(seed, "coastline")
     margin = int(cfg["coast_feature_margin"])
-    inner = np.zeros_like(land)
-    inner[margin:h - margin, margin:w - margin] = True
-    sm = ndimage.gaussian_filter(land.astype(np.float32), 7.0)
-    gy, gx = np.gradient(sm)
-    edge = land & ndimage.binary_dilation(~land, iterations=1)
-    water_edge = ~land & ndimage.binary_dilation(land, iterations=1)
     zmax = float(cfg["inlet_zmax"])
-
-    def cands(m):
-        ys, xs = np.nonzero(m & inner)
-        return list(zip(xs.tolist(), ys.tolist()))
-
     carve = Image.new("L", (w, h), 0)
     # inlets are river-fed estuaries only: a funnel cut along the last stretch of a river that reaches the sea, wide at
     # the sea and narrowing to the river's own width at its head, where the river carries on. No inlet starts from a
     # lake shore or from bare coast, so none can end in land.
-    sea = ~land if lakemask is None else (~land & ~lakemask)
     cand = []
     for ch in (chains or ()):
         if ch.get("end") != "mouth":
             continue
         xi = np.clip(np.rint(ch["x"]).astype(np.int64), 0, w - 1)
         yi = np.clip(np.rint(ch["y"]).astype(np.int64), 0, h - 1)
-        hit = np.flatnonzero(sea[yi, xi])
+        hit = np.flatnonzero(~m.land[yi, xi] & ~m.lake[yi, xi])
         if not len(hit) or hit[0] < 12:
             continue
         cand.append((float(np.max(ch["width"])), ch, xi, yi, int(hit[0])))
@@ -104,7 +106,7 @@ def shape_coast(land, hf, cfg, seed, chains=None, lakemask=None):
         k0 = int(np.searchsorted(arc, arc[-1] - L))
         k0 = min(k0, k - 8)
         # stop short of high ground: the head is where the river has already left the mountains
-        while k0 < k - 8 and hf[yi[k0], xi[k0]] > zmax:
+        while k0 < k - 8 and m.hf[yi[k0], xi[k0]] > zmax:
             k0 += 1
         if k - k0 < 8:
             continue
@@ -126,12 +128,12 @@ def shape_coast(land, hf, cfg, seed, chains=None, lakemask=None):
     # 2 * land_min_radius + 2 tiles), then fused to the land by the distance-field smoothing below
     min_w = 2.0 * float(cfg.get("land_min_radius", 7)) + 2.0
     rr = int(min_w)
-    yy, xx = np.ogrid[-rr:rr + 1, -rr:rr + 1]
-    thick = ndimage.binary_opening(np.pad(land, rr + 1, mode="edge"), (yy * yy + xx * xx) <= rr * rr)[rr + 1:-(rr + 1), rr + 1:-(rr + 1)]
-    root_ok = thick & ndimage.binary_dilation(~land, iterations=6)  # roots only where the land is thick enough to carry a cape
-    land0 = land
-    for (x, y) in _pick(rng, cands(root_ok), n_arm, float(cfg["arm_spacing"])):
-        heading = math.atan2(-gy[y, x], -gx[y, x]) + rng.normal(0, 0.35)
+    thick = grid.opened(np.pad(m.land, rr + 1, mode="edge"), grid.disc(rr * rr))[rr + 1:-(rr + 1), rr + 1:-(rr + 1)]
+    root_ok = thick & grid.near(~m.land, grid.diamond(6))  # roots only where the land is thick enough to carry a cape
+    ys, xs = np.nonzero(root_ok[margin:h - margin, margin:w - margin])
+    for (x, y) in _pick(rng, xs + margin, ys + margin, n_arm, float(cfg["arm_spacing"])):
+        gy, gx = _inland(m.land, x, y)
+        heading = math.atan2(-gy, -gx) + rng.normal(0, 0.35)
         L = rng.uniform(*cfg["arm_length"])
         w0 = max(rng.uniform(*cfg["arm_width"]), min_w)
         root = (x - math.cos(heading) * w0 * 0.4, y - math.sin(heading) * w0 * 0.4)
@@ -143,26 +145,37 @@ def shape_coast(land, hf, cfg, seed, chains=None, lakemask=None):
             keep = k + 1
         if keep >= 8:
             _draw(ext, pts[:keep], ws[:keep])
-    carve = np.asarray(carve) > 0
-    ext = np.asarray(ext) > 0
-    hf = np.where(carve & land, np.float32(-1.0), hf)
-    hf = np.where(ext & ~land & ~carve, np.float32(0.3), hf)
-    land = (land & ~carve) | (ext & ~carve)
-    # distance-field smoothing of the union: round the joins, fill the notches between cape and shore
+    inlets, capes = carve.getbbox(), ext.getbbox()
+    m.carve = np.asarray(carve) > 0
     s = float(cfg.get("headland_smooth", 3.0))
-    if s > 0 and ext.any():
-        near = ndimage.binary_dilation(ext, iterations=int(4 * s))
-        sm = ndimage.gaussian_filter(land.astype(np.float32), s) > 0.5
-        land = np.where(near & ~carve, sm, land)
-        ext = ext & land
-    # a cape must stay one piece with the coast: drop any piece the later opening could detach
-    capes = ext & ~land0
-    if capes.any():
-        lab, n = ndimage.label(capes, structure=np.ones((3, 3)))
-        touch = np.unique(lab[ndimage.binary_dilation(land0, iterations=2) & capes])
-        stray = capes & ~np.isin(lab, touch[touch > 0])
-        land = land & ~stray
-        ext = ext & ~stray
-    hf = np.where(land & ~(hf >= 0), np.float32(0.3), hf)
-    hf = np.where(~land & (hf >= 0) & ~carve, np.float32(-0.3), hf)
-    return land, hf, ext & ~carve
+    if capes:
+        at = _around(capes, 2 * int(4 * s) + 4, w, h)
+        before = m.land[at].copy()
+    if inlets:
+        box = _around(inlets, 0, w, h)
+        m.hf[box][m.carve[box] & m.land[box]] = -1.0
+        m.land[box] &= ~m.carve[box]
+    if capes:
+        land, hf, cut, cape = m.land[at], m.hf[at], m.carve[at], np.asarray(ext)[at] > 0
+        hf[cape & ~before & ~cut] = 0.3
+        land |= cape & ~cut
+        # distance-field smoothing of the union: round the joins, fill the notches between cape and shore
+        if s > 0:
+            smooth = ndimage.gaussian_filter(land.astype(np.float32), s) > 0.5
+            land[:] = np.where(grid.near(cape, grid.diamond(int(4 * s))) & ~cut, smooth, land)
+            cape &= land
+        # a cape must stay one piece with the coast: drop any piece the later opening could detach
+        new = cape & ~before
+        if new.any():
+            lab, n = ndimage.label(new, structure=np.ones((3, 3)))
+            touch = np.unique(lab[grid.near(before, grid.diamond(2)) & new])
+            stray = new & ~np.isin(lab, touch[touch > 0])
+            land &= ~stray
+            cape &= ~stray
+        m.arm[at] = cape & ~cut
+
+    def heights(s):
+        s.hf[s.land & ~(s.hf >= 0)] = 0.3
+        s.hf[~s.land & (s.hf >= 0) & ~s.carve] = -0.3
+    m.rows(heights)
+    del m.carve

@@ -1,3 +1,6 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using GUO.MapGen.Data;
 using GUO.MapGen.IR;
 using GUO.MapGen.Noise;
@@ -89,16 +92,19 @@ public sealed class LandEdgesPass : IGenerationPass
         var owner = new bool[Classes, Classes];
         var via = new Cls[Classes, Classes];
         var lut = new ushort[]?[]?[Classes, Classes];
+        var lift = new int[Classes, Classes][];   // per mask: how far an edge cell may move toward the other side's height
         foreach (var (o, t) in Pairs)
         {
             owner[(int)o, (int)t] = true;
             lut[(int)o, (int)t] = edges.Lookup(Material[(int)o], Material[(int)t]);
             var pair = edges.Find(Material[(int)o], Material[(int)t]);
             if (lut[(int)o, (int)t] is null && pair?.Via is { } v) via[(int)o, (int)t] = (Cls)Array.IndexOf(Material, v.ToLowerInvariant());
+            lift[(int)o, (int)t] = Enumerable.Range(0, 256).Select(m => EdgeShapes.ShapeOf((byte)m) is { } shape ? pair?.ZFor(shape) ?? 0 : 0).ToArray();
         }
 
+        var classes = Enumerable.Range(0, 256).Select(g => ClassOf((BiomeId)g)).ToArray();
         var cls = new Cls[n];
-        for (int i = 0; i < n; i++) cls[i] = ClassOf((BiomeId)b[i]);
+        Strips.Each(h, (y1, y2) => { for (int i = y1 * w; i < y2 * w; i++) cls[i] = classes[b[i]]; });
         var fresh = new bool[n];   // river and lake water
         var beach = PlaceBeaches(ir, p, cls, fresh);
 
@@ -115,71 +121,56 @@ public sealed class LandEdgesPass : IGenerationPass
             // Land runs straight to water that has the dug bed. Plain water tiles (only along the map border) keep sand between.
             changed += Bridge((self, c, nb) =>
                 self == Cls.Water || !owner[(int)self, (int)c]
-                || c == Cls.Water && !AtBorder(nb) && (fresh[nb] || Array.IndexOf(ir.Tiles.Ground.Water, l[nb]) < 0) ? Cls.None : via[(int)self, (int)c]);
+                || c == Cls.Water && !AtBorder(nb) && (fresh[nb] || !ir.Tiles.Ground.IsWater[l[nb]]) ? Cls.None : via[(int)self, (int)c]);
             bridged += changed;
             if (changed == 0) break;
         }
 
         int absorbed = 0;
-        var other = new Cls[n];
-        var mask = new byte[n];
+        List<Edge> found;
         for (int round = 0; ; round++)
         {
-            ComputeMasks(cls, w, h, lut, other, mask);
+            found = FindEdges(cls, w, h, lut);
             if (round == SliverRounds) break;
-            var next = (Cls[])cls.Clone();
-            int changed = 0;
-            for (int i = 0; i < n; i++)
+            var slivers = found.Where(e => lut[(int)cls[e.Cell], (int)e.Other] is { } table && table[e.Mask] is not { Length: > 0 }).ToList();
+            if (slivers.Count == 0) break;
+            foreach (var e in slivers)
             {
-                if (other[i] == Cls.None || lut[(int)cls[i], (int)other[i]] is not { } table || table[mask[i]] is { Length: > 0 }) continue;
-                next[i] = other[i];
-                changed++;
-            }
-            if (changed == 0) break;
-            for (int i = 0; i < n; i++)
-            {
-                if (next[i] == cls[i]) continue;
                 // Take a neighbour's exact ground where there is one, so desert stays desert.
-                var ground = BiomeOf(next[i]);
-                foreach (int j in Neighbours(i))
-                    if (cls[j] == next[i]) { ground = (BiomeId)b[j]; break; }
-                Repaint(i, ground);
+                var ground = BiomeOf(e.Other);
+                foreach (var (j, _) in new Neighbours(e.Cell, w, h))
+                    if (cls[j] == e.Other) { ground = (BiomeId)b[j]; break; }
+                Repaint(e.Cell, ground);
             }
-            cls = next;
-            absorbed += changed;
+            foreach (var e in slivers) cls[e.Cell] = e.Other;
+            absorbed += slivers.Count;
         }
 
-        int painted = 0, hard = 0;
-        var newZ = (sbyte[])z.Clone();
-        for (int i = 0; i < n; i++)
+        int hard = 0;
+        var newZ = new sbyte[found.Count];
+        for (int k = 0; k < found.Count; k++)
         {
-            var o = other[i];
-            if (o == Cls.None) continue;
-            int x = i % w, y = i / w;
-            if (lut[(int)cls[i], (int)o]?[mask[i]] is not { Length: > 0 } tiles)
-            {
-                hard++;
-                continue;
-            }
-            l[i] = tiles[FieldOps.Hash(x, y, ir.Seed ^ 0x7A11_5EEDUL) % (uint)tiles.Length];
-            painted++;
+            var (i, o, mask) = found[k];
+            newZ[k] = z[i];
+            if (lut[(int)cls[i], (int)o]?[mask] is not { Length: > 0 } tiles) { hard++; continue; }
+            l[i] = tiles[FieldOps.Hash(i % w, i / w, ir.Seed ^ 0x7A11_5EEDUL) % (uint)tiles.Length];
 
             int sum = 0, count = 0;
-            foreach (var (dx, dy, bit) in EdgeShapes.Around)
-                if ((mask[i] & bit) != 0) { sum += z[ir.Index(x + dx, y + dy)]; count++; }
+            foreach (var (j, bit) in new Neighbours(i, w, h))
+                if ((mask & bit) != 0) { sum += z[j]; count++; }
             double mean = (double)sum / count;
             // The table lets some shapes climb toward the other side (a rock lip); other land edges meet halfway.
-            int lift = EdgeShapes.ShapeOf(mask[i]) is { } shape ? edges.Find(Material[(int)cls[i]], Material[(int)o])!.ZFor(shape) : 0;
-            int target;
-            if (lift != 0) target = z[i] + Math.Clamp((int)Math.Round(mean) - z[i], Math.Min(0, lift), Math.Max(0, lift));
+            int most = lift[(int)cls[i], (int)o][mask], target;
+            if (most != 0) target = z[i] + Math.Clamp((int)Math.Round(mean) - z[i], Math.Min(0, most), Math.Max(0, most));
             else
             {
                 target = (int)Math.Round((z[i] + mean) / 2.0);
                 if (o == Cls.Mountain) target = Math.Min(target, z[i]);   // never lifted toward a peak
             }
-            newZ[i] = (sbyte)Math.Clamp(target, sbyte.MinValue, sbyte.MaxValue);
+            newZ[k] = (sbyte)Math.Clamp(target, sbyte.MinValue, sbyte.MaxValue);
         }
-        Array.Copy(newZ, z, n);
+        for (int k = 0; k < found.Count; k++) z[found[k].Cell] = newZ[k];
+        int painted = found.Count - hard;
 
         // A beach is one tile wide: the edge between the land's own ground and sand, turned toward the sea.
         int beachCells = 0;
@@ -192,12 +183,11 @@ public sealed class LandEdgesPass : IGenerationPass
             beachCells++;
         }
 
-        int unpaired = 0;
-        for (int i = 0; i < n; i++)
+        int unpaired = AlongBorders<int>(cls, w, h, (i, bare) =>
         {
-            if (i % w + 1 < w && Unpaired(cls[i], cls[i + 1])) unpaired++;
-            if (i + w < n && Unpaired(cls[i], cls[i + w])) unpaired++;
-        }
+            if (i % w + 1 < w && Unpaired(cls[i], cls[i + 1])) bare.Add(i);
+            if (i + w < n && Unpaired(cls[i], cls[i + w])) bare.Add(i);
+        }).Count;
         ctx.Report.TilesTouched = painted;
         ctx.Report.Notes.Add($"edge tiles={painted}, beach tiles={beachCells}, cells bridged={bridged}, slivers absorbed={absorbed}");
         if (hard > 0 || unpaired > 0)
@@ -208,15 +198,6 @@ public sealed class LandEdgesPass : IGenerationPass
 
         // The checker turns the outer ring of the map into plain water after this pass.
         bool AtBorder(int i) => Math.Min(Math.Min(i % w, i / w), Math.Min(w - 1 - i % w, h - 1 - i / w)) <= Validation.Rules.EdgeBandRule.Width + 1;
-
-        IEnumerable<int> Neighbours(int i)
-        {
-            foreach (var (dx, dy, _) in EdgeShapes.Around)
-            {
-                int x = i % w + dx, y = i / w + dy;
-                if ((uint)x < (uint)w && (uint)y < (uint)h) yield return y * w + x;
-            }
-        }
 
         void Repaint(int i, BiomeId ground)
         {
@@ -231,131 +212,104 @@ public sealed class LandEdgesPass : IGenerationPass
         // One sweep over a snapshot: the first neighbour for which the rule names a class turns the cell into it.
         int Bridge(Func<Cls, Cls, int, Cls> rule)
         {
-            var next = (Cls[])cls.Clone();
-            int changed = 0;
-            for (int i = 0; i < n; i++)
+            var turned = AlongBorders<(int Cell, Cls To)>(cls, w, h, (i, found) =>
             {
-                if (cls[i] == Cls.None) continue;
-                foreach (var (dx, dy, _) in EdgeShapes.Around)
+                if (cls[i] == Cls.None) return;
+                foreach (var (j, _) in new Neighbours(i, w, h))
                 {
-                    int x = i % w + dx, y = i / w + dy;
-                    if ((uint)x >= (uint)w || (uint)y >= (uint)h) continue;
-                    int j = y * w + x;
                     if (cls[j] == Cls.None || cls[j] == cls[i]) continue;
                     var to = rule(cls[i], cls[j], j);
                     if (to == Cls.None) continue;
-                    next[i] = to;
-                    break;
+                    if (to != cls[i]) found.Add((i, to));
+                    return;
                 }
-                if (next[i] == cls[i]) continue;
-                Repaint(i, BiomeOf(next[i]));
-                changed++;
+            });
+            foreach (var (i, to) in turned)
+            {
+                Repaint(i, BiomeOf(to));
+                cls[i] = to;
             }
-            cls = next;
-            return changed;
+            return turned.Count;
         }
     }
+
+    /// <summary>Calls visit for every cell beside a cell of another class, 32 cells compared at once; cells on the map's border always count.</summary>
+    private static List<T> AlongBorders<T>(Cls[] cls, int w, int h, Action<int, List<T>> visit) => Strips.Collect<T>(h, (y1, y2, found) =>
+    {
+        var cells = MemoryMarshal.AsBytes(cls.AsSpan());
+        for (int y = y1; y < y2; y++)
+        {
+            int i = y * w, end = i + w;
+            visit(i++, found);
+            if (y > 0 && y < h - 1)
+                for (; i + 32 < end; i += 32)
+                {
+                    var self = Vector256.Create(cells.Slice(i, 32));
+                    var differs = Vector256<byte>.Zero;
+                    for (int beside = i - w; beside <= i + w; beside += w)
+                        differs |= (self ^ Vector256.Create(cells.Slice(beside - 1, 32))) | (self ^ Vector256.Create(cells.Slice(beside, 32))) | (self ^ Vector256.Create(cells.Slice(beside + 1, 32)));
+                    for (uint border = ~Vector256.Equals(differs, Vector256<byte>.Zero).ExtractMostSignificantBits(); border != 0; border &= border - 1)
+                        visit(i + BitOperations.TrailingZeroCount(border), found);
+                }
+            for (; i < end; i++) visit(i, found);
+        }
+    });
 
     // Which coast cells are beach, with their mask of sea neighbours. A slow noise plus shelter (little sea in the
     // 11x11 window) ranks the low coast cells and the top BeachShare of them are beach. Also marks fresh water:
     // rivers, and water bodies that neither reach the map border nor hold 0.5% of the map.
-    private static Dictionary<int, byte> PlaceBeaches(GenIR ir, LandEdgesParams p, Cls[] cls, bool[] fresh)
+    private static List<(int Cell, byte Mask)> PlaceBeaches(GenIR ir, LandEdgesParams p, Cls[] cls, bool[] fresh)
     {
         int w = ir.Width, h = ir.Height, n = cls.Length;
         var b = ir.Biome!; var z = ir.Height_Z!;
         var sea = new bool[n];
-        var seen = new bool[n];
-        var body = new List<int>();
-        for (int s = 0; s < n; s++)
+        foreach (var body in Bodies.Find(w, h, i => cls[i] == Cls.Water))
         {
-            if (cls[s] != Cls.Water || seen[s]) continue;
-            body.Clear();
-            body.Add(s);
-            seen[s] = true;
-            bool border = false;
-            for (int k = 0; k < body.Count; k++)
-            {
-                int c = body[k], x = c % w, y = c / w;
-                border |= x == 0 || y == 0 || x == w - 1 || y == h - 1;
-                if (x > 0) Visit(c - 1);
-                if (x < w - 1) Visit(c + 1);
-                if (y > 0) Visit(c - w);
-                if (y < h - 1) Visit(c + w);
-            }
-            bool large = border || body.Count > 0.005 * n;
-            foreach (int c in body)
-            {
-                sea[c] = large && (BiomeId)b[c] != BiomeId.River;
-                fresh[c] = !sea[c];
-            }
-        }
-
-        // Summed-area table of sea cells for the shelter term.
-        var sat = new int[(w + 1) * (h + 1)];
-        for (int y = 0; y < h; y++)
-        for (int x = 0, row = 0; x < w; x++)
-        {
-            row += sea[y * w + x] ? 1 : 0;
-            sat[(y + 1) * (w + 1) + x + 1] = sat[y * (w + 1) + x + 1] + row;
+            bool large = body.Sum(r => (long)r.To - r.From) > 0.005 * n || body.Any(r => r.From % w == 0 || r.To % w == 0 || r.From < w || r.From >= n - w);
+            foreach (var run in body)
+                for (int i = run.From; i < run.To; i++) fresh[i] = !(sea[i] = large && (BiomeId)b[i] != BiomeId.River);
         }
 
         var noise = FieldOps.Octaves(ir.Seed, 0xBEAC4_0001UL, 2);
-        var coast = new List<(int Cell, byte Mask, double Rank)>();
-        for (int i = 0; i < n; i++)
+        var coast = AlongBorders<(int Cell, byte Mask, double Rank)>(cls, w, h, (i, found) =>
         {
-            if (cls[i] is not (Cls.Grass or Cls.Forest or Cls.Jungle or Cls.Swamp) || z[i] - ir.OceanZ > BeachMaxRise) continue;
-            int cx = i % w, cy = i / w;
+            if (cls[i] is not (Cls.Grass or Cls.Forest or Cls.Jungle or Cls.Swamp) || z[i] - ir.OceanZ > BeachMaxRise) return;
             byte mask = 0;
-            foreach (var (dx, dy, bit) in EdgeShapes.Around)
-            {
-                int x = cx + dx, y = cy + dy;
-                if ((uint)x < (uint)w && (uint)y < (uint)h && sea[y * w + x]) mask |= bit;
-            }
-            if (mask == 0) continue;
-            int x0 = Math.Max(0, cx - 5), x1 = Math.Min(w, cx + 6), y0 = Math.Max(0, cy - 5), y1 = Math.Min(h, cy + 6);
-            double open = (double)(sat[y1 * (w + 1) + x1] - sat[y0 * (w + 1) + x1] - sat[y1 * (w + 1) + x0] + sat[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
-            coast.Add((i, mask, FieldOps.Fbm(noise, cx, cy, p.BeachFrequency) + 1.2 * (0.5 - open)));
-        }
+            foreach (var (j, bit) in new Neighbours(i, w, h))
+                if (sea[j]) mask |= bit;
+            if (mask == 0) return;
+            int cx = i % w, cy = i / w, x0 = Math.Max(0, cx - 5), x1 = Math.Min(w, cx + 6), y0 = Math.Max(0, cy - 5), y1 = Math.Min(h, cy + 6), wet = 0;
+            for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+                if (sea[y * w + x]) wet++;
+            double open = (double)wet / ((x1 - x0) * (y1 - y0));
+            found.Add((i, mask, FieldOps.Fbm(noise, cx, cy, p.BeachFrequency) + 1.2 * (0.5 - open)));
+        });
         int take = (int)Math.Round(Math.Clamp(p.BeachShare, 0, 1) * coast.Count);
-        return coast.OrderByDescending(c => c.Rank).ThenBy(c => c.Cell).Take(take).ToDictionary(c => c.Cell, c => c.Mask);
-
-        void Visit(int c)
-        {
-            if (seen[c] || cls[c] != Cls.Water) return;
-            seen[c] = true;
-            body.Add(c);
-        }
+        return coast.OrderByDescending(c => c.Rank).ThenBy(c => c.Cell).Take(take).Select(c => (c.Cell, c.Mask)).ToList();
     }
 
-    // For each cell: the class it blends into (None when it owns no edge here) and the mask of neighbours in it.
-    private static void ComputeMasks(Cls[] cls, int w, int h, ushort[]?[]?[,] lut, Cls[] other, byte[] mask)
+    /// <summary>A cell that owns an edge: the class it blends into and the mask of neighbours in that class.</summary>
+    private readonly record struct Edge(int Cell, Cls Other, byte Mask);
+
+    private static List<Edge> FindEdges(Cls[] cls, int w, int h, ushort[]?[]?[,] lut) => AlongBorders<Edge>(cls, w, h, (i, found) =>
     {
+        var self = cls[i];
+        if (self is Cls.None or Cls.Water) return;
         Span<int> count = stackalloc int[Classes];
         Span<byte> m = stackalloc byte[Classes];
-        for (int i = 0; i < cls.Length; i++)
+        foreach (var (j, bit) in new Neighbours(i, w, h))
         {
-            other[i] = Cls.None;
-            mask[i] = 0;
-            var self = cls[i];
-            if (self is Cls.None or Cls.Water) continue;
-            count.Clear();
-            m.Clear();
-            foreach (var (dx, dy, bit) in EdgeShapes.Around)
-            {
-                int x = i % w + dx, y = i / w + dy;
-                if ((uint)x >= (uint)w || (uint)y >= (uint)h) continue;
-                var c = cls[y * w + x];
-                if (c == self || c == Cls.None || c != Cls.Water && lut[(int)self, (int)c] is null) continue;
-                count[(int)c]++;
-                m[(int)c] |= bit;
-            }
-            var best = Cls.None;
-            foreach (var c in Priority)   // water has no edge tile, so it never wins
-                if (c != Cls.Water && count[(int)c] > (best == Cls.None ? 0 : count[(int)best])) best = c;
-            if (best == Cls.None) continue;
-            other[i] = best;
-            // A cell touching sand and water is edged toward the sand and faces the whole shore.
-            mask[i] = best == Cls.Sand ? (byte)(m[(int)best] | m[(int)Cls.Water]) : m[(int)best];
+            var c = cls[j];
+            if (c == self || c == Cls.None || c != Cls.Water && lut[(int)self, (int)c] is null) continue;
+            count[(int)c]++;
+            m[(int)c] |= bit;
         }
-    }
+        var best = Cls.None;
+        foreach (var c in Priority)   // water has no edge tile, so it never wins
+            if (c != Cls.Water && count[(int)c] > (best == Cls.None ? 0 : count[(int)best])) best = c;
+        if (best == Cls.None) return;
+        // A cell touching sand and water is edged toward the sand and faces the whole shore.
+        found.Add(new Edge(i, best, best == Cls.Sand ? (byte)(m[(int)best] | m[(int)Cls.Water]) : m[(int)best]));
+    });
 }

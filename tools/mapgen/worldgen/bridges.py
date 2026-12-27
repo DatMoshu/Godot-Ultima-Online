@@ -22,15 +22,18 @@ def build(m, items, networks, seed):
                 for x, y in span["cells"]:
                     wet[y, x] = True
     tiles = uotiles.load()
-    ground = tiles.ground[m.tile]
     decks = _joined(spans)
     low = _crowded([deck for deck, _ in decks])
     plans = []
     for k, (deck, _) in enumerate(decks):
-        near = np.zeros(wet.shape, bool)
-        for x, y in (deck["a"], deck["b"]):
-            near[max(0, y - 4):y + 5, max(0, x - 4):x + 5] = True
-        around = ground[near & ~wet]
+        # the dry ground around both ends, in a window that holds them
+        xs, ys = zip(deck["a"], deck["b"])
+        x0, y0 = max(0, min(xs) - 4), max(0, min(ys) - 4)
+        window = np.s_[y0:max(ys) + 5, x0:max(xs) + 5]
+        near = np.zeros(wet[window].shape, bool)
+        for x, y in zip(xs, ys):
+            near[max(0, y - 4 - y0):y + 5 - y0, max(0, x - 4 - x0):x + 5 - x0] = True
+        around = tiles.ground[m.tile[window]][near & ~wet[window]]
         plans.append(plan(m.z, wet, deck, tiles, sandy=_mostly(around, "beach"), seed=seed + k, city=bool((around == uotiles.GROUND.index("paved")).any()), low=k in low))
     # a deck that lies under another needs no bridge of its own
     under = [{(x, y) for x, y, *_ in p["cells"]} if p["ok"] else set() for p in plans]

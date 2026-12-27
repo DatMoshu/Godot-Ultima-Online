@@ -33,78 +33,68 @@ public sealed class DigShorePass : IGenerationPass
         var ir = ctx.IR;
         var tiles = ir.Tiles.Water;
         var l = ir.LandId!; var z = ir.Height_Z!; var bio = ir.Biome!;
-        int w = ir.Width, h = ir.Height, n = ir.TileCount;
+        int w = ir.Width, h = ir.Height, sea = ir.SeaLevelZ;
         int waterZ = ir.OceanZ, bedZ = ir.ShoreDigZ, band = Math.Max(8, p.DigBandWidth);
 
-        var wet = new bool[n];
-        var dry = new bool[n];
-        var fromLand = new int[n];
-        var q = new Queue<int>();
-        for (int i = 0; i < n; i++)
-        {
-            wet[i] = ir.IsWater(i);
-            dry[i] = !wet[i];
-            fromLand[i] = wet[i] ? int.MaxValue : 0;
-            if (dry[i]) q.Enqueue(i);
-        }
-        Spread(q, fromLand, wet, w, h, int.MaxValue);
-
-        // The dry side: flat for FlatBankWidth tiles, then a ceiling that rises by two per tile. Sand stays at sea level.
-        var fromWater = new int[n];
-        Array.Fill(fromWater, int.MaxValue);
-        for (int i = 0; i < n; i++)
-            if (wet[i] && fromLand[i] == 1) { fromWater[i] = 0; q.Enqueue(i); }
-        Spread(q, fromWater, dry, w, h, Math.Max(p.FlatBankWidth, BeachFlat) + 128);
-        for (int i = 0; i < n; i++)
-        {
-            if (!dry[i] || fromWater[i] == int.MaxValue) continue;
-            if (p.FlatBankWidth > 0)
-                z[i] = (sbyte)Math.Min(z[i], ir.SeaLevelZ + 2 * Math.Max(0, fromWater[i] - p.FlatBankWidth));
-            if ((BiomeId)bio[i] == BiomeId.Beach && fromWater[i] <= Math.Max(p.FlatBankWidth, BeachFlat) && z[i] > ir.SeaLevelZ)
-                z[i] = (sbyte)ir.SeaLevelZ;
-            // Dry land at or below the water surface would show through it.
-            if (z[i] <= waterZ) z[i] = (sbyte)(waterZ + 1);
-        }
+        var wet = new bool[ir.TileCount];
+        Strips.Each(h, (y1, y2) => { for (int i = y1 * w; i < y2 * w; i++) wet[i] = ir.IsWater(i); });
+        ushort[] fromLand = null!, fromWater = null!;
+        Parallel.Invoke(() => fromLand = FieldOps.Distance(wet, false, w, h, diagonal: true), () => fromWater = FieldOps.Distance(wet, true, w, h, diagonal: true));
 
         int dug = 0, open = 0, foam = 0, decor = 0;
-        for (int i = 0; i < n; i++)
+        var objects = Strips.Collect<StaticOp>(h, (y1, y2, found) =>
         {
-            if (!wet[i]) continue;
-            int x = i % w, y = i / w, ring = fromLand[i];
-            if (ring > band)
+            int levelled = 0, bed = 0, lying = 0;
+            for (int y = y1; y < y2; y++)
+            for (int x = 0; x < w; x++)
             {
-                if (z[i] != waterZ) { z[i] = (sbyte)waterZ; open++; }
-                continue;
+                int i = y * w + x, ring = fromLand[i];
+                if (!wet[i]) { Bank(i); continue; }
+                if (ring > band)
+                {
+                    if (z[i] != waterZ) { z[i] = (sbyte)waterZ; levelled++; }
+                    continue;
+                }
+                l[i] = ring <= tiles.Bed.Length ? LatticePick.Pick(tiles.Bed[ring - 1], x, y, ir.Seed) : tiles.DeepBed;
+                z[i] = (sbyte)bedZ;
+                bed++;
+                Add(waterZ, LatticePick.Pick(tiles.Surface, x, y, ir.Seed ^ 0xC0A571DEUL));
+                uint sample = FieldOps.Hash(x, y, ir.Seed ^ 0x5EABEDUL);
+                if (p.BedDecor && ring >= 2 && sample % 64 == 0) { Add(bedZ, tiles.BedDecor[(sample >> 6) % (uint)tiles.BedDecor.Length]); lying++; }
+                if (ring == 1)
+                    foreach (ushort id in Foam(tiles, LandAround(wet, i, w, h), FieldOps.Hash(x, y, ir.Seed ^ 0x51DEUL))) Add(waterZ, id);
+
+                void Add(int at, ushort id) => found.Add(new StaticOp((ushort)x, (ushort)y, (sbyte)at, id, 0));
             }
-            l[i] = ring <= tiles.Bed.Length ? LatticePick.Pick(tiles.Bed[ring - 1], x, y, ir.Seed) : tiles.DeepBed;
-            z[i] = (sbyte)bedZ;
-            Add(x, y, waterZ, LatticePick.Pick(tiles.Surface, x, y, ir.Seed ^ 0xC0A571DEUL));
-            dug++;
-            uint sample = FieldOps.Hash(x, y, ir.Seed ^ 0x5EABEDUL);
-            if (p.BedDecor && ring >= 2 && sample % 64 == 0)
-            {
-                ir.AddWaterPlacement(new StaticOp((ushort)x, (ushort)y, (sbyte)bedZ, tiles.BedDecor[(sample >> 6) % (uint)tiles.BedDecor.Length], 0));
-                decor++;
-            }
-            if (ring == 1)
-                foreach (ushort id in Foam(tiles, LandAround(dry, x, y, w, h), FieldOps.Hash(x, y, ir.Seed ^ 0x51DEUL)))
-                { Add(x, y, waterZ, id); foam++; }
-        }
+            Interlocked.Add(ref open, levelled);
+            Interlocked.Add(ref dug, bed);
+            Interlocked.Add(ref decor, lying);
+            Interlocked.Add(ref foam, found.Count - bed - lying);
+        });
+        ir.StaticOps.AddRange(objects);
+        foreach (var op in objects)
+            if (op.Z == bedZ) ir.WaterPlacements.Add(op);
 
         ctx.Report.StaticsAdded = dug + foam + decor;
         ctx.Report.Notes.Add($"dug shore cells={dug}, foam pieces={foam}, bed decor={decor}, open water levelled={open}");
 
-        void Add(int x, int y, int at, ushort id) => ir.StaticOps.Add(new StaticOp((ushort)x, (ushort)y, (sbyte)at, id, 0));
+        // The dry side: flat for FlatBankWidth tiles, then a ceiling that rises by two per tile. Sand stays at sea level.
+        void Bank(int i)
+        {
+            int flat = Math.Max(p.FlatBankWidth, BeachFlat);
+            if (fromWater[i] > flat + 128) return;
+            if (p.FlatBankWidth > 0) z[i] = (sbyte)Math.Min(z[i], sea + 2 * Math.Max(0, fromWater[i] - p.FlatBankWidth));
+            if ((BiomeId)bio[i] == BiomeId.Beach && fromWater[i] <= flat && z[i] > sea) z[i] = (sbyte)sea;
+            // Dry land at or below the water surface would show through it.
+            if (z[i] <= waterZ) z[i] = (sbyte)(waterZ + 1);
+        }
     }
 
-    private static byte LandAround(bool[] dry, int x, int y, int w, int h)
+    private static byte LandAround(bool[] wet, int i, int w, int h)
     {
         byte mask = 0;
-        foreach (var (dx, dy, bit) in EdgeShapes.Around)
-        {
-            int nx = x + dx, ny = y + dy;
-            if ((uint)nx < (uint)w && (uint)ny < (uint)h && dry[ny * w + nx]) mask |= bit;
-        }
+        foreach (var (j, bit) in new Neighbours(i, w, h))
+            if (!wet[j]) mask |= bit;
         return mask;
     }
 
@@ -123,25 +113,5 @@ public sealed class DigShorePass : IGenerationPass
             if ((land & bit) != 0) { yield return Of(name); yield break; }
 
         ushort Of(string s) => tiles.Foam[s][hash % (uint)tiles.Foam[s].Length];
-    }
-
-    // 8-neighbour distance from the queued cells through `passable`, up to `cap`.
-    private static void Spread(Queue<int> q, int[] dist, bool[] passable, int w, int h, int cap)
-    {
-        while (q.Count > 0)
-        {
-            int c = q.Dequeue(), d = dist[c];
-            if (d >= cap) continue;
-            int cx = c % w, cy = c / w;
-            foreach (var (dx, dy, _) in EdgeShapes.Around)
-            {
-                int nx = cx + dx, ny = cy + dy;
-                if ((uint)nx >= (uint)w || (uint)ny >= (uint)h) continue;
-                int j = ny * w + nx;
-                if (!passable[j] || dist[j] <= d + 1) continue;
-                dist[j] = d + 1;
-                q.Enqueue(j);
-            }
-        }
     }
 }
