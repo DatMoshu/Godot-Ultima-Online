@@ -89,10 +89,11 @@ vec4 page_sample(vec2 uv) {
         float level = max(0.0, floor(0.5 * log2(max(footprint, 1.0)) + 0.5));
         if (art_sheet && !smooth_art && grid_weight > 0.5) {
             // On the aligned grid the player's own art shows single texels of the full picture, as in fragment().
-            // A mean of four would also depend on where on the sheet the piece happens to lie. A level 2:1 face
-            // hits the boundary between two source rows: take the second one, as there.
+            // A mean of four would also depend on where on the sheet the piece happens to lie. So would the row
+            // when a pixel hits the boundary between two of them, as it does in every column of a level 2:1 face
+            // and in every second one of a wall: take the second row, as there.
             level = 0.0;
-            if (abs(dx.y) < 0.01 && dot(dy, dy) > 2.25) sharp = floor(px + dy * 0.125) + 0.5;
+            sharp = floor(px + dy * 0.125) + 0.5;
         }
         float span = exp2(level);
         vec2 sample_px = level > 0.0 ? (floor(px / span) + 0.5) * span : sharp;
