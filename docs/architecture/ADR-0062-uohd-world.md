@@ -75,7 +75,9 @@ height of 24.853 / 1.25 tiles at the target.
 Packed pages use the low atlas at native parallel zoom when available.
 Sample the original art nearest-neighbour, as everywhere in GUO: at full
 size on the aligned grid and at the nearest mip level elsewhere. Ground
-textures are the player's own texels, not the reconstruction below.
+textures are the player's own texels, not the reconstruction below. On the
+aligned grid the Isometric view moves by whole pixels: it shows every second
+row of the ground, and half a pixel would swap them all at every step.
 **Smooth art** (`UohdSmoothArt`, off by default) selects the UOHD project's
 look instead, which filters in display space, divides the filtered colour by
 its coverage and discards samples below half coverage. It also redraws ground

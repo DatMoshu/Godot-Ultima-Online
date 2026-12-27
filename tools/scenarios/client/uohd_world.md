@@ -15,7 +15,7 @@ The Debug-only fixture bypasses login and creates a disposable character
 profile. GUO ships none of the UOHD packs, so a case that checks one ends with
 exit code 77 and a line naming the missing file. `launchers/pipeline/06_uohd_assets`
 lists them. These cases need no pack: `ordinary`, `walk-*`, `switch-views`, `shard-light`, `late-shapes`, `drag-select`, `play-*`, `street`, `classic`,
-`dimetric`, `pier`, `fallback`, `moonglow-house`, `window-panes`, `chair`, `roof-hidden`,
+`dimetric`, `pier`, `iso-steps`, `fallback`, `moonglow-house`, `window-panes`, `chair`, `roof-hidden`,
 `celestial-clock`, `controls-test`, `heading-test`, `arrow-test`, `turn`, `sail`
 and `helm-east`.
 
@@ -27,7 +27,7 @@ places and print any difference. `switch-views` opens and leaves the 3D views
 last view gets an error on purpose, so one `The 3D view failed` line belongs there: the client
 has to go back to Original by itself. Expect `[UOHD] View switch check passed.` `shard-light` sends light packets and checks
 that the 3D views get as bright as ClassicUO would draw the same moment. `late-shapes` asks for a building piece while
-others are still being read and checks that none of them stays a picture. Expect `[UOHD] Shape check passed.` `pier` shows Britain's docks: bollards and ropes stand on the planks, not in them. `drag-select` drags a box with the mouse
+others are still being read and checks that none of them stays a picture. Expect `[UOHD] Shape check passed.` `pier` shows Britain's docks: bollards and ropes stand on the planks, not in them. `iso-steps` moves the player through a tile in part steps and checks that the ground does not flicker. Expect `[UOHD] Step check passed.` `drag-select` drags a box with the mouse
 in Perspective and checks that it opens a health bar for exactly the people inside. Run it for 60 frames or more.
 `play-classic` and `play-perspective` are a street after a fight. Names have to appear over people, a corpse and a stack
 and stay there when the camera turns. The mouse has to find the corpse and go through a flying arrow. A house that is

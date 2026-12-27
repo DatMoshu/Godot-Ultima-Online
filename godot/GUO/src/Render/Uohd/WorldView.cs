@@ -97,7 +97,17 @@ internal sealed partial class WorldView : IDisposable
         if (_deck.TryGetValue(o, out var deck)) return deck.Center;
         float x = o.Offset.X + o.BoatPresentationPixels.X;
         float y = o.Offset.Y + o.BoatPresentationPixels.Y;
-        return new(o.X + .5f + (x + y) / 44, (o.Z + o.Offset.Z / 4) * Height, o.Y + .5f + (y - x) / 44);
+        float z = o.Offset.Z;
+        // The Isometric view shows every second row of the ground. Half a pixel swaps all of them, so walking made
+        // the picture flicker. On the aligned grid people, ships and the camera move by whole pixels, as in UO.
+        if (_mode == WorldProjection.Dimetric && _yaw % 90 == 45)
+        {
+            bool side = _yaw is 135 or 315;     // the camera looks along the other axis
+            (x, y, z) = (Whole(x, side ? 2 : 1), Whole(y, side ? 1 : 2), Whole(z, 1));
+        }
+        return new(o.X + .5f + (x + y) / 44, (o.Z + z / 4) * Height, o.Y + .5f + (y - x) / 44);
+
+        static float Whole(float value, int step) => MathF.Floor(value / step + .5f) * step;
     }
 
     private void Follow(Mobile player, Camera camera, Vector2I size)
@@ -287,6 +297,7 @@ internal sealed partial class WorldView : IDisposable
             if (Host.UohdShot.CameraPitch is { } pitch) _pitch = Math.Clamp(pitch, -89, 89);
         }
         if (Host.UohdShot.Orbit != null) CaptureOrbit();
+        if (Host.UohdShot.CheckSteps) CheckSteps(world);
         if (Host.UohdShot.CheckClock) SetProbeTime(world, profile);
 #endif
         Follow(world.Player, camera, new Vector2I(output.Width, output.Height));
