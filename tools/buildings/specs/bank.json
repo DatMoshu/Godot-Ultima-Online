@@ -1,0 +1,42 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "bank",
+ "name": "grand_bank",
+ "seed": 21,
+ "facing": "S",
+ "size": [
+  24,
+  16
+ ],
+ "storeys": 3,
+ "plinth": {
+  "height": 12,
+  "fill": true
+ },
+ "walls": "stone",
+ "finish": "marble",
+ "foundation": "stone",
+ "roof": {
+  "style": "hip",
+  "material": "slate"
+ },
+ "floor": "boards",
+ "ground_floor": "flagstone",
+ "stairs": "stone",
+ "door": "wood",
+ "windows": {
+  "set": 2
+ },
+ "columns": "marble",
+ "sign": {
+  "kind": "bank",
+  "post": "metal"
+ },
+ "apron": "cobble",
+ "front_props": [
+  "lamp",
+  "bench",
+  "bench",
+  "lamp"
+ ]
+}

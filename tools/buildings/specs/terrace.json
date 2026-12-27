@@ -1,0 +1,11 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "terrace",
+ "name": "terrace",
+ "seed": 7,
+ "facing": "S",
+ "size": [
+  34,
+  12
+ ]
+}

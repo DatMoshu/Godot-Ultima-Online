@@ -1,0 +1,18 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "gatehouse",
+ "name": "gatehouse",
+ "seed": 61,
+ "facing": "S",
+ "size": [22, 12],
+ "storeys": 2,
+ "tower_extra": 1,
+ "walls": "stone",
+ "foundation": "stone",
+ "roof": {"style": "flat", "material": "flagstone"},
+ "floor": "boards",
+ "ground_floor": "cobble",
+ "stairs": "stone",
+ "door": "wood",
+ "windows": {"set": 1}
+}

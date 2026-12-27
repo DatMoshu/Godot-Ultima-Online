@@ -1,0 +1,25 @@
+{
+ "format": "guo.buildings/1",
+ "seed": 41,
+ "facing": "S",
+ "floor": "boards",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "kind": "warehouse",
+ "name": "warehouse",
+ "size": [
+  24,
+  16
+ ],
+ "storeys": 2,
+ "walls": "log",
+ "foundation": "stone",
+ "roof": {
+  "style": "gable",
+  "material": "shingle"
+ },
+ "stairs": "log",
+ "ground_floor": "boards"
+}

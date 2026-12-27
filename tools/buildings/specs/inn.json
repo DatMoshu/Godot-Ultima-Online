@@ -1,0 +1,41 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "inn",
+ "name": "inn",
+ "seed": 131,
+ "facing": "S",
+ "size": [
+  20,
+  16
+ ],
+ "storeys": 3,
+ "walls": "plaster",
+ "trim": "timber",
+ "foundation": "stone",
+ "foundation_look": "brick",
+ "roof": {
+  "style": "gable",
+  "material": "tile"
+ },
+ "floor": "boards",
+ "ground_floor": "flagstone",
+ "stairs": "wood",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "hearth": "stone",
+ "sign": {
+  "kind": "inn",
+  "post": "wood"
+ },
+ "apron": true,
+ "front_props": [
+  "hitch",
+  "trough",
+  "keg",
+  "lamp",
+  "hitch",
+  "barrel"
+ ]
+}

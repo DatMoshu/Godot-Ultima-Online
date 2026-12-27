@@ -1,0 +1,33 @@
+{
+ "format": "guo.buildings/1",
+ "seed": 41,
+ "facing": "S",
+ "floor": "boards",
+ "door": "wood",
+ "windows": {
+  "set": 2
+ },
+ "kind": "harbourmaster",
+ "name": "harbourmaster",
+ "size": [
+  20,
+  16
+ ],
+ "storeys": 2,
+ "walls": "stone",
+ "foundation": "stone",
+ "roof": {
+  "style": "hip",
+  "material": "shingle"
+ },
+ "stairs": "stone",
+ "ground_floor": "flagstone",
+ "plinth": {
+  "height": 6
+ },
+ "sign": {
+  "kind": "customs",
+  "post": "metal"
+ },
+ "apron": true
+}

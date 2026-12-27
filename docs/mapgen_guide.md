@@ -26,5 +26,7 @@ a separate job; Export never changes your client or server folders.
 
 ## What it does not make yet
 
-Towns, houses and dungeons. `tools/mapgen_districts` can still build one of GUO's older towns
-(`run.py town`), and `tools/world import` puts it on a map.
+Towns, houses and dungeons. Single buildings (inns, shops, halls, a keep, row houses) come from
+[tools/buildings](../tools/buildings/README.md): `run.py put` stands one on a World project's map.
+`tools/mapgen_districts` can still build one of GUO's older towns (`run.py town`), and `tools/world import` puts it
+on a map.

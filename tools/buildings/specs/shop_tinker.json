@@ -1,0 +1,31 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "shop",
+ "facing": "S",
+ "floor": "boards",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "size": [
+  12,
+  10
+ ],
+ "foundation": "stone",
+ "apron": true,
+ "hearth": "stone",
+ "name": "shop_tinker",
+ "seed": 120,
+ "trade": "tinker",
+ "sign": {
+  "kind": "tinker",
+  "post": "metal"
+ },
+ "walls": "plaster",
+ "trim": "timber",
+ "roof": {
+  "style": "gable",
+  "material": "shingle"
+ },
+ "stairs": "wood"
+}

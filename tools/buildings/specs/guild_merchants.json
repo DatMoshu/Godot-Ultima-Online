@@ -1,0 +1,35 @@
+{
+ "format": "guo.buildings/1",
+ "seed": 31,
+ "facing": "S",
+ "floor": "boards",
+ "ground_floor": "flagstone",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "kind": "guild_merchants",
+ "name": "guild_merchants",
+ "size": [
+  26,
+  18
+ ],
+ "storeys": 3,
+ "walls": "stone",
+ "finish": "marble",
+ "foundation": "stone",
+ "roof": {
+  "style": "flat",
+  "material": "pavers"
+ },
+ "plinth": {
+  "height": 12
+ },
+ "stairs": "stone",
+ "columns": "marble",
+ "sign": {
+  "kind": "merchants_guild",
+  "post": "metal"
+ },
+ "apron": true
+}

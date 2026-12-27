@@ -1,0 +1,26 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "rowhouse",
+ "facing": "S",
+ "floor": "boards",
+ "door": "wood",
+ "foundation": "stone",
+ "hearth": "stone",
+ "size": [
+  10,
+  10
+ ],
+ "name": "row_b",
+ "seed": 92,
+ "storeys": 3,
+ "walls": "plaster",
+ "roof": {
+  "ridge": "y",
+  "material": "thatch"
+ },
+ "stairs": "wood",
+ "windows": {
+  "set": 2
+ },
+ "apron": true
+}

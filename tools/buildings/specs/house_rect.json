@@ -1,0 +1,12 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "house_rect",
+ "shape": "rect",
+ "name": "house_rect",
+ "area_theme": "vesper",
+ "seed": 23,
+ "facing": "S",
+ "size": [16, 10],
+ "storeys": 2,
+ "hearth": "stone"
+}

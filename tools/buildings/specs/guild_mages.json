@@ -1,0 +1,34 @@
+{
+ "format": "guo.buildings/1",
+ "seed": 31,
+ "facing": "S",
+ "floor": "boards",
+ "ground_floor": "flagstone",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "kind": "guild_mages",
+ "name": "guild_mages",
+ "size": [
+  22,
+  16
+ ],
+ "storeys": 2,
+ "walls": "stone",
+ "finish": "marble",
+ "foundation": "stone",
+ "roof": {
+  "style": "hip",
+  "material": "slate"
+ },
+ "plinth": {
+  "height": 6
+ },
+ "stairs": "stone",
+ "sign": {
+  "kind": "mages_guild",
+  "post": "metal"
+ },
+ "apron": true
+}

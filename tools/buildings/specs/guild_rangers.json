@@ -1,0 +1,30 @@
+{
+ "format": "guo.buildings/1",
+ "seed": 31,
+ "facing": "S",
+ "floor": "boards",
+ "ground_floor": "boards",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "kind": "guild_rangers",
+ "name": "guild_rangers",
+ "size": [
+  22,
+  16
+ ],
+ "storeys": 2,
+ "walls": "log",
+ "foundation": "stone",
+ "roof": {
+  "style": "gable",
+  "material": "shingle"
+ },
+ "stairs": "log",
+ "sign": {
+  "kind": "archers_guild",
+  "post": "wood"
+ },
+ "apron": true
+}

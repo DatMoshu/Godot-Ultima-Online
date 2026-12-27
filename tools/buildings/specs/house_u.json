@@ -1,0 +1,32 @@
+{
+ "format": "guo.buildings/1",
+ "kind": "house_u",
+ "name": "house_u",
+ "seed": 13,
+ "facing": "S",
+ "size": [
+  24,
+  8
+ ],
+ "storeys": 2,
+ "walls": "plaster",
+ "trim": "timber",
+ "foundation": "stone",
+ "foundation_look": "brick",
+ "roof": {
+  "style": "gable",
+  "material": "thatch"
+ },
+ "floor": "boards",
+ "ground_floor": "flagstone",
+ "stairs": "stone",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "hearth": "stone",
+ "yard": {
+  "fence": "wood"
+ },
+ "wing_depth": 6
+}

@@ -1,0 +1,27 @@
+{
+ "format": "guo.buildings/1",
+ "seed": 71,
+ "facing": "S",
+ "floor": "boards",
+ "door": "wood",
+ "windows": {
+  "set": 1
+ },
+ "kind": "clock_tower",
+ "name": "clock_tower",
+ "size": [
+  10,
+  10
+ ],
+ "storeys": 5,
+ "walls": "stone",
+ "finish": "marble",
+ "foundation": "stone",
+ "roof": {
+  "style": "hip",
+  "material": "slate"
+ },
+ "stairs": "stone",
+ "ground_floor": "flagstone",
+ "apron": true
+}

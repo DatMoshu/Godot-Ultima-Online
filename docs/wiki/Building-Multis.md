@@ -14,6 +14,16 @@ Nothing here writes to your UO install. New multis go into a **staged** data
 set (ADR-0022, and [Author UO Data](Author-UO-Data.md)), and the client loads
 it on top of the install.
 
+## Ready-made town buildings
+
+`tools/buildings` builds 58 inns, shops, guild halls, houses and more from short specs and your client's stock
+tiles, as map pieces and, where they fit, as multis. See [its README](../../tools/buildings/README.md).
+
+```
+python tools\buildings\run.py list
+python tools\buildings\run.py build tavern --out build\buildings
+```
+
 ## The flow
 
 ```

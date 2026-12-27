@@ -1,0 +1,620 @@
+{
+  "format": "guo.buildings.themes/1",
+  "description": "Six authentic Classic UO regional architectural and interior decor themes for tools/buildings.",
+  "themes": {
+    "britain": {
+      "label": "Britain (Timber & Plaster)",
+      "description": "Half-timbered plaster and dressed stone under slate or clay tile roofs; oak tables, chairs, and woven rugs.",
+      "architectural_variants": [
+        {
+          "walls": "plaster",
+          "trim": "timber",
+          "foundation": "stone",
+          "foundation_look": "brick",
+          "roof": {"style": "gable", "material": "slate"},
+          "floor": "boards",
+          "ground_floor": "flagstone",
+          "stairs": "wood",
+          "door": "wood",
+          "columns": "marble",
+          "yard_fence": "wood"
+        },
+        {
+          "walls": "plaster",
+          "trim": "timber",
+          "ground_walls": "stone",
+          "foundation": "stone",
+          "foundation_look": "stone",
+          "roof": {"style": "gable", "material": "tile"},
+          "floor": "boards",
+          "ground_floor": "pavers",
+          "stairs": "stone",
+          "door": "wood",
+          "columns": "stone",
+          "yard_fence": "wood"
+        },
+        {
+          "walls": "stone",
+          "foundation": "stone",
+          "foundation_look": "stone",
+          "roof": {"style": "hip", "material": "slate"},
+          "floor": "boards",
+          "ground_floor": "flagstone",
+          "stairs": "stone",
+          "door": "wood",
+          "columns": "marble",
+          "yard_fence": "stone"
+        }
+      ],
+      "facade_profile": {
+        "window_set": 1,
+        "trim_style": "half_timber",
+        "entry_style": "gable_porch",
+        "apron": "cobble",
+        "frontage": "floral",
+        "front_props": ["lamp", "bench"]
+      },
+      "lighting_profile": {
+        "exterior_lamp": "0x0B20",
+        "interior_light": "0x0B26",
+        "wall_sconce": "0x0A0C"
+      },
+      "decor_accents": {
+        "wall_hanging": ["0x0EA0", "0x0EA3"],
+        "floor_accent": ["0x0AA9", "0x0AB3"],
+        "storage_accent": ["0x0E43", "0x0E41"],
+        "table_accent": ["0x0B7D", "0x0B4B"]
+      },
+      "room_program_biases": {
+        "townhouse": 1.4,
+        "rowhouse": 1.4,
+        "tavern": 1.3,
+        "shop": 1.3,
+        "house_l": 1.2,
+        "bank": 1.2,
+        "smithy": 0.9
+      },
+      "decor_roles": {
+        "rug": ["0x0AA9", "0x0AB3"],
+        "bench_ew": ["0x0B2D"],
+        "bench_ns": ["0x0B2C"],
+        "chair_s": ["0x0B56", "0x0B5A", "0x0B4F"],
+        "chair_e": ["0x0B58", "0x0B57", "0x0B50"],
+        "stool": ["0x0B5E", "0x0A2A"],
+        "chest_n": ["0x0E43", "0x0E41"],
+        "chest_w": ["0x0E42", "0x0E40"],
+        "light": ["0x0B26"],
+        "accent": ["0x0E77", "0x0B26"]
+      },
+      "decor_variants": {
+        "0x0AA9": ["0x0AA9", "0x0AB3"],
+        "0x0AB3": ["0x0AB3", "0x0AA9"],
+        "0x0B2D": ["0x0B2D"],
+        "0x0B2C": ["0x0B2C"],
+        "0x0B56": ["0x0B56", "0x0B4E"],
+        "0x0B57": ["0x0B57", "0x0B4F"],
+        "0x0B58": ["0x0B58", "0x0B51"],
+        "0x0B59": ["0x0B59", "0x0B54"],
+        "0x0B5A": ["0x0B5A", "0x0B52"],
+        "0x0B5E": ["0x0B5E", "0x0A2A"],
+        "0x0E43": ["0x0E43", "0x0E41"],
+        "0x0E42": ["0x0E42", "0x0E40"],
+        "0x0B26": ["0x0B26"],
+        "0x0B20": ["0x0B20"],
+        "0x0EA0": ["0x0EA0", "0x0EA3"],
+        "0x0EA3": ["0x0EA3", "0x0EA0"],
+        "0x0C84": ["0x0C84", "0x0C8B"],
+        "0x0C85": ["0x0C85", "0x0C8C"]
+      }
+    },
+    "trinsic": {
+      "label": "Trinsic (Sandstone & Marble)",
+      "description": "Golden sandstone and marble walls with clay tile or crenellated sandstone roofs; carved benches, ornate carpets, and urns.",
+      "architectural_variants": [
+        {
+          "walls": "sandstone",
+          "foundation": "sandstone",
+          "roof": {"style": "hip", "material": "tile"},
+          "floor": "sandstone",
+          "ground_floor": "sandstone",
+          "stairs": "sandstone",
+          "door": "metal",
+          "columns": "sandstone",
+          "yard_fence": "stone",
+          "battlements": true
+        },
+        {
+          "walls": "sandstone",
+          "foundation": "sandstone",
+          "roof": {"style": "gable", "material": "tile"},
+          "floor": "sandstone",
+          "ground_floor": "pavers",
+          "stairs": "sandstone",
+          "door": "metal",
+          "columns": "marble",
+          "yard_fence": "stone"
+        },
+        {
+          "walls": "stone",
+          "finish": "marble",
+          "foundation": "sandstone",
+          "roof": {"style": "hip", "material": "tile"},
+          "floor": "sandstone",
+          "ground_floor": "sandstone",
+          "stairs": "sandstone",
+          "door": "metal",
+          "columns": "marble",
+          "yard_fence": "stone"
+        }
+      ],
+      "facade_profile": {
+        "window_set": 2,
+        "trim_style": "sandstone_carved",
+        "entry_style": "arched_portico",
+        "apron": "cobble",
+        "frontage": "floral",
+        "front_props": ["lamp", "bench"]
+      },
+      "lighting_profile": {
+        "exterior_lamp": "0x0B22",
+        "interior_light": "0x0A28",
+        "wall_sconce": "0x0A0C"
+      },
+      "decor_accents": {
+        "wall_hanging": ["0x158A", "0x156C"],
+        "floor_accent": ["0x0ABD", "0x0AC0", "0x0AD0"],
+        "storage_accent": ["0x0E41", "0x0B46"],
+        "table_accent": ["0x120A", "0x0B4F"]
+      },
+      "room_program_biases": {
+        "courtyard": 1.5,
+        "house_u": 1.3,
+        "gatehouse": 1.4,
+        "warriors_guild": 1.4,
+        "armourer": 1.3,
+        "tavern": 1.0,
+        "townhouse": 1.1
+      },
+      "decor_roles": {
+        "rug": ["0x0ABD", "0x0AC0", "0x0AD0"],
+        "bench_ew": ["0x120A", "0x0B2D"],
+        "bench_ns": ["0x120B", "0x0B2C"],
+        "chair_s": ["0x0B4F", "0x0B2E"],
+        "chair_e": ["0x0B50", "0x0B2F"],
+        "stool": ["0x0B5E", "0x0A2B"],
+        "chest_n": ["0x0E41", "0x0E43"],
+        "chest_w": ["0x0E40", "0x0E42"],
+        "light": ["0x19AA", "0x0B26"],
+        "accent": ["0x0B46", "0x0B48", "0x19AA"]
+      },
+      "decor_variants": {
+        "0x0AA9": ["0x0ABD", "0x0AC0", "0x0AD0"],
+        "0x0AB3": ["0x0AC0", "0x0AD0", "0x0ABD"],
+        "0x0B2D": ["0x120A"],
+        "0x0B2C": ["0x0B2C"],
+        "0x0B56": ["0x0B4E", "0x0B2F"],
+        "0x0B57": ["0x0B4F", "0x0B2E"],
+        "0x0B58": ["0x0B51", "0x0B30"],
+        "0x0B59": ["0x0B54", "0x0B31"],
+        "0x0B5A": ["0x0B4E"],
+        "0x0B5E": ["0x0A2B", "0x0B5E"],
+        "0x0E43": ["0x0E41"],
+        "0x0E42": ["0x0E40"],
+        "0x0E77": ["0x0B46", "0x0B48"],
+        "0x0B26": ["0x19AA", "0x0B26"],
+        "0x0B20": ["0x0B22"],
+        "0x0EA0": ["0x158A", "0x156C"],
+        "0x0EA3": ["0x158A", "0x156E"],
+        "0x0C84": ["0x0D29", "0x0D2B"],
+        "0x0C85": ["0x0D2B", "0x0D29"]
+      }
+    },
+    "vesper": {
+      "label": "Vesper (Brick & Dark Timber)",
+      "description": "Canal merchant town of dark timbered plaster and brick foundations under shingle or slate roofs.",
+      "architectural_variants": [
+        {
+          "walls": "plaster",
+          "trim": "timber",
+          "foundation": "stone",
+          "foundation_look": "brick",
+          "roof": {"style": "gable", "material": "shingle"},
+          "floor": "boards",
+          "ground_floor": "cobble",
+          "stairs": "wood",
+          "door": "wood",
+          "columns": "stone",
+          "yard_fence": "wood"
+        },
+        {
+          "walls": "stone",
+          "foundation": "stone",
+          "foundation_look": "brick",
+          "roof": {"style": "gable", "material": "slate"},
+          "floor": "boards",
+          "ground_floor": "cobble",
+          "stairs": "stone",
+          "door": "wood",
+          "columns": "stone",
+          "yard_fence": "stone"
+        },
+        {
+          "walls": "plaster",
+          "trim": "timber",
+          "ground_walls": "stone",
+          "foundation": "stone",
+          "foundation_look": "brick",
+          "roof": {"style": "hip", "material": "shingle"},
+          "floor": "boards",
+          "ground_floor": "pavers",
+          "stairs": "wood",
+          "door": "wood",
+          "columns": "stone",
+          "yard_fence": "wood"
+        }
+      ],
+      "facade_profile": {
+        "window_set": 3,
+        "trim_style": "brick_timber",
+        "entry_style": "canal_stoop",
+        "apron": "cobble",
+        "frontage": "cargo",
+        "front_props": ["crate", "barrel", "keg"]
+      },
+      "lighting_profile": {
+        "exterior_lamp": "0x0B20",
+        "interior_light": "0x0A26",
+        "wall_sconce": "0x09FD"
+      },
+      "decor_accents": {
+        "wall_hanging": ["0x1E5E", "0x0EA0"],
+        "floor_accent": ["0x0AB3", "0x0AA9"],
+        "storage_accent": ["0x0E77", "0x0E7F", "0x0E3D"],
+        "table_accent": ["0x0B7D", "0x0B2D"]
+      },
+      "room_program_biases": {
+        "shop": 1.5,
+        "rowhouse": 1.4,
+        "tavern": 1.3,
+        "merchants_guild": 1.4,
+        "house_l": 1.1,
+        "bank": 1.2
+      },
+      "decor_roles": {
+        "rug": ["0x0AB3", "0x0AA9"],
+        "bench_ew": ["0x0B2D"],
+        "bench_ns": ["0x0B2C"],
+        "chair_s": ["0x0B4E", "0x0B56"],
+        "chair_e": ["0x0B4F", "0x0B58"],
+        "stool": ["0x0B5E", "0x0A2A"],
+        "chest_n": ["0x0E41", "0x0E43"],
+        "chest_w": ["0x0E40", "0x0E42"],
+        "light": ["0x0B26"],
+        "accent": ["0x0E77", "0x0E7F", "0x0E3C"]
+      },
+      "decor_variants": {
+        "0x0AA9": ["0x0AB3", "0x0AA9"],
+        "0x0AB3": ["0x0AA9", "0x0AB3"],
+        "0x0B2D": ["0x0B2D"],
+        "0x0B2C": ["0x0B2C"],
+        "0x0B56": ["0x0B4E", "0x0B56"],
+        "0x0B57": ["0x0B4F", "0x0B57"],
+        "0x0B58": ["0x0B51", "0x0B58"],
+        "0x0B59": ["0x0B50", "0x0B59"],
+        "0x0B5A": ["0x0B52", "0x0B5A"],
+        "0x0E43": ["0x0E41", "0x0E43"],
+        "0x0E42": ["0x0E40", "0x0E42"],
+        "0x0B26": ["0x0B26"],
+        "0x0B20": ["0x0B20"],
+        "0x0EA0": ["0x1E5E", "0x0EA0"],
+        "0x0EA3": ["0x1E5E", "0x0EA3"],
+        "0x0C84": ["0x0E77", "0x0E3C"],
+        "0x0C85": ["0x0E3D", "0x0E7F"]
+      }
+    },
+    "minoc": {
+      "label": "Minoc (Log & Rough Stone)",
+      "description": "Mountain mining and artisan town of heavy logs and rough stone with shingle, slate, or thatch roofs.",
+      "architectural_variants": [
+        {
+          "walls": "log",
+          "foundation": "stone",
+          "foundation_look": "stone",
+          "roof": {"style": "gable", "material": "shingle"},
+          "floor": "boards",
+          "ground_floor": "flagstone",
+          "stairs": "log",
+          "door": "wood",
+          "columns": "stone",
+          "yard_fence": "wood"
+        },
+        {
+          "walls": "stone",
+          "foundation": "stone",
+          "foundation_look": "stone",
+          "roof": {"style": "gable", "material": "slate"},
+          "floor": "flagstone",
+          "ground_floor": "cobble",
+          "stairs": "stone",
+          "door": "metal",
+          "columns": "stone",
+          "yard_fence": "stone"
+        },
+        {
+          "walls": "log",
+          "foundation": "log",
+          "roof": {"style": "gable", "material": "thatch"},
+          "floor": "boards",
+          "ground_floor": "cobble",
+          "stairs": "log",
+          "door": "wood",
+          "columns": "stone",
+          "yard_fence": "wood"
+        }
+      ],
+      "facade_profile": {
+        "window_set": 1,
+        "trim_style": "rough_log",
+        "entry_style": "heavy_timber",
+        "apron": "dirt",
+        "frontage": "artisan",
+        "front_props": ["trough", "crate"]
+      },
+      "lighting_profile": {
+        "exterior_lamp": "0x0B22",
+        "interior_light": "0x0A0F",
+        "wall_sconce": "0x0A0C"
+      },
+      "decor_accents": {
+        "wall_hanging": ["0x156C", "0x156E"],
+        "floor_accent": ["0x0AA9"],
+        "storage_accent": ["0x0E43", "0x0E3D", "0x19B7"],
+        "table_accent": ["0x0B2D", "0x0A2A"]
+      },
+      "room_program_biases": {
+        "smithy": 1.6,
+        "tinker": 1.4,
+        "blacksmiths_guild": 1.4,
+        "house_l": 1.2,
+        "tavern": 1.2,
+        "shop": 1.1
+      },
+      "decor_roles": {
+        "rug": ["0x0AA9"],
+        "bench_ew": ["0x0B2D"],
+        "bench_ns": ["0x0B2C"],
+        "chair_s": ["0x0A2A", "0x0B5E", "0x0B5A"],
+        "chair_e": ["0x0A2B", "0x0B5E", "0x0B5B"],
+        "stool": ["0x0A2A", "0x0A2B", "0x0B5E"],
+        "chest_n": ["0x0E43", "0x0E3C"],
+        "chest_w": ["0x0E42", "0x0E3D"],
+        "light": ["0x19AA", "0x0B26"],
+        "accent": ["0x0E77", "0x0E3C", "0x19AA"]
+      },
+      "decor_variants": {
+        "0x0AA9": ["0x0AA9"],
+        "0x0AB3": ["0x0AA9"],
+        "0x0B2D": ["0x0B2D"],
+        "0x0B2C": ["0x0B2C"],
+        "0x0B56": ["0x0B5A", "0x0A2A"],
+        "0x0B57": ["0x0B5B", "0x0A2B"],
+        "0x0B58": ["0x0B5D", "0x0B5E"],
+        "0x0B59": ["0x0B5C", "0x0B5E"],
+        "0x0B5A": ["0x0A2A", "0x0B5A"],
+        "0x0B5E": ["0x0A2A", "0x0A2B"],
+        "0x0E43": ["0x0E43"],
+        "0x0E42": ["0x0E42"],
+        "0x0B26": ["0x19AA", "0x0B26"],
+        "0x0B20": ["0x0B22"],
+        "0x0EA0": ["0x156C", "0x156E"],
+        "0x0EA3": ["0x156E", "0x156C"],
+        "0x0C84": ["0x19B7", "0x0E77"],
+        "0x0C85": ["0x19B9", "0x0E3C"]
+      }
+    },
+    "moonglow": {
+      "label": "Moonglow (Marble & Arcane Slate)",
+      "description": "Scholarly island city of white marble and plaster halls topped with slate or blue-toned roofs and paved floors.",
+      "architectural_variants": [
+        {
+          "walls": "stone",
+          "finish": "marble",
+          "foundation": "stone",
+          "foundation_look": "stone",
+          "roof": {"style": "hip", "material": "slate"},
+          "floor": "pavers",
+          "ground_floor": "pavers",
+          "stairs": "stone",
+          "door": "wood",
+          "columns": "marble",
+          "yard_fence": "stone"
+        },
+        {
+          "walls": "plaster",
+          "foundation": "stone",
+          "foundation_look": "stone",
+          "roof": {"style": "gable", "material": "slate"},
+          "floor": "pavers",
+          "ground_floor": "pavers",
+          "stairs": "wood",
+          "door": "wood",
+          "columns": "marble",
+          "yard_fence": "stone"
+        },
+        {
+          "walls": "stone",
+          "finish": "marble",
+          "foundation": "stone",
+          "foundation_look": "stone",
+          "roof": {"style": "gable", "material": "tile"},
+          "floor": "pavers",
+          "ground_floor": "flagstone",
+          "stairs": "stone",
+          "door": "metal",
+          "columns": "marble",
+          "yard_fence": "stone"
+        }
+      ],
+      "facade_profile": {
+        "window_set": 2,
+        "trim_style": "marble_pilaster",
+        "entry_style": "colonnade",
+        "apron": "cobble",
+        "frontage": "floral",
+        "front_props": ["lamp", "bench"]
+      },
+      "lighting_profile": {
+        "exterior_lamp": "0x0B22",
+        "interior_light": "0x0B26",
+        "wall_sconce": "0x09FD"
+      },
+      "decor_accents": {
+        "wall_hanging": ["0x0EA3", "0x0EA6", "0x0EA7"],
+        "floor_accent": ["0x0AB3", "0x0AC0", "0x0AD0"],
+        "storage_accent": ["0x0E41", "0x0A97"],
+        "table_accent": ["0x0B4B", "0x120A"]
+      },
+      "room_program_biases": {
+        "mages_guild": 1.6,
+        "townhouse": 1.4,
+        "house_t": 1.3,
+        "house_h": 1.3,
+        "shop": 1.2,
+        "tavern": 1.0
+      },
+      "decor_roles": {
+        "rug": ["0x0AB3", "0x0AC0", "0x0AD0"],
+        "bench_ew": ["0x120A", "0x0B2D"],
+        "bench_ns": ["0x120B", "0x0B2C"],
+        "chair_s": ["0x0B52", "0x0B53", "0x0B4F"],
+        "chair_e": ["0x0B53", "0x0B52", "0x0B50"],
+        "stool": ["0x0B5E"],
+        "chest_n": ["0x0E41"],
+        "chest_w": ["0x0E40"],
+        "light": ["0x0B26"],
+        "accent": ["0x0B46", "0x0B48", "0x0B26"]
+      },
+      "decor_variants": {
+        "0x0AA9": ["0x0AB3", "0x0AC0"],
+        "0x0AB3": ["0x0AC0", "0x0AD0"],
+        "0x0B2D": ["0x120A", "0x0B2D"],
+        "0x0B2C": ["0x0B2C"],
+        "0x0B56": ["0x0B52", "0x0B4E"],
+        "0x0B57": ["0x0B53", "0x0B4F"],
+        "0x0B58": ["0x0B55", "0x0B51"],
+        "0x0B59": ["0x0B54"],
+        "0x0B5A": ["0x0B52", "0x0B4E"],
+        "0x0E43": ["0x0E41"],
+        "0x0E42": ["0x0E40"],
+        "0x0E77": ["0x0B48", "0x0B46"],
+        "0x0B26": ["0x0B26"],
+        "0x0B20": ["0x0B22"],
+        "0x0EA0": ["0x0EA6", "0x0EA7"],
+        "0x0EA3": ["0x0EA7", "0x0EA3"],
+        "0x0C84": ["0x0D29", "0x0C8C"],
+        "0x0C85": ["0x0D2B", "0x0C8B"]
+      }
+    },
+    "yew": {
+      "label": "Yew (Log & Woodland Thatch)",
+      "description": "Deep-forest log cabins and timbered cottages under rustic thatch and wooden shingle roofs.",
+      "architectural_variants": [
+        {
+          "walls": "log",
+          "foundation": "log",
+          "roof": {"style": "gable", "material": "thatch"},
+          "floor": "boards",
+          "ground_floor": "boards",
+          "stairs": "log",
+          "door": "wood",
+          "columns": "stone",
+          "yard_fence": "wood"
+        },
+        {
+          "walls": "log",
+          "foundation": "stone",
+          "foundation_look": "stone",
+          "roof": {"style": "gable", "material": "shingle"},
+          "floor": "boards",
+          "ground_floor": "flagstone",
+          "stairs": "log",
+          "door": "wood",
+          "columns": "stone",
+          "yard_fence": "wood"
+        },
+        {
+          "walls": "plaster",
+          "trim": "timber",
+          "foundation": "stone",
+          "foundation_look": "stone",
+          "roof": {"style": "gable", "material": "thatch"},
+          "floor": "boards",
+          "ground_floor": "boards",
+          "stairs": "wood",
+          "door": "wood",
+          "columns": "stone",
+          "yard_fence": "wood"
+        }
+      ],
+      "facade_profile": {
+        "window_set": 3,
+        "trim_style": "woodland_log",
+        "entry_style": "rustic_stoop",
+        "apron": "dirt",
+        "frontage": "floral",
+        "front_props": ["barrel", "bench"]
+      },
+      "lighting_profile": {
+        "exterior_lamp": "0x0B20",
+        "interior_light": "0x0A26",
+        "wall_sconce": "0x0A0C"
+      },
+      "decor_accents": {
+        "wall_hanging": ["0x156E", "0x156C"],
+        "floor_accent": ["0x0AA9"],
+        "storage_accent": ["0x0E43", "0x0E77", "0x154D"],
+        "table_accent": ["0x0B2D", "0x0A2A"]
+      },
+      "room_program_biases": {
+        "house_l": 1.4,
+        "house_square": 1.4,
+        "tavern": 1.2,
+        "shop": 1.1,
+        "archers_guild": 1.3,
+        "stables": 1.3
+      },
+      "decor_roles": {
+        "rug": ["0x0AA9"],
+        "bench_ew": ["0x0B2D"],
+        "bench_ns": ["0x0B2C"],
+        "chair_s": ["0x0B5A", "0x0A2A"],
+        "chair_e": ["0x0B5B", "0x0A2B"],
+        "stool": ["0x0A2A", "0x0B5E"],
+        "chest_n": ["0x0E43"],
+        "chest_w": ["0x0E42"],
+        "light": ["0x0B26"],
+        "accent": ["0x0E77", "0x154D"]
+      },
+      "decor_variants": {
+        "0x0AA9": ["0x0AA9"],
+        "0x0AB3": ["0x0AA9"],
+        "0x0B2D": ["0x0B2D"],
+        "0x0B2C": ["0x0B2C"],
+        "0x0B56": ["0x0B5A", "0x0A2A"],
+        "0x0B57": ["0x0B5B", "0x0A2B"],
+        "0x0B58": ["0x0B5D", "0x0B5E"],
+        "0x0B59": ["0x0B5C", "0x0B5E"],
+        "0x0B5A": ["0x0B5A", "0x0A2A"],
+        "0x0B5E": ["0x0A2A", "0x0B5E"],
+        "0x0E43": ["0x0E43"],
+        "0x0E42": ["0x0E42"],
+        "0x0B26": ["0x0B26"],
+        "0x0B20": ["0x0B20"],
+        "0x0EA0": ["0x156E", "0x156C"],
+        "0x0EA3": ["0x156C", "0x156E"],
+        "0x0C84": ["0x0C84", "0x0C8B"],
+        "0x0C85": ["0x0C8B", "0x0C84"]
+      }
+    }
+  }
+}
