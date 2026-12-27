@@ -113,6 +113,9 @@ public partial class StoreView : VBoxContainer
 
     public override void _ExitTree() => Shutdown();
 
+    // The workspace moves this tab once at startup, which runs _ExitTree; _Ready does not run again.
+    public override void _EnterTree() => _bench ??= new StoreBench();
+
     internal static async Task<T> WithTimeout<T>(Task<T> task, double seconds, Func<T> fallback)
     {
         if (await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(seconds))) == task)

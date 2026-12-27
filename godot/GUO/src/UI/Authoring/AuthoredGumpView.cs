@@ -121,8 +121,8 @@ public partial class AuthoredGumpView : Control
     private static void BuildClassicFrame(Panel parent, GumpElement e, Func<int, Texture2D> texture)
     {
         // UO resizepic is nine consecutive gump images, not a stretched single image.
-        // Classic ordering is TL,T,TR,L,R,BL,B,BR,centre.
-        var art = new[] { 0, 1, 2, 3, 8, 4, 5, 6, 7 }.Select(i => texture(e.Graphic + i)).ToArray();
+        // They run row by row, as ResizePic reads them: TL,T,TR,L,centre,R,BL,B,BR.
+        var art = new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8 }.Select(i => texture(e.Graphic + i)).ToArray();
         if (art.Any(t => t == null)) return;
         parent.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
         float left = Math.Max(art[0].GetWidth(), art[3].GetWidth());

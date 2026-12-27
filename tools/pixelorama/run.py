@@ -204,7 +204,7 @@ def enable_in_config() -> Path:
 def cmd_extension(args: argparse.Namespace) -> int:
     cfg = load_config()
     out = build_extension(cfg.build / "pixelorama" / f"{EXTENSION_NAME}.zip")
-    print(f"[pixelorama] extension built: {out.relative_to(cfg.root).as_posix()} ({len(extension_files())} files)")
+    print(f"[pixelorama] extension built: {out.name} ({len(extension_files())} files)")
     if args.install:
         dest = user_dir() / "extensions"
         dest.mkdir(parents=True, exist_ok=True)
