@@ -33,7 +33,7 @@ exit /b %SWEEP_FAIL%
 
 :shot
 echo [sweep] %~1 at %~2 %~3
-"%GODOT_CONSOLE%" --path "%UO_GODOT_PROJECT%" -- --play ^
+"%UO_PYTHON%" "%UO_TOOLS%\guo\client.py" --what "sweep: photograph fixed places" -- --play ^
     --screenshot-dir "%SWEEP%" ^
     --screenshot-name "%~1" ^
     --shard-command "[go %~2 %~3"

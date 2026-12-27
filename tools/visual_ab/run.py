@@ -35,6 +35,7 @@ sys.path.insert(0, str(HERE.parent))
 
 from guo.build import build_client  # noqa: E402
 from guo.config import Config, load_config  # noqa: E402
+from guo import client  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("ab_compare", HERE.parent / "ab_compare" / "run.py")
 ab = importlib.util.module_from_spec(_spec)
@@ -212,10 +213,12 @@ def run_guo(cfg: Config, out: Path, scene: tuple, variant: str, size: str, s: st
     folder.mkdir(parents=True, exist_ok=True)
     env = {**ab.guo_environment(cfg), "GUO_SHOT_DUMP": s, "GUO_SHOT_VARIANT": variant}
     proc = subprocess.Popen(
-        [str(cfg.godot_console_exe), "--path", str(cfg.godot_project), "--", "--play", "--silent",
+        # Visible: its window is tucked past the monitors beside ClassicUO's.
+        client.command(cfg, f"visual_ab: {scene[0]} ({variant})", ["--play", "--silent",
          "--window-size", size, "--no-focus", "--account", cfg.shard_owner, "--password", cfg.shard_owner_password,
          "--postfx", "off",  # the Classic look, whatever look is saved
          "--shard-command", f"[globallight {ab.DAYLIGHT}", "--stay", *VARIANTS[variant]],
+         display=client.VISIBLE, own_profile=True),
         stdout=(folder / f"{variant}.log").open("w", encoding="utf-8", errors="replace"), stderr=subprocess.STDOUT, env=env,
     )
     tucked = Tucked(proc)

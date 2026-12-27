@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 from guo.process import build_child_env, no_activate
+from guo import client  # noqa: E402
 
 # Where the character starts: west of Britain, beside the god view checks' test spawner.
 START = (1166, 1666)
@@ -54,13 +55,14 @@ class StaffClient:
         watch.mkdir(parents=True, exist_ok=True)
         for f in watch.iterdir():
             f.unlink()
-        cmd = [str(cfg.godot_console_exe), "--headless", "--path", str(cfg.godot_project), "--", "--play",
-               "--account", self.account, "--password", cfg.shard_gm_password, "--character", self.character,
+        cmd = client.command(cfg, "editor_shard: a staff character for the admin check", [
+               "--play", "--account", self.account, "--password", cfg.shard_gm_password, "--character", self.character,
                # A headless client types nothing: the credentials go straight to the login.
                # (Generated passwords fit the login gump's 16-character box since AD5.)
                "--autologin",
                "--objects-watch", str(watch),
-               "--shard-command", "[self set map felucca", "--shard-command", f"[go {START[0]} {START[1]}"]
+               "--shard-command", "[self set map felucca", "--shard-command", f"[go {START[0]} {START[1]}"],
+               display=client.LOGIC, own_profile=True)
         env = build_child_env()
         env.update({"UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(home / "cache"),
                     "UO_CLIENT_VERSION": cfg.client_version, "UO_SHARD_HOST": "127.0.0.1", "UO_SHARD_PORT": str(self.port)})

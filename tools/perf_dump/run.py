@@ -34,6 +34,7 @@ sys.path.insert(0, str(HERE.parent))
 
 from guo.build import build_client  # noqa: E402
 from guo.config import Config, load_config  # noqa: E402
+from guo import client  # noqa: E402
 
 # tools/ab_compare/run.py, by path: this file is run.py too.
 _spec = importlib.util.spec_from_file_location("ab_compare", HERE.parent / "ab_compare" / "run.py")
@@ -90,7 +91,6 @@ def run_guo(cfg: Config, out: Path, scene: tuple, size: str, spec: str, timeout:
     env = {**ab.guo_environment(cfg), "GUO_PERF_DUMP": spec,
            "GUO_PERF_SAMPLE_SECONDS": str(sample_seconds), "GUO_PERF_QUIET": "1" if quiet else "0"}
     (out / scene[0] / "guo-samples.jsonl").unlink(missing_ok=True)
-    engine = [str(executable)] if executable else [str(cfg.godot_console_exe), "--path", str(cfg.godot_project)]
     proc = subprocess.Popen(
         # --play logs in only with something scripted to do: one shard
         # command (the daylight ab_compare pins too), then --stay: the client
@@ -105,10 +105,12 @@ def run_guo(cfg: Config, out: Path, scene: tuple, size: str, spec: str, timeout:
         # login through upstream's own -username/-password route, which
         # types nothing; --no-focus keeps the measuring window out of the
         # desktop's way, as every scripted run is by its own scriptedness.
-        [*engine, "--", "--play", "--silent", "--no-focus", "--autologin",
+        # Visible: a separate desktop is never composited, which is not the frame a player gets.
+        client.command(cfg, f"perf_dump: measure {scene[0]}", ["--play", "--silent", "--no-focus", "--autologin",
          "--window-size", size, "--account", cfg.shard_owner, "--password", cfg.shard_owner_password,
          "--postfx", "off",  # the Classic look, whatever look is saved
-         "--shard-command", f"[globallight {ab.DAYLIGHT}", "--stay"],
+         "--shard-command", f"[globallight {ab.DAYLIGHT}", "--stay"], display=client.VISIBLE, own_profile=True, exe=executable,
+                       project=None if executable else cfg.godot_project),
         stdout=log.open("w", encoding="utf-8", errors="replace"), stderr=subprocess.STDOUT, env=env,
     )
     try:

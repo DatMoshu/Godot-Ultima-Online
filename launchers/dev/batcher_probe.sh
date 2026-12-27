@@ -3,4 +3,4 @@
 set -euo pipefail
 . "$(dirname "$0")/../_shared/common.sh" || exit 1
 "$(dirname "$0")/build.sh"
-exec "$GODOT_CONSOLE" --path "$UO_GODOT_PROJECT" -- --batcher-probe "$@"
+exec "$UO_PYTHON" "$UO_TOOLS/guo/client.py" --what "batcher_probe: check drawn pixels" -- --batcher-probe "$@"

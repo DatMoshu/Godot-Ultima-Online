@@ -57,6 +57,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from guo.config import Config, load_config  # noqa: E402
+from guo import client  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -180,10 +181,7 @@ def start(cfg: Config, lane: Lane, at: tuple[int, int, int, int], out: Path) -> 
     shot = out / f"{lane.name}.png"
     shot.unlink(missing_ok=True)
     account, password, character = login_for(cfg, lane)
-    argv = [
-        str(cfg.godot_console_exe),
-        "--path", str(cfg.godot_project),
-        "--",
+    argv = client.command(cfg, f"multi_client: the {lane.name} lane", [
         "--play",
         "--account", account,
         "--password", password,
@@ -193,7 +191,7 @@ def start(cfg: Config, lane: Lane, at: tuple[int, int, int, int], out: Path) -> 
         "--screenshot-dir", str(out),
         "--screenshot-name", lane.name,
         *lane.args,
-    ]
+    ])
     handle = open(log, "w", encoding="utf-8")
     proc = subprocess.Popen(argv, stdout=handle, stderr=subprocess.STDOUT, env=guo_environment(cfg))
     return proc, shot

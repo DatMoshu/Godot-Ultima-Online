@@ -15,6 +15,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from guo.config import load_config
+from guo import client  # noqa: E402
 from analyze import analyze
 
 
@@ -115,11 +116,13 @@ def main():
                          GUO_MOBILE_TRACE=str(out / (role + '.jsonl')), GUO_MOBILE_PROBE=role,
                          GUO_MOBILE_LAPS=str(args.laps), GUO_DW_REUSE='1', UO_BUILD_DIR=str(out),
                          GUO_MOBILE_GIZMOS='1' if args.gizmos else '0')
-            cmd = [str(cfg.godot_console_exe), '--path', str(stage / 'godot/GUO'), '--', '--play', '--no-focus',
-                   '--account', cfg.shard_gm_accounts[i], '--character', cfg.shard_gm_accounts[i].capitalize(),
-                   '--window-size', '1280x720', '--window-position', f'{i * 640},0', '--silent']
+            client_args = ['--play', '--no-focus',
+                           '--account', cfg.shard_gm_accounts[i], '--character', cfg.shard_gm_accounts[i].capitalize(),
+                           '--window-size', '1280x720', '--window-position', f'{i * 640},0', '--silent']
             if args.renderer == 'canvas':
-                cmd.append('--canvas-world')
+                client_args.append('--canvas-world')
+            cmd = client.command(cfg, f'mobile_sync: client {role} of the two-client check', client_args,
+                                 project=stage / 'godot/GUO', exe=cfg.godot_console_exe, own_profile=True)
             with (out / (role + '.log')).open('w') as log:
                 procs.append(subprocess.Popen(cmd, env=child, stdout=log, stderr=subprocess.STDOUT,
                                               creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0))

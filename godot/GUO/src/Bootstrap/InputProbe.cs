@@ -2062,6 +2062,15 @@ internal static partial class InputProbe
                 "--trade-partner"
             };
 
+        // The second client of an agent run is one too: same owner in its title, silent, no focus.
+        if (GUO.Host.Main.AgentLabel is string label)
+        {
+            string who = label.Substring(0, label.IndexOf(':'));
+            var agent = new System.Collections.Generic.List<string>(arguments) { "--agent", $"{who}: trade partner of this run", "--no-autologin" };
+            agent.InsertRange(0, new[] { "--audio-driver", "Dummy" });
+            arguments = agent.ToArray();
+        }
+
         int partnerProcess = OS.CreateProcess(OS.GetExecutablePath(), arguments);
 
         if (partnerProcess <= 0)

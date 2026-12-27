@@ -52,6 +52,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from guo import load_config  # noqa: E402
 from guo.config import parse_config_bat  # noqa: E402
 from guo.process import no_activate  # noqa: E402
+from guo import client  # noqa: E402
 
 # Profile.GameWindowPosition / GameWindowSize defaults: a fresh client home
 # draws the world here, inside the window.
@@ -130,11 +131,11 @@ def client_shot(cfg, client_root: Path, x: int, y: int, out: Path, override: Pat
         console = cfg.godot_console_exe
     else:
         console = client_root / "tools" / "godot" / "godot-console.cmd"
-    cmd = [str(console), "--path", str(client_root / "godot" / "GUO"), "--",
-           "--play", "--account", account, "--password", cfg.shard_gm_password, "--character", account.capitalize(),
+    cmd = client.command(cfg, "world_parity: photograph the spot in the client", ["--play", "--account", account, "--password", cfg.shard_gm_password, "--character", account.capitalize(),
            "--window-position", "40,40", "--window-size", "1024,768",
            "--shard-command", f"[go {x} {y}",
-           "--screenshot-dir", str(out / "client"), "--screenshot-name", "client"]
+           "--screenshot-dir", str(out / "client"), "--screenshot-name", "client"],
+           exe=console, project=client_root / "godot" / "GUO", own_profile=True)
     env = {**os.environ, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(home / "cache"),
            "UO_CLIENT_VERSION": cfg.client_version, "UO_SHARD_HOST": "127.0.0.1", "UO_SHARD_PORT": str(port)}
     print(f"[parity] client ({client_root.name}, {account}): [go {x} {y}" + (f", files_override {override}" if override else ""))

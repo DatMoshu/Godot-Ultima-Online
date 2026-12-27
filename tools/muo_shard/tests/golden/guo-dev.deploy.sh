@@ -98912,6 +98912,41 @@ index 000000000..c01fc76c1
 +}
 MUO_EOF_0
 chmod 0644 $BASE/patches/0028-dev-shard-seed.patch
+install -d "$(dirname $BASE/patches/0029-dev-shard-seed-kit.patch)"
+cat > $BASE/patches/0029-dev-shard-seed-kit.patch <<'MUO_EOF_0'
+Give each seeded dev character a starting kit (gear, gold, food; a full spellbook for staff).
+
+diff --git a/Projects/UOContent/Misc/DevShardSeed.cs b/Projects/UOContent/Misc/DevShardSeed.cs
+index c01fc76c1..92fd47ad9 100644
+--- a/Projects/UOContent/Misc/DevShardSeed.cs
++++ b/Projects/UOContent/Misc/DevShardSeed.cs
+@@ -204,6 +204,24 @@ private static void Create(Entry actor, AccessLevel access)
+             character.AddItem(new LongPants());
+         }
+ 
++        AddKit(character, staff);
+         character.MoveToWorld(new Point3D(actor.X, actor.Y, actor.Z), Map.Maps[actor.Facet]);
+     }
++
++    // Enough to try things with from the first login: money, something to hold, light,
++    // food and first aid; a full spellbook for staff.
++    private static void AddKit(PlayerMobile character, bool staff)
++    {
++        var pack = character.Backpack;
++        character.AddItem(new Boots());
++        pack.DropItem(new Gold(staff ? 10000 : 1000));
++        pack.DropItem(new Bandage(100));
++        pack.DropItem(new Dagger());
++        pack.DropItem(new Candle());
++        pack.DropItem(new BreadLoaf(5));
++        if (staff)
++        {
++            pack.DropItem(new Spellbook(ulong.MaxValue));
++        }
++    }
+ }
+MUO_EOF_0
+chmod 0644 $BASE/patches/0029-dev-shard-seed-kit.patch
 
 # checkout at the pin; the patch stack comes off (last first) on every deploy and goes back on,
 # since a patch under a later one that edits the same lines does not come off alone
@@ -98921,6 +98956,7 @@ as_user git -C "$SRC" cat-file -e "$PIN^{commit}" 2>/dev/null || as_user git -C 
 as_user git -C "$SRC" update-index --no-skip-worktree global.json 2>/dev/null || true
 as_user git -C "$SRC" checkout -q -- global.json 2>/dev/null || true
 head="$(as_user git -C "$SRC" rev-parse -q --verify HEAD 2>/dev/null || true)"
+if as_user git -C "$SRC" apply -R --check "$BASE/patches/0029-dev-shard-seed-kit.patch" >/dev/null 2>&1; then as_user git -C "$SRC" apply -R "$BASE/patches/0029-dev-shard-seed-kit.patch"; fi
 if as_user git -C "$SRC" apply -R --check "$BASE/patches/0028-dev-shard-seed.patch" >/dev/null 2>&1; then as_user git -C "$SRC" apply -R "$BASE/patches/0028-dev-shard-seed.patch"; fi
 if as_user git -C "$SRC" apply -R --check "$BASE/patches/0026-dev-photo-tour.patch" >/dev/null 2>&1; then as_user git -C "$SRC" apply -R "$BASE/patches/0026-dev-photo-tour.patch"; fi
 if as_user git -C "$SRC" apply -R --check "$BASE/patches/0024-dfi-conpvp-arena.patch" >/dev/null 2>&1; then as_user git -C "$SRC" apply -R "$BASE/patches/0024-dfi-conpvp-arena.patch"; fi
@@ -99164,6 +99200,14 @@ elif as_user git -C "$SRC" apply -R --check "$BASE/patches/0028-dev-shard-seed.p
 else
     as_user git -C "$SRC" apply --check "$BASE/patches/0028-dev-shard-seed.patch" || true
     die "0028-dev-shard-seed.patch does not apply to the checkout at $PIN; stopping"
+fi
+if as_user git -C "$SRC" apply --check "$BASE/patches/0029-dev-shard-seed-kit.patch" >/dev/null 2>&1; then
+    as_user git -C "$SRC" apply "$BASE/patches/0029-dev-shard-seed-kit.patch"
+elif as_user git -C "$SRC" apply -R --check "$BASE/patches/0029-dev-shard-seed-kit.patch" >/dev/null 2>&1; then
+    echo "muo_shard: 0029-dev-shard-seed-kit.patch already applied, skipping"
+else
+    as_user git -C "$SRC" apply --check "$BASE/patches/0029-dev-shard-seed-kit.patch" || true
+    die "0029-dev-shard-seed-kit.patch does not apply to the checkout at $PIN; stopping"
 fi
 
 # the archive's SDK can trail the SDK version the pin's global.json names; build with the installed one

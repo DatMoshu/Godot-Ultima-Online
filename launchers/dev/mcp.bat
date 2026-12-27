@@ -12,9 +12,9 @@ if not defined GUO_MCP_TOKEN (
     echo [mcp] Set GUO_MCP_TOKEN to a random secret of at least 32 characters.
     exit /b 1
 )
-set "GUO_MCP_DISPLAY="
+set "GUO_MCP_DISPLAY=hidden"
 if /I "%~1"=="--headless" (
-    set "GUO_MCP_DISPLAY=--headless"
+    set "GUO_MCP_DISPLAY=logic"
     shift
 )
 set "GUO_MCP_ARGS="
@@ -24,5 +24,5 @@ set "GUO_MCP_ARGS=%GUO_MCP_ARGS% %1"
 shift
 goto parse
 :run
-"%GODOT_CONSOLE%" --path "%UO_GODOT_PROJECT%" %GUO_MCP_DISPLAY% -- --no-focus --silent %GUO_MCP_ARGS%
+"%UO_PYTHON%" "%UO_TOOLS%\guo\client.py" --what "mcp: an agent drives the client" --display %GUO_MCP_DISPLAY% -- --no-focus --silent %GUO_MCP_ARGS%
 exit /b %ERRORLEVEL%

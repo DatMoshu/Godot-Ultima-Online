@@ -39,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from guo import load_config  # noqa: E402
 from guo.process import no_activate  # noqa: E402
+from guo import client  # noqa: E402
 
 PORT, BRIDGE = 2594, 2595
 CHARACTER = "asdfdsaf"  # the probe account's character in the private shard's copied saves
@@ -137,9 +138,10 @@ def main() -> int:
     (home / "settings.json").write_text(json.dumps({"profilespath": str(home / "profiles"),
                                                     "files_override": str(stage / "files_override.txt")}), encoding="utf-8")
     (home / "profiles" / "default.json").write_text(json.dumps({"topbar_gump_is_disabled": True}), encoding="utf-8")
-    cmd = [str(cfg.godot_console_exe), "--path", str(cfg.godot_project), "--", "--play", "--window-size", "1024,768",
+    cmd = client.command(cfg, "uodata_write: wear the staged item in game", ["--play", "--window-size", "1024,768",
            "--screenshot-dir", str(out), "--screenshot-name", "end", "--objects-watch", str(watch),
-           "--shard-command", "[self set map felucca", "--shard-command", "[go 1164 1668", "--shard-command", "[where"]
+           "--shard-command", "[self set map felucca", "--shard-command", "[go 1164 1668", "--shard-command", "[where"],
+           own_profile=True)
     env = {**os.environ, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(home / "cache"),
            "UO_CLIENT_VERSION": cfg.client_version, "UO_SHARD_HOST": "127.0.0.1", "UO_SHARD_PORT": str(PORT)}
     client = subprocess.Popen(cmd, stdout=(out / "client.log").open("w", encoding="utf-8", errors="replace"),

@@ -120,6 +120,9 @@ echo [smoke] packet mods (synthetic; builds the sample mod, ADR-0038)
 dotnet build "%UO_ROOT%\docs\modding\samples\announce\Announce.csproj" -nologo -v q || set "FAIL=1"
 "%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" res://src/Network/Mods/ModsProbe.tscn || set "FAIL=1"
 
+echo [smoke] agent runs: option parsing and window titles (synthetic; no shard)
+"%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" -- --agent-options-probe || set "FAIL=1"
+
 echo [smoke] login preflight: allocated account, no typing, no creation, arrival with z (synthetic; no shard)
 "%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" -- --login-preflight-probe --pregame-classic --silent || set "FAIL=1"
 dotnet run --project "%UO_ROOT%\tools\probe_rules_tests\ProbeRulesTests.csproj" --artifacts-path "%UO_BUILD_DIR%\probe-rules-tests" --nologo || set "FAIL=1"
@@ -135,7 +138,7 @@ if "%GuoLabs%"=="true" (
     echo [smoke] mobile debug history and inspector lifecycle
     "%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" res://src/Labs/MobileDebug/MobileDebugProbe.tscn || set "FAIL=1"
     echo [smoke] ordered GPU world Labs pixels - real GPU - ADR-0043
-    "%GODOT_CONSOLE%" --path "%UO_GODOT_PROJECT%" -- --batcher-probe || set "FAIL=1"
+    "%UO_PYTHON%" "%UO_TOOLS%\guo\client.py" --what "smoke: the batcher probe" -- --batcher-probe || set "FAIL=1"
     echo [smoke] UO+ weather Labs contract
     "%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" --quit-after 60 res://src/Labs/Weather/WeatherProbe.tscn || set "FAIL=1"
     "%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" --quit-after 60 res://src/Labs/WaterRain/WaterRainProbe.tscn || set "FAIL=1"

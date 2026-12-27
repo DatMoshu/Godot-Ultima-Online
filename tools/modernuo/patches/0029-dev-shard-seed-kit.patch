@@ -1,0 +1,31 @@
+Give each seeded dev character a starting kit (gear, gold, food; a full spellbook for staff).
+
+diff --git a/Projects/UOContent/Misc/DevShardSeed.cs b/Projects/UOContent/Misc/DevShardSeed.cs
+index c01fc76c1..92fd47ad9 100644
+--- a/Projects/UOContent/Misc/DevShardSeed.cs
++++ b/Projects/UOContent/Misc/DevShardSeed.cs
+@@ -204,6 +204,24 @@ private static void Create(Entry actor, AccessLevel access)
+             character.AddItem(new LongPants());
+         }
+ 
++        AddKit(character, staff);
+         character.MoveToWorld(new Point3D(actor.X, actor.Y, actor.Z), Map.Maps[actor.Facet]);
+     }
++
++    // Enough to try things with from the first login: money, something to hold, light,
++    // food and first aid; a full spellbook for staff.
++    private static void AddKit(PlayerMobile character, bool staff)
++    {
++        var pack = character.Backpack;
++        character.AddItem(new Boots());
++        pack.DropItem(new Gold(staff ? 10000 : 1000));
++        pack.DropItem(new Bandage(100));
++        pack.DropItem(new Dagger());
++        pack.DropItem(new Candle());
++        pack.DropItem(new BreadLoaf(5));
++        if (staff)
++        {
++            pack.DropItem(new Spellbook(ulong.MaxValue));
++        }
++    }
+ }

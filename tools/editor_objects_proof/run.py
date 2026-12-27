@@ -57,6 +57,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from guo import load_config, worldobjects  # noqa: E402
 from guo.process import no_activate  # noqa: E402
+from guo import client  # noqa: E402
 
 PORT = 2594
 SPAWNER_GRAPHIC = "0x1F13"
@@ -177,12 +178,13 @@ def main() -> int:
     # A fresh profile starts from default.json: no top bar over the world.
     (home / "profiles" / "default.json").write_text(json.dumps({"topbar_gump_is_disabled": True}), encoding="utf-8")
     dump = out / "client_objects.json"
-    cmd = [str(cfg.godot_console_exe), *(["--headless"] if args.headless else []), "--path", str(cfg.godot_project), "--",
-           "--play", "--window-size", "1024,768", "--screenshot-dir", str(out), "--screenshot-name", "client",
-           "--objects-dump", str(dump),
-           "--shard-command", f"[self set map {first.map.lower()}",
-           "--shard-command", f"[go {first.x - 1} {first.y + 1}",
-           "--shard-command", "[where", "--shard-command", "[where", "--shard-command", "[where"]
+    cmd = client.command(cfg, "editor_objects_proof: dump the placed objects", [
+        "--play", "--window-size", "1024,768", "--screenshot-dir", str(out), "--screenshot-name", "client",
+        "--objects-dump", str(dump),
+        "--shard-command", f"[self set map {first.map.lower()}",
+        "--shard-command", f"[go {first.x - 1} {first.y + 1}",
+        "--shard-command", "[where", "--shard-command", "[where", "--shard-command", "[where"],
+        display=client.LOGIC if args.headless else client.HIDDEN, own_profile=True)
     env = {**os.environ, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(home / "cache"),
            "UO_CLIENT_VERSION": cfg.client_version, "UO_SHARD_HOST": "127.0.0.1", "UO_SHARD_PORT": str(PORT)}
     with (out / "client.log").open("w", encoding="utf-8", errors="replace") as log:
@@ -239,13 +241,14 @@ def gm_client(cfg, out: Path, name: str, commands: list[str], dump: Path | None 
     (home / "cache").mkdir()
     (home / "profiles").mkdir()
     (home / "settings.json").write_text(json.dumps({"profilespath": str(home / "profiles")}), encoding="utf-8")
-    cmd = [str(cfg.godot_console_exe), "--headless", "--path", str(cfg.godot_project), "--", "--play"]
+    args = ["--play"]
     if character:
-        cmd += ["--character", character]
+        args += ["--character", character]
     for c in commands:
-        cmd += ["--shard-command", c]
+        args += ["--shard-command", c]
     if dump is not None:
-        cmd += ["--objects-dump", str(dump)]
+        args += ["--objects-dump", str(dump)]
+    cmd = client.command(cfg, "editor_objects_proof: type shard commands", args, display=client.LOGIC, own_profile=True)
     env = {**os.environ, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(home / "cache"),
            "UO_CLIENT_VERSION": cfg.client_version, "UO_SHARD_HOST": "127.0.0.1", "UO_SHARD_PORT": str(port)}
     log = out / f"{name}.log"
@@ -303,12 +306,13 @@ def servuo_mode(cfg, args) -> int:
     (home / "profiles" / "default.json").write_text(json.dumps({"topbar_gump_is_disabled": True}), encoding="utf-8")
     dump = out / "client_objects.json"
     load = [f"[XmlLoad guo-{project.name}.xml"] if objects.spawners else []
-    cmd = [str(cfg.godot_console_exe), *(["--headless"] if args.headless else []), "--path", str(cfg.godot_project), "--",
-           "--play", "--character", "Guoprobe", "--window-size", "1024,768",
-           "--screenshot-dir", str(out), "--screenshot-name", "client", "--objects-dump", str(dump)]
+    client_args = ["--play", "--character", "Guoprobe", "--window-size", "1024,768",
+                   "--screenshot-dir", str(out), "--screenshot-name", "client", "--objects-dump", str(dump)]
     for c in load + ["[Decorate", f"[self set map {first.map.lower()}", f"[go {first.x - 1} {first.y + 1}",
                      "[where", "[where", "[where"]:
-        cmd += ["--shard-command", c]
+        client_args += ["--shard-command", c]
+    cmd = client.command(cfg, "editor_objects_proof: check the objects on ServUO", client_args,
+                         display=client.LOGIC if args.headless else client.HIDDEN, own_profile=True)
     env = {**os.environ, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(home / "cache"),
            "UO_CLIENT_VERSION": cfg.client_version, "UO_SHARD_HOST": "127.0.0.1", "UO_SHARD_PORT": str(SERVUO_PORT)}
     with (out / "client.log").open("w", encoding="utf-8", errors="replace") as log:
@@ -490,11 +494,11 @@ def live(cfg, args) -> int:
         (home / "profiles").mkdir()
         (home / "settings.json").write_text(json.dumps({"profilespath": str(home / "profiles")}), encoding="utf-8")
         (home / "profiles" / "default.json").write_text(json.dumps({"topbar_gump_is_disabled": True}), encoding="utf-8")
-        cmd = [str(cfg.godot_console_exe), *(["--headless"] if args.headless else []), "--path", str(cfg.godot_project), "--",
-               "--play", "--window-size", "1024,768", "--screenshot-dir", str(out), "--screenshot-name", "client_end",
-               "--objects-watch", str(watch),
-               "--shard-command", "[self set map felucca", "--shard-command", "[go 1164 1668",
-               "--shard-command", "[where"]
+        cmd = client.command(cfg, "editor_objects_proof: watch the editor's live objects", [
+            "--play", "--window-size", "1024,768", "--screenshot-dir", str(out), "--screenshot-name", "client_end",
+            "--objects-watch", str(watch),
+            "--shard-command", "[self set map felucca", "--shard-command", "[go 1164 1668",
+            "--shard-command", "[where"], display=client.LOGIC if args.headless else client.HIDDEN, own_profile=True)
         env = {**os.environ, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(home / "cache"),
                "UO_CLIENT_VERSION": cfg.client_version, "UO_SHARD_HOST": "127.0.0.1", "UO_SHARD_PORT": str(PORT)}
         procs["client"] = subprocess.Popen(cmd, stdout=(out / "client.log").open("w", encoding="utf-8", errors="replace"),
@@ -606,9 +610,10 @@ def clip(cfg, args, out: Path) -> bool:
         (home / "profiles").mkdir()
         (home / "settings.json").write_text(json.dumps({"profilespath": str(home / "profiles")}), encoding="utf-8")
         (home / "profiles" / "default.json").write_text(json.dumps({"topbar_gump_is_disabled": True}), encoding="utf-8")
-        cmd = [str(cfg.godot_console_exe), "--path", str(cfg.godot_project), "--", "--play", "--window-size", "1024,768",
-               "--screenshot-dir", str(rec), "--screenshot-name", "end", "--objects-watch", str(watch),
-               "--shard-command", "[self set map felucca", "--shard-command", "[go 1164 1668", "--shard-command", "[where"]
+        cmd = client.command(cfg, "editor_objects_proof: film the live objects", [
+            "--play", "--window-size", "1024,768", "--screenshot-dir", str(rec), "--screenshot-name", "end",
+            "--objects-watch", str(watch), "--shard-command", "[self set map felucca",
+            "--shard-command", "[go 1164 1668", "--shard-command", "[where"], own_profile=True)
         env = {**os.environ, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(home / "cache"),
                "UO_CLIENT_VERSION": cfg.client_version, "UO_SHARD_HOST": "127.0.0.1", "UO_SHARD_PORT": str(PORT)}
         procs["client"] = subprocess.Popen(cmd, stdout=(rec / "client.log").open("w", encoding="utf-8", errors="replace"),

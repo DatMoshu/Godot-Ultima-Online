@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from guo import load_config  # noqa: E402
 from guo.build import build_client  # noqa: E402
 from guo.process import no_activate  # noqa: E402
+from guo import client  # noqa: E402
 
 # Frame times first, mean after them; FPS is left out (PERF-LANE-01).
 COLUMNS = ("p50_ms", "p95_ms", "p99_ms", "mean_ms", "draw_calls", "batcher_items", "texture_switches", "world_draw_ms",
@@ -110,13 +111,16 @@ def main() -> int:
                        ("UO_SHARD_GM_ACCOUNTS", ",".join(cfg.shard_gm_accounts)), ("UO_SHARD_GM_PASSWORD", cfg.shard_gm_password)):
         if value and not env.get(key):
             env[key] = value
-    engine = [str(args.exe)] if args.exe else [str(cfg.godot_console_exe), "--path", str(cfg.godot_project)]
-    cmd = [*engine, *(["--rendering-method", args.renderer] if args.renderer else []), "--", "--play", "--silent",
+    client_args = ["--play", "--silent",
            "--window-size", args.size, "--perf-probe", "--perf-out", str(out), "--perf-label", args.label, *(["--perf-zoom", str(args.zoom)] if args.zoom else []),
            # Timed in the Classic look unless the caller names one: a saved
            # look adds its passes to every number. The report says which ran.
            *([] if "--postfx" in args.args else ["--postfx", "off"]),
            *shlex.split(args.args)]
+    # Visible: a separate desktop is never composited, which is not the frame a player gets.
+    cmd = client.command(cfg, f"perf_probe: measure {args.label}", client_args, display=client.VISIBLE, own_profile=True,
+                         engine=["--rendering-method", args.renderer] if args.renderer else [],
+                         exe=args.exe, project=None if args.exe else cfg.godot_project)
     log = out / f"perf_{args.label}.log"
     print(f"[perf] {args.label}: shard {env['UO_SHARD_HOST']}:{env['UO_SHARD_PORT']}, window {args.size}, log {log}", flush=True)
     r = subprocess.run(cmd, stdout=log.open("w", encoding="utf-8", errors="replace"), stderr=subprocess.STDOUT,

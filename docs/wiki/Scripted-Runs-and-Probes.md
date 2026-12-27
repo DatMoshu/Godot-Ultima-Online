@@ -11,6 +11,10 @@ launchers\game\play.bat --play --silent --no-focus
 launchers\dev\screenshot.bat --play --shot-after 300
 ```
 
+Tools and launchers start the client as an agent run
+(`--agent "who: what for"`): silent, without focus and, by default, on a hidden
+desktop. See [Agent Runs](Agent-Runs.md).
+
 ## Session flags
 
 | Flag | Meaning |

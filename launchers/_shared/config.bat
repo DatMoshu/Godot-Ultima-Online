@@ -83,6 +83,30 @@ REM  is resolved in code, so no machine path is set here. Keep it OFF the repo
 REM  tree. See docs\architecture\ADR-0032-client-profiles-and-workspace.md.
 REM  if not defined UO_WORKSPACE_DIR   set "UO_WORKSPACE_DIR=C:\Path\To\GUO Workspace"
 
+REM --- Agent and player runs ----------------------------------------------
+REM  Who an agent's run says it is: its title reads "AGENT | name: what for".
+if not defined UO_AGENT_NAME        set "UO_AGENT_NAME=agent"
+REM  visible = show the runs that are hidden otherwise, to watch one.
+if not defined UO_AGENT_DISPLAY     set "UO_AGENT_DISPLAY="
+REM  What a player start from a checkout was opened for, shown in its title
+REM  (or give --note "..." to launchers\game\play.bat).
+if not defined UO_BUILD_NOTE        set "UO_BUILD_NOTE="
+
+REM --- Dev world (launchers\shard\dev_world) -----------------------------
+REM  A private shard with a populated world, ready accounts and a snapshot to
+REM  reset to. Empty folder = <workspace>\dev_world (outside the checkout).
+if not defined UO_DEVWORLD_DIR      set "UO_DEVWORLD_DIR="
+if not defined UO_DEVWORLD_PORT     set "UO_DEVWORLD_PORT=2600"
+REM  Account names are the prefix and a two-digit number: agent01, gm01, player01.
+if not defined UO_DEVWORLD_AGENTS        set "UO_DEVWORLD_AGENTS=8"
+if not defined UO_DEVWORLD_AGENT_PREFIX  set "UO_DEVWORLD_AGENT_PREFIX=agent"
+REM  staff = agent accounts are game masters (they can type [go); lane = players.
+if not defined UO_DEVWORLD_AGENT_ROLE    set "UO_DEVWORLD_AGENT_ROLE=staff"
+if not defined UO_DEVWORLD_GMS           set "UO_DEVWORLD_GMS=4"
+if not defined UO_DEVWORLD_GM_PREFIX     set "UO_DEVWORLD_GM_PREFIX=gm"
+if not defined UO_DEVWORLD_PLAYERS       set "UO_DEVWORLD_PLAYERS=4"
+if not defined UO_DEVWORLD_PLAYER_PREFIX set "UO_DEVWORLD_PLAYER_PREFIX=player"
+
 REM --- Agent request queue ------------------------------------------------
 REM  Opt-in editor MCP: a free loopback port and Python executable. Empty = off.
 REM  GUO_EDITOR_MCP_TOKEN is environment-only (32..256 characters); never put it here.

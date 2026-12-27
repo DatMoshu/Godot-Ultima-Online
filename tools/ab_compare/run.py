@@ -44,6 +44,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from guo.config import Config, load_config  # noqa: E402
+from guo import client  # noqa: E402
 
 
 # LightCycle.DayLevel on the shard: no darkening at all.
@@ -129,11 +130,7 @@ def shoot_guo(cfg: Config, place: Place, out_dir: Path) -> Path:
     shot.unlink(missing_ok=True)
 
     proc = subprocess.run(
-        [
-            str(cfg.godot_console_exe),
-            "--path",
-            str(cfg.godot_project),
-            "--",
+        client.command(cfg, f"ab_compare: GUO frame of {place.name}", [
             "--play",
             # Against ClassicUO, so the Classic look, whatever look is saved.
             "--postfx",
@@ -159,7 +156,7 @@ def shoot_guo(cfg: Config, place: Place, out_dir: Path) -> Path:
             "--shard-command",
             place.go,
             *[arg for line in place.say for arg in ("--shard-command", line)],
-        ],
+        ], display=client.VISIBLE, own_profile=True),
         capture_output=True,
         text=True,
         env=guo_environment(cfg),

@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from guo.process import no_activate  # noqa: E402
 from guo.uomap import open_facet  # noqa: E402
 from guo.uoread import TileData  # noqa: E402
+from guo import client  # noqa: E402
 
 START = (1164, 1668)          # the probe character's spot in the private shard's copied saves
 WET, IMPASSABLE = 0x80, 0x40
@@ -298,14 +299,15 @@ def session(cfg, stage: Path, out: Path, parts: list, site, stops: list, clip: P
                                                                     **(profile or {})}),
                                                         encoding="utf-8")
         ax, ay = x + stops[0][1], y + stops[0][2]
-        cmd = [str(cfg.godot_console_exe), "--path", str(cfg.godot_project), "--", "--play", "--window-size", "1024,768",
+        client_args = ["--play", "--window-size", "1024,768",
                "--screenshot-dir", str(out), "--screenshot-name", "end", "--objects-watch", str(watch),
                "--shard-command", "[self set map felucca", "--shard-command", f"[go {ax} {ay}",
                "--shard-command", "[where"]
         # staff commands of the caller's (NPCs for a filmed tour: "[TileXYZ x y 1 1 z Type set Body n ..."),
         # said after the client has arrived and before the tour starts
         for c in shard_commands:
-            cmd += ["--shard-command", c]
+            client_args += ["--shard-command", c]
+        cmd = client.command(cfg, "multi prove: walk the placed building", client_args, own_profile=True)
         env = {**os.environ, "UO_CLIENT_DATA": str(cfg.client_data), "UO_CACHE_DIR": str(home / "cache"),
                "UO_CLIENT_VERSION": cfg.client_version, "UO_SHARD_HOST": "127.0.0.1", "UO_SHARD_PORT": str(port)}
         client = subprocess.Popen(cmd, stdout=(out / "client.log").open("w", encoding="utf-8", errors="replace"),

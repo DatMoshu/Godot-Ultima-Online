@@ -9,5 +9,5 @@ REM  saved account, the same as playtest.bat.
 REM ============================================================================
 call "%~dp0..\_shared\common.bat" || exit /b 1
 if not exist "%UO_BUILD%\screenshots" mkdir "%UO_BUILD%\screenshots"
-"%GODOT_CONSOLE%" --path "%UO_GODOT_PROJECT%" -- --play --touch-probe --screenshot-dir "%UO_BUILD%\screenshots" --screenshot-name touch_probe %*
+"%UO_PYTHON%" "%UO_TOOLS%\guo\client.py" --what "touch_probe: synthetic fingers" -- --play --touch-probe --screenshot-dir "%UO_BUILD%\screenshots" --screenshot-name touch_probe %*
 exit /b %ERRORLEVEL%

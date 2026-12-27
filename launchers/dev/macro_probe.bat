@@ -12,5 +12,5 @@ REM    launchers\dev\macro_probe.bat --account NAME --password PASS
 REM ============================================================================
 call "%~dp0..\_shared\common.bat" || exit /b 1
 if not exist "%UO_BUILD%\screenshots" mkdir "%UO_BUILD%\screenshots"
-"%GODOT_CONSOLE%" --path "%UO_GODOT_PROJECT%" -- --play --macro-probe --screenshot-dir "%UO_BUILD%\screenshots" --screenshot-name macro_probe %*
+"%UO_PYTHON%" "%UO_TOOLS%\guo\client.py" --what "macro_probe: the touch macro bar" -- --play --macro-probe --screenshot-dir "%UO_BUILD%\screenshots" --screenshot-name macro_probe %*
 exit /b %ERRORLEVEL%
