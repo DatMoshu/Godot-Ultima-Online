@@ -19,25 +19,23 @@ def module(name, relative):
 
 def test_mapgen_build_and_reuse_stay_in_configured_output(tmp_path, monkeypatch):
     tool = module("routing_mapgen", "mapgen/run.py")
-    root, output = tmp_path / "checkout", tmp_path / "external"
-    monkeypatch.setattr(tool, "load_config", lambda given: SimpleNamespace(build=output))
+    cfg = SimpleNamespace(build=tmp_path / "external")
     calls = []
 
     def compile_cli(command, **kwargs):
         destination = Path(command[command.index("-o") + 1])
-        assert destination == output / "mapgen/cli"
+        assert destination == cfg.build / "mapgen/cli"
         destination.mkdir(parents=True)
-        tool.cli_path(root).touch()
+        for name in ("guo-mapgen", "guo-mapgen.exe"):
+            (destination / name).touch()
         calls.append(command)
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(tool.subprocess, "run", compile_cli)
-    monkeypatch.setattr(tool, "newest_source", lambda: 0)
-    first = tool.build(root)
-    assert tool.build(root) == first
-    assert first.is_relative_to(output) and first.is_file()
+    first = tool.build(cfg)
+    assert tool.build(cfg) == first
+    assert first.is_relative_to(cfg.build) and first.is_file()
     assert len(calls) == 1
-    assert not root.exists()
 
 
 @pytest.mark.parametrize("explicit", [False, True])

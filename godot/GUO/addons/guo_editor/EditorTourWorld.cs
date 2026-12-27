@@ -496,174 +496,47 @@ public partial class EditorTour
     private async Task MapGenResultSeg()
     {
         var view = GuoEditorPlugin.MapGenMain;
-        Check(view != null, "MapGen view exists");
+        Check(view != null, "the map tab exists");
         if (view == null) return;
         EditorInterface.Singleton.SetMainScreenEditor(MapGenView.TabName);
-        bool schemaAlreadyLoaded = view.PassGroupCount > 0;
-        var schemaClock = System.Diagnostics.Stopwatch.StartNew();
-        for (int i = 0; i < 900 && view.PassGroupCount == 0; i++) await Frames(1);
-        Check(view.PassGroupCount > 0, schemaAlreadyLoaded ? "the generator schema was already loaded"
-            : $"the generator schema loaded ({schemaClock.ElapsedMilliseconds} ms from tab selection)");
-        if (view.PassGroupCount == 0) return;
-
-        Button button(string label) => All<Button>(view).First(b => b.Text == label);
-        void press(Button b) => b.EmitSignal(BaseButton.SignalName.Pressed);
-        var size = All<OptionButton>(view).First(b => Enumerable.Range(0, b.ItemCount)
-            .Any(i => b.GetItemText(i) == "256 x 256"));
-        void selectSize(string text) => size.Select(Enumerable.Range(0, size.ItemCount).First(i => size.GetItemText(i) == text));
-        selectSize("256 x 256");
-        var generate = button("Generate");
-        var export = button("Export map files");
-        var cancel = button("Cancel");
-        var restore = button("Show previous completed run");
-        var setup = All<TabContainer>(view).FirstOrDefault(t => t.GetTabTitle(0) == "Setup");
+        async Task finish(int frames) { for (int i = 0; i < frames && view.Busy; i++) await Frames(1); }
         async Task capture(string caption)
         {
             Say(caption);
             _overlay.SetCaption("", "", "");
             await Shot(settle: 1);
         }
+
+        view.Choose("island", 512, 7);
         await Frames(15); // the native editor rearranges its chrome after a compact resize
-        await capture("Setup with the default preset and a 256 x 256 trial map");
-        if (setup != null)
-        {
-            Rect2 window = EditorInterface.Singleton.GetBaseControl().GetGlobalRect();
-            Check(window.Encloses(generate.GetGlobalRect()) && window.Encloses(export.GetGlobalRect())
-                && window.Encloses(button("Final map").GetGlobalRect()),
-                "Setup actions and preview controls are inside the editor window");
-        }
-        var generateClock = System.Diagnostics.Stopwatch.StartNew();
-        press(generate);
-        for (int i = 0; i < 3600 && generate.Disabled; i++) await Frames(1);
-        string completed = view.LastRun;
-        Check(completed != null && !export.Disabled, $"completed generation is available for export ({generateClock.ElapsedMilliseconds} ms)");
-        if (completed == null || generate.Disabled) return;
-        await capture("Completed result A and its hash");
+        await capture("The map tab: land shape, size, seed and six sliders");
+        Rect2 window = EditorInterface.Singleton.GetBaseControl().GetGlobalRect();
+        Button button(string label) => All<Button>(view).First(b => b.Text == label);
+        Check(new[] { "Generate", "Export", "Roll" }.All(l => window.Encloses(button(l).GetGlobalRect())), "the buttons are inside the editor window");
+        button("Generate").EmitSignal(BaseButton.SignalName.Pressed);
+        await finish(7200);
+        string made = view.LastRun;
+        Check(made != null && view.PreviewShown, $"a map was made: {view.StatusText}");
+        if (made == null) return;
+        await capture("The finished map and what the checker found");
 
-        if (setup != null) setup.CurrentTab = 1;
-        var filter = All<LineEdit>(view).First(l => l.PlaceholderText == "Filter passes and settings");
-        filter.Text = "River Carve";
-        filter.EmitSignal(LineEdit.SignalName.TextChanged, filter.Text);
-        var fold = All<Button>(view).FirstOrDefault(b => b.Text.EndsWith("  River Carve", StringComparison.Ordinal));
-        if (fold != null) fold.ButtonPressed = true;
-        var slider = All<HSlider>(view).Single(s => s.Editable && s.MaxValue > 1);
-        var previewClock = System.Diagnostics.Stopwatch.StartNew();
-        slider.Value = Math.Min(7, slider.MaxValue - 1);
-        double previewMs = previewClock.Elapsed.TotalMilliseconds;
-        await capture("Advanced pass search and a saved intermediate image");
-        var preview = All<TextureRect>(view).First(t => t.Texture != null && t.MouseFilter == Control.MouseFilterEnum.Stop);
-        Check(preview.Texture != null, $"selecting a saved pass updated the preview ({previewMs:0.0} ms synchronous)");
-        if (setup != null)
-        {
-            Rect2 window = EditorInterface.Singleton.GetBaseControl().GetGlobalRect();
-            Check(window.Encloses(preview.GetGlobalRect()) && preview.Size.Y >= 120,
-                $"advanced preview fits the window ({preview.Size.X:0} x {preview.Size.Y:0})");
-        }
-        var sourceCount = All<SpinBox>(view).First(s => s.TooltipText.Contains("River Carve.SourceCount", StringComparison.Ordinal));
-        sourceCount.Value = 28;
-        var river = All<CheckBox>(view).First(b => b.Text == "River Carve" || b.TooltipText.StartsWith("Enable River Carve.", StringComparison.Ordinal));
-        river.ButtonPressed = false;
-        if (setup != null) setup.CurrentTab = 0;
-        selectSize("2048 x 2048");
-        var seedText = All<LineEdit>(view).FirstOrDefault(l => l.TooltipText.StartsWith("Signed 64-bit", StringComparison.Ordinal));
-        if (seedText != null) seedText.Text = "7654321";
-        else All<SpinBox>(view).First(s => s.MaxValue == int.MaxValue).Value = 7654321;
-        press(generate);
-        for (int i = 0; i < 240 && generate.Disabled
-            && !All<Label>(view).Any(l => l.Text.StartsWith("Pass 1/", StringComparison.Ordinal)); i++)
-            await Frames(1);
-        Check(generate.Disabled, "the larger second attempt is in progress before cancellation");
-        await capture("Generating a different seed and size with River Carve disabled");
-        press(cancel);
-        for (int i = 0; i < 900 && generate.Disabled; i++) await Frames(1);
-        Check(view.LastRun == null && export.Disabled && !restore.Disabled,
-            "cancelled generation has no export and offers the completed run explicitly");
-        if (restore.Disabled) return;
-        await capture("Cancelled B offers explicit restoration of A");
-        press(restore);
-        Check(view.LastRun == completed && !export.Disabled, "restore selects the original result and export");
-        await capture("Restored A with B's settings still in Setup");
+        view.Choose("continent", 1024, 8);
+        Check(view.StaleShown, "changed settings are pointed out");
+        button("Generate").EmitSignal(BaseButton.SignalName.Pressed);
+        await Frames(60);
+        button("Cancel").EmitSignal(BaseButton.SignalName.Pressed);
+        await finish(900);
+        Check(view.LastRun == made && view.StatusText == "Cancelled.", "Cancel keeps the map that was shown");
 
-        var open = button("Open in UO World");
-        press(export);
-        for (int i = 0; i < 5400 && generate.Disabled; i++) await Frames(1);
-        Check(!open.Disabled, "the restored result exported and verified");
-        if (open.Disabled) return;
-        await capture("Verified export of A before opening World");
-        const int x = 37, y = 59;
-        Vector2 tex = preview.Texture.GetSize();
-        float scale = Math.Min(preview.Size.X / tex.X, preview.Size.Y / tex.Y);
-        Vector2 point = (preview.Size - tex * scale) / 2 + new Vector2(x + 0.5f, y + 0.5f) * tex * (scale / 256f);
-        var projectRoot = Path.Combine(completed, "export");
-        preview.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseButton
-            { ButtonIndex = MouseButton.Left, Pressed = true, Position = point });
+        button("Export").EmitSignal(BaseButton.SignalName.Pressed);
+        await finish(7200);
+        Check(view.OpenWorldEnabled, $"the map was exported: {view.StatusText}");
+        if (!view.OpenWorldEnabled) return;
+        await capture("Exported, ready for the World tab");
+        button("Open in UO World").EmitSignal(BaseButton.SignalName.Pressed);
         await Frames(30);
-        string marker = _world.Host.Project?.Root is { } root ? Path.Combine(root, "generated.json") : "";
-        bool opened = WorldUp && _world.IsVisibleInTree() && File.Exists(marker);
-        Check(opened, "a click on the verified preview opened the generated World project");
-        string verifyPath = Path.Combine(projectRoot, "export-verify.json");
-        if (!opened || !File.Exists(verifyPath)) return;
-        using var manifest = System.Text.Json.JsonDocument.Parse(File.ReadAllText(marker));
-        using var verify = System.Text.Json.JsonDocument.Parse(File.ReadAllText(verifyPath));
-        using var run = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(completed, "run.json")));
-        var generated = manifest.RootElement;
-        var origin = generated.GetProperty("origin");
-        string hash = run.RootElement.GetProperty("hash").GetString();
-        Check(generated.GetProperty("run").GetString() == Path.GetFullPath(completed)
-            && generated.GetProperty("hash").GetString() == hash && verify.RootElement.GetProperty("hash").GetString() == hash,
-            "the completed run, exported files, and World project share the same hash");
-        if (setup != null)
-        {
-            Check(verify.RootElement.TryGetProperty("sha256", out var digests) && digests.GetRawText().Length > 2
-                && digests.EnumerateObject().Count() == 3 && digests.EnumerateObject().All(entry =>
-                {
-                    using var file = File.OpenRead(Path.Combine(projectRoot, entry.Name));
-                    return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file))
-                        .Equals(entry.Value.GetString(), StringComparison.OrdinalIgnoreCase);
-                }), "the actual MUL triad matches the verification manifest's byte hashes");
-        }
-        Check(_world.Host.Facet == generated.GetProperty("facet").GetInt32()
-            && _world.Host.X == origin[0].GetInt32() + x && _world.Host.Y == origin[1].GetInt32() + y,
-            "the preview jumped to the exact generated cell on its facet");
-        await capture($"World at facet {_world.Host.Facet}, cell {_world.Host.X}, {_world.Host.Y}");
-
-        EditorInterface.Singleton.SetMainScreenEditor(MapGenView.TabName);
-        selectSize("256 x 256");
-        var height = All<CheckBox>(view).First(b => b.Text == "Noise Height" || b.TooltipText.StartsWith("Enable Noise Height.", StringComparison.Ordinal));
-        height.ButtonPressed = false;
-        press(generate);
-        for (int i = 0; i < 900 && generate.Disabled; i++) await Frames(1);
-        Check(view.LastRun == null && export.Disabled && !restore.Disabled,
-            "missing height dependency fails and leaves the completed run restorable");
-        await capture("Invalid dependency is reported with the export action disabled");
-        height.ButtonPressed = true;
-        river.ButtonPressed = true;
-        if (setup != null)
-        {
-            string python = System.Environment.GetEnvironmentVariable("UO_PYTHON");
-            try
-            {
-                System.Environment.SetEnvironmentVariable("UO_PYTHON", Path.Combine(completed, "missing-python.exe"));
-                press(generate);
-                for (int i = 0; i < 900 && generate.Disabled; i++) await Frames(1);
-                Check(!generate.Disabled && view.LastRun == null && export.Disabled && !restore.Disabled
-                    && All<Label>(view).Any(l => l.Text.Contains("Could not start Python", StringComparison.Ordinal)),
-                    "missing Python explains the dependency and leaves Generate available for retry");
-                await capture("Missing Python gives a recovery message");
-            }
-            finally { System.Environment.SetEnvironmentVariable("UO_PYTHON", python); }
-        }
-        press(generate);
-        for (int i = 0; i < 3600 && generate.Disabled; i++) await Frames(1);
-        Check(view.LastRun != null && view.LastRun != completed && !export.Disabled, "correcting the dependency lets the advanced setup retry");
-        if (view.LastRun != null)
-        {
-            using var retry = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(view.LastRun, "run.json")));
-            Check(retry.RootElement.GetProperty("seed").GetInt64() == 7654321
-                && retry.RootElement.GetProperty("sets").EnumerateArray().Any(s => s.GetString() == "River Carve.SourceCount=28"),
-                "the retry used the advanced seed and edited river source count");
-        }
-        await capture("Retry completes the advanced setup with the new seed");
+        Check(WorldUp && _world.IsVisibleInTree() && _world.Host.X == 256 && _world.Host.Y == 256, "the World tab opened at the middle of the map");
+        await capture($"World at {_world.Host.X}, {_world.Host.Y}");
     }
 
     private async Task WeSafety()

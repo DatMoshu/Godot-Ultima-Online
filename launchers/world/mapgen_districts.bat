@@ -1,5 +1,5 @@
 @echo off
-rem Builds, stages and proves towns on a generated map with tools/mapgen_districts; prints its usage when given nothing.
+rem Builds one of GUO's older towns with tools/mapgen_districts; prints its usage when given nothing.
 rem args: town|build|stage|prove ...
 call "%~dp0..\_shared\common.bat" || exit /b 1
 if "%~1"=="" (

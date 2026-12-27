@@ -50,7 +50,6 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--batcher-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2197) / [source](../../godot/GUO/src/Render/DepthWorldProbe.cs#L24) |
 | `--bind` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Store/StoreServerTab.cs#L398) |
 | `--boat-demo` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2674) |
-| `--brushes` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L68) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L73) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L151) |
 | `--cache-dir` | Runtime or diagnostic source | [source](../../godot/GUO/addons/guo_editor/RunBar.cs#L392) / [source](../../godot/GUO/src/Bootstrap/Main.cs#L2643) / [source](../../godot/GUO/src/Labs/CompetitionBench/CompetitionBenchProbe.cs#L174) |
 | `--canvas-world` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L506) / [source](../../godot/GUO/src/Bootstrap/Main.cs#L2201) / [source](../../godot/GUO/src/Render/DepthWorldProbe.cs#L21) |
 | `--catalogue` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Store/StoreServerTab.cs#L390) |
@@ -68,7 +67,6 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--depth-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2204) |
 | `--depth-world` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2200) / [source](../../godot/GUO/src/Render/DepthWorldProbe.cs#L23) |
 | `--design-nearby` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2785) |
-| `--disable` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L68) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L142) / [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L1000) |
 | `--door-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2435) |
 | `--dry-run` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Store/StoreServerTab.cs#L416) |
 | `--dual-off` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2550) |
@@ -79,7 +77,6 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--edits` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Panels/ClilocStageDialog.cs#L125) / [source](../../godot/GUO/addons/guo_editor/Panels/HueStageDialog.cs#L107) / [source](../../godot/GUO/addons/guo_editor/Panels/MetadataStageDialog.cs#L100) |
 | `--effects-plain` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2450) |
 | `--effects-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2564) |
-| `--enable` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L1000) |
 | `--endure` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2610) |
 | `--experimental-acp` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/AI/AgentCatalog.cs#L44) |
 | `--extract-dest` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2708) |
@@ -88,7 +85,6 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--extract-out` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2705) |
 | `--extract-test` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2699) |
 | `--extract-tol` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2711) |
-| `--fast` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L988) / [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L1053) |
 | `--filename` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Panels/ClilocStageDialog.cs#L125) |
 | `--files-override` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2733) |
 | `--first-run-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2637) |
@@ -96,7 +92,6 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--folder` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Panels/BatchStaticDialog.cs#L90) |
 | `--frame-abort` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/BatcherProbe.cs#L84) |
 | `--from` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/AI/QueueClient.cs#L125) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeAi.cs#L438) |
-| `--from-world` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokePaintedDraft.cs#L221) / [source](../../godot/GUO/addons/guo_editor/EditorSmokePaintedDraft.cs#L239) / [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L973) |
 | `--gamepad-clip` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2336) |
 | `--gamepad-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2301) / [source](../../godot/GUO/src/Bootstrap/Main.cs#L2339) |
 | `--gamepad-trace` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2497) |
@@ -105,24 +100,23 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--gpu-world` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2250) |
 | `--gpu-world-raw` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2262) |
 | `--guo-ai-setup` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/AI/AiDock.cs#L96) |
-| `--guo-assets-workbench` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L203) |
+| `--guo-assets-workbench` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L226) |
 | `--guo-editor-admin` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeAdmin.cs#L33) |
-| `--guo-editor-data-stage` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorData.cs#L134) / [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L662) / [source](../../godot/GUO/addons/guo_editor/EditorTourWater.cs#L72) |
-| `--guo-editor-header-only` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L206) |
+| `--guo-editor-data-stage` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorData.cs#L134) / [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L697) / [source](../../godot/GUO/addons/guo_editor/EditorTourWater.cs#L72) |
+| `--guo-editor-header-only` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L229) |
 | `--guo-editor-lights-demo` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeLightsDemo.cs#L28) |
 | `--guo-editor-live` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L62) |
-| `--guo-editor-live-as` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L1068) |
-| `--guo-editor-live-facet` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L976) |
-| `--guo-editor-live-port` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L986) |
+| `--guo-editor-live-as` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L1103) |
+| `--guo-editor-live-facet` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L1011) |
+| `--guo-editor-live-port` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L1021) |
 | `--guo-editor-live-traffic` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeLive.cs#L39) |
 | `--guo-editor-live-traffic-spawn` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeLive.cs#L55) |
-| `--guo-editor-manual-two-block` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L197) |
-| `--guo-editor-multi-dump` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L794) |
-| `--guo-editor-multi-inspect` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L279) |
-| `--guo-editor-multi-max-z` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L659) |
+| `--guo-editor-manual-two-block` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L220) |
+| `--guo-editor-multi-dump` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L829) |
+| `--guo-editor-multi-inspect` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L314) |
+| `--guo-editor-multi-max-z` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L694) |
 | `--guo-editor-multi-shot` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L52) |
-| `--guo-editor-overlay-only` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L517) |
-| `--guo-editor-painted-draft` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L180) |
+| `--guo-editor-overlay-only` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L552) |
 | `--guo-editor-smoke` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L33) |
 | `--guo-editor-smoke-art` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L34) |
 | `--guo-editor-smoke-reload` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L35) |
@@ -135,13 +129,12 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--guo-editor-view-overlay` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeViewOverlay.cs#L22) |
 | `--guo-editor-world-pan` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L49) |
 | `--guo-editor-world-shot` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L42) |
-| `--guo-gump-studio-only` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L293) |
-| `--guo-gump-studio-visual` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L295) |
-| `--guo-multi-text-proof` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L200) |
+| `--guo-gump-studio-only` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L328) |
+| `--guo-gump-studio-visual` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L330) |
+| `--guo-multi-text-proof` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L223) |
 | `--guo-pixelorama-probe` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor_pixelorama/GuoPixeloramaPlugin.cs#L19) |
 | `--hd-content-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L112) |
 | `--hear-secs` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2775) |
-| `--height` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L978) |
 | `--hide-gumps` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2620) |
 | `--highlight-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2222) |
 | `--holder` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeAi.cs#L429) |
@@ -195,13 +188,11 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--one-screen` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2553) |
 | `--one-screen-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2330) |
 | `--options-touch-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2459) |
-| `--origin-x` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L155) |
-| `--out` | Runtime or diagnostic source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L150) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L181) / [source](../../godot/GUO/addons/guo_editor/EditorTour.cs#L1477) |
+| `--out` | Runtime or diagnostic source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L121) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L123) / [source](../../godot/GUO/addons/guo_editor/EditorTour.cs#L1477) |
 | `--own-profile` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2470) |
 | `--pack` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Store/StoreServerTab.cs#L390) |
 | `--pad-regression-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2304) |
 | `--pad-wheels-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2321) |
-| `--painted-draft` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokePaintedDraft.cs#L62) / [source](../../godot/GUO/addons/guo_editor/EditorSmokePaintedDraft.cs#L221) / [source](../../godot/GUO/addons/guo_editor/EditorSmokePaintedDraft.cs#L240) |
 | `--password` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2577) / [source](../../godot/GUO/src/Labs/CompetitionBench/CompetitionBenchProbe.cs#L172) / [source](../../godot/GUO/src/Labs/LightingClock/GlowLightInputProbe.cs#L153) |
 | `--path` | Runtime or diagnostic source | [source](../../godot/GUO/addons/guo_editor/RunBar.cs#L392) / [source](../../godot/GUO/addons/guo_editor/ServerManagerWindow.cs#L129) / [source](../../godot/GUO/src/Bootstrap/InputProbe.cs#L2058) |
 | `--perf-expect-account` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/LoginPreflightProbe.cs#L95) / [source](../../godot/GUO/src/Bootstrap/LoginPreflightProbe.cs#L96) / [source](../../godot/GUO/src/Bootstrap/LoginPreflightProbe.cs#L107) |
@@ -231,7 +222,6 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--pregame-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2536) |
 | `--pregame3d-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2327) / [source](../../godot/GUO/src/Pregame3D/Pregame3DSettings.cs#L33) / [source](../../godot/GUO/src/Pregame3D/Pregame3DSettings.cs#L53) |
 | `--presentation-parity` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2473) |
-| `--preset` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L442) / [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L970) |
 | `--project` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeAi.cs#L426) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeAi.cs#L427) / [source](../../godot/GUO/addons/guo_editor/EditorTour.cs#L1477) |
 | `--provenance` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Store/StorePublishTab.cs#L280) |
 | `--purpose` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeAi.cs#L429) |
@@ -241,7 +231,7 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--reduced` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/SplashProof.cs#L55) |
 | `--render-particles` | Runtime or diagnostic source | [source](../../godot/GUO/src/Render/Particles/AmbientParticlesProbe.cs#L14) |
 | `--resolution` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor_pixelorama/PixeloramaView.cs#L98) |
-| `--run` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L155) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L160) / [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L1199) |
+| `--run` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L123) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L124) / [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L236) |
 | `--saf-forget` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2515) |
 | `--say` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2772) |
 | `--scan` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Panels/BatchStaticDialog.cs#L158) |
@@ -252,10 +242,8 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--screenshot-name` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2656) |
 | `--scripts` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Store/StoreServerTab.cs#L391) |
 | `--scripts-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2476) |
-| `--seed` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L138) / [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L970) |
-| `--seeded-world` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokePaintedDraft.cs#L220) / [source](../../godot/GUO/addons/guo_editor/EditorSmokePaintedDraft.cs#L239) / [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L979) |
+| `--seed` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L109) / [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L191) |
 | `--selection-seam-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L118) |
-| `--set` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L68) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L95) / [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L1014) |
 | `--shard-command` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2617) |
 | `--shard-dir` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Store/StoreServerTab.cs#L391) / [source](../../godot/GUO/addons/guo_editor/Store/StoreServerTab.cs#L501) / [source](../../godot/GUO/addons/guo_editor/Store/StoreServerTab.cs#L559) |
 | `--shard-session` | Runtime or diagnostic source | [source](../../godot/GUO/src/Labs/CompetitionBench/CompetitionBenchProbe.cs#L172) / [source](../../godot/GUO/src/Labs/LightingClock/GlowLightInputProbe.cs#L153) / [source](../../godot/GUO/src/Labs/LightingClock/GlowResizeFlashProbe.cs#L148) |
@@ -266,7 +254,7 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--sidecar` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Art/ExternalTools.cs#L140) |
 | `--silent` | Runtime or diagnostic source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeAi.cs#L206) / [source](../../godot/GUO/src/Bootstrap/Main.cs#L2500) |
 | `--single-window` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor_pixelorama/PixeloramaView.cs#L98) |
-| `--size` | Runtime or diagnostic source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L138) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L151) / [source](../../godot/GUO/src/Bootstrap/SplashProof.cs#L64) |
+| `--size` | Runtime or diagnostic source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L109) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L121) / [source](../../godot/GUO/src/Bootstrap/SplashProof.cs#L64) |
 | `--skip-at` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/SplashProof.cs#L68) |
 | `--sound` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2571) |
 | `--source` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Panels/BatchStaticDialog.cs#L90) / [source](../../godot/GUO/addons/guo_editor/Panels/ClilocStageDialog.cs#L124) / [source](../../godot/GUO/addons/guo_editor/Panels/HueStageDialog.cs#L106) |
@@ -276,7 +264,6 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--spritemotion-smoke` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Docks/SpriteMotionDock.cs#L49) / [source](../../godot/GUO/addons/guo_editor/Docks/SpriteMotionDock.cs#L127) |
 | `--stage` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/MultiEdit/MultiEditView.Deploy.cs#L209) / [source](../../godot/GUO/addons/guo_editor/MultiEdit/MultiStore.cs#L265) / [source](../../godot/GUO/addons/guo_editor/Panels/BatchStaticDialog.cs#L90) |
 | `--stay` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2219) |
-| `--step-previews` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L181) / [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L993) |
 | `--store-catalogue-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Store/StoreCatalogueProbe.cs#L15) |
 | `--store-dir` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Store/StorePublishTab.cs#L156) / [source](../../godot/GUO/addons/guo_editor/Store/StorePublishTab.cs#L240) |
 | `--store-install` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2730) |
@@ -309,11 +296,9 @@ not be a complete option by itself. Read the parser instead of guessing.
 | `--water-style` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2347) |
 | `--what` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Panels/ArtSetPanel.cs#L172) / [source](../../godot/GUO/addons/guo_editor/Panels/ArtSetPanel.cs#L179) / [source](../../godot/GUO/addons/guo_editor/Panels/BulkPanel.cs#L118) |
 | `--wid` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor_pixelorama/PixeloramaView.cs#L98) |
-| `--width` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokePaintedDraft.cs#L220) / [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L978) |
 | `--window-position` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2586) |
 | `--window-size` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2597) / [source](../../godot/GUO/src/Labs/CompetitionBench/CompetitionBenchProbe.cs#L172) / [source](../../godot/GUO/src/Labs/LightingClock/GlowLightInputProbe.cs#L153) |
 | `--work` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/Store/StoreServerTab.cs#L392) |
-| `--world-project` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L155) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L160) / [source](../../godot/GUO/addons/guo_editor/MapGen/MapGenView.cs#L1199) |
 | `--zoom-max=` | Runtime or diagnostic source | [source](../../godot/GUO/src/Render/DepthWorldProbe.cs#L54) |
 | `--zoom-probe` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L2225) |
 
@@ -358,13 +343,13 @@ and the [Tool Reference](Tool-Reference.md).
 | `GUO_LABS_WATCH_SECONDS` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/Main.cs#L835) |
 | `GUO_LAMP_SCENE_OUT` | Runtime or diagnostic source | [source](../../godot/GUO/src/Render/SpeedMode/Shadows/NativeLampSceneProbe.cs#L39) |
 | `GUO_LAYERED_MULTI_FIXTURE` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMultiLayers.cs#L15) |
-| `GUO_LAYERED_MULTI_ONLY` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L272) |
+| `GUO_LAYERED_MULTI_ONLY` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmoke.cs#L307) |
 | `GUO_LAYER_DIR` | Runtime or diagnostic source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeTerrainLayers.cs#L26) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeTerrainLayers.cs#L39) / [source](../../godot/GUO/addons/guo_editor/EditorSmokeTerrainLayers.cs#L68) |
 | `GUO_LIGHTING_STUDY` | Labs source | [source](../../godot/GUO/src/Labs/LightingStudy/LightingStudy.cs#L8) |
 | `GUO_LIGHTING_STUDY_CAPTURE` | Labs source | [source](../../godot/GUO/src/Labs/LightingClock/NativeLightingClockProbe.cs#L211) |
 | `GUO_LIGHT_ATTRIBUTION_OUT` | Runtime or diagnostic source | [source](../../godot/GUO/src/Render/SpeedMode/Shadows/NativeLightAttributionProbe.cs#L86) |
 | `GUO_LOGS_SKIP` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeLogs.cs#L53) |
-| `GUO_MAPGEN_SKIP` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L41) |
+| `GUO_MAPGEN_SKIP` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorSmokeMapGen.cs#L42) |
 | `GUO_MCP_PORT` | Runtime or diagnostic source | [source](../../godot/GUO/src/Automation/McpHost.cs#L43) |
 | `GUO_MCP_TOKEN` | Runtime or diagnostic source | [source](../../godot/GUO/src/Automation/McpHost.cs#L51) |
 | `GUO_MINIMAP_TEXTURE` | Runtime or diagnostic source | [source](../../godot/GUO/src/Game/UI/Gumps/MiniMapGump.cs#L41) |
@@ -497,7 +482,6 @@ and the [Tool Reference](Tool-Reference.md).
 | `UO_PROBE_SHARD_CONTENT` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/PregameProbe.cs#L1626) |
 | `UO_PROBE_SHARD_CONTENT_SESSION` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/PregameProbe.cs#L1683) |
 | `UO_PROFILE_PLATFORM` | Runtime or diagnostic source | [source](../../godot/GUO/src/Configuration/PlatformDefaults.cs#L223) |
-| `UO_PYTHON` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorTourWorld.cs#L643) / [source](../../godot/GUO/addons/guo_editor/EditorTourWorld.cs#L646) / [source](../../godot/GUO/addons/guo_editor/EditorTourWorld.cs#L654) |
 | `UO_SHARD_DIST` | Editor add-on source | [source](../../godot/GUO/addons/guo_editor/EditorTourBoundaries.cs#L66) |
 | `UO_SHARD_GM_ACCOUNTS` | Runtime or diagnostic source | [source](../../godot/GUO/addons/guo_editor/Admin/AccountsPanel.cs#L207) / [source](../../godot/GUO/src/Bootstrap/InputProbe.cs#L101) / [source](../../godot/GUO/src/Bootstrap/LoginPreflight.cs#L55) |
 | `UO_SHARD_GM_PASSWORD` | Runtime or diagnostic source | [source](../../godot/GUO/src/Bootstrap/InputProbe.cs#L107) / [source](../../godot/GUO/src/Bootstrap/LoginPreflight.cs#L59) / [source](../../godot/GUO/src/Bootstrap/LoginPreflightProbe.cs#L66) |

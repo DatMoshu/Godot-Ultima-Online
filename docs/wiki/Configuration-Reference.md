@@ -32,7 +32,6 @@ into an issue or this table.
 | `GUO_EDITOR_MCP_PYTHON` | Unset | [config.bat line 90](../../launchers/_shared/config.bat#L90) |
 | `UO_AGENT_QUEUE` | `%APPDATA%\GUO\agent_queue.db` | [config.bat line 95](../../launchers/_shared/config.bat#L95) |
 | `UO_WORLD_PROJECT` | `%UO_BUILD_DIR%\world\default` | [config.bat line 108](../../launchers/_shared/config.bat#L108) |
-| `UO_MAPGEN_DATA` | `%LOCALAPPDATA%\GUO\mapgen` | [config.bat line 114](../../launchers/_shared/config.bat#L114) |
 | `UO_EDITOR_LIVE_HOST` | `127.0.0.1` | [config.bat line 119](../../launchers/_shared/config.bat#L119) |
 | `UO_EDITOR_LIVE_PORT` | `2595` | [config.bat line 120](../../launchers/_shared/config.bat#L120) |
 | `UO_EDITOR_NAME` | `%USERNAME%` | [config.bat line 121](../../launchers/_shared/config.bat#L121) |

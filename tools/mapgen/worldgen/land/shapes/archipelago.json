@@ -1,0 +1,14 @@
+{
+  "about": "Several islands, island chains and islets in open sea.",
+  "window": false,
+  "margin": 0.08,
+  "land_share": [0.36, 0.42],
+  "border_sea_min": 0.55,
+  "settings": {"coast_tile_amp": 6.5, "coast_noise": 0.4},
+  "primitives": [
+    {"type": "scatter", "count": [4, 6], "radius": [0.08, 0.13], "min_dist": 0.07, "lobes": [0.2, 0.35], "amp": 1.0},
+    {"type": "chain", "path": [{"edge": ["n", "w"]}, {"edge": ["s", "e"]}], "bends": 3, "wiggle": 0.2, "radius": [0.02, 0.05], "spacing": [0.05, 0.09], "scatter": 0.03},
+    {"type": "chain", "path": [{"edge": ["e", "s"]}, {"edge": ["w", "n"]}], "bends": 3, "wiggle": 0.2, "radius": [0.015, 0.04], "spacing": [0.05, 0.1], "scatter": 0.03},
+    {"type": "scatter", "count": [18, 28], "radius": [0.008, 0.024], "min_dist": 0.02}
+  ]
+}

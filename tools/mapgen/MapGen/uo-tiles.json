@@ -1,0 +1,585 @@
+{
+  "format": "guo.mapgen.tiles/1",
+  "about": "The only file of the map maker that knows tile numbers. Left: plain names every other step uses. Right: the land and object tiles of the client that draw them. Change a number here to change how something looks; the land shapes, roads and layouts do not change. Format: docs/data_formats.md section 26.",
+  "ground": {
+    "about": "Plain ground, several tiles each so it does not repeat.",
+    "open_water": ["0x00A8", "0x00A9", "0x00AA", "0x00AB"],
+    "dirt_road": ["0x0071", "0x0072", "0x0073", "0x0074", "0x0075", "0x0076", "0x0077", "0x0078"],
+    "paved_road": ["0x03E9", "0x03EA", "0x03EB", "0x03EC"],
+    "land": {
+      "beach": ["0x0016", "0x0017", "0x0018", "0x0019"],
+      "grassland": ["0x0003", "0x0004", "0x0005", "0x0006"],
+      "forest": ["0x00C4", "0x00C5", "0x00C6", "0x00C7"],
+      "dense_forest": ["0x00C4", "0x00C5", "0x00C6", "0x00C7"],
+      "jungle": ["0x00AC", "0x00AD", "0x00AE", "0x00AF"],
+      "savanna": ["0x0003", "0x0004", "0x0005", "0x0006"],
+      "desert": ["0x0016", "0x0017", "0x0018", "0x0019"],
+      "tundra": ["0x011A", "0x011B", "0x011C", "0x011D"],
+      "snow": ["0x011A", "0x011B", "0x011C", "0x011D"],
+      "mountain": ["0x022C", "0x022D", "0x022E", "0x022F"],
+      "high_mountain": ["0x022C", "0x022D", "0x022E", "0x022F"],
+      "swamp": ["0x3DED", "0x3DEE", "0x3DEF", "0x3DF0"],
+      "wetland": ["0x3DED", "0x3DEE", "0x3DEF", "0x3DF0"]
+    }
+  },
+  "water": {
+    "about": "Near land the sea bed is dug down and the water surface is laid over it as objects. bed_rings: the first and second ring out from land; deep_bed: every ring after that. foam: the piece for each edge shape, named by the side the LAND is on.",
+    "bed_rings": [["0x004C", "0x004D", "0x0050", "0x0053"], ["0x0054", "0x0058", "0x005C"]],
+    "deep_bed": "0x0064",
+    "surface": ["0x1797", "0x1798", "0x1799", "0x179A", "0x179B", "0x179C"],
+    "bed_decor": ["0x1365", "0x1366", "0x0DBA", "0x0DBB"],
+    "foam": {
+      "N": ["0x179F", "0x17A0"],
+      "E": ["0x179D", "0x179E"],
+      "S": ["0x17A1", "0x17A2"],
+      "W": ["0x17A3", "0x17A4"],
+      "NE": ["0x17A9"],
+      "SE": ["0x17AA"],
+      "SW": ["0x17AB"],
+      "NW": ["0x17AC"],
+      "in_NE": ["0x17A5"],
+      "in_NW": ["0x17A6"],
+      "in_SE": ["0x17A7"],
+      "in_SW": ["0x17A8"]
+    }
+  },
+  "rock": {
+    "about": "cave_*: a cave face is two strips of five land tiles, outer (rock side) and inner (open side), with three dark cave_mouth objects in the middle.",
+    "boulders": ["0x1773", "0x1774", "0x1775", "0x1776", "0x1777", "0x177B"],
+    "cave_mouth": "0x2198",
+    "cave_east_outer": ["0x01D3", "0x01DA", "0x01DA", "0x01DA", "0x01D9"],
+    "cave_east_inner": ["0x01D4", "0x01DB", "0x01DB", "0x01DB", "0x01D8"],
+    "cave_south_outer": ["0x01D3", "0x01D4", "0x01D4", "0x01D4", "0x01D5"],
+    "cave_south_inner": ["0x01DA", "0x01DB", "0x01DB", "0x01DB", "0x01D6"]
+  },
+  "edges": {
+    "about": "How two kinds of ground meet. The OWNER is repainted where it touches the OTHER. Shapes are named by the side the other ground is on: N E S W are straight edges, NE SE SW NW are corners that stick out, in_NE and so on are inside corners. [tile, weight] makes a variant more common. z: how far the edge may move toward the height of the other side. via: put this ground between the two instead. plain: no edge tile is needed.",
+    "materials": ["grassland", "forest", "jungle", "beach", "snow", "mountain", "swamp", "water", "dirt", "paved"],
+    "pairs": [
+      {
+        "owner": "grassland",
+        "other": "beach",
+        "edges": {
+          "N": ["0x0039"],
+          "E": ["0x0038"],
+          "S": ["0x003A"],
+          "W": ["0x0037"],
+          "NE": ["0x0034"],
+          "SE": ["0x0035"],
+          "SW": ["0x0036"],
+          "NW": ["0x0033"],
+          "in_NE": ["0x003B"],
+          "in_SE": ["0x003D"],
+          "in_SW": ["0x003C"],
+          "in_NW": ["0x003E"]
+        }
+      },
+      {
+        "owner": "grassland",
+        "other": "mountain",
+        "z": {"N": 8, "W": 8, "NW": 13, "NE": 6, "SW": 7, "in_NW": 7, "E": 1, "S": 1, "SE": 2, "in_NE": 1, "in_SW": 1},
+        "edges": {
+          "N": ["0x023B"],
+          "E": ["0x023C"],
+          "S": ["0x0239"],
+          "W": ["0x023A"],
+          "NE": ["0x0236"],
+          "SE": ["0x0237"],
+          "SW": ["0x0238"],
+          "NW": ["0x0235"],
+          "in_NE": ["0x0234"],
+          "in_SE": ["0x0231"],
+          "in_SW": ["0x0232"],
+          "in_NW": ["0x0233"]
+        }
+      },
+      {
+        "owner": "grassland",
+        "other": "forest",
+        "edges": {
+          "N": ["0x00C8", "0x00C9"],
+          "E": ["0x00CE", "0x00CF"],
+          "S": ["0x00D1"],
+          "W": ["0x00CB"],
+          "NE": ["0x00D7"],
+          "SE": ["0x00D5"],
+          "SW": ["0x00D6"],
+          "NW": ["0x00D4"],
+          "in_NE": ["0x00DA"],
+          "in_SE": ["0x00D9"],
+          "in_SW": ["0x00DB"],
+          "in_NW": ["0x00D8"]
+        }
+      },
+      {
+        "owner": "grassland",
+        "other": "jungle",
+        "edges": {
+          "N": ["0x00B0"],
+          "E": ["0x00B3"],
+          "S": ["0x00B6"],
+          "W": ["0x00B9"],
+          "NE": ["0x00BD"],
+          "SE": ["0x00BE"],
+          "SW": ["0x00BF"],
+          "NW": ["0x00BC"],
+          "in_NE": ["0x00C1"],
+          "in_SE": ["0x00C2"],
+          "in_SW": ["0x00C3"],
+          "in_NW": ["0x00C0"]
+        }
+      },
+      {"owner": "grassland", "other": "snow", "via": "dirt"},
+      {
+        "owner": "grassland",
+        "other": "swamp",
+        "edges": {
+          "N": ["0x3DC8", "0x3DC7"],
+          "E": ["0x3DC9", "0x3DCA"],
+          "S": ["0x3DC6", "0x3DC5"],
+          "W": ["0x3DC3", "0x3DC4"],
+          "NE": ["0x3DD2"],
+          "SE": ["0x3DD3"],
+          "SW": ["0x3DCF"],
+          "NW": ["0x3DD1"],
+          "in_NE": ["0x3DD7"],
+          "in_SE": ["0x3DD6"],
+          "in_SW": ["0x3DD5"],
+          "in_NW": ["0x3DD8"]
+        }
+      },
+      {
+        "owner": "grassland",
+        "other": "water",
+        "via": "beach",
+        "z": {"*": -6}
+      },
+      {"owner": "forest", "other": "beach", "via": "grassland"},
+      {
+        "owner": "forest",
+        "other": "mountain",
+        "z": {"N": 8, "W": 7, "NW": 15, "NE": 8, "SW": 8, "in_NW": 5, "E": 2, "S": 1, "SE": 1, "in_NE": 1, "in_SW": 2},
+        "edges": {
+          "N": ["0x00EC"],
+          "E": ["0x00ED"],
+          "S": ["0x00EE"],
+          "W": ["0x00EF"],
+          "NE": ["0x00F5"],
+          "SE": ["0x00F6"],
+          "SW": ["0x00F7"],
+          "NW": ["0x00F4"],
+          "in_NE": ["0x00F0"],
+          "in_SE": ["0x00F1"],
+          "in_SW": ["0x00F2"],
+          "in_NW": ["0x00F3"]
+        }
+      },
+      {"owner": "forest", "other": "jungle", "via": "grassland"},
+      {"owner": "forest", "other": "swamp", "via": "grassland"},
+      {"owner": "forest", "other": "water", "via": "grassland"},
+      {"owner": "beach", "other": "water", "plain": true},
+      {"owner": "dirt", "other": "water", "plain": true},
+      {
+        "owner": "beach",
+        "other": "dirt",
+        "edges": {
+          "N": ["0x0338"],
+          "E": ["0x0336"],
+          "S": ["0x0335"],
+          "W": ["0x0337"],
+          "NE": ["0x0340"],
+          "SE": ["0x033D"],
+          "SW": ["0x033F"],
+          "NW": ["0x033E"],
+          "in_NE": ["0x033B"],
+          "in_SE": ["0x033A"],
+          "in_SW": ["0x033C"],
+          "in_NW": ["0x0339"]
+        }
+      },
+      {
+        "owner": "beach",
+        "other": "jungle",
+        "edges": {
+          "N": ["0x0284"],
+          "E": ["0x0283"],
+          "S": ["0x0282"],
+          "W": ["0x0285"],
+          "NE": ["0x0289"],
+          "SE": ["0x0287"],
+          "SW": ["0x0288"],
+          "NW": ["0x0286"],
+          "in_NE": ["0x028C"],
+          "in_SE": ["0x028B"],
+          "in_SW": ["0x028D"],
+          "in_NW": ["0x028A"]
+        }
+      },
+      {
+        "owner": "beach",
+        "other": "mountain",
+        "z": {"N": 12, "W": 12, "NW": 15, "NE": 12, "SW": 9, "in_NW": 9, "in_SW": 4},
+        "edges": {
+          "N": ["0x0129"],
+          "E": ["0x0126"],
+          "S": ["0x0127"],
+          "W": ["0x0128"],
+          "NE": [["0x0123", 2], "0x011F"],
+          "SE": [["0x0124", 2], "0x0120"],
+          "SW": [["0x0125", 2], "0x0121"],
+          "NW": [["0x0122", 2], "0x011E"],
+          "in_NE": ["0x07BF"],
+          "in_SE": ["0x07BE"],
+          "in_SW": ["0x07C0"],
+          "in_NW": ["0x07BD"]
+        }
+      },
+      {
+        "owner": "snow",
+        "other": "mountain",
+        "z": {"N": 8, "W": 7, "NW": 10, "NE": 11, "SW": 11, "in_NW": 4, "E": 2, "S": 2, "SE": 1, "in_SW": 2},
+        "edges": {
+          "N": ["0x0116"],
+          "E": ["0x0117"],
+          "S": ["0x0114"],
+          "W": ["0x0115"],
+          "NE": ["0x0111"],
+          "SE": ["0x0112"],
+          "SW": ["0x0113"],
+          "NW": ["0x0110"],
+          "in_NE": ["0x010F"],
+          "in_SE": ["0x010C"],
+          "in_SW": ["0x010D"],
+          "in_NW": ["0x010E"]
+        }
+      },
+      {"owner": "jungle", "other": "water", "via": "beach"},
+      {
+        "owner": "grassland",
+        "other": "dirt",
+        "edges": {
+          "N": ["0x0085", "0x0086"],
+          "E": ["0x0089", "0x008A"],
+          "S": ["0x008B", "0x008C"],
+          "W": ["0x0087", "0x0088"],
+          "NE": ["0x007B"],
+          "SE": ["0x007A"],
+          "SW": ["0x007C"],
+          "NW": ["0x0079"],
+          "in_NE": ["0x0083"],
+          "in_SE": ["0x007D"],
+          "in_SW": ["0x0082"],
+          "in_NW": ["0x007E"]
+        }
+      },
+      {
+        "owner": "forest",
+        "other": "dirt",
+        "edges": {
+          "N": ["0x0165"],
+          "E": ["0x0167"],
+          "S": ["0x0168"],
+          "W": ["0x0166"],
+          "NE": ["0x0169"],
+          "SE": ["0x016B"],
+          "SW": ["0x016A"],
+          "NW": ["0x016C"],
+          "in_NE": ["0x0162"],
+          "in_SE": ["0x0164"],
+          "in_SW": ["0x0161"],
+          "in_NW": ["0x0163"]
+        }
+      },
+      {
+        "owner": "snow",
+        "other": "dirt",
+        "edges": {
+          "N": ["0x0388"],
+          "E": ["0x0386"],
+          "S": ["0x0385"],
+          "W": ["0x0387"],
+          "NE": ["0x0390"],
+          "SE": ["0x038D"],
+          "SW": ["0x038F"],
+          "NW": ["0x038E"],
+          "in_NE": ["0x038B"],
+          "in_SE": ["0x038A"],
+          "in_SW": ["0x038C"],
+          "in_NW": ["0x0389"]
+        }
+      },
+      {
+        "owner": "dirt",
+        "other": "mountain",
+        "z": {"N": 9, "W": 9, "NW": 14, "NE": 8, "SW": 9, "in_NW": 8, "E": 1, "S": 2, "SE": 2, "in_NE": 2, "in_SW": 2},
+        "edges": {
+          "N": ["0x00DF"],
+          "E": ["0x00DC"],
+          "S": ["0x00DD"],
+          "W": ["0x00DE"],
+          "NE": ["0x00E5"],
+          "SE": ["0x00E6"],
+          "SW": ["0x00E7"],
+          "NW": ["0x00E4"],
+          "in_NE": ["0x00E0"],
+          "in_SE": ["0x00E1"],
+          "in_SW": ["0x00E2"],
+          "in_NW": ["0x00E3"]
+        }
+      },
+      {
+        "owner": "dirt",
+        "other": "paved",
+        "edges": {
+          "N": ["0x03FF"],
+          "E": ["0x0400"],
+          "S": ["0x0401"],
+          "W": ["0x03FE"],
+          "NE": ["0x03FA"],
+          "SE": ["0x03FB"],
+          "SW": ["0x03FC"],
+          "NW": ["0x03FD"],
+          "in_NE": ["0x0404"],
+          "in_SE": ["0x03F9"],
+          "in_SW": ["0x0402"],
+          "in_NW": ["0x0403"]
+        }
+      }
+    ]
+  },
+  "plants": {
+    "about": "trees: a trunk and its separate leaves, or a one-piece tree. woods: which trees stand on a ground and how thickly (0 to 1). ground_cover: chance is the percentage of cells that get something (0.3 = three in a thousand); weight is the share of each group; any = one tile of the list, sets = pieces placed together as [tile, x, y, z].",
+    "trees": {
+      "leafy_1": {"trunk": "0x0CCD", "leaves": "0x0CCE"},
+      "leafy_2": {"trunk": "0x0CD0", "leaves": "0x0CD1"},
+      "leafy_3": {"trunk": "0x0CD3", "leaves": "0x0CD4"},
+      "cedar_1": {"trunk": "0x0CD6", "leaves": "0x0CD7"},
+      "cedar_2": {"trunk": "0x0CD8", "leaves": "0x0CD9"},
+      "oak_1": {"trunk": "0x0CDA", "leaves": "0x0CDB"},
+      "oak_2": {"trunk": "0x0CDD", "leaves": "0x0CDE"},
+      "walnut_1": {"trunk": "0x0CE0", "leaves": "0x0CE1"},
+      "walnut_2": {"trunk": "0x0CE3", "leaves": "0x0CE4"},
+      "willow_1": {"trunk": "0x0CE6", "leaves": "0x0CE7"},
+      "cypress_1": {"trunk": "0x0CF8", "leaves": "0x0CF9"},
+      "cypress_2": {"trunk": "0x0CFB", "leaves": "0x0CFC"},
+      "cypress_3": {"trunk": "0x0CFE", "leaves": "0x0CFF"},
+      "cypress_4": {"trunk": "0x0D01", "leaves": "0x0D02"},
+      "bare_1": {"trunk": "0x0CCA"},
+      "bare_2": {"trunk": "0x0CCB"},
+      "bare_3": {"trunk": "0x0CCC"},
+      "coconut_palm": {"trunk": "0x0C95"},
+      "date_palm": {"trunk": "0x0C96"}
+    },
+    "woods": {
+      "forest": {"density": 0.5, "trees": ["leafy_1", "leafy_2", "leafy_3", "oak_1", "oak_2", "walnut_1", "walnut_2", "cedar_1"]},
+      "dense_forest": {"density": 0.8, "trees": ["leafy_1", "leafy_2", "leafy_3", "oak_1", "oak_2", "walnut_1", "cedar_1", "cedar_2"]},
+      "jungle": {"density": 0.7, "trees": ["leafy_1", "leafy_3", "cedar_2", "coconut_palm", "date_palm"]},
+      "grassland": {"density": 0.06, "trees": ["leafy_1", "leafy_2", "oak_1"]},
+      "savanna": {"density": 0.08, "trees": ["leafy_3", "oak_2"]},
+      "tundra": {"density": 0.12, "trees": ["bare_1", "bare_2", "bare_3"]},
+      "swamp": {"density": 0.3, "trees": ["willow_1", "cypress_1", "cypress_2", "cypress_3"]},
+      "wetland": {"density": 0.2, "trees": ["willow_1", "cypress_1"]}
+    },
+    "ground_cover": {
+      "grassland": {
+        "chance": 5,
+        "groups": [
+          {"name": "grass tufts", "weight": 32, "any": ["0x0CAF", "0x0CB0", "0x0CB5", "0x0CB6"]},
+          {"name": "short grass", "weight": 3, "any": ["0x0CAC", "0x0CAD", "0x1782", "0x1783"]},
+          {
+            "name": "wildflowers",
+            "weight": 6,
+            "any": ["0x0C85", "0x0C37", "0x0C38", "0x0C45", "0x0C47", "0x0C48", "0x0C49", "0x0C4A", "0x0C4B", "0x0C4C", "0x0C4D", "0x0C4E"]
+          },
+          {"name": "rocks", "weight": 5, "any": ["0x1773", "0x1774", "0x1777", "0x1778", "0x177B", "0x177C"]},
+          {"name": "ferns", "weight": 5, "any": ["0x0C9F", "0x0CA0", "0x0CA1", "0x0CA2", "0x0CA3", "0x0CA4"]},
+          {"name": "mushrooms", "weight": 3, "any": ["0x0D15", "0x0D16", "0x0D17", "0x0D18", "0x0D19"]},
+          {"name": "fallen logs", "weight": 1, "any": ["0x0CF4", "0x0CF6", "0x0CF7"]}
+        ]
+      },
+      "forest": {
+        "chance": 40,
+        "groups": [
+          {"name": "grass tufts", "weight": 182, "any": ["0x0CAF", "0x0CB0", "0x0CB5", "0x0CB6"]},
+          {"name": "grasses", "weight": 93, "any": ["0x0CAC", "0x0CAD", "0x0CAE", "0x0CB1", "0x0CB2", "0x0CB3", "0x0CB4", "0x0CC5"]},
+          {"name": "fallen logs", "weight": 34, "any": ["0x0CF3", "0x0CF4", "0x0CF5", "0x0CF6", "0x0CF7"]},
+          {
+            "name": "mushrooms",
+            "weight": 26,
+            "any": ["0x0D0C", "0x0D0D", "0x0D0E", "0x0D0F", "0x0D10", "0x0D11", "0x0D12", "0x0D13", "0x0D14", "0x0D15", "0x0D16", "0x0D17", "0x0D18", "0x0D19"]
+          },
+          {"name": "brambles", "weight": 22, "any": ["0x0D3F", "0x0D40"]},
+          {"name": "flowers", "weight": 22, "any": ["0x0C84", "0x0C85", "0x0C8B", "0x0C8C"]},
+          {"name": "orange blossoms", "weight": 22, "any": ["0x0D29", "0x0D2B", "0x0D2D", "0x0D2F"]},
+          {"name": "rocks", "weight": 17, "any": ["0x1773", "0x1774", "0x1778", "0x177C"]},
+          {"name": "saplings", "weight": 14, "any": ["0x0CE9", "0x0CEA"]},
+          {"name": "o'hii bush", "weight": 6, "any": ["0x0C9E"]},
+          {"name": "rushes", "weight": 6, "any": ["0x0CA7"]},
+          {"name": "weed", "weight": 6, "any": ["0x0CC7"]}
+        ]
+      },
+      "jungle": {
+        "chance": 30,
+        "groups": [
+          {"name": "ferns", "weight": 32, "any": ["0x0C9F", "0x0CA0", "0x0CA1", "0x0CA2", "0x0CA3", "0x0CA4"]},
+          {"name": "small palms", "weight": 12, "any": ["0x0C99", "0x0C9A", "0x0C9B", "0x0C9C", "0x0C9D"]},
+          {"name": "grasses", "weight": 9, "any": ["0x0CAC", "0x0CAF", "0x0CB0", "0x0CB5", "0x0CB6", "0x0CBB", "0x0D32", "0x0D33"]},
+          {"name": "broad-leaved plants", "weight": 8, "any": ["0x0C93", "0x0C94", "0x0C97", "0x0C98", "0x0CA6", "0x0CA9"]},
+          {"name": "fallen logs", "weight": 6, "any": ["0x0CF3", "0x0CF4", "0x0CF5", "0x0CF6", "0x0CF7"]},
+          {"name": "rocks", "weight": 5, "any": ["0x1774", "0x1778", "0x177C"]},
+          {"name": "cattails", "weight": 3, "any": ["0x0CB7", "0x0CB8"]},
+          {"name": "saplings", "weight": 2, "any": ["0x0CE9", "0x0CEA"]},
+          {"name": "pampas grass", "weight": 2, "any": ["0x0CA5", "0x0CC4"]},
+          {"name": "o'hii bush", "weight": 2, "any": ["0x0C9E"]},
+          {"name": "rushes", "weight": 1, "any": ["0x0CA7"]}
+        ]
+      },
+      "beach": {
+        "chance": 0.3,
+        "groups": [
+          {"name": "blossoms", "weight": 8, "any": ["0x0D29", "0x0D2B", "0x0D2D", "0x0D2F"]},
+          {"name": "cacti", "weight": 6, "any": ["0x0D25", "0x0D26", "0x0D27", "0x0D28", "0x0D2A", "0x0D2C", "0x0D2E"]},
+          {
+            "name": "cactus in bloom",
+            "weight": 4,
+            "sets": [[["0x0D2A", 0, 0, 0], ["0x0D2B", 0, 0, 0]], [["0x0D2C", 0, 0, 0], ["0x0D2D", 0, 0, 0]], [["0x0D2E", 0, 0, 0], ["0x0D2F", 0, 0, 0]]]
+          },
+          {"name": "dune grass", "weight": 4, "any": ["0x0D32", "0x0D33"]},
+          {"name": "yucca", "weight": 1, "any": ["0x0D37", "0x0D38"]},
+          {"name": "century plant", "weight": 1, "any": ["0x0D30", "0x0D31"]},
+          {"name": "pipe cactus", "weight": 1, "sets": [[["0x0D35", 0, 0, 0], ["0x0D36", 0, 0, 0]]]},
+          {"name": "palms", "weight": 1, "any": ["0x0C95", "0x0C96"]}
+        ]
+      },
+      "desert": {
+        "chance": 0.3,
+        "groups": [
+          {"name": "cacti", "weight": 8, "any": ["0x0D25", "0x0D26", "0x0D27", "0x0D28", "0x0D2A", "0x0D2C", "0x0D2E"]},
+          {
+            "name": "cactus in bloom",
+            "weight": 4,
+            "sets": [[["0x0D2A", 0, 0, 0], ["0x0D2B", 0, 0, 0]], [["0x0D2C", 0, 0, 0], ["0x0D2D", 0, 0, 0]], [["0x0D2E", 0, 0, 0], ["0x0D2F", 0, 0, 0]]]
+          },
+          {"name": "pipe cactus", "weight": 2, "sets": [[["0x0D35", 0, 0, 0], ["0x0D36", 0, 0, 0]]]},
+          {"name": "yucca", "weight": 2, "any": ["0x0D37", "0x0D38"]},
+          {"name": "century plant", "weight": 2, "any": ["0x0D30", "0x0D31"]},
+          {"name": "blossoms", "weight": 2, "any": ["0x0D29", "0x0D2B", "0x0D2D", "0x0D2F"]},
+          {"name": "dune grass", "weight": 2, "any": ["0x0D32", "0x0D33"]},
+          {"name": "rocks", "weight": 1, "any": ["0x1771", "0x1772", "0x1773"]}
+        ]
+      },
+      "swamp": {
+        "chance": 8,
+        "groups": [
+          {"name": "lilypads", "weight": 78, "any": ["0x0D06", "0x0D07", "0x0D08", "0x0D09", "0x0D0A", "0x0D0B"]},
+          {"name": "reeds", "weight": 72, "any": ["0x0D05"]},
+          {
+            "name": "swamp patches",
+            "weight": 37,
+            "any": [
+              "0x3270",
+              "0x3271",
+              "0x3272",
+              "0x3273",
+              "0x3274",
+              "0x3275",
+              "0x3276",
+              "0x3277",
+              "0x3278",
+              "0x3279",
+              "0x327A",
+              "0x327B",
+              "0x327C",
+              "0x327D",
+              "0x327E",
+              "0x327F"
+            ]
+          },
+          {"name": "water plants", "weight": 28, "any": ["0x0D04"]},
+          {"name": "sunken logs", "weight": 23, "any": ["0x324E", "0x324F", "0x3250", "0x3251"]},
+          {"name": "stumps", "weight": 11, "any": ["0x324C", "0x324D"]}
+        ]
+      },
+      "snow": {
+        "chance": 0,
+        "groups": [{"name": "grey rocks", "weight": 1, "any": ["0x1363", "0x1364", "0x1365", "0x1366", "0x1367", "0x1368", "0x1369", "0x136A", "0x136B", "0x136C", "0x136D"]}]
+      },
+      "mountain": {
+        "chance": 0,
+        "groups": [{"name": "rocks", "weight": 1, "any": ["0x1771", "0x1772", "0x1773", "0x1774", "0x1775", "0x1776", "0x1777", "0x1778", "0x177B", "0x177C"]}]
+      }
+    },
+    "same_as": {"savanna": "grassland", "wetland": "swamp", "tundra": "snow", "high_mountain": "mountain", "dense_forest": "forest"}
+  },
+  "bridges": {
+    "about": "Bridges, by style. deck: planks, mixed. rail: the outer rows, along x or y, used in turn. stairs: up at the low end, up at the high end. ropes: [rising pieces, middle piece, falling pieces] for the row before (lo) and after (hi) the deck. pad: extra deck rows for the rails. lift: how far the deck stands above the higher bank.",
+    "pile": "0x03AE",
+    "pier": "0x0750",
+    "lamp": "0x0B22",
+    "styles": {
+      "rope": {
+        "deck": ["0x050A"],
+        "pad": 0,
+        "min_width": 2,
+        "max_width": 4,
+        "lift": 0,
+        "ropes": {
+          "x": {
+            "lo": [["0x0806", "0x080A", "0x080E", "0x0812"], "0x0816", ["0x0814", "0x0810", "0x080C", "0x0808", "0x0804"]],
+            "hi": [["0x0805", "0x0809", "0x080D", "0x0811"], "0x0815", ["0x0813", "0x080F", "0x080B", "0x0807", "0x0803"]]
+          },
+          "y": {
+            "lo": [["0x07E2", "0x07E6", "0x07EA", "0x07EE", "0x07F2", "0x07F6"], "0x07FC", ["0x07F8", "0x07F4", "0x07F0", "0x07EC", "0x07E8", "0x07E4"]],
+            "hi": [["0x07E5", "0x07E9", "0x07ED", "0x07F1", "0x07F5", "0x07F9"], "0x07FB", ["0x07F7", "0x07F3", "0x07EF", "0x07EB", "0x07E7", "0x07E3"]]
+          }
+        }
+      },
+      "small_wood": {
+        "deck": ["0x07C9", "0x07C9", "0x07C9", "0x07CA", "0x07CB", "0x07CC"],
+        "pad": 2,
+        "rail": {"x": ["0x0860", "0x085D"], "y": ["0x085E", "0x0861"]},
+        "rail_dz": 0,
+        "min_width": 2,
+        "max_width": 3,
+        "piles": true,
+        "lift": 3,
+        "stairs": {"x": ["0x073C", "0x073A"], "y": ["0x073B", "0x0739"]}
+      },
+      "wood": {
+        "deck": ["0x07C9", "0x07C9", "0x07C9", "0x07CA", "0x07CB", "0x07CC"],
+        "pad": 2,
+        "rail": {"x": ["0x0860", "0x085D"], "y": ["0x085E", "0x0861"]},
+        "rail_dz": 0,
+        "min_width": 3,
+        "max_width": 5,
+        "piles": true,
+        "lift": 7,
+        "stairs": {"x": ["0x073C", "0x073A"], "y": ["0x073B", "0x0739"]}
+      },
+      "stone": {
+        "deck": ["0x07C9", "0x07C9", "0x07C9", "0x07CA", "0x07CB", "0x07CC"],
+        "pad": 2,
+        "rail": {"x": ["0x005F"], "y": ["0x0060"]},
+        "rail_dz": 0,
+        "min_width": 4,
+        "max_width": 8,
+        "piers": true,
+        "lamps": true,
+        "lift": 11,
+        "stairs": {"x": ["0x0754", "0x0752"], "y": ["0x0753", "0x0751"]}
+      },
+      "sandstone": {
+        "deck": ["0x07C9", "0x07C9", "0x07C9", "0x07CA", "0x07CB", "0x07CC"],
+        "pad": 2,
+        "rail": {"x": ["0x08F3", "0x08F5"], "y": ["0x08F4", "0x08F6"]},
+        "rail_dz": 1,
+        "min_width": 4,
+        "max_width": 8,
+        "piers": true,
+        "lamps": false,
+        "lift": 11,
+        "stairs": {"x": ["0x0754", "0x0752"], "y": ["0x0753", "0x0751"]}
+      }
+    }
+  }
+}

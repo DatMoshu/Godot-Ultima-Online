@@ -13,8 +13,7 @@ using System.Threading.Tasks;
 
 /// <summary>
 /// Runs the map generator CLI (tools/mapgen, ADR-0030) as a process: <c>python tools/mapgen/run.py</c>
-/// builds <c>guo-mapgen</c> on first use and passes it the config's client data and generator data
-/// folder. Every stdout line is one JSON value (docs/data_formats.md §26); callbacks run on the
+/// makes the map and builds its C# step on first use. Every stdout line is one JSON value (docs/data_formats.md §26); callbacks run on the
 /// reader thread, so a UI marshals them itself.
 /// </summary>
 public static class MapGenCli
@@ -22,31 +21,15 @@ public static class MapGenCli
     /// <summary>Where the tab's runs go under UO_BUILD_DIR, never the install.</summary>
     public static string RunsRoot => Path.Combine(EditorData.BuildDirectory, "mapgen", "runs");
 
-    /// <summary>The user's own presets: &lt;UO_MAPGEN_DATA&gt;/presets.</summary>
-    public static string UserPresetsDir => Path.Combine(DataDir, "presets");
+    /// <summary>A fresh folder name for a map: time, land shape and seed.</summary>
+    public static string NewRunDir(string land, long seed) => Fresh(Path.Combine(RunsRoot, $"{DateTime.Now:yyyyMMdd-HHmmss}-{land}-{seed}"));
 
-    public static string DataDir
+    /// <summary>The path itself, or with -2, -3 ... when it is taken.</summary>
+    public static string Fresh(string dir)
     {
-        get
-        {
-            string dir = Environment.ExpandEnvironmentVariables(EditorData.Setting("UO_MAPGEN_DATA", ""));
-            return dir.Length > 0 && !dir.Contains('%')
-                ? dir
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GUO", "mapgen");
-        }
-    }
-
-    /// <summary>A fresh folder name for a run: time, preset and seed.</summary>
-    public static string NewRunDir(string preset, long seed)
-    {
-        string name = $"{DateTime.Now:yyyyMMdd-HHmmss}-{Slug(Path.GetFileNameWithoutExtension(preset).Replace(".preset", ""))}-{seed}";
-        string dir = Path.Combine(RunsRoot, name);
-        for (int i = 2; Directory.Exists(dir); i++)
-        {
-            dir = Path.Combine(RunsRoot, $"{name}-{i}");
-        }
-
-        return dir;
+        string free = dir;
+        for (int i = 2; Directory.Exists(free); i++) free = $"{dir}-{i}";
+        return free;
     }
 
     /// <summary>A fresh world project folder beside the editor's own (UO_WORLD_PROJECT's parent).</summary>
@@ -54,13 +37,7 @@ public static class MapGenCli
     {
         string parent = Path.GetDirectoryName(Path.GetFullPath(EditorData.ProjectRoot())) ?? Path.Combine(EditorData.RepoRoot, "build", "world");
         string name = "generated-" + Path.GetFileName(runDir.TrimEnd('\\', '/'));
-        string dir = Path.Combine(parent, name);
-        for (int i = 2; Directory.Exists(dir); i++)
-        {
-            dir = Path.Combine(parent, $"{name}-{i}");
-        }
-
-        return dir;
+        return Fresh(Path.Combine(parent, name));
     }
 
     /// <summary>
@@ -91,17 +68,6 @@ public static class MapGenCli
         }
 
         return null;
-    }
-
-    public static string Slug(string s)
-    {
-        var sb = new StringBuilder();
-        foreach (char c in s.ToLowerInvariant())
-        {
-            sb.Append(char.IsLetterOrDigit(c) ? c : '-');
-        }
-
-        return sb.ToString().Trim('-');
     }
 
     /// <summary>Runs one command to completion. <paramref name="onJson"/> gets each stdout line parsed; stderr goes to <paramref name="onLog"/>.</summary>
@@ -192,32 +158,5 @@ public static class MapGenCli
             return cancel.IsCancellationRequested ? -1 : p.ExitCode;
         }, CancellationToken.None);
     }
-
-    /// <summary>Runs a command that prints one JSON object (schema, presets) and returns it.</summary>
-    public static async Task<(JsonElement? Value, string Error)> QueryAsync(IReadOnlyList<string> args, CancellationToken cancel = default)
-    {
-        JsonElement? value = null;
-        string error = "";
-        var log = new StringBuilder();
-        int code = await RunAsync(args, j =>
-        {
-            if (j.ValueKind == JsonValueKind.Object && j.TryGetProperty("event", out JsonElement ev) && ev.GetString() == "error")
-            {
-                error = j.TryGetProperty("message", out JsonElement m) ? m.GetString() ?? "" : "error";
-            }
-            else
-            {
-                value = j;
-            }
-        }, l => log.AppendLine(l), cancel);
-        if (code != 0 && error.Length == 0)
-        {
-            error = $"guo-mapgen exited {code}: {Tail(log.ToString())}";
-        }
-
-        return (code == 0 ? value : null, error);
-    }
-
-    private static string Tail(string s) => s.Length > 400 ? s[^400..] : s;
 }
 #endif

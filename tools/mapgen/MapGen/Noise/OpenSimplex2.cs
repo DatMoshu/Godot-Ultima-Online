@@ -3,7 +3,7 @@
 // This is a single-file implementation kept short; for production-grade noise consider
 // vendoring KdotJPG/OpenSimplex2.
 
-namespace CentrED.MapGen.Noise;
+namespace GUO.MapGen.Noise;
 
 public sealed class OpenSimplex2
 {

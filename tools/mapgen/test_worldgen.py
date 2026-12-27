@@ -1,0 +1,288 @@
+"""The map maker's Python steps. Run: python -m pytest tools/mapgen/test_worldgen.py
+
+The last tests make a real 256x256 map; they need the client data and the .NET SDK and are skipped without them.
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from scipy import ndimage
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent)]
+
+import run as cli  # noqa: E402
+from guo.config import load_config  # noqa: E402
+from worldgen import bridges, check, make, mapfiles, roads, uotiles, walk, world  # noqa: E402
+from worldgen.land import biomes, pipeline, settings, sketch  # noqa: E402
+
+GRASS, WATER = 0x0003, 0x00A8
+
+
+def land(shape, seed=5, size=(256, 256), **sliders):
+    return pipeline.generate(size, seed, sketch.load_shape(shape), make.land_settings({**dict.fromkeys(make.SLIDERS, 50), **sliders}))
+
+
+@pytest.fixture(scope="module")
+def island():
+    return land("island")
+
+
+# ---------------------------------------------------------------------------------------------------- the land
+def test_same_seed_same_land(island):
+    again = land("island")
+    assert all(np.array_equal(island[k], again[k]) for k in ("height", "biome", "water"))
+    assert not np.array_equal(island["biome"], land("island", seed=6)["biome"])
+
+
+@pytest.mark.parametrize("shape", sketch.shape_names())
+def test_every_land_shape_ends_in_sea(shape):
+    water = land(shape, size=(384, 256))["water"]
+    border = np.concatenate([water[:8].ravel(), water[-8:].ravel(), water[:, :8].ravel(), water[:, -8:].ravel()])
+    assert (border == biomes.WATER.index("ocean")).mean() > 0.97
+    assert 0.1 < (water == 0).mean() < 0.8
+
+
+def test_sliders_do_what_they_say():
+    from functools import partial
+    big = partial(land, "island", size=(512, 512))
+    island = big()
+
+    def share(res, *names):
+        return np.isin(res["biome"], [biomes.ENGINE_BIOMES.index(n) for n in names]).mean()
+    woods = ("forest", "dense_forest", "jungle")
+    assert share(big(forest=0), *woods) < share(island, *woods) < share(big(forest=100), *woods)
+    assert not (big(rivers=0)["water"] == biomes.WATER.index("river")).any()
+    assert share(big(warmth=0), "snow", "tundra") > share(big(warmth=100), "snow", "tundra")
+    assert share(big(mountains=0), "mountain", "high_mountain", "snow") <= share(big(mountains=100), "mountain", "high_mountain", "snow")
+
+
+def test_unknown_setting_is_refused():
+    with pytest.raises(ValueError):
+        settings.load(no_such_setting=1)
+
+
+# --------------------------------------------------------------------------------------- the world folder, names
+def flat_world(size=256, river=True):
+    water = np.ones((size, size), "u1")
+    water[20:-20, 20:-20] = 0
+    if river:
+        water[20:-20, 126:130] = biomes.WATER.index("river")
+    biome = np.where(water == 0, biomes.ENGINE_BIOMES.index("grassland"), biomes.ENGINE_BIOMES.index("deep_water")).astype("u1")
+    return world.World("flat", 3, {"height": np.where(water == 1, -5, 2).astype("i2"), "biome": biome, "water": water}, {"nodes": [], "edges": []})
+
+
+def test_world_round_trip_and_damage(tmp_path):
+    made = flat_world(64, river=False)
+    world.save(made, tmp_path / "w")
+    back = world.load(tmp_path / "w")
+    assert back.size == (64, 64) and back.seed == 3 and np.array_equal(back.rasters["biome"], made.rasters["biome"])
+    (tmp_path / "w" / "biome.bin").write_bytes(b"\0" * 4096)
+    with pytest.raises(ValueError, match="changed after"):
+        world.load(tmp_path / "w")
+
+
+def test_nothing_here_names_a_game_or_carries_a_machine_path():
+    names = re.compile("|".join(["feluc" + "ca", "tram" + "mel", "britan" + "nia", "sosar" + "ia", "dragon", "landscaper", r"[a-z]:[\\/](?!/)"]), re.I)
+    for path in HERE.rglob("*"):
+        if path.suffix in (".py", ".json", ".cs", ".txt", ".csproj") and not {"bin", "obj", "__pycache__"} & set(path.parts) and path != Path(__file__).resolve():
+            found = names.search(path.read_text(encoding="utf-8"))
+            assert not found, f"{path.name}: {found[0]}"
+
+
+def test_world_folder_and_shapes_hold_no_tile_numbers():
+    for path in (HERE / "worldgen").rglob("*.json"):
+        assert "0x" not in path.read_text(encoding="utf-8"), path.name
+
+
+# ------------------------------------------------------------------------------------------------------- roads
+def test_roads_join_places_and_stay_dry():
+    w = flat_world()
+    made = roads.plan(w)
+    assert made["places"] >= 2 and made["roads"] >= 1 and made["bridges"] >= 1
+    nodes = {n["id"]: [n["x"], n["y"]] for n in w.networks["nodes"]}
+    for edge in w.networks["edges"]:
+        assert nodes[edge["from"]] == edge["path"][0] and nodes[edge["to"]] == edge["path"][-1]
+        if edge["class"] == "ferry":
+            continue
+        decks = {tuple(c) for b in edge.get("bridges", []) for c in b["cells"]}
+        assert all(w.rasters["water"][y, x] == 0 or (x, y) in decks for x, y in edge["path"])
+        assert all(max(abs(a[0] - b[0]), abs(a[1] - b[1])) == 1 for a, b in zip(edge["path"], edge["path"][1:]))
+
+
+@pytest.mark.parametrize("shape,seed", [("archipelago", 14), ("continent", 12)])
+def test_boats_only_cross_between_lands_and_no_road_doubles_back(shape, seed):
+    res = land(shape, seed, (512, 512))
+    w = world.World(shape, seed, {k: res[k] for k in ("height", "biome", "water")}, {"nodes": [], "edges": []})
+    roads.plan(w)
+    masses = ndimage.label(np.isin(w.rasters["water"], [0, 3, 4]), np.ones((3, 3), int))[0]
+
+    def land_at(p):
+        return int(masses[max(0, p[1] - 6):p[1] + 7, max(0, p[0] - 6):p[0] + 7].max())
+
+    for e in w.networks["edges"]:
+        path = [tuple(p) for p in e["path"]]
+        if e["class"] == "ferry":
+            assert land_at(path[0]) != land_at(path[-1]), e["id"]
+        else:
+            assert len(set(path)) == len(path), e["id"]
+
+
+def test_no_roads_when_asked():
+    w = flat_world()
+    assert roads.plan(w, 0)["roads"] == 0 and w.networks["edges"] == []
+
+
+# ------------------------------------------------------------------------------------------- map files, bridges
+class Items:
+    """Client tile data for the few tiles these tests use."""
+    known = 0x10000
+
+    def __init__(self):
+        self.land_flags = np.zeros(0x4000, "u8")
+        self.land_flags[WATER:WATER + 4] = mapfiles.WET | mapfiles.IMPASSABLE
+        self.item_flags, self.item_height = np.zeros(0x10000, "u8"), np.zeros(0x10000, "i4")
+        for style in uotiles.load().bridges["styles"].values():
+            self.item_flags[style["deck"]] = mapfiles.SURFACE
+            for ids in style.get("rail", {}).values():
+                self.item_flags[ids], self.item_height[ids] = mapfiles.IMPASSABLE, 5
+            for ids in style.get("stairs", {}).values():
+                self.item_flags[ids], self.item_height[ids] = mapfiles.SURFACE | mapfiles.BRIDGE, 5
+        self.land_wet, self.item_wet = (self.land_flags & mapfiles.WET) != 0, (self.item_flags & mapfiles.WET) != 0
+
+
+def meadow(river=None, size=96):
+    tile, z = np.full((size, size), GRASS, "u2"), np.zeros((size, size), "i1")
+    if river:
+        tile[:, river[0]:river[1]], z[:, river[0]:river[1]] = WATER, -5
+    return mapfiles.Map(tile, z, np.empty(0, mapfiles.STATIC))
+
+
+def crossing(first, last, tier="road", width=2, y=48):
+    path = [[x, y] for x in range(10, 86)]
+    span = {"axis": "x", "a": [first - 1, y], "b": [last, y], "cells": [[x, y] for x in range(first, last)]}
+    return {"nodes": [], "edges": [{"id": "road:0", "class": "road", "tier": tier, "width": width, "path": path, "bridges": [span]}]}
+
+
+def test_map_files_round_trip_and_blank_first_record(tmp_path):
+    m = meadow()
+    m.statics = np.array([(1, 1, -3, 0x0CCA, 0), (95, 95, 7, 0xFFFF, 9), (1, 2, 5, 0x0CCB, 1)], mapfiles.STATIC)
+    mapfiles.write(m, tmp_path, 2)
+    index = np.fromfile(tmp_path / "staidx2.mul", "<i4")
+    assert index[0] == 7 and (tmp_path / "statics2.mul").read_bytes()[:7] == bytes(7)
+    back = mapfiles.read(tmp_path, 2, (96, 96))
+    assert np.array_equal(back.tile, m.tile) and np.array_equal(back.z, m.z)
+    assert sorted(back.statics.tolist()) == sorted(m.statics.tolist())
+    with pytest.raises(ValueError):
+        mapfiles.read(tmp_path, 2, (104, 96))
+
+
+@pytest.mark.parametrize("tier, width, wide, style", [("trail", 1, 6, "rope"), ("road", 2, 4, "small_wood"), ("road", 2, 14, "wood"), ("highway", 3, 10, "stone")])
+def test_every_bridge_style_can_be_crossed(tier, width, wide, style):
+    m, items, net = meadow((40, 40 + wide)), Items(), crossing(40, 40 + wide, tier, width)
+    built = bridges.build(m, items, net, 1)
+    assert [(b["ok"], b["style"]) for b in built] == [(True, style)]
+    report = check.check(m, items, net, built)
+    assert report["bridges"] == {"built": 1, "crossed": 1}, report
+    assert not [p for p in report["problems"] if "bridge" in p["check"]]
+
+
+def test_bridges_too_close_for_two_ramps_share_one_deck():
+    m, items, net = meadow((40, 43)), Items(), crossing(40, 43)
+    m.tile[:, 50:53], m.z[:, 50:53] = WATER, -5
+    net["edges"][0]["bridges"] += crossing(50, 53)["edges"][0]["bridges"]
+    built = bridges.build(m, items, net, 1)
+    assert len(built) == 2 and built[0]["deck_z"] == built[1]["deck_z"]
+    assert check.check(m, items, net, built)["bridges"] == {"built": 2, "crossed": 2}
+
+
+def test_a_river_without_a_bridge_cannot_be_walked():
+    m = meadow((40, 44))
+    assert not walk.route(m, Items(), (30, 48), (60, 48)) and walk.route(m, Items(), (30, 48), (30, 20))
+
+
+def test_checker_finds_what_is_wrong():
+    items, net = Items(), crossing(40, 44)
+    m = meadow((40, 44))
+    net["edges"][0]["bridges"] = []
+    m.tile[10, 10] = 0x3FFF                                   # no such ground
+    m.tile[20, 20] = uotiles.load().table["ground"]["land"]["forest"][0]   # forest in grass without an edge
+    m.z[70, 70] = 100
+    found = {p["check"]: p for p in check.check(m, items, net, [])["problems"]}
+    assert found["land tile that is not in uo-tiles.json"]["at"] == [[10, 10]]
+    assert "two grounds that meet without an edge" in found and "cliff higher than a wall" in found
+    assert found["road that runs into water"]["count"] == 4
+
+
+def test_cut_off_road_edges_are_repaired():
+    tiles, m = uotiles.load(), meadow()
+    m.tile[:] = tiles.table["ground"]["land"]["beach"][0]
+    m.tile[50, 50] = tiles.pairs["grassland", "dirt"]["N"][0]
+    assert check.repair(m) == 1
+    assert uotiles.GROUND[tiles.ground[m.tile[50, 50]]] == "beach"
+
+
+# ------------------------------------------------------------------------------------------- the command line
+def said(capsys):
+    return [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+
+
+def test_choices(capsys):
+    assert cli.main(["choices"]) == 0
+    assert set(said(capsys)[0]["lands"]) == {"island", "continent", "archipelago"}
+
+
+def test_output_is_never_written_over_or_into_the_client(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    client = tmp_path / "client"
+    client.mkdir()
+    cfg = SimpleNamespace(build=tmp_path / "build", client_data=client)
+    (tmp_path / "used").mkdir()
+    (tmp_path / "used" / "mine.txt").write_text("keep")
+    for folder in (client / "map", tmp_path / "used"):
+        with pytest.raises(SystemExit) as stop:
+            cli.new_folder(cfg, folder)
+        assert stop.value.code == 2 and said(capsys)[0]["event"] == "error"
+    assert (tmp_path / "used" / "mine.txt").read_text() == "keep"
+
+
+@pytest.fixture(scope="module")
+def real(tmp_path_factory):
+    cfg = load_config()
+    if not cfg.client_data or not (Path(cfg.client_data) / "tiledata.mul").is_file():
+        pytest.skip("needs the client data")
+    out = tmp_path_factory.mktemp("maps")
+    assert cli.main(["generate", "--size", "256", "--seed", "42", "--out", str(out / "a")]) == 0
+    return out
+
+
+def test_a_whole_map(real):
+    assert cli.main(["generate", "--size", "256", "--seed", "42", "--out", str(real / "b")]) == 0
+    a, b = (json.loads((real / n / "run.json").read_text()) for n in "ab")
+    assert a["hash"] == b["hash"] and a["size"] == [256, 256]
+    assert (real / "a" / "preview.png").stat().st_size > 1000
+    report = json.loads((real / "a" / "check.json").read_text())
+    assert report["bridges"]["built"] == report["bridges"]["crossed"]
+    assert not {p["check"] for p in report["problems"]} & {"land tile that is not in uo-tiles.json", "object the client data does not know"}
+
+
+def test_export(real, capsys):
+    assert cli.main(["export", "--run", str(real / "a"), "--out", str(real / "out"), "--facet", "3", "--project", str(real / "project"), "--origin", "64,128"]) == 0
+    assert json.loads((real / "out" / "stage.json").read_text())["map"] == {"3": [256, 256]}
+    override = dict(line.split("=", 1) for line in (real / "out" / "files_override.txt").read_text().splitlines())
+    assert set(override) == {"map3.mul", "staidx3.mul", "statics3.mul"} and all(Path(p).is_file() for p in override.values())
+    marker = json.loads((real / "project" / "generated.json").read_text())
+    assert marker["origin"] == [64, 128] and len(list((real / "project" / "blocks" / "3").glob("*.json"))) == 32 * 32
+    with open(real / "a" / "map" / "map0.mul", "r+b") as f:
+        f.write(b"\1")
+    capsys.readouterr()
+    assert cli.main(["export", "--run", str(real / "a"), "--out", str(real / "out2")]) == 2
+    assert "changed after it finished" in said(capsys)[-1]["message"]
+
+
+def test_bad_size_leaves_nothing(tmp_path, capsys):
+    assert cli.main(["generate", "--size", "250", "--out", str(tmp_path / "x")]) == 2
+    assert not (tmp_path / "x").exists() and "multiples of 8" in said(capsys)[-1]["message"]

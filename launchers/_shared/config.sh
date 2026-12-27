@@ -66,9 +66,6 @@ export GUO_FEEDBACK_DIR GUO_FEEDBACK_PROJECT GUO_FEEDBACK_SOURCE GUO_SETTINGS_PR
 # --- World project (the editor) ----------------------------------------------
 : "${UO_WORLD_PROJECT:=$UO_BUILD_DIR/world/default}"
 
-# --- Map generator (tools/mapgen, ADR-0030) ----------------------------------
-# Empty = next to the cache (~/.local/share/GUO/mapgen).
-: "${UO_MAPGEN_DATA:=}"
 : "${UO_EDITOR_LIVE_HOST:=127.0.0.1}"
 : "${UO_EDITOR_LIVE_PORT:=2595}"
 : "${UO_EDITOR_NAME:=${USER:-editor}}"

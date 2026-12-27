@@ -308,7 +308,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
 
         // The Map Generator (ADR-0030): a main-screen tab (GuoMapGenPlugin owns its button). It runs
         // tools/mapgen as a process and opens what it exports in the World tab.
-        _mapgen = new MapGenView { OpenInWorld = OpenGeneratedWorld, Data = _data };
+        _mapgen = new MapGenView { OpenInWorld = OpenGeneratedWorld };
         MapGenMain = _mapgen;
         EditorInterface.Singleton.GetEditorMainScreen().AddChild(_mapgen);
         _mapgen.Visible = _mapgenWasVisible;

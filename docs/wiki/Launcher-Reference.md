@@ -197,8 +197,8 @@ the checkout. A shell twin may explain a Windows-only limitation.
 | Windows launcher | Purpose | Shell twin |
 |---|---|---|
 | [decorate.bat](../../launchers/world/decorate.bat) | Furnishes generated multis from UO's own interiors with tools/decorate; prints its usage when given nothing. | [.sh](../../launchers/world/decorate.sh) |
-| [mapgen.bat](../../launchers/world/mapgen.bat) | Generates a UO map procedurally with tools/mapgen and validates it; prints its usage when given nothing. | [.sh](../../launchers/world/mapgen.sh) |
-| [mapgen_districts.bat](../../launchers/world/mapgen_districts.bat) | Builds, stages and proves towns on a generated map with tools/mapgen_districts; prints its usage when given nothing. | [.sh](../../launchers/world/mapgen_districts.sh) |
+| [mapgen.bat](../../launchers/world/mapgen.bat) | Makes a map from a seed with tools/mapgen, checks it and exports it; prints its usage when given nothing. | [.sh](../../launchers/world/mapgen.sh) |
+| [mapgen_districts.bat](../../launchers/world/mapgen_districts.bat) | Builds one of GUO's older towns with tools/mapgen_districts; prints its usage when given nothing. | [.sh](../../launchers/world/mapgen_districts.sh) |
 | [multi.bat](../../launchers/world/multi.bat) | Mines, builds, validates and writes new multis (houses to castles) with tools/multi; prints its usage when given nothing. | [.sh](../../launchers/world/multi.sh) |
 | [seabed.bat](../../launchers/world/seabed.bat) | Plans the seabed and shallows for a whole facet with tools/seabed and stages it outside the install. | [.sh](../../launchers/world/seabed.sh) |
 | [uopack.bat](../../launchers/world/uopack.bat) | Unpacks UO art, gumps and animations to PNG plus JSON and packs edited folders back with tools/uopack; prints its usage when given nothing. | [.sh](../../launchers/world/uopack.sh) |

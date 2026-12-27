@@ -1,9 +1,5 @@
 # tools/editor_smoke
 
-`python tools/editor_smoke/run.py --painted-draft` opens a synthetic terrain/altitude
-pair through MapGen Setup, tunes coast and scatter, rejects a mismatched height,
-restores the completed run, exports it and inspects its warning and two World cells.
-
 `python tools/editor_smoke/run.py --windowed --view-depth` checks the World view's
 stable depth (ADR-0015): at Castle British the draw ceiling stays at the top of the
 world while the centre pans, the game's cutaway works only when switched on, the

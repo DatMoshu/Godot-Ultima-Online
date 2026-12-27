@@ -5,6 +5,20 @@
 **Decision makers:** the owner (asked for "a powerful, easy to use UO world map generator with full
 control over toggles" in GUO), the GUO director, GUOMulti
 
+## Amendment, 2026-12-24: a new generator
+
+The owner asked for the old generator, its presets and its importers to be removed. The map maker now has two halves:
+
+- **Names first.** Python (`tools/mapgen/worldgen`) makes land, water, ground and roads as a `guo.world/1` folder with
+  no tile numbers in it.
+- **Tiles last.** The C# library turns that folder into map files. `uo-tiles.json` is the only link to tile numbers.
+
+The tab has a land shape, a size, a seed, six sliders, Generate, Export and a preview. It no longer builds itself from
+pass parameters. Presets, the likeness score, step previews, the painted draft, the per-user data folder
+(`UO_MAPGEN_DATA`) and the outside importers are gone. The rules that stay: run it as a separate process, write each
+result to a fresh folder, never into the client folder, and export and deploy as separate steps. The rest of this
+record describes the first version.
+
 ## Summary
 
 The procedural map generator, **MapGen**, moves into GUO as `tools/mapgen/MapGen`. The owner wrote it
@@ -88,11 +102,6 @@ user's client files.
   Maps still generate without them.
 - **New dependency: SixLabors.ImageSharp 3.1** (Six Labors Split License: Apache 2.0 terms for open-source
   use). Only MapGen's paint import uses it.
-
-**Dependency declaration follow-up (2026-11-13):** The current MapGen project
-declares SixLabors.ImageSharp 3.2.0. See the
-[MapGen README license section](../../tools/mapgen/README.md#imagesharp-license)
-for the documented setup.
 
 ## Validation
 

@@ -1,0 +1,151 @@
+"""One map, start to finish: land, roads, tiles, bridges, check, preview. run.py is the command line."""
+import json
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from . import bridges, check, mapfiles, roads
+from .land import pipeline, settings, sketch
+from .land.biomes import WATER
+from .world import World, save
+
+RUN_SCHEMA = "guo.mapgen.run/1"
+MAX_SIZE = (7168, 4096)
+# Each slider is 0 to 100 and 50 is normal.
+SLIDERS = {
+    "mountains": "How much of the land is mountain",
+    "rivers": "How many rivers; 0 for none",
+    "forest": "How much of the land is wooded",
+    "warmth": "Cold and snowy to hot and dry",
+    "beaches": "How much of the coast is beach",
+    "roads": "How many places the roads join; 0 for no roads",
+}
+
+
+class MakeError(Exception):
+    pass
+
+
+def land_settings(sliders):
+    """The land settings the sliders stand for."""
+    base = settings.load()
+    mountains, rivers, forest = (sliders[name] / 50 for name in ("mountains", "rivers", "forest"))
+    warmth = (sliders["warmth"] - 50) / 50
+    few, many = min(1.0, mountains), max(0.0, mountains - 1)
+    return settings.load(
+        range_per_mpx=base["range_per_mpx"] * mountains, mountain_target=base["mountain_target"] * mountains,
+        range_height=max(5, base["range_height"] * min(1.0, 1.5 * mountains)), range_width=[v * (1 + 0.5 * many) for v in base["range_width"]],
+        range_scale_max=base["range_scale_max"] + 0.7 * many, mountain_height=base["mountain_height"] * max(0.2, few),
+        hill_height=base["hill_height"] * (0.5 + 0.5 * few), rock_elev=base["rock_elev"] + 21 * max(0.0, 1 - 2 * mountains) - 3 * many,
+        rivers=rivers > 0, river_max_per_mpx=max(1, round(base["river_max_per_mpx"] * rivers)),
+        river_quantile=min(0.98, max(0.6, 1 - (1 - base["river_quantile"]) * rivers)),
+        forest_share=min(0.9, base["forest_share"] * forest), forest_foot_band=max(0.01, base["forest_foot_band"] * min(1.0, forest)),
+        temp_south=base["temp_south"] + 0.3 * warmth, desert_region_radius=round(base["desert_region_radius"] * (1 + max(0.0, warmth))),
+        snow=warmth < 0.9)
+
+
+def generate(out, land, size, seed, sliders, client_data, tile_step, progress):
+    """Make a map in the new folder `out`. tile_step is the built guo-mapgen program."""
+    w, h = size
+    if land not in sketch.shape_names():
+        raise MakeError(f"there is no land shape '{land}'; choose {', '.join(sketch.shape_names())}")
+    if w % 8 or h % 8 or not (256 <= w <= MAX_SIZE[0] and 256 <= h <= MAX_SIZE[1]):
+        raise MakeError(f"size {w}x{h}: both sides must be multiples of 8, from 256x256 to {MAX_SIZE[0]}x{MAX_SIZE[1]}")
+    for name in ("tiledata.mul", "radarcol.mul"):
+        if not (Path(client_data) / name).is_file():
+            raise MakeError(f"{name} was not found in the client data folder: {client_data}")
+    out.mkdir(parents=True)
+    clock, started = {}, time.perf_counter()
+
+    def step(name, message, work):
+        progress(message)
+        t = time.perf_counter()
+        result = work()
+        clock[name] = round(time.perf_counter() - t, 1)
+        return result
+
+    res = step("land", "Shaping the land", lambda: pipeline.generate(size, seed, sketch.load_shape(land), land_settings(sliders), progress))
+    world = World(f"{land} {seed}", seed, {k: res[k] for k in ("height", "biome", "water")}, {"nodes": [], "edges": []},
+                  settings={"land": land, **sliders})
+    laid = step("roads", "Laying roads", lambda: roads.plan(world, sliders["roads"] / 50))
+    save(world, out / "world")
+    tiles = step("tiles", "Placing tiles", lambda: _tiles(tile_step, out, sliders, progress))
+    items = mapfiles.Items(Path(client_data) / "tiledata.mul")
+    m = mapfiles.read(out / "map", 0, size)
+    built = step("bridges", "Building bridges", lambda: bridges.build(m, items, world.networks, seed % 2**31))
+    repaired = check.repair(m)
+    report = step("check", "Checking the map", lambda: check.check(m, items, world.networks, built, (res["water"] > 0) & (res["water"] < WATER.index("shore"))))
+    report["repaired_road_edges"] = repaired
+    report["tile_warnings"] = tiles["warnings"]
+    mapfiles.write(m, out / "map", 0)
+    back = mapfiles.read(out / "map", 0, size)
+    if not (np.array_equal(back.tile, m.tile) and np.array_equal(back.z, m.z) and len(back.statics) == len(m.statics)):
+        raise MakeError("the written map does not read back the same")
+    preview(m, Path(client_data) / "radarcol.mul").save(out / "preview.png")
+    _write(out / "check.json", report)
+    run = {"schema": RUN_SCHEMA, "land": land, "seed": str(seed), "size": [w, h], "sliders": sliders, "hash": mapfiles.digest(out / "map", 0),
+           "objects": len(m.statics), **laid, "seconds": {**clock, "all": round(time.perf_counter() - started, 1)}}
+    _write(out / "run.json", run)
+    return run, report
+
+
+def _tiles(program, out, sliders, progress):
+    """The C# step; its lines are JSON."""
+    command = [str(program), "tiles", "--world", str(out / "world"), "--out", str(out / "map"), "--set", f"Land Edges.BeachShare={sliders['beaches'] / 100}"]
+    done = None
+    with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, encoding="utf-8") as process:
+        for line in process.stdout:
+            event = json.loads(line)
+            if event["event"] == "error":
+                raise MakeError(event["message"])
+            if event["event"] == "step":
+                progress(f"Placing tiles: {event['name'].lower()}")
+            else:
+                done = event
+    if process.returncode or done is None:
+        raise MakeError(f"the tile step stopped (exit {process.returncode})")
+    return done
+
+
+def preview(m, radarcol):
+    """The map as the client's own radar draws it: the top object's colour, else the land tile's."""
+    colour = np.fromfile(radarcol, "<u2", 0x10000)
+    seen = m.tile.astype("i4") & 0x3FFF
+    s = m.statics[np.argsort(m.statics["z"], kind="stable")]
+    s = s[s["id"] < len(colour) - 0x4000]
+    has = colour[0x4000 + s["id"].astype("i4")] != 0
+    seen[s["y"][has], s["x"][has]] = 0x4000 + s["id"][has]
+    c = colour[seen]
+    return Image.fromarray(np.stack([((c >> shift) & 31) * 255 // 31 for shift in (10, 5, 0)], -1).astype("u1"), "RGB")
+
+
+def export(run_folder, out, facet, tile_step=None, project=None, origin=(0, 0)):
+    """The run's map as files the client and a server can read, and as a world project when `project` is given."""
+    run = json.loads((run_folder / "run.json").read_text(encoding="utf-8"))
+    if run.get("schema") != RUN_SCHEMA:
+        raise MakeError(f"not a finished map: {run_folder}")
+    if mapfiles.digest(run_folder / "map", 0) != run["hash"]:
+        raise MakeError("the map files in this run were changed after it finished; generate it again")
+    out.mkdir(parents=True)
+    override = []
+    for source, name in zip(mapfiles.names(0), mapfiles.names(facet)):
+        shutil.copyfile(run_folder / "map" / source, out / name)
+        override.append(f"{name}={(out / name).resolve()}\n")
+    (out / "files_override.txt").write_text("".join(override), encoding="utf-8")
+    _write(out / "stage.json", {"schema": "guo/stage@1", "map": {str(facet): run["size"]}})
+    if project is not None:
+        w, h = run["size"]
+        command = [str(tile_step), "project", "--map", str(run_folder / "map"), "--size", f"{w}x{h}", "--out", str(project), "--hash", run["hash"],
+                   "--as-facet", str(facet), "--origin", f"{origin[0]},{origin[1]}", "--run", str(run_folder)]
+        done = subprocess.run(command, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        if done.returncode:
+            raise MakeError(json.loads(done.stdout.splitlines()[-1])["message"] if done.stdout.strip() else "the world project could not be written")
+    return run
+
+
+def _write(path, value):
+    path.write_text(json.dumps(value, indent=1) + "\n", encoding="utf-8", newline="\n")

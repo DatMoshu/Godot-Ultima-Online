@@ -1,133 +1,135 @@
-"""guo-mapgen entry point: build the map generator CLI if needed, then run it.
+"""Make a map from a seed.
 
-    python tools/mapgen/run.py schema
-    python tools/mapgen/run.py run --out build/mapgen/runs/first --size 1024 --seed 42 --step-previews
-    python tools/mapgen/run.py export --run build/mapgen/runs/first
+    python tools/mapgen/run.py generate [--land island|continent|archipelago] [--size 1024 | --size 1536x1024] [--seed N]
+                                        [--mountains 0-100] [--rivers ..] [--forest ..] [--warmth ..] [--beaches ..] [--roads ..] [--out DIR]
+    python tools/mapgen/run.py export --run DIR [--out DIR] [--facet N] [--project DIR [--origin X,Y]]
+    python tools/mapgen/run.py choices
     python tools/mapgen/run.py --build-only
 
-The CLI's contract (commands, JSON lines, the run folder) is docs/data_formats.md section 26.
-UO_CLIENT_DATA and UO_MAPGEN_DATA come from the usual config (environment, config.local.bat,
-config.bat) and are passed to the generator, so a run here matches a run from the editor.
+generate writes a run folder: preview.png, check.json, run.json, map/ (the client's map files) and world/ (the map as
+names, docs/data_formats.md section 26). export copies the map under a facet's file names with a files_override.txt for
+the client. Every stdout line is one JSON value; an error is {"event": "error"} and exit code 2.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import random
 import subprocess
 import sys
-import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
+sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 from guo.config import load_config  # noqa: E402
 
 PROJECT = HERE / "cli" / "GuoMapGen.Cli.csproj"
 
 
-def output_dir(root: Path) -> Path:
-    return load_config(root).build / "mapgen" / "cli"
+def emit(event, **fields):
+    print(json.dumps({"event": event, **fields}), flush=True)
 
 
-def cli_path(root: Path) -> Path:
-    exe = "guo-mapgen.exe" if os.name == "nt" else "guo-mapgen"
-    return output_dir(root) / exe
-
-
-def newest_source() -> float:
-    newest = 0.0
-    for folder in ("cli", "MapGen", "data"):
-        for path in (HERE / folder).rglob("*"):
-            if path.is_file() and "bin" not in path.parts and "obj" not in path.parts:
-                newest = max(newest, path.stat().st_mtime)
-    return newest
-
-
-def build(root: Path, force: bool = False) -> Path:
-    exe = cli_path(root)
-    if not force and exe.exists() and exe.stat().st_mtime >= newest_source():
+def build(cfg, force=False) -> Path:
+    """The C# tile step, built on first use and after a change."""
+    out = cfg.build / "mapgen" / "cli"
+    exe = out / ("guo-mapgen.exe" if os.name == "nt" else "guo-mapgen")
+    sources = [p for folder in ("cli", "MapGen") for p in (HERE / folder).rglob("*") if p.is_file() and not {"bin", "obj"} & set(p.parts)]
+    if not force and exe.exists() and exe.stat().st_mtime >= max(p.stat().st_mtime for p in sources):
         return exe
-    print("[mapgen] building guo-mapgen ...", file=sys.stderr)
+    emit("progress", message="Building the tile step (first use)")
     try:
-        result = subprocess.run(
-            ["dotnet", "build", str(PROJECT), "-c", "Release", "-o", str(output_dir(root)), "-nologo", "-v", "q"],
-            stdout=sys.stderr, stderr=sys.stderr,
-        )
+        result = subprocess.run(["dotnet", "build", str(PROJECT), "-c", "Release", "-o", str(out), "-nologo", "-v", "q"], stdout=sys.stderr)
     except FileNotFoundError:
-        sys.exit("[mapgen] dotnet was not found. Install the .NET SDK required by GUO, add it to PATH, then retry.")
-    if result.returncode != 0:
-        sys.exit(f"[mapgen] build failed (exit {result.returncode})")
+        raise SystemExit(fail("dotnet was not found. Install the .NET SDK GUO needs and add it to PATH, then retry.")) from None
+    if result.returncode:
+        raise SystemExit(fail(f"The tile step did not build (exit {result.returncode})."))
     exe.touch()
     return exe
 
 
-def run_seeded_world(exe: Path, argv: list[str], env: dict[str, str]) -> int:
-    parser = argparse.ArgumentParser(prog="mapgen run --seeded-world", add_help=False, allow_abbrev=False)
-    parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--seed", type=int, default=1234567)
-    parser.add_argument("--size", type=int, default=1024)
-    parser.add_argument("--width", type=int)
-    parser.add_argument("--height", type=int)
-    parser.add_argument("--from-world")
-    parser.add_argument("--painted-draft")
-    args, rest = parser.parse_known_args(argv)
-    if args.from_world is not None or args.painted_draft is not None:
-        parser.error("seeded terrain cannot be combined with an imported or painted world")
-    width = args.size if args.width is None else args.width
-    height = args.size if args.height is None else args.height
-    if not (64 <= width <= 7168 and 64 <= height <= 4096 and width % 8 == height % 8 == 0):
-        parser.error("use dimensions divisible by 8, from 64 x 64 to 7168 x 4096")
-    if not -(2**63) <= args.seed < 2**63:
-        parser.error("seed must be a signed 64-bit integer")
+def fail(message) -> int:
+    emit("error", message=message)
+    return 2
 
+
+def parse_size(text):
+    w, _, h = text.lower().partition("x")
+    return int(w), int(h or w)
+
+
+def parse_origin(text):
+    x, y = text.split(",")
+    return int(x), int(y)
+
+
+def new_folder(cfg, given, *default) -> Path:
+    folder = (given or cfg.build.joinpath("mapgen", *default)).resolve()
+    if cfg.client_data and folder.is_relative_to(Path(cfg.client_data).resolve()):
+        raise SystemExit(fail("The output folder is inside UO_CLIENT_DATA; choose another one."))
+    if folder.exists():
+        if not folder.is_dir() or any(folder.iterdir()):
+            raise SystemExit(fail(f"The output folder already exists: {folder}"))
+        folder.rmdir()
+    return folder
+
+
+def main(argv=None) -> int:
     try:
-        from shape.shapegen import pipeline, world_io
-    except ImportError:
-        message = "Seeded terrain needs NumPy, SciPy and Pillow. Install tools/mapgen/shape/requirements.txt in UO_PYTHON, then retry."
-        print(json.dumps({"event": "error", "message": message}), flush=True)
-        return 2
-
-    def progress(message):
-        print(json.dumps({"event": "phase", "name": message}), flush=True)
-
-    output = args.out.resolve()
-    if env.get("UO_CLIENT_DATA") and output.is_relative_to(Path(env["UO_CLIENT_DATA"]).resolve()):
-        parser.error("MapGen output must be outside UO_CLIENT_DATA")
-    if output.exists() and (not output.is_dir() or any(output.iterdir())):
-        parser.error("choose a new or empty output folder")
-    scratch_root = output.parent
-    try:
-        scratch_root.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix=".mapgen-shape-", dir=scratch_root) as temporary:
-            world = Path(temporary) / "world"
-            progress("Generating seeded geography")
-            generated = pipeline.generate((width, height), args.seed, log=progress, fit="island")
-            world_io.write(generated, world, name=f"Seeded terrain {args.seed}", climate=True, draft=False)
-            return subprocess.run(
-                [str(exe), "run", "--out", str(output), "--from-world", str(world), "--seed", str(args.seed), *rest],
-                env=env,
-            ).returncode
-    except (OSError, ValueError, RuntimeError) as exc:
-        print(json.dumps({"event": "error", "message": f"Seeded terrain generation failed: {exc}"}), flush=True)
-        return 2
-
-
-def main(argv: list[str]) -> int:
+        from worldgen import make
+        from worldgen.land import sketch
+    except ImportError as error:
+        return fail(f"The map maker needs a Python package that is missing ({error.name}). Install tools/mapgen/requirements.txt into UO_PYTHON, then retry.")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--build-only", action="store_true", help="build the C# tile step and stop")
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("choices", help="the land shapes and sliders, as JSON")
+    g = commands.add_parser("generate", help="make a map")
+    g.add_argument("--land", default="island", choices=sketch.shape_names())
+    g.add_argument("--size", type=parse_size, default=(1024, 1024))
+    g.add_argument("--seed", type=int, default=None, help="any whole number; left out, one is picked")
+    g.add_argument("--out", type=Path)
+    for name, about in make.SLIDERS.items():
+        g.add_argument(f"--{name}", type=int, default=50, choices=range(101), metavar="0-100", help=about)
+    e = commands.add_parser("export", help="copy a finished map out for the client, a server or the World tab")
+    e.add_argument("--run", type=Path, required=True)
+    e.add_argument("--out", type=Path)
+    e.add_argument("--facet", type=int, default=0, choices=range(6))
+    e.add_argument("--project", type=Path, help="also write a world project here")
+    e.add_argument("--origin", type=parse_origin, default=(0, 0), help="where on the facet the project puts the map")
+    args = parser.parse_args(argv)
     cfg = load_config()
-    if argv[:1] == ["--build-only"]:
-        print(build(cfg.root, force=True))
+    if args.build_only:
+        print(build(cfg, force=True))
         return 0
-    exe = build(cfg.root)
-    env = dict(os.environ)
-    env.setdefault("UO_CLIENT_DATA", str(cfg.client_data))
-    if cfg.mapgen_data is not None:
-        env.setdefault("MAPGEN_DATA_DIR", str(cfg.mapgen_data))
-    if argv[:1] == ["run"] and "--seeded-world" in argv:
-        return run_seeded_world(exe, [arg for arg in argv[1:] if arg != "--seeded-world"], env)
-    return subprocess.run([str(exe), *argv], env=env).returncode
+    if args.command == "choices":
+        print(json.dumps({"lands": {n: sketch.load_shape(n)["about"] for n in sketch.shape_names()}, "sliders": make.SLIDERS, "max_size": make.MAX_SIZE}))
+        return 0
+    if args.command is None:
+        parser.print_help()
+        return 0
+    try:
+        if args.command == "generate":
+            seed = random.randrange(1, 2**31) if args.seed is None else args.seed
+            if not -(2**63) <= seed < 2**63:
+                return fail("The seed must fit in 64 bits.")
+            out = new_folder(cfg, args.out, "runs", f"{time.strftime('%Y%m%d-%H%M%S')}-{args.land}-{seed}")
+            sliders = {name: getattr(args, name) for name in make.SLIDERS}
+            run, report = make.generate(out, args.land, args.size, seed, sliders, cfg.client_data, build(cfg), lambda message: emit("progress", message=message))
+            emit("done", run=str(out), check=report, **{k: run[k] for k in ("seed", "size", "hash", "objects", "places", "roads", "bridges", "seconds")})
+        else:
+            source = args.run.resolve()
+            out = new_folder(cfg, args.out, "exports", source.name)
+            project = new_folder(cfg, args.project) if args.project else None
+            make.export(source, out, args.facet, build(cfg) if project else None, project, args.origin)
+            emit("done", export=str(out), project=str(project) if project else None)
+    except (make.MakeError, OSError, ValueError) as error:
+        return fail(str(error))
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

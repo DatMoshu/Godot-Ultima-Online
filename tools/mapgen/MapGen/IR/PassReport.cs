@@ -1,4 +1,4 @@
-namespace CentrED.MapGen.IR;
+namespace GUO.MapGen.IR;
 
 public sealed class PassReport
 {
@@ -9,7 +9,4 @@ public sealed class PassReport
     public int StaticsRemoved { get; set; }
     public List<string> Warnings { get; } = new();
     public List<string> Notes { get; } = new();
-    // Optional per-biome stats (BiomeStaticScatter, ImageImport). Null when the pass
-    // doesn't produce biome-level data. Surfaced in MapGenWindow's diagnostic section.
-    public BiomeDiagnostics? Diagnostics { get; set; }
 }

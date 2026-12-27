@@ -1,119 +1,28 @@
-# Build a map in MapGen
+# Make a map
 
-1. Open GUO with `launchers/editor/open_project.bat` and select **MapGen**. In **Setup**, choose
-   a preset, use **256 × 256** for a trial, and keep the seed so you can compare changes. **Roll**
-   picks another seed. **GUO core** uses the committed transition table. **GUO** uses your measured
-   transition weights when available.
-2. Select **Generate**. With **Save pass previews** on, images appear as passes finish. The
-   finished map has its own preset, seed, dimensions and short hash. Hover the identity for the
-   full hash and run folder. **Fast draft** skips heavy passes. Turn it off and generate again
-   when you want the full preset.
-3. Drag the **Pass** slider left to inspect intermediate stages. Use **Final map** to return to
-   **Radar**, **Biomes** or **Height**. **Run details** shows warnings and pass timings alongside
-   a separate Felucca comparison. Radar uses biome colours when client radar data is unavailable.
-4. Select **Export map files** on the result you want. MapGen regenerates it, compares the map hash,
-   reads back the three MUL files, and writes a World project. **Verified export** confirms that
-   read-back. Review any terrain warnings separately.
-5. Select **Open in UO World** for the map centre or click a cell on the **Final map** for that
-   coordinate. The tab exports on facet 0 at origin (0, 0). Continue manual terrain and static
-   edits in World. Deploying to a shard is a separate workflow.
+1. Open GUO's editor with `launchers/editor/open_project.bat` and pick the **MapGen** tab.
+2. Pick a land (**Island**, **Continent** or **Islands**), a size and a seed. **Roll** picks another seed.
+3. Move the sliders if you like. The middle is normal; **All sliders to the middle** puts them back.
+4. Press **Generate**. The map appears with a list of spots the checker wants you to look at.
+5. Press **Export** on a map you like, then **Open in UO World** to walk over it and edit it by hand.
+   **Open folder** shows the map files. **Earlier maps** brings back a map you made before.
 
-## Generate seeded geography
+The same land, size, seed and sliders always give the same map.
 
-Install the optional terrain requirements into the Python environment the editor uses:
+The tab needs Python with the packages in `tools/mapgen/requirements.txt`, the .NET SDK and your client data
+folder. Install the packages once, into the Python the editor uses:
 
 ```text
-python -m pip install -r tools/mapgen/shape/requirements.txt
+python -m pip install -r tools/mapgen/requirements.txt
 ```
 
-In **MapGen → Setup**, pick a size and seed and enable **Generate seeded
-geography**. Select **Generate**, then **Export map files** and **Open in UO
-World**. This path builds island elevations, drainage, rivers and biomes
-before compiling them to map files. The default generator remains available
-with the checkbox cleared. For the CLI, add `--seeded-world` to the normal
-`run` command.
+## Show a map in the client
 
-## Import a generic world
+Export writes the map files, a `files_override.txt` and a `stage.json`. Start the client with
+`--files-override <export folder>/files_override.txt`. A shard needs the same three map files. Deploying to a shard is
+a separate job; Export never changes your client or server folders.
 
-In **MapGen → Setup**, select **Import world…** and choose the folder's
-`world.json`. The world supplies its dimensions, terrain, biomes and routes.
-Select **Generate**, then **Export map files** and **Open in UO World**. A
-roadless source stays roadless. Supplied short crossings can become plank
-decks without replacing the water below. **Clear** returns to the selected
-preset and map size. An import run keeps a verified copy of its input.
+## What it does not make yet
 
-From the command line, use `launchers/world/mapgen.bat run --out RUN --from-world WORLD`
-and `launchers/world/mapgen.bat export --run RUN`. Use the corresponding
-`.sh` launcher on Linux. A seeded MapGen run can write an interchange folder
-with `launchers/world/mapgen.bat world --run RUN --out WORLD`.
-
-## Start from painted terrain and heights
-
-In **MapGen → Setup**, select **Use painted draft…** and choose
-`NAME.terrain.png`. Put `NAME.altitude.png` beside it. Use two single-frame
-PNGs of the same dimensions, with one pixel per map cell. Both sides must be
-multiples of eight, at least 64 cells, and at most 7168 wide by 4096 high.
-The upper-left pixel is (0, 0). Example terrain swatches include deep water
-(`#000080`), grass (`#60C040`), forest (`#208020`) and mountain (`#808080`).
-Paint the altitude image in grayscale. Black starts at Z −10 and white at Z 80.
-
-Keep the seed fixed while adjusting **Coast Terrace** and **Forest Scatter**.
-Later passes can change the painted elevations. Compare **Biomes**, **Height**
-and **Radar** after generating. An unmatched terrain colour produces a warning
-with its first coordinate. After export, **Inspect draft warning** opens that
-cell in World. To revise the layout, repaint the original pair and generate
-again. Each completed run keeps its own input copies for export.
-
-## Tune with a fixed seed
-
-In World, **Brush library → Terrain palette…** opens a locally supplied UO Landscaper
-`Data/System/Terrain.xml`. Choose a named terrain to paint its displayed hexadecimal land ID.
-The brush preserves ground elevation, size, density, spacing and footprint. A swatch supplies
-one base tile and replaces the previous variant mix and edge rules. The pinned norad32 table
-has 93 entries with decimal TileIDs from 2 through 16337. The picker reads the name and
-base TileID, and checks the selected tile against the loaded client's art. RGB, terrain class,
-randomization and altitude fields are outside this import. Use **Single** or **Scatter** in the same library to
-place statics. Terrain palette import reads the base tiles only. Coast transitions, altitude
-colour maps and static placement catalogues have separate formats.
-
-To finish an existing shoreline, open **Terrain palette…** and choose the JSON value of a
-CentrED# profile’s `land_brushes` setting. Select the directed pair in the swatch menu, unlock
-terrain, and drag **Coast edges** over the source bank. The destination entry’s `Tiles` identify
-the neighboring shore. The brush recognizes source base tiles and its own previously painted
-edges. It preserves elevation and limits edits to the stroke. Density, footprint, allowed land,
-water protection and slope filters still apply. Undo reverses one stroke. Saving a brush preset
-includes the selected pair.
-
-Direction bits run clockwise from north (1) through northwest (128). The smallest rule mask
-containing all destination neighbors wins. Equal-size matches use the brush seed and map
-coordinates. Cells without a matching rule keep their tile. A usable pair has disjoint source
-and destination IDs and art available in the loaded client. For a CentrED+ `TilesBrush.xml`,
-convert it in CentrED# first. Its pinned reader recognizes DR, DL, UL, UR, LL and UU and drops
-base tile Chance. Inspect that conversion before painting. World rejects zero-direction rules
-and unsupported JSON fields, including Chance.
-
-Start with **Shape terrain** in Setup. In **Passes**, search for a pass, setting or category.
-Click its numbered row to expand settings and use the checkbox to enable it. The row tooltip
-lists the pass's input and output fields. Setting tooltips show the preset value and range.
-**Lock** protects a value from Randomise and the terrain sliders. **Reset** restores that pass
-to the loaded preset.
-
-| Inspect | Useful first controls |
-|---|---|
-| Coast silhouette and bays | **Noise Height** shape and strength, then **Coast Smooth** and **Coast Terrace**. Inspect the early Height image and the finished Radar waterline. |
-| Rivers and slopes | **River Carve** source heights, source count and meander frequency. Source count scales with area when enabled. Terrace rise is in Z units per tile. |
-| Biome boundaries | **Biome Assign**, then **Land Transitions**. Compare Biomes with Radar to distinguish a classification boundary from its tile treatment. |
-| Roads and scatter | **Road Graph** clearance and slope costs, then **Road Centerline**. Use **Forest Scatter** and **Biome Static Scatter** to tune vegetation spacing and density. |
-
-If a run fails or you cancel it, the attempt cannot be exported. **Show previous completed run**
-returns to the prior result. Setup and Passes still hold your edits for the next attempt. Fix the
-reported setting or dependency and select **Generate** to retry. If the generator cannot start,
-check Python 3.12, the .NET SDK and `UO_PYTHON`. A missing custom transition table needs a new file
-selection or a switch back to GUO. The built-in GUO tables work without importing Dragon or UO
-Landscaper data.
-
-Runs go under `UO_BUILD_DIR/mapgen/runs`. A completed run has `run.json` and its effective
-`preset.json`. The export has `export/export-verify.json` with the run hash and a SHA-256 digest
-for each file. The World project's `generated.json` records that same map hash, facet and origin.
-**Save completed settings** saves the selected run's passes and seed as a reusable preset. Keep
-`run.json` for its dimensions and transition-table choice.
+Towns, houses and dungeons. `tools/mapgen_districts` can still build one of GUO's older towns
+(`run.py town`), and `tools/world import` puts it on a map.

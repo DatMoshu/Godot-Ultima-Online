@@ -49,7 +49,6 @@ Every key resolves as: **environment variable → `config.local.bat` →
 | `UO_ART_SHARD` | The shard id whose encrypted art container to read (§36, AX6); the `--art-shard ID` client argument overrides it. Empty means the plain set |
 | `UO_ART_KEY_DIR` | The folder holding the profile's shard keys, `<shard id>.key`; default `art_keys` under `UO_WORKSPACE_DIR`. Never in the repository |
 | `UO_WORLD_PROJECT` | The editor's world project folder (§9); default `build\world\default` |
-| `UO_MAPGEN_DATA` | The map generator's per-user data folder (§26): mined stamps, coast atlas, tree statics, validator reports; default `%LOCALAPPDATA%\GUO\mapgen` |
 | `UO_EDITOR_LIVE_HOST` / `UO_EDITOR_LIVE_PORT` | The editor bridge the UO Shard dock connects to (§10); default `127.0.0.1:2595`, the private instance |
 | `UO_EDITOR_NAME` | The name this editor shows other editors on the bridge |
 | `UO_BRIDGE_ADMIN_TOKEN` | The bridge's admin token (§10, ADR-0035): 32 letters and digits, generated into the workspace's `shard\secrets.bat` with the shard passwords; never printed or logged |
@@ -1577,91 +1576,61 @@ file the run bar redirects a client's output to, `runs/<server id>/<client id>/s
 (plain UTF-8 text, one line per console line; the client writes its time in UTC). Client console paths are
 unchanged by server console capture; the earlier `build/editor_servers/` layout was migrated by ADR-0032.
 
-## 26. Map generator CLI (`guo-mapgen`, ADR-0030)
+## 26. Map maker (`tools/mapgen`, ADR-0030)
 
-`tools/mapgen/cli` builds `guo-mapgen` on the vendored generator (`tools/mapgen/MapGen`). The editor's
-Map Generator tab runs it as a process; scripts call `python tools/mapgen/run.py <command> ...`, which
-builds it on first use. **Every command prints JSON to stdout, one value per line**; the generator's
-own log goes to stderr. Exit codes: `0` ok, `1` failed (a crash, or an export that did not verify),
-`2` a usage error. Errors print `{"event":"error","message":...}`.
+`python tools/mapgen/run.py generate | export | choices` makes a map from a land shape, a size, a seed and six
+sliders. The editor's MapGen tab runs the same command. **Every stdout line is one JSON value**: `{"event":
+"progress", "message"}`, `{"event": "done", ...}` or `{"event": "error", "message"}`. Exit codes: `0` ok, `2` an
+error. Nothing is written over an existing folder or into `UO_CLIENT_DATA`.
 
-Environment: `UO_CLIENT_DATA` (radar colours; `--client-data` overrides) and `MAPGEN_DATA_DIR`, the
-per-user data folder (`UO_MAPGEN_DATA`; the editor passes it on). Data paths inside presets that name
-mined data (`mined/...`, `Data/map-mining/...`, `client/ClassicUO/Data/...`) resolve into that folder.
+The land and the roads are made as named things. Only the last steps turn names into the client's tiles, through one
+file, `tools/mapgen/MapGen/uo-tiles.json`.
 
-### `schema [--preset P]` → one object, `"schema": "guo.mapgen.schema/1"`
+### A run folder
 
-| Field | Meaning |
+| File | Contents |
 |---|---|
-| `preset` | `{id, name, description, seed}` of the preset the values come from (default `felucca-stage18`) |
-| `presets`, `default_preset` | Preset ids in `tools/mapgen/MapGen/presets` (file name without `.preset.json`) |
-| `sizes` | `[width, height]` pairs to offer: 256–2048 squares and the client's facet sizes |
-| `passes[]` | In pipeline order: `index`, `name` (also the preset key), `category`, `reads` and `writes` (IR field names), `enabled` (with the preset applied), `default_enabled`, `heavy` (switched off by `--fast`), `file_side_effects` (always off from GUO), `tunables[]` |
-| `tunables[]` | `key` (the parameter name), `label`, `tooltip`, `type` (`int`, `double`, `bool`, `string`, `enum`, `other`), `editable` (false for `other` and read-only), `value` (with the preset), `default` (the pass's own), `min`/`max` when the pass declares a range, `options` for an enum, `tile_set` (`land`/`static`) for tile-id lists, `ref` (optional; `land`, `static`, `file` or `dir`) when the value names one asset or one path: an int that is a land tile or a static id, or a string that is a file or folder. A UI may show an asset field or a path box for it; the value it sends is the same int or string. A schema without `ref` reads as before |
-| `tables[]` | The transition tables `run --brushes` can name: `id` (`guo`, `guo-core`, `dragon`), `label`, `description`, `available` (false for `dragon` until `prepare --dragon` has run). `guo` is the default and uses the user's measured weights when `prepare --measure` wrote them; `guo-core` is the committed table alone. The editor's MapGen tab offers these plus a table file of the user's own |
-| `warnings` | Preset problems (unknown pass or key) |
+| `run.json` | `"schema": "guo.mapgen.run/1"`, `land`, `seed` (text), `size` `[width, height]`, `sliders` (0 to 100 each: `mountains`, `rivers`, `forest`, `warmth`, `beaches`, `roads`; 50 is normal), `hash`, counts (`objects`, `places`, `roads`, `bridges`, `ferries`), `seconds` per step. Written last: a folder without it is not a finished map |
+| `check.json` | `ok`, `problems[]` (`check` in plain words, `count`, `at`: the first places as `[x, y]`), `bridges` (`built`, `crossed`: walked from bank to bank with the client's step rules), `repaired_road_edges`, `tile_warnings` |
+| `preview.png` | The map in the client's radar colours |
+| `world/` | The map as names: a world folder, below |
+| `map/` | `map0.mul`, `staidx0.mul`, `statics0.mul`, and `tiles.json` (`guo.mapgen.tiles-run/1`: size, hash, and time, notes and warnings of each tile step) |
 
-### `run --out DIR [options]` → JSON lines, then the folder
+`hash` is SHA-256 over the size, land, heights and objects of the finished map. The same land shape, size, seed and
+sliders give the same hash.
 
-Options:
-- `--preset P` (id or path);
-- `--seed N` (default: the preset's seed, else 1234567);
-- `--size N` or `--width W --height H` (multiples of 8, 64..7168 × 64..4096; default 1024);
-- `--set "Pass Name.Key=value"` (repeatable; int/double/bool/string/enum, invariant culture);
-- `--disable "Pass Name"` and `--enable "Pass Name"` (repeatable);
-- `--fast` (heavy passes off);
-- `--step-previews` (one PNG per pass);
-- `--preview-max N` (longest side of preview PNGs, default 1024; larger maps are block-averaged);
-- `--client-data DIR`;
-- `--brushes T`, the transition table: `guo` (default: the user's resolved table when `prepare --measure`
-  wrote one, else the committed table), `guo-core` (the committed table only), `dragon` (the user's
-  Dragon import) or a file. An explicit non-default table must load.
+### World folder (`world.json`, `"schema": "guo.world/1"`)
 
-`--out` must be new or empty, and outside `UO_CLIENT_DATA`.
+`name`, `seed` (text), `size` `[width, height]` (multiples of 8), `sea_level`, `settings`, `vocab` and `layers`. Each
+layer has `file` and `sha256`; a raster also has `dtype` and `shape` `[height, width]` and is a plain little-endian
+array, row by row. A layer whose digest is wrong is refused.
 
-Lines: `{"event":"start", preset, seed, width, height, passes, enabled, out}`, then
-`{"event":"pass_started", index, count, name}` for each enabled pass before it runs and
-`{"event":"pass", index, count, name, enabled, ms, preview, notes[], warnings[]}` after each pass.
-`preview` is the PNG's path relative to `--out`, or null. A `{"event":"phase", name}` line announces
-final file writes. Completion emits `{"event":"done", hash, elapsed_ms, step_preview_ms, out, stats, warnings, radar_colours}`.
-`run.json` records `step_preview_ms` separately from total elapsed time.
-
-Folder:
-
-| File | Content |
+| Layer | Contents |
 |---|---|
-| `run.json` | `"schema": "guo.mapgen.run/1"`, `generator`, `preset`, `seed`, `width`, `height`, `fast`, `sets`, `disable`, `enable`, `brushes` (the `--brushes` choice; `export` uses it), `brush_table` (`guo`, `dragon` or empty: what loaded), `hash`, `elapsed_ms`, `statics`, `stats`, `files`, `passes[]` (`index, name, enabled, ms, warnings`), `warnings`, `radar_colours` |
-| `preset.json` | The effective preset (a normal `.preset.json`): every `--set`, toggle and `--fast` choice folded in. A default-off pass that stays off but has tuned parameters is listed in `disable_passes`, because listing a pass under `passes` opts it in. `export` regenerates from it; `--preset` accepts this file too (its id is `preset`) |
-| `radar.png` | Client radar colours from `radarcol.mul`: the top static where there is one, else the land. Falls back to biome colours without client data |
-| `biome.png`, `height.png` | Biome classes; heights (grey above 0, blue below) |
-| `steps/NN-pass-name.png` | With `--step-previews`: the map after each enabled pass (radar once land ids exist, biome or height before) |
-| `map.bin` | Analyzer dump: int32 width, int32 height; per cell, row-major, uint16 land id, int8 z, uint8 biome; int32 count; per static uint16 x, uint16 y, int8 z, uint16 id |
-| `draft/input.terrain.png`, `draft/input.altitude.png` | For `run --painted-draft NAME.terrain.png`, byte copies of the selected terrain and sibling altitude PNGs. Their dimensions supply the run size. Export verifies both fingerprints before regeneration. |
-| `pois.json` | `"schema": "guo.mapgen.pois/1"`, `width`, `height`, `pois[]`: `id`, `kind` (`ControlPoint`, `DungeonEntrance`, `Ruin`, `Town`, `Camp`, `Shrine`), `x`, `y`, `z`, `tag` (`fixed-site` for a Town Sites `Sites` entry), `footprint` (`[x1, y1, x2, y2]`, inclusive map cells; towns only, else null), `gates` (`[[x, y], ...]` N, S, W, E edge midpoints where roads end; towns only). What a tool placing content on the map reads (`tools/mapgen_districts`) |
+| `rasters.height` | `i2`: height of each cell, water bed included |
+| `rasters.biome` | `u1`: index into `vocab.biome` (`grassland`, `forest`, `mountain`, `beach`, ...) |
+| `rasters.water` | `u1`: index into `vocab.water` (`none`, `ocean`, `lake`, `river`, `shore`) |
+| `networks` | JSON: `nodes[]` (`id`, `x`, `y`, `kind` `place`, `port` or `junction`, `rank`) and `edges[]` (`id`, `class` `road`, `trail` or `ferry`, `tier`, `width`, `from`, `to`, `path` as `[x, y]` cells, and `bridges[]`: `axis`, the bank cells `a` and `b`, the water `cells`) |
 
-The Map Validator's `BiomeProfile` sets which land-biome mix the `BiomeDistribution` check expects: `felucca` (the default: grass 5–85%, forest ≤ 70%, desert ≤ 60%, mountain ≤ 40%, no biome over 92%), `desert` (desert ≥ 50%, grass ≤ 10%, forest ≤ 5%, mountain ≤ 40%), `ice` (snow ≥ 30%, grass and forest ≤ 10%, mountain ≤ 40%) or `none` (histogram only). Out-of-band shares are warnings; one biome over the cap is an error; an unknown name is an error. The other checks do not depend on the profile. Optional validator report paths must resolve inside the MapGen data folder and outside the client install.
+### `uo-tiles.json` (`"schema": "guo.mapgen.tiles/1"`)
 
-Town sites and district pads: **Town Sites** `Sites` places fixed footprints `x,y,w,h[,z];...` first (z omitted = the footprint's median ground Z; entries off the scope or touching water are skipped with a warning), and `BuildableBiomesCsv` replaces the random finder's biome set (empty = Grassland, Forest, DenseForest, Savanna, Beach). **Town Roads** `FlattenTarget` (`centre`, the default, or `poi` = the site's Z), `FlattenSkirt` (blend tiles, default 3) and `PaintStreets` (off = a bare flattened pad). Both passes are opt-in; their defaults generate what they did before.
+The only file with tile numbers: `ground` (plain ground per name, paved and dirt roads, water), `water` (surface,
+foam, bed decor), `rock`, `edges`, `plants` and `bridges`. In `edges.pairs`, `owner` is the ground that carries the
+edge and `other` the ground it meets. `edges` names twelve shapes by where the other ground lies: four sides (`N`,
+`E`, `S`, `W`), four corners between two sides (`NE`...) and four single corners (`in_NE`...). `via` names a third
+ground to lay between two that have no edge; `plain` means none is needed.
 
-Painted runs add `painted_draft` to the manifest with `terrain_name`, `width`, `height`, `min_z`,
-`max_z`, `terrain_sha256` and `altitude_sha256`. The top-level `palette_sha256` fingerprints the
-ordered effective swatches and their tile pools. Export checks it on replay. The `draft_warnings` array is empty for fully
-matched colours. Otherwise the `unmatched_terrain` warning records the pixel count, first
-`[x,y]`, first RGB as `#RRGGBB`, severity and inclusive `[minX,minY,maxX,maxY]` bounds.
-Coordinates are local to the input image. The optional draft fields preserve older run manifests.
+### Export
 
-Towns on generated maps (`tools/mapgen_districts`): `build` picks flat lots on dry ground from a first
-run's `map.bin` (on the 8x8 block grid, default 88x88), re-runs with them as fixed z0 `Sites`, streets off,
-exports a world project at `--origin` on facet 0 and lays one 72x72 district on each lot, 8 cells in from
-its edge, with a road from every gate into the district's own streets. The districts are GUO towns (below)
-unless `--district` names built `tools/layout_import` districts (section 32). The result `built/` has the
-district shape: `world/` (the map's blocks with the districts' over them), `parts/`, `scene.json` (parts and
-tour in map cells, prefixed `t1_`, `t2_`...; plus `jumps`, the stops the staff account steps to by command:
-each town's `road_approach`) and `district.json` (`kind` `uo-district`, `origin`, `size`, `theme`,
-`towns[]`: `town`, `district`, `source`, `generator` (`guo-town` or `layout_import`), `lot`, `map_corner`,
-`world_corner`, `blocks`, `entry_gate`, `parts`, `tour_stops`, `streets[]` (`gate`, `cells`, `joined`,
-`statics_cleared`, `end`), `street_problems`). `world/SOURCE-LICENSE.txt` is written only when a district
-carries one. `stage` and `prove` run layout_import's district-stage and the multi prover's session on it.
+`export --run DIR [--out DIR] [--facet N] [--project DIR [--origin X,Y]]` checks the map against the run's hash and
+writes `map<N>.mul`, `staidx<N>.mul`, `statics<N>.mul`, a `files_override.txt` for the client's `--files-override`,
+and `stage.json` (`guo/stage@1`: `map`, the size per facet). `--project` also writes the map as a World tab project,
+with `generated.json` (`guo.mapgen.generated/1`: `hash`, `run`, `facet`, `origin`, `size`, `blocks`).
+
+Map files start their object data at offset 7: the client reads a block at offset 0 as empty, so the first block's
+objects would not show.
+
+### Towns (`tools/mapgen_districts`)
 
 **GUO town presets** (`tools/mapgen_districts/towns.json`, `"schema": "guo.mapgen.towns/1"`): `notes`,
 `presets{name: preset}`. A preset holds `name`; relative weights `styles` (tools/multi style keys,
@@ -1678,165 +1647,6 @@ styles give the same plan; a plan builds the same files. A GUO town's folder is 
 (`district.json` adds `generator` `guo-town`, `plan` (`schema`, `preset`, `seed`), `houses`;
 `land_library` is MapGen's grass, cobblestone and dirt), plus `plan.json`; its `world/project.json` has
 `created` `1970-01-01T00:00:00+00:00` and `base` empty when built without an install.
-
-`hash` is SHA-256 over `"guo-mapgen-1"`, width and height (uint16), the land ids, the heights and every
-static op (kind, x, y, z, id, hue) in pipeline order. The same preset, seed, size, options and
-transition table give the same hash; a user's resolved table (`prepare --measure`) changes it.
-
-`stats` (the Felucca-likeness card) holds:
-- `available` and `land_share`;
-- `measured` and `felucca`: shares of land at z 0, forest, grass, sand, rock, jungle, and sand along
-  coasts (`shore_sand`), plus statics per 100 land tiles (measured only). The seabed (land tiles
-  0x4C–0x64 dug under the water, as Felucca's shallows are) counts as water, so the coast is the dry
-  shore. The coast is the sea's: river cells are water but do not make a coast, since Felucca draws
-  almost no rivers in land tiles and its shore share is a sea-coast share. Shore sand is the beach pool or a sand edge tile (0x1A–0x4B). The Felucca values are its whole
-  surface (map 0, 5120x4096), measured 2026-10-03 by the same rules;
-- `classes` (land shares by tile-table class; `edge` means transition tiles);
-- `score` (0–100). It is a guide, not the judge.
-
-### `export --run DIR [--facet N] [--world-project DIR --origin-x X --origin-y Y]` → JSON lines, then `DIR/export/`
-
-`export` regenerates the run from `preset.json`, `seed`, `width` and `height`. It refuses when the hash
-differs from `run.json`'s. It then writes `export/map/map{N}.mul`, `staidx{N}.mul` and `statics{N}.mul`
-(legacy MUL, facet `N`, default 0). It checks the file structure, reads every land cell and static
-back, and publishes the export directory after verification and any requested World project write.
-An interrupted process can leave uniquely named `.export-mapgen-*` or World staging folders.
-`export/export-verify.json` holds `ok`, `land_cells_checked`, `land_mismatches`, `statics_expected`,
-`statics_found`, `static_mismatches`, `hash`, `facet`, `width`, `height`, `land_tiles_written`,
-`statics_written`, `files` and `sha256` (one byte digest keyed by each relative file path).
-The map hash identifies the generated land and static operations. The three byte digests identify
-the exact files that passed read-back. `phase` events report file writes and read-back. The final line is
-`{"event":"done", ok, hash, export, verify, world_project, world}`. Exit 1 when `ok` is false.
-
-With `--world-project DIR`, a verified export is also written as a world project (§9) in `DIR`, which
-must be new or empty. The map lands on facet `N` with its top-left cell at (`--origin-x`, `--origin-y`),
-default (0, 0); both must be multiples of 8. Every block is a full `blocks/<facet>/<bx>_<by>.json`
-(64 land cells plus its statics), written exactly as the World tab writes one. Beside them,
-`generated.json` records where the project came from:
-
-| Field | Meaning |
-|---|---|
-| `schema` | `guo.mapgen.generated/1` |
-| `created` | UTC time, ISO 8601 |
-| `hash` | The map hash (the same as the run's) |
-| `run` | The run folder |
-| `facet`, `origin`, `size` | Where the map sits: facet, `[x, y]` of its top-left cell, `[width, height]` |
-| `blocks` | How many block files were written |
-
-`done.world` carries the same object. Opening the project in the World tab is a separate step, and so
-is deploying it to a shard.
-
-### `prepare [--measure [--client-data DIR]] [--dragon DIR [--out FILE]] [--landscaper DIR]` → one JSON line
-
-`prepare` builds the generator's per-user data in `UO_MAPGEN_DATA`, from the user's own client and
-copies. GUO ships none of it (`docs/upstream/mapgen.md`). At least one option is required.
-- `--measure`: reads the user's own Felucca (map0 of `UO_CLIENT_DATA`) and writes
-  `map-mining/guo-transition-atlas.json` (per pair and neighbour mask, the tiles used and how often: the
-  format Land Transitions' *Measured transition atlas* reads), `map-mining/guo-transition-measure.json`
-  (`"schema": "guo.mapgen.transition-measure/1"`: per pair `samples`, `slivers` and per edge shape
-  `count`, `top` (up to 8 `[id, count]`), `dz_owner`, `dz_other`; per material its interior tile
-  counts; `source` with the map file's name, size and SHA-256), and the resolved transition table
-  `transitions.guo.resolved.json` (below). An edge sample is a cell whose tile is not in an interior pool
-  and whose 8 neighbours hold interior tiles of exactly two materials; its mask is the neighbours of the
-  other material.
-- `--dragon DIR`: a Dragon folder or its `Scripts/map`. The owner's importer converts the transition
-  rules into `landbrush.dragon.json` (or `FILE`), for `run --brushes dragon` and `coverage`.
-- `--landscaper DIR`: a UO Landscaper install or mod, or its `Data`. `Data/Statics/**/*.xml` is copied to
-  `landscaper-statics/` and `Data/Transitions/**/*.xml` to `landscaper-transitions/`, with the layout
-  kept. Neither is needed: Swamp Surface reads the transitions only when its *Transition catalogue* names
-  that folder, and Biome Static Scatter the statics only when its *Catalogue* does. Their defaults are
-  GUO's transition and scatter tables (below).
-
-The line is `{"event":"done", ok, measure?, resolved?, dragon?, landscaper?}`:
-- `measure` is `{ok, atlas, summary, pairs, samples, region}`;
-- `resolved` is `{ok, output, added_variants, pairs_with_tiles}`;
-- `dragon` is `{ok, output, rules_dir, files, rules, skipped, brushes, unknown_biomes}`;
-- `landscaper` is `{ok, data_dir, statics_files, transition_files, output}`.
-
-Exit 1 when a requested part produced nothing.
-
-### `coverage` → one JSON line
-
-What each transition table present can draw, in counts only: the committed table (`guo-core`), the
-user's resolved table (`guo-resolved`) and Dragon import (`dragon`). The line is
-`{"event":"done", "schema":"guo.mapgen.coverage/1", tables[], missing[], pairs[]}`; each pair row is
-`{pair, <table>: {shapes, masks, ids, via, plain}}`: the edge shapes with a tile (of 12), the neighbour
-masks with a tile (of 255), the distinct tile ids, the bridge material and whether the pair needs no
-tile. No table's rows are printed.
-
-### Transition table (`tools/mapgen/MapGen/presets/transitions.guo.json`)
-
-The MapGen custom table picker also reads the JSON dictionary stored as the
-`land_brushes` value in a CentrED# 0.7.0.4 profile. Each material has `Tiles`
-and a `To` dictionary keyed by destination material. Each edge records a numeric
-`TileID` and clockwise eight-neighbour `Direction` byte, starting at north.
-Use material names recognized by the generator. Supply only the dictionary in
-a JSON file. A whole CentrED# profile also contains unrelated connection settings.
-Legacy Dragon dictionaries use `Transitions` in place of `To`.
-
-GUO's own land transition table, `"format": "guo.mapgen.transitions/1"`, and the generator's default
-(Land Transitions, road edges, mountain trails). It holds what GUO authors; the per-user tile variants
-come from `prepare --measure`, which writes a resolved copy in the same format to
-`UO_MAPGEN_DATA/transitions.guo.resolved.json` with a `resolved_from` object (`measure`: the measured
-map's `source`; `added_variants`).
-
-| Field | Meaning |
-|---|---|
-| `format` | `guo.mapgen.transitions/1` |
-| `resolve` | How measured variants join: `min_pair_samples`, `min_shape_samples`, `min_share` (of the shape's samples), `max_variants` per shape, `scale` (the weight of the most used variant) |
-| `materials` | Name → `{biomes[], notes}`: the materials pairs may name, and the biomes that map to each |
-| `pairs[]` | One per owner/other pair, below |
-
-A pair:
-
-| Field | Meaning |
-|---|---|
-| `owner`, `other` | Materials. Owner cells next to other cells are repainted; the other side keeps its tile |
-| `edges` | Shape → list of land ids, each `"0xHHHH"` (weight 1) or `["0xHHHH", weight]`. A pair with edges lists all 12 shapes |
-| `z` | Shape (or `"*"`) → the most an edge cell moves toward the other side's mean height, used when Land Transitions' *Edge z offsets* is on. Positive lifts (a rock lip), negative drops (a bank) |
-| `via` | The material an owner cell facing the other becomes when the pair has no tile for it (*Bridge passes*) |
-| `plain` | `true`: the pair needs no edge tile (sand against water); not reported as a hard edge |
-| `measure` | `false`: `prepare --measure` adds nothing to this pair (default `true`) |
-| `notes` | Why the pair is drawn as it is |
-
-Edge shapes are named by where the other material lies, in tile directions (N is y−1, E is x+1):
-`N`, `E`, `S`, `W` are straight edges (the other side covers that side and its two corners);
-`NE`, `SE`, `SW`, `NW` are outer corners (two sides and the corner between); `in_NE`, `in_SE`, `in_SW`,
-`in_NW` are inner corners (only that diagonal neighbour is other). A cell's neighbour mask resolves to
-the smallest shape that contains it; a mask no shape contains is a one-tile sliver, which Land
-Transitions absorbs into the other side.
-
-Swamp Surface reads two pairs: `Grassland>Swamp` (grass against the moss band) and `Swamp>Bog` (the moss
-band against the open bog inside). `Bog` is a material with no biome, so Land Transitions never meets
-it. Each pair comes from the user's resolved table when it has it, else from the committed table. An
-edge tile may be an interior tile of its owner's own material, as on Felucca, where the moss/bog inner
-corners are moss tiles with a dark corner.
-
-### Scatter table (`tools/mapgen/MapGen/presets/scatter.guo.json`)
-
-GUO's own scatter table, `"format": "guo.mapgen.scatter/1"`: what Biome Static Scatter puts on the
-ground per biome, and which tree trunk takes which canopy (Forest Scatter, and every pass that pairs
-trunks, when there is no `tree-statics.json`). Biome Static Scatter's *Catalogue* is `guo` by default;
-it also takes a file in this format or a folder of UO Landscaper statics XML (a user's own, from
-`prepare --landscaper`). A catalogue that is not found falls back to `guo` with a note.
-
-| Field | Meaning |
-|---|---|
-| `format` | `guo.mapgen.scatter/1` |
-| `aliases` | Biome → biome whose groups and chance it borrows (`Savanna` → `Grassland`) |
-| `trees[]` | `{trunk, leaves, name}`: a trunk static and the canopy drawn on the same tile |
-| `biomes` | Biome name (as in `BiomeId`) → `{chance, notes, groups[]}` |
-
-`chance` is the percentage of cells (dense biomes) or Poisson samples (the rest) that get a group. A
-group is `{name, freq, any[] or sets[]}`:
-- `freq` is the group's weight within the biome, however many variants it has;
-- `any` lists single statics, `"0xHHHH"`, one picked per placement;
-- `sets` lists assemblies placed whole, each a list of `[id, x, y, z]` or `[id, x, y, z, hue]` (x, y
-  in −8..8, z in −64..64, relative to the origin cell).
-
-Ground-cover groups name no tree and hold no trunk or canopy: trees are Forest Scatter's.
-
-### `presets` → `{"schema": "guo.mapgen.presets/1", "presets": [...]}`
 
 ## 27. Multi styles, generator operations and the legacy formats (`tools/multi`)
 

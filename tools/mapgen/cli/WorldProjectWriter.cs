@@ -1,7 +1,8 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using CentrED.MapGen.IR;
+using GUO.MapGen.IR;
+using GUO.MapGen.Output;
 
 namespace GuoMapGen;
 
@@ -14,29 +15,22 @@ namespace GuoMapGen;
 /// </summary>
 public static class WorldProjectWriter
 {
-    public static Dictionary<string, object?> Write(GenIR ir, string root, int facet, int originX, int originY, string hash, string runDir)
+    public static Dictionary<string, object?> Write(MapFiles map, string root, int facet, int originX, int originY, string hash, string runDir)
     {
-        if (originX % 8 != 0 || originY % 8 != 0) throw new CliError("--origin-x and --origin-y must be multiples of 8");
-        OutputFolder.PrepareFresh(root);
+        if (originX % 8 != 0 || originY % 8 != 0) throw new CliError("--origin must be multiples of 8");
         var ci = CultureInfo.InvariantCulture;
         var dir = Path.Combine(root, "blocks", facet.ToString(ci));
         Directory.CreateDirectory(dir);
 
         var statics = new Dictionary<(int, int), List<StaticOp>>();
-        foreach (var op in ir.StaticOps)
+        foreach (var op in map.Statics)
         {
-            if (op.X >= ir.Width || op.Y >= ir.Height) continue;
             var key = (op.X / 8, op.Y / 8);
             if (!statics.TryGetValue(key, out var list)) statics[key] = list = new List<StaticOp>();
-            if (op.Kind == StaticOpKind.Add) list.Add(op);
-            else
-            {
-                int i = list.FindIndex(s => s.X == op.X && s.Y == op.Y && s.Z == op.Z && s.Id == op.Id);
-                if (i >= 0) list.RemoveAt(i);
-            }
+            list.Add(op);
         }
 
-        int bw = ir.Width / 8, bh = ir.Height / 8, written = 0;
+        int bw = map.Width / 8, bh = map.Height / 8, written = 0;
         var sb = new StringBuilder();
         for (int by = 0; by < bh; by++)
         for (int bx = 0; bx < bw; bx++)
@@ -54,8 +48,8 @@ public static class WorldProjectWriter
                 for (int x = 0; x < 8; x++)
                 {
                     if (x > 0) sb.Append(' ');
-                    int i = (by * 8 + y) * ir.Width + bx * 8 + x;
-                    sb.Append(ir.LandId![i].ToString("X4", ci)).Append(':').Append(ir.Height_Z![i].ToString(ci));
+                    int i = (by * 8 + y) * map.Width + bx * 8 + x;
+                    sb.Append(map.Land[i].ToString("X4", ci)).Append(':').Append(map.Z[i].ToString(ci));
                 }
                 sb.Append(y < 7 ? "\",\n" : "\"\n");
             }
@@ -81,10 +75,10 @@ public static class WorldProjectWriter
             ["schema"] = "guo.mapgen.generated/1",
             ["created"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", ci),
             ["hash"] = hash,
-            ["run"] = Path.GetFullPath(runDir),
+            ["run"] = runDir.Length == 0 ? "" : Path.GetFullPath(runDir),
             ["facet"] = facet,
             ["origin"] = new[] { originX, originY },
-            ["size"] = new[] { (int)ir.Width, (int)ir.Height },
+            ["size"] = new[] { map.Width, map.Height },
             ["blocks"] = written,
         };
         File.WriteAllText(Path.Combine(root, "generated.json"), JsonSerializer.Serialize(marker, new JsonSerializerOptions { WriteIndented = true }));

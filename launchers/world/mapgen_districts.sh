@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds, stages and proves towns on a generated map with tools/mapgen_districts; prints its usage when given nothing.
+# Builds one of GUO's older towns with tools/mapgen_districts; prints its usage when given nothing.
 # args: town|build|stage|prove ...
 set -euo pipefail
 GUO_NEEDS_GODOT=0 . "$(dirname "$0")/../_shared/common.sh" || exit 1

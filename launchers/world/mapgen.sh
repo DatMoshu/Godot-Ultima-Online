@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Generates a UO map procedurally with tools/mapgen and validates it; prints its usage when given nothing.
-# args: prepare|schema|run ...
+# Makes a map from a seed with tools/mapgen, checks it and exports it; prints its usage when given nothing.
+# args: generate|export|choices ...
 set -euo pipefail
 GUO_NEEDS_GODOT=0 . "$(dirname "$0")/../_shared/common.sh" || exit 1
 if [ $# -eq 0 ]; then set -- --help; fi

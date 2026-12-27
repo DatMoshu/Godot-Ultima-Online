@@ -1,0 +1,12 @@
+{
+  "about": "One main island with bays, a second land mass and scattered islets.",
+  "land_share": [0.42, 0.52],
+  "border_sea_min": 0.5,
+  "primitives": [
+    {"id": "a", "type": "blob", "at": [[0.25, 0.5], [0.3, 0.7]], "rx": [0.22, 0.32], "ry": [0.26, 0.38], "lobes": 0.22},
+    {"id": "b", "type": "blob", "at": [[0.55, 0.8], [0.25, 0.75]], "rx": [0.16, 0.26], "ry": [0.2, 0.3], "lobes": 0.22},
+    {"type": "blob", "at": [[0.1, 0.9], [0.1, 0.9]], "rx": [0.08, 0.14], "ry": [0.08, 0.14], "lobes": 0.25},
+    {"type": "bay", "at": {"from": "a", "angle": [0, 360], "dist": [0.15, 0.25]}, "rx": [0.06, 0.1], "ry": [0.1, 0.16], "lobes": 0.25, "strength": 3},
+    {"type": "scatter", "count": [8, 14], "radius": [0.01, 0.03], "min_dist": 0.03}
+  ]
+}

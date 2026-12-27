@@ -1,11 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    The MapGen procedural UO map generator. It started as the owner's addition to a CentrED#
-    fork (MIT, see ../LICENSE.CentrEDSharp) and now lives here; provenance in
-    docs/upstream/mapgen.md. Namespaces stay CentrED.MapGen.* so the history reads across.
-    Client-derived data (stamps, coast atlas, tree statics) is never shipped: it resolves to
-    the per-user data folder (MAPGEN_DATA_DIR), see RepoRootResolver.
+    The tile step of the map maker: turns a finished world (heights, ground, water, roads with plain names)
+    into the client's map files. The world itself is made by tools/mapgen/worldgen.
+    Every tile number is in uo-tiles.json. Provenance: docs/upstream/mapgen.md, ../LICENSE.CentrEDSharp.
   -->
 
   <PropertyGroup>
@@ -13,15 +11,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>GUO.MapGen</AssemblyName>
-    <RootNamespace>CentrED.MapGen</RootNamespace>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>GUO.MapGen</RootNamespace>
     <LangVersion>latest</LangVersion>
-    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="SixLabors.ImageSharp" Version="3.2.0" />
+    <InternalsVisibleTo Include="GUO.MapGen.Tests" />
+    <Content Include="uo-tiles.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

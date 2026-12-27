@@ -1,35 +1,21 @@
 #!/usr/bin/env python3
-"""Towns on a generated map: the map generator picks the lots, GUO's own towns (town.py) fill them.
+"""GUO's older towns: one generated town, and the shard proof for maps built with towns before.
 
-    python tools/mapgen_districts/run.py build --out DIR [--towns 3] [--town-preset P ...] [--town-seed S]
-        [--district D ...] [--size 1024] [--seed 1234567] [--origin 6144 2560] [--lot 88]
     python tools/mapgen_districts/run.py town --out DIR [--preset market_town] [--seed 1]
     python tools/mapgen_districts/run.py stage --out DIR
     python tools/mapgen_districts/run.py prove --out DIR [--min-free-gb 12]
 
-build: one map generator run to find flat lots on dry ground (lot size, on the 8x8 block grid),
-then the real run with those lots as fixed z0 town sites (Town Sites + Town Roads, streets off:
-bare pads the generator's roads end at), its export as a world project at --origin on facet 0,
-and compose.py: each district (72x72) laid on a lot with a street from every gate into its own.
-The districts are GUO towns (town.py, presets in towns.json, deterministic from --town-seed) unless
---district names built tools/layout_import folders. Writes DIR/towns (the GUO towns), DIR/map (the
-run), DIR/built (the district shape), DIR/radar_towns.png and one crop per town.
+town: one GUO town (town.py, presets in towns.json): DIR/plan.json, the district folder and preview.png.
+tools/world import lays it on a map.
 
-town: one GUO town on its own, for a look: DIR/plan.json, the district folder and preview.png.
-
-stage: layout_import's district-stage into DIR/stage (tools/world export of the whole map plus
-the districts' multis, read back).
-
-prove: the private shard (tools/editor_shard) and a scripted client walk the tour: for each town,
-a step onto a generated road outside a gate, the walk through the gate and up its street, then the
-district's own tour (streets, every building, its rooms and stairs). Between towns the staff
-account steps by command (recorded as a jump). DIR/proof holds report.json and walk.mp4.
+stage and prove need a folder an earlier `build` made: stage writes DIR/stage (tools/world export of the map plus the
+districts' multis, read back); prove walks it on the private shard (tools/editor_shard), town by town, and writes
+report.json and walk.mp4 to DIR/proof. `build` placed towns on maps of the old map generator and left with it.
 """
 from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -40,77 +26,12 @@ sys.path.insert(0, str(HERE))
 from guo import load_config  # noqa: E402
 
 import compose  # noqa: E402
-from mapdump import MapDump, pick_lots  # noqa: E402
-
-
-def mapgen(cfg, *args) -> None:
-    cmd = [sys.executable, str(cfg.tools / "mapgen" / "run.py"), *map(str, args)]
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    if r.returncode:
-        print(r.stdout[-3000:], r.stderr[-3000:])
-        raise SystemExit(f"[mapgen_districts] map generator failed: {' '.join(cmd[2:4])}")
-    return r.stdout
-
-
-def town_args(lots, lot):
-    sites = ";".join(f"{x},{y},{lot},{lot},0" for x, y, *_ in lots)
-    return ["--enable", "Town Sites", "--enable", "Town Roads",
-            "--set", f"Town Sites.Sites={sites}", "--set", "Town Sites.TownsPerQuadrant=0",
-            "--set", "Town Roads.PaintStreets=false", "--set", "Town Roads.FlattenTarget=poi"]
 
 
 def cmd_build(cfg, a) -> int:
-    out = a.out.resolve()
-    if out.exists():
-        print(f"[mapgen_districts] {out} exists: build writes a fresh folder")
-        return 2
-    if a.district:
-        districts = [d.resolve() for d in a.district]
-    else:
-        districts = guo_towns(cfg, a, out / "towns")
-        if districts is None:
-            return 1
-    probe = out / "probe"
-    mapgen(cfg, "run", "--out", probe, "--size", a.size, "--seed", a.seed)
-    lots = pick_lots(MapDump(probe / "map.bin"), a.lot, len(districts), a.spacing, max_relief=a.max_relief)
-    print(f"[mapgen_districts] lots: {lots}")
-    if len(lots) < len(districts):
-        print(f"[mapgen_districts] only {len(lots)} lots for {len(districts)} districts")
-        return 1
-    run = out / "map"
-    mapgen(cfg, "run", "--out", run, "--size", a.size, "--seed", a.seed, "--step-previews", *town_args(lots, a.lot))
-    mapgen(cfg, "export", "--run", run, "--world-project", run / "world", "--origin-x", a.origin[0],
-           "--origin-y", a.origin[1])
-    pois = json.loads((run / "pois.json").read_text(encoding="utf-8"))
-    record = compose.compose(run / "world", pois, tuple(a.origin), districts, out / "built", MapDump(run / "map.bin"))
-    import preview
-    images = preview.towns(cfg, out, record)
-    print(json.dumps({"built": str(out / "built"), "towns": [
-        {k: t[k] for k in ("town", "source", "lot", "world_corner", "entry_gate")} |
-        {"streets_joined": sum(s["joined"] for s in t["streets"])} for t in record["towns"]],
-        "street_problems": record["street_problems"], "images": images}, indent=1))
-    return 0
-
-
-def town_list(a) -> list[tuple[str, int]]:
-    """(preset, seed) per town: the presets in turn, each town's seed from --town-seed and its index."""
-    import town
-    presets = a.town_preset or sorted(town.load_presets())
-    return [(presets[i % len(presets)], int(a.town_seed) * 1000 + i + 1) for i in range(a.towns)]
-
-
-def guo_towns(cfg, a, folder: Path) -> list[Path] | None:
-    import town
-    out = []
-    for i, (preset, seed) in enumerate(town_list(a)):
-        plan = town.plan(preset, seed, f"town{i + 1}_{preset}")
-        record = town.build(plan, folder / f"t{i + 1}", cfg)
-        print(f"[mapgen_districts] town {i + 1}: {preset} seed {seed}, {record['houses']} houses, {record['status']}")
-        if record["status"] != "native-valid":
-            print("\n".join(record["problems"][:20]))
-            return None
-        out.append(folder / f"t{i + 1}")
-    return out
+    print("[mapgen_districts] build placed towns on maps of the old map generator, which is gone. The new one "
+          "(tools/mapgen) will place its own towns. 'town' still makes a single town.", file=sys.stderr)
+    return 2
 
 
 def cmd_town(cfg, a) -> int:
@@ -176,18 +97,7 @@ def cmd_prove(cfg, a) -> int:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    b = sub.add_parser("build")
-    b.add_argument("--out", type=Path, required=True)
-    b.add_argument("--district", type=Path, action="append", help="built tools/layout_import districts instead of GUO towns")
-    b.add_argument("--towns", type=int, default=3, help="GUO towns to generate (without --district)")
-    b.add_argument("--town-preset", action="append", help="towns.json presets, used in turn (default: all)")
-    b.add_argument("--town-seed", default="1")
-    b.add_argument("--size", type=int, default=1024)
-    b.add_argument("--seed", default="1234567")
-    b.add_argument("--origin", type=int, nargs=2, default=[6144, 2560])
-    b.add_argument("--lot", type=int, default=88)
-    b.add_argument("--spacing", type=int, default=180)
-    b.add_argument("--max-relief", type=int, default=8)
+    sub.add_parser("build").add_argument("rest", nargs=argparse.REMAINDER)
     t = sub.add_parser("town")
     t.add_argument("--out", type=Path, required=True)
     t.add_argument("--preset", default="market_town")

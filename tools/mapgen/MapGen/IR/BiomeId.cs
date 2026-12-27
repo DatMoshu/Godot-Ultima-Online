@@ -1,4 +1,4 @@
-namespace CentrED.MapGen.IR;
+namespace GUO.MapGen.IR;
 
 // Single byte (max 256). Order is stable; values are persisted in IR snapshots.
 public enum BiomeId : byte

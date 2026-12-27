@@ -1,13 +1,13 @@
-namespace CentrED.MapGen.Data;
+namespace GUO.MapGen.Data;
 
 /// <summary>
-/// GUO's transition geometry (docs/data_formats.md §26, "Transition table"). A cell on the
+/// The geometry of an edge between two kinds of ground (docs/data_formats.md §26). A cell on the
 /// owner side of a border has one of twelve shapes, named by where the OTHER material lies:
 /// four straight edges (N, E, S, W), four outer corners where two edges meet (NE, SE, SW, NW:
 /// the owner cell pokes into the other material) and four inner corners where only one diagonal
 /// neighbour is other (in_NE ...: the other material pokes into the owner side).
 ///
-/// Directions are tile coordinates, the order of the brush Direction byte: N (0,-1) is bit 0,
+/// Directions are tile coordinates in clockwise bit order: N (0,-1) is bit 0,
 /// then NE, E, SE, S, SW, W, NW clockwise. Each shape is the set of neighbours that may be
 /// other material while that tile still fits. The transition engine picks the smallest shape
 /// that contains a cell's mask, so a mask no shape contains (a one-tile sliver) has no tile.
@@ -22,6 +22,12 @@ public static class EdgeShapes
         ("N", NW | N | NE), ("E", NE | E | SE), ("S", SE | S | SW), ("W", SW | W | NW),
         ("NE", NW | N | NE | E | SE), ("SE", NE | E | SE | S | SW), ("SW", SE | S | SW | W | NW), ("NW", SW | W | NW | N | NE),
         ("in_NE", NE), ("in_SE", SE), ("in_SW", SW), ("in_NW", NW),
+    };
+
+    /// <summary>The eight neighbours with their bits, clockwise from north.</summary>
+    public static readonly (int Dx, int Dy, byte Bit)[] Around =
+    {
+        (0, -1, N), (1, -1, NE), (1, 0, E), (1, 1, SE), (0, 1, S), (-1, 1, SW), (-1, 0, W), (-1, -1, NW),
     };
 
     private static readonly Dictionary<string, byte> ByName =

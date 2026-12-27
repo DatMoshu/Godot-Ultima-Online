@@ -1,139 +1,131 @@
-// guo-mapgen: command-line front end of the map generator. Contract: docs/data_formats.md,
-// "Map generator CLI". Every command prints JSON to stdout; the generator's own console
-// output goes to stderr so stdout stays machine-readable.
+// guo-mapgen: the tile step of tools/mapgen/run.py. Contract: docs/data_formats.md section 26.
 //
-//   guo-mapgen schema  [--preset P]                     passes, tunables, presets
-//   guo-mapgen run     --out DIR [--preset P] [--seed N] [--width W --height H | --size N | --painted-draft NAME.terrain.png]
-//                      [--set "Pass.Key=value"]... [--disable "Pass"]... [--enable "Pass"]...
-//                      [--fast] [--step-previews] [--preview-max N] [--client-data DIR]
-//                      [--brushes guo|guo-core|dragon|FILE]
-//   guo-mapgen run     --from-world WORLD_DIR --out DIR [--preset P] [--seed N] [--set ...] [--disable ...]
-//                      compile a uomap.world/1 folder: its rasters and networks replace the terrain passes
-//   guo-mapgen export  --run DIR [--facet N] [--client-data DIR]
-//   guo-mapgen world   --run DIR [--out DIR] [--name TEXT]   generic world folder (uomap.world/1), no UO ids
-//   guo-mapgen presets
-//   guo-mapgen prepare [--dragon DIR [--out FILE]] [--landscaper DIR] [--measure [--client-data DIR]]
-//                      map-tool data from the user's own copies; --measure mines their own Felucca
-//                      and resolves GUO's transition table against it
-//   guo-mapgen coverage                                 what each transition table can draw (counts only)
+//   guo-mapgen tiles   --world DIR --out DIR [--facet N] [--set "Pass.Key=value"]...
+//       a guo.world/1 folder in, the three map files and tiles.json out
+//   guo-mapgen project --map DIR --size WxH --out DIR --hash H [--facet N] [--as-facet N] [--origin X,Y] [--run DIR]
+//       the same map as a world project for the editor's World tab
+//
+// Every stdout line is one JSON value; an error is {"event":"error","message":...} and exit code 2.
 
+using System.Globalization;
 using System.Text.Json;
-using GuoMapGen;
+using GUO.MapGen.Data;
+using GUO.MapGen.Output;
+using GUO.MapGen.Pipeline;
+using GUO.MapGen.World;
 
-var stdout = Console.Out;
-Console.SetOut(Console.Error);
-var json = new JsonEmitter(stdout);
+namespace GuoMapGen;
 
-try
+public sealed class CliError(string message) : Exception(message);
+
+public static class Program
 {
-    var a = Args.Parse(args);
-    switch (a.Command)
+    private static void Emit(string name, Dictionary<string, object?> fields)
     {
-        case "schema":
-            json.Write(SchemaCommand.Build(a.Get("preset")));
-            return 0;
-        case "presets":
-            json.Write(new Dictionary<string, object?> { ["schema"] = "guo.mapgen.presets/1", ["presets"] = Presets.List() });
-            return 0;
-        case "run":
-            return RunCommand.Execute(a, json);
-        case "export":
-            return ExportCommand.Execute(a, json);
-        case "world":
-            return WorldCommand.Execute(a, json);
-        case "prepare":
-            return PrepareCommand.Execute(a, json);
-        case "coverage":
-            return CoverageCommand.Execute(a, json);
-        default:
-            json.Event("error", new() { ["message"] = $"unknown command '{a.Command}'. Commands: schema, presets, run, export, world, prepare, coverage" });
-            return 2;
-    }
-}
-catch (CliError e)
-{
-    json.Event("error", new() { ["message"] = e.Message });
-    return 2;
-}
-catch (CentrED.MapGen.World.WorldImportException e)
-{
-    json.Event("error", new() { ["message"] = e.Message });
-    return 2;
-}
-catch (Exception e)
-{
-    json.Event("error", new() { ["message"] = e.Message, ["type"] = e.GetType().Name });
-    Console.Error.WriteLine(e);
-    return 1;
-}
-
-namespace GuoMapGen
-{
-    /// <summary>A user error: bad arguments or an unusable output folder. Exit code 2.</summary>
-    public sealed class CliError(string message) : Exception(message);
-
-    /// <summary>Writes one compact JSON value per line to the real stdout.</summary>
-    public sealed class JsonEmitter(TextWriter writer)
-    {
-        public static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
-
-        public void Write(object value)
-        {
-            writer.WriteLine(JsonSerializer.Serialize(value, Options));
-            writer.Flush();
-        }
-
-        public void Event(string name, Dictionary<string, object?> fields)
-        {
-            var e = new Dictionary<string, object?> { ["event"] = name };
-            foreach (var (k, v) in fields) e[k] = v;
-            Write(e);
-        }
+        var line = new Dictionary<string, object?> { ["event"] = name };
+        foreach (var (k, v) in fields) line[k] = v;
+        Console.Out.WriteLine(JsonSerializer.Serialize(line));
+        Console.Out.Flush();
     }
 
-    /// <summary>"command --key value --flag --list a --list b". Repeated keys accumulate.</summary>
-    public sealed class Args
+    public static int Main(string[] argv)
     {
-        public string Command { get; private init; } = "";
-        private readonly Dictionary<string, List<string>> _values = new(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> _flags = new(StringComparer.OrdinalIgnoreCase);
-
-        private static readonly HashSet<string> FlagNames = new(StringComparer.OrdinalIgnoreCase)
-            { "fast", "step-previews", "progress-json", "measure" };
-
-        public static Args Parse(string[] argv)
+        try
         {
-            if (argv.Length == 0) throw new CliError("no command. Commands: schema, presets, run, export, world, prepare, coverage");
-            var a = new Args { Command = argv[0].ToLowerInvariant() };
-            for (int i = 1; i < argv.Length; i++)
+            var a = new Args(argv);
+            switch (a.Command)
             {
-                var t = argv[i];
-                if (!t.StartsWith("--")) throw new CliError($"unexpected argument '{t}'");
-                var key = t[2..];
-                if (FlagNames.Contains(key)) { a._flags.Add(key); continue; }
-                if (i + 1 >= argv.Length) throw new CliError($"--{key} needs a value");
-                if (!a._values.TryGetValue(key, out var list)) a._values[key] = list = new List<string>();
-                list.Add(argv[++i]);
+                case "tiles": Tiles(a); return 0;
+                case "project": Project(a); return 0;
+                default: throw new CliError($"unknown command '{a.Command}'; use tiles or project");
             }
-            return a;
         }
-
-        public string? Get(string key) => _values.TryGetValue(key, out var l) ? l[^1] : null;
-        public IReadOnlyList<string> All(string key) => _values.TryGetValue(key, out var l) ? l : Array.Empty<string>();
-        public bool Flag(string key) => _flags.Contains(key);
-
-        public int Int(string key, int fallback)
+        catch (Exception e) when (e is CliError or WorldException or InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            var v = Get(key);
-            if (v is null) return fallback;
-            return int.TryParse(v, out var n) ? n : throw new CliError($"--{key} must be a whole number, got '{v}'");
+            Emit("error", new() { ["message"] = e.Message });
+            return 2;
         }
+    }
 
-        public long? Long(string key)
+    private static void Tiles(Args a)
+    {
+        string outDir = Fresh(a.Need("out"));
+        int facet = a.Facet("facet");
+        var world = WorldFolder.Load(a.Need("world"));
+        var steps = TilePipeline.Build();
+        foreach (string set in a.All("set")) Apply(steps, set);
+        var ir = world.ToMap(TileCatalogue.Default);
+        TilePipeline.Run(ir, steps, (i, step) => Emit("step", new() { ["index"] = i, ["count"] = steps.Count, ["name"] = step.Pass.Name }));
+
+        var map = MapFiles.Of(ir);
+        map.Write(outDir, facet);
+        if (!map.Same(MapFiles.Read(outDir, facet, map.Width, map.Height))) throw new InvalidDataException("the written map does not read back the same");
+        var passes = steps.Select(s => ir.Reports[s.Pass.Name]).ToList();
+        var result = new Dictionary<string, object?>
         {
-            var v = Get(key);
-            if (v is null) return null;
-            return long.TryParse(v, out var n) ? n : throw new CliError($"--{key} must be a whole number, got '{v}'");
-        }
+            ["schema"] = "guo.mapgen.tiles-run/1", ["world"] = world.Name, ["seed"] = world.Seed, ["size"] = new[] { map.Width, map.Height }, ["facet"] = facet,
+            ["objects"] = map.Statics.Count, ["hash"] = MapFiles.Hash(outDir, facet), ["notes"] = world.Notes,
+            ["passes"] = passes.Select(r => new { name = r.PassName, ms = (long)r.Elapsed.TotalMilliseconds, notes = r.Notes, warnings = r.Warnings }),
+        };
+        File.WriteAllText(Path.Combine(outDir, "tiles.json"), JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }));
+        Emit("done", new() { ["hash"] = result["hash"], ["objects"] = map.Statics.Count, ["warnings"] = passes.SelectMany(r => r.Warnings.Select(w => $"{r.PassName}: {w}")) });
+    }
+
+    private static void Project(Args a)
+    {
+        var size = a.Pair("size", 'x') ?? throw new CliError("--size WxH is needed");
+        var (x, y) = a.Pair("origin", ',') ?? (0, 0);
+        var map = MapFiles.Read(a.Need("map"), a.Facet("facet"), size.A, size.B);
+        var marker = WorldProjectWriter.Write(map, Fresh(a.Need("out")), a.Facet("as-facet"), x, y, a.Need("hash"), a.Get("run") ?? "");
+        Emit("done", new() { ["world"] = marker });
+    }
+
+    private static string Fresh(string dir)
+    {
+        dir = Path.GetFullPath(dir);
+        var client = Environment.GetEnvironmentVariable("UO_CLIENT_DATA");
+        if (!string.IsNullOrWhiteSpace(client) && (dir + Path.DirectorySeparatorChar).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(client)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new CliError("the output folder is inside the client's data folder; choose another one");
+        if (Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any()) throw new CliError($"the output folder is not empty: {dir}");
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    /// <summary>"Pass Name.Key=value" changes one number or switch of a pass; used by run.py's sliders and by tests.</summary>
+    private static void Apply(List<PipelineStep> steps, string set)
+    {
+        int eq = set.IndexOf('='), dot = eq < 0 ? -1 : set.LastIndexOf('.', eq);
+        if (dot < 0) throw new CliError($"--set '{set}': expected \"Pass Name.Key=value\"");
+        var step = steps.FirstOrDefault(s => s.Pass.Name.Equals(set[..dot], StringComparison.OrdinalIgnoreCase)) ?? throw new CliError($"--set '{set}': there is no pass '{set[..dot]}'");
+        var prop = step.Parameters.GetType().GetProperty(set[(dot + 1)..eq]) ?? throw new CliError($"--set '{set}': {step.Pass.Name} has no setting '{set[(dot + 1)..eq]}'");
+        try { prop.SetValue(step.Parameters, Convert.ChangeType(set[(eq + 1)..], prop.PropertyType, CultureInfo.InvariantCulture)); }
+        catch (Exception e) when (e is FormatException or OverflowException) { throw new CliError($"--set '{set}': not a valid {prop.PropertyType.Name}"); }
+    }
+}
+
+/// <summary>"command --key value --key value"; a repeated key keeps every value.</summary>
+public sealed class Args
+{
+    private readonly List<(string Key, string Value)> _values = new();
+    public string Command { get; }
+
+    public Args(string[] argv)
+    {
+        if (argv.Length == 0 || argv.Length % 2 == 0) throw new CliError("use: tiles or project, then --name value pairs");
+        Command = argv[0];
+        for (int i = 1; i < argv.Length; i += 2)
+            _values.Add((argv[i].StartsWith("--") ? argv[i][2..] : throw new CliError($"unexpected '{argv[i]}'"), argv[i + 1]));
+    }
+
+    public string? Get(string key) => _values.LastOrDefault(v => v.Key == key).Value;
+    public string Need(string key) => Get(key) ?? throw new CliError($"--{key} is needed");
+    public IEnumerable<string> All(string key) => _values.Where(v => v.Key == key).Select(v => v.Value);
+    public int Facet(string key) => int.TryParse(Get(key) ?? "0", out int f) && f is >= 0 and <= 5 ? f : throw new CliError($"--{key} must be 0 to 5");
+
+    public (int A, int B)? Pair(string key, char split)
+    {
+        if (Get(key) is not { } text) return null;
+        var parts = text.Split(split);
+        return parts.Length == 2 && int.TryParse(parts[0], out int x) && int.TryParse(parts[1], out int y) ? (x, y) : throw new CliError($"--{key} must be two whole numbers");
     }
 }

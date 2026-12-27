@@ -1,4 +1,4 @@
-namespace CentrED.MapGen.Noise;
+namespace GUO.MapGen.Noise;
 
 // Small dense-field helpers shared by the terrain/climate/hydrology passes. All work on
 // scope-local float or int arrays (index = ly * w + lx) so a pass can allocate scope-sized

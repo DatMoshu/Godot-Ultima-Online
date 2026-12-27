@@ -12,11 +12,9 @@ using System.Threading.Tasks;
 using Godot;
 
 /// <summary>
-/// The smoke stage for the Map Generator tab (ADR-0030). It runs tools/mapgen the way the tab does
-/// and checks five things. The schema lists the passes. Two 256x256 runs with one seed hash the
-/// same. Switching River Carve off changes the hash. Exporting a run writes MUL files that read back
-/// with no mismatch, plus a world project. The tab builds one group per pass from the schema.
-/// Every folder it writes is under the smoke's own output folder.
+/// The smoke stage for the map tab (ADR-0030). It makes maps with tools/mapgen the way the tab does: one seed twice
+/// gives the same map, another slider a different one; an export writes the client's files and a world project; bad
+/// input is refused. Then the tab shows the finished map. Every folder is under the smoke's own output folder.
 /// </summary>
 public partial class EditorSmoke
 {
@@ -24,7 +22,7 @@ public partial class EditorSmoke
     private readonly Stopwatch _mapgenClock = new();
     private CancellationTokenSource _mapgenCancellation;
     private Task _mapgenTask;
-    private JsonElement? _mapgenSchema;
+    private string _mapgenRun;
 
     private void MapGenCheck(string name, bool ok, string detail = "")
     {
@@ -76,49 +74,19 @@ public partial class EditorSmoke
             {
                 MapGenCheck("threw", false, $"{_mapgenTask.Exception?.GetBaseException().GetType().Name}: {_mapgenTask.Exception?.GetBaseException().Message}");
             }
-            else if (_mapgenSchema is JsonElement schema && GuoEditorPlugin.MapGenMain is MapGenView view)
+            else if (_mapgenRun != null && GuoEditorPlugin.MapGenMain is MapGenView view)
             {
-                // The tab, on the main thread: one group per runnable pass, one control per setting.
-                view.LoadSchema(schema);
-                int runnable = schema.GetProperty("passes").EnumerateArray().Count(p => !p.GetProperty("file_side_effects").GetBoolean());
-                _mapgenReport["tab_groups"] = view.PassGroupCount;
-                _mapgenReport["tab_controls"] = view.TunableControlCount;
-                MapGenCheck("tab_groups_match", view.PassGroupCount == runnable && view.PassGroupCount > 0, $"{view.PassGroupCount} groups for {runnable} passes");
+                view.Choose("archipelago", 512, 9);
+                view.SetSlider("forest", 80);
                 List<string> args = view.BuildRunArgs("x");
-                MapGenCheck("tab_args_preset_only", !args.Contains("--set") && !args.Contains("--disable") && !args.Contains("--brushes"), string.Join(' ', args));
-
-                // The transition-table picker: GUO by default (no --brushes), guo-core passed through.
-                bool core = view.SelectTable("guo-core");
-                List<string> coreArgs = view.BuildRunArgs("x");
-                int bi = coreArgs.IndexOf("--brushes");
-                _mapgenReport["tables"] = string.Join(",", view.TableChoices);
-                MapGenCheck("tab_table_picker", view.TableChoices.Contains("guo") && core && bi >= 0 && coreArgs[bi + 1] == "guo-core",
-                    $"{string.Join(",", view.TableChoices)}; {string.Join(' ', coreArgs)}");
-                view.SelectTable("guo");
-
-                // Settings that name a tile are asset fields; a changed one sends the same --set as a typed number.
-                AssetField cobble = view.FindChildren("*", "", true, false).OfType<AssetField>()
-                    .FirstOrDefault(f => f.TooltipText.Contains(".CobbleTileId"));
-                bool atlasPath = view.FindChildren("*", "", true, false).OfType<PathField>().Any(f => f.TooltipText.Contains(".AtlasPath"));
-                MapGenCheck("tile_ref_renders_asset_field", cobble != null && cobble.Kind == AssetPickKind.Land && atlasPath,
-                    $"cobble {(cobble == null ? "missing" : cobble.Kind.ToString())}, atlas path box {atlasPath}");
-                if (cobble != null)
-                {
-                    string key = cobble.TooltipText.Split('\n').Select(l => l.Split("  ")[0]).First(l => l.EndsWith(".CobbleTileId"));
-                    int preset = cobble.Value;
-                    cobble.Edit.Text = "0x03EA";
-                    cobble.CommitTyped();
-                    List<string> refArgs = view.BuildRunArgs("x");
-                    int si = refArgs.IndexOf($"{key}=1002");
-                    cobble.SetValue(preset, false);
-                    bool back = !view.BuildRunArgs("x").Any(a => a.StartsWith(key + "="));
-                    MapGenCheck("tile_ref_roundtrips_run_args", si > 0 && refArgs[si - 1] == "--set" && back,
-                        $"{key}: {string.Join(' ', refArgs.Where(a => a.Contains("TileId")))}; back to preset {back}");
-                }
+                MapGenCheck("tab_args", view.SliderCount == 6 && string.Join(' ', args) == "generate --land archipelago --size 512x512 --seed 9 --mountains 50 --rivers 50 --forest 80 --warmth 50 --beaches 50 --roads 50 --out x", string.Join(' ', args));
+                MapGenCheck("tab_shows_map", view.ShowRun(_mapgenRun) && view.PreviewShown && view.ResultHash == (string)_mapgenReport["hash"], view.StatusText);
+                MapGenCheck("tab_refuses_other_folder", !view.ShowRun(Path.GetDirectoryName(_mapgenRun)) && view.LastRun == _mapgenRun);
+                view.SetSlider("forest", 50);
             }
             else
             {
-                MapGenCheck("tab_present", false, "no schema or no Map Generator view");
+                MapGenCheck("tab_present", false, "no finished map or no map tab");
             }
 
             _report["mapgen"] = _mapgenReport;
@@ -138,79 +106,41 @@ public partial class EditorSmoke
         string root = Path.Combine(Path.GetFullPath(_out), "mapgen" + Suffix);
         Directory.CreateDirectory(root);
 
-        (JsonElement? schema, string error) = await MapGenCli.QueryAsync(new[] { "schema" }, cancel);
-        cancel.ThrowIfCancellationRequested();
-        SmokeStage("MapGen CLI schema finished");
-        MapGenCheck("schema", schema != null, error);
-        if (schema is not JsonElement s)
-        {
-            return;
-        }
+        var common = new[] { "--size", "256", "--seed", "42", "--land", "island" };
+        string a = Path.Combine(root, "run-a");
+        string hash = await Make(a, common, cancel);
+        string again = await Make(Path.Combine(root, "run-b"), common, cancel);
+        string bare = await Make(Path.Combine(root, "run-c"), common.Concat(new[] { "--forest", "0" }).ToArray(), cancel);
+        _mapgenReport["hash"] = hash;
+        MapGenCheck("made", hash != null && new[] { "preview.png", "check.json", "world/world.json", "map/map0.mul" }.All(f => File.Exists(Path.Combine(a, f))));
+        MapGenCheck("same_seed_same_map", hash != null && hash == again, $"{hash} vs {again}");
+        MapGenCheck("slider_changes_map", bare != null && bare != hash, bare);
+        if (hash == null) return;
+        _mapgenRun = a;
 
-        _mapgenSchema = s;
-        int passes = s.GetProperty("passes").GetArrayLength();
-        int tunables = s.GetProperty("passes").EnumerateArray().Sum(p => p.GetProperty("tunables").GetArrayLength());
-        _mapgenReport["passes"] = passes;
-        _mapgenReport["tunables"] = tunables;
-        _mapgenReport["preset"] = s.GetProperty("preset").GetProperty("id").GetString();
-        MapGenCheck("schema_counts", passes >= 30 && tunables >= 200, $"{passes} passes, {tunables} tunables");
-
-        var common = new[] { "--size", "256", "--seed", "42" };
-        string a = Path.Combine(root, "run-a"), b = Path.Combine(root, "run-b"), c = Path.Combine(root, "run-c");
-        string hashA = await RunOnce(a, common, cancel);
-        string hashB = await RunOnce(b, common, cancel);
-        string hashC = await RunOnce(c, common.Concat(new[] { "--disable", "River Carve" }).ToArray(), cancel);
-        _mapgenReport["hash"] = hashA;
-        _mapgenReport["hash_no_rivers"] = hashC;
-        MapGenCheck("deterministic", hashA != null && hashA == hashB, $"{hashA} vs {hashB}");
-        MapGenCheck("toggle_changes_hash", hashC != null && hashC != hashA, $"{hashC}");
-        MapGenCheck("previews_written", File.Exists(Path.Combine(a, "radar.png")) && Directory.GetFiles(Path.Combine(a, "steps"), "*.png").Length > 0);
-
-        string missingTable = Path.Combine(root, "missing-table.json");
-        int missing = await MapGenCli.RunAsync(new[] { "run", "--out", Path.Combine(root, "missing-table"),
-            "--size", "256", "--brushes", missingTable }, _ => { }, _ => { }, cancel);
-        cancel.ThrowIfCancellationRequested();
-        SmokeStage("MapGen CLI missing table finished");
-        MapGenCheck("missing_table_refused", missing == 2 && !File.Exists(Path.Combine(root, "missing-table", "run.json")));
-
-        string world = Path.Combine(root, "world-a");
-        int badExport = await MapGenCli.RunAsync(new[] { "export", "--run", a, "--world-project", world, "--origin-x", "1" },
-            _ => { }, _ => { }, cancel);
-        cancel.ThrowIfCancellationRequested();
-        SmokeStage("MapGen CLI refused export finished");
-        MapGenCheck("failed_export_retryable", badExport == 2 && !Directory.Exists(Path.Combine(a, "export")) && !Directory.Exists(world));
-
-        JsonElement? done = null;
-        int code = await MapGenCli.RunAsync(new[] { "export", "--run", a, "--world-project", world },
-            j => { if (j.TryGetProperty("event", out JsonElement e) && e.GetString() == "done") done = j; }, _ => { }, cancel);
-        cancel.ThrowIfCancellationRequested();
-        SmokeStage("MapGen CLI export finished");
-        bool ok = code == 0 && done is JsonElement d && d.GetProperty("ok").GetBoolean();
-        MapGenCheck("export_verified", ok, $"exit {code}");
-        if (ok)
-        {
-            JsonElement v = done.Value.GetProperty("verify");
-            _mapgenReport["export_cells"] = v.GetProperty("land_cells_checked").GetInt32();
-            _mapgenReport["export_statics"] = v.GetProperty("statics_found").GetInt32();
-            _mapgenReport["world_blocks"] = Directory.GetFiles(Path.Combine(world, "blocks", "0"), "*.json").Length;
-            MapGenCheck("export_mismatches_zero", v.GetProperty("land_mismatches").GetInt32() == 0 && v.GetProperty("static_mismatches").GetInt32() == 0);
-            MapGenCheck("world_project_blocks", (int)_mapgenReport["world_blocks"] == 32 * 32, $"{_mapgenReport["world_blocks"]} blocks");
-            using var marker = JsonDocument.Parse(File.ReadAllText(Path.Combine(world, "generated.json")));
-            MapGenCheck("export_identity", v.GetProperty("hash").GetString() == hashA
-                && marker.RootElement.GetProperty("hash").GetString() == hashA);
-        }
+        MapGenCheck("bad_size_refused", await Run(new[] { "generate", "--size", "250", "--out", Path.Combine(root, "bad") }, cancel) is null && !Directory.Exists(Path.Combine(root, "bad")));
+        string world = Path.Combine(root, "world-a"), files = Path.Combine(root, "files-a");
+        MapGenCheck("bad_origin_refused", await Run(new[] { "export", "--run", a, "--out", files + "-bad", "--project", world, "--origin", "1,0" }, cancel) is null);
+        bool exported = await Run(new[] { "export", "--run", a, "--out", files, "--project", world }, cancel) is not null;
+        MapGenCheck("export_files", exported && new[] { "map0.mul", "staidx0.mul", "statics0.mul", "files_override.txt", "stage.json" }.All(f => File.Exists(Path.Combine(files, f))));
+        if (!exported) return;
+        using var marker = JsonDocument.Parse(File.ReadAllText(Path.Combine(world, "generated.json")));
+        int blocks = Directory.GetFiles(Path.Combine(world, "blocks", "0"), "*.json").Length;
+        MapGenCheck("world_project", blocks == 32 * 32 && marker.RootElement.GetProperty("hash").GetString() == hash, $"{blocks} blocks");
     }
 
-    private static async Task<string> RunOnce(string outDir, string[] extra, CancellationToken cancel)
+    private async Task<string> Make(string folder, string[] settings, CancellationToken cancel) =>
+        await Run(new[] { "generate", "--out", folder }.Concat(settings).ToArray(), cancel) is JsonElement done ? done.GetProperty("hash").GetString() : null;
+
+    /// <summary>One command; its "done" line, or null when it refused or failed.</summary>
+    private async Task<JsonElement?> Run(string[] args, CancellationToken cancel)
     {
-        string hash = null;
-        var args = new List<string> { "run", "--out", outDir, "--step-previews" };
-        args.AddRange(extra);
-        int code = await MapGenCli.RunAsync(args,
-            j => { if (j.TryGetProperty("event", out JsonElement e) && e.GetString() == "done") hash = j.GetProperty("hash").GetString(); }, _ => { }, cancel);
+        JsonElement? done = null;
+        int code = await MapGenCli.RunAsync(args, j => { if (j.TryGetProperty("event", out JsonElement e) && e.GetString() == "done") done = j; },
+            line => GD.Print($"[mapgen] {line}"), cancel);
         cancel.ThrowIfCancellationRequested();
-        SmokeStage($"MapGen CLI {Path.GetFileName(outDir)} finished");
-        return code == 0 ? hash : null;
+        SmokeStage($"MapGen {args[0]} finished");
+        return code == 0 ? done : null;
     }
 }
 #endif

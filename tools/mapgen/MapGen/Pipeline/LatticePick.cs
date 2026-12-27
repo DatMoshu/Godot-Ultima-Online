@@ -1,4 +1,4 @@
-namespace CentrED.MapGen.Pipeline;
+namespace GUO.MapGen.Pipeline;
 
 // Coordinate-hash uniform pick over a tile pool. Deterministic per (x,y,seed) and provably
 // uniform over the integer lattice modulo array length — empirically more even than

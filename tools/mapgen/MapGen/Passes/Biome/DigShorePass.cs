@@ -1,323 +1,140 @@
-using CentrED.MapGen.Data;
-using CentrED.MapGen.IR;
-using CentrED.MapGen.Noise;
-using CentrED.MapGen.Pipeline;
+using GUO.MapGen.Data;
+using GUO.MapGen.IR;
+using GUO.MapGen.Noise;
+using GUO.MapGen.Pipeline;
 
-namespace CentrED.MapGen.Passes.Biome;
+namespace GUO.MapGen.Passes.Biome;
 
 public sealed class DigShoreParams
 {
-    [TunableDisplay("Dig narrow inlets", Tooltip = "Lower the bed in narrow ocean channels too, allowing shaped water edges instead of full land-water diamonds. Does not extend sand into channels.")]
-    public bool DigNarrowInlets { get; set; } = false;
-    [TunableDisplay("Stock shores on all water", Tooltip = "As measured on Felucca: every body of water (sea, straits, rivers, lakes) has the dug bed under water statics for at least 8 tiles from land, and no sand is painted into the water. Rivers and coasts then look the same and all water is connected. Off = the older ocean-only shore with plain-water rivers.")]
-    public bool AllWater { get; set; }
-    [TunableDisplay("Enabled", Tooltip = "Replicate Felucca's dug-bottom shore: replaces water LandId near sand with brown-bottom tiles 0x4C-0x64 at negative Z, with water statics overlaid on top to act as the visible water surface. When ON, gates AutoCoastPass.DrawShoreDepth off to avoid double-applying the depth shift.")]
-    public bool Enabled { get; set; } = true;
-
-    [TunableDisplay("Dig band width", Tooltip = "Number of water-cell rings outward from the sand frontier that get the brown-bottom + static treatment. Beyond this distance, water remains 0xA8-0xAB at sea level.")]
-    [TunableRange(0, 64)]
-    public int DigBandWidth { get; set; } = 3;
-
-    [TunableDisplay("Flat dry bank width", Tooltip = "Dry tiles at sea level before land rises inland; zero preserves the existing terrain.")]
-    [TunableRange(0, 32)]
-    public int FlatBankWidth { get; set; }
-
-    [TunableDisplay("Seabed decor", Tooltip = "Scatter sparse seaweed and low rocks below the water surface on dug seabed.")]
-    public bool SeabedDecor { get; set; }
-
-    [TunableDisplay("Plain deep bed", Tooltip = "Use the uniform bed tile beyond the near-shore rings. Directional gradient art must not be randomly repeated across deep water.")]
-    public bool PlainDeepBed { get; set; } = false;
-
-    [TunableDisplay("Sand extension", Tooltip = "Number of water cells touching the original sand to be repainted as sand at SandExtensionZ (extends the visible beach outward by N tiles). Default 2: one tile resolves the surf-line iso step on N/S coasts, two tiles smooths the rim sprite continuity on E/W coasts where the matcher's strict-vs-popcount fallback otherwise produces disconnected corner pieces, and adds the Felucca-style wet-sand gap (image #13) between dry sand interior and the rim/water line.")]
-    [TunableRange(0, 4)]
-    public int SandExtension { get; set; } = 1;
-
-    [TunableDisplay("Sand extension Z", Tooltip = "Z (relative to sea level) of the SandExtension cells. Clamped into (OceanZ, SeaLevel] = -4..0: sand at or below the water statics' plane (-5) is dry sand drawn under the water. The old default -8 did exactly that.")]
-    [TunableRange(-30, 5)]
-    public int SandExtensionZ { get; set; } = -2;
-
-    [TunableDisplay("Dig Z (legacy, ignored)", Tooltip = "Ignored: the dug bottom is GenIR.ShoreDigZ (sea level - 15). Uniform Land-tile Z for every dug cell. Felucca samples (image #54/#55) confirm a flat Z=-15 across the whole zone — varying brown texture via LandId, NOT via Z. Z gradients between rings produce visible cliff-face brown pyramids the water statics can't cover.")]
-    [TunableRange(-30, 0)]
-    public int DigZ { get; set; } = -15;
-
-    [TunableDisplay("Static Z (legacy, ignored)", Tooltip = "Ignored: water statics sit on GenIR.OceanZ (sea level - 5). Elevation for the overlaid water statics. Felucca samples place 0x179A at Z=-5 above Land=0x64 at Z=-15.")]
-    [TunableRange(-30, 5)]
-    public int StaticZ { get; set; } = -5;
-
-    [TunableDisplay("Ocean Z (legacy, ignored)", Tooltip = "Ignored: open water uses GenIR.OceanZ. Uniform Z for every water LandId cell OUTSIDE the dig band. Default -5 matches the rest of Felucca (the live cells around our paint scope sit at Z=-5). Without this, our scope's main water sits at Z=0 and the rest of the map at Z=-5, producing the visible diagonal step in image #58.")]
-    [TunableRange(-30, 5)]
-    public int OceanZ { get; set; } = -5;
-
-    [TunableDisplay("Overlay open water", Tooltip = "Legacy opt-in: also emit a water-surface static on every open-water cell beyond the dug band. Real Felucca has almost none there (12.6k of 14.5M cells), so the default is off. Felucca image #59 shows open ocean as Land 0x60 Z=-15 + Static 0x179B Z=-5 — the visible water surface IS the static.")]
-    public bool OverlayOpenWater { get; set; } = false;
-
-    [TunableDisplay("Rim static Z (legacy, ignored)", Tooltip = "Ignored: rim statics use GenIR.OceanZ. Elevation for the directional shoreline rim statics (0x179D-0x17AC). Default -5 = StaticZ so the rim sits on the same plane as the water-surface overlay. Rim is placed on the FIRST dig-ring cell (water side of the boundary), matching Felucca reference image #62 where rim 0x17A0/0x17A3/0x17A6/0x17AC sits on water LandIds 0x004C-0x0058 — NOT on sand. Land-side rim placement (the original AutoCoastPass behaviour) buries rim under SandExtension cells; the bug was visible when lowering sand with Elevate F4 and seeing rim sprites emerge.")]
-    [TunableRange(-30, 5)]
-    public int RimStaticZ { get; set; } = -5;
-
-    // When true, signals AutoCoastPass to skip its DrawShoreDepth Z-drop so the two
-    // passes don't fight over the same water-cell Z values. Set by DefaultPipeline
-    // when both DigShorePass and AutoCoastPass are enabled; DigShore owns the Z field
-    // in that configuration.
-    public bool SuppressAutoShoreDepth { get; set; } = false;
+    /// <summary>Rings of water outward from land that get a dug bed under a water surface; at least 8.</summary>
+    public int DigBandWidth { get; set; } = 12;
+    /// <summary>Dry tiles kept at sea level before the land may rise inland.</summary>
+    public int FlatBankWidth { get; set; } = 8;
+    public bool BedDecor { get; set; } = true;
 }
 
-// Replicates the Felucca pattern observed in dump screenshots #45/#49/#50:
-// near every sand→water boundary, the seabed Land tile is dug down to a
-// brown-bottom variant (0x4C-0x64, gradient by depth) at negative Z, with a
-// dense overlay of water statics from the 0x1797-0x179C family at Z=-5 acting
-// as the visible water surface.
-//
-// Pipeline order: runs AFTER AutoCoastPass (submerged slivers already converted to
-// water). Works on OCEAN water only (Deep/Shallow biome): ocean cells within
-// SandExtension of land become beach (Biome=Beach, Z just above the water plane), the
-// next DigBandWidth rings become brown bottom at GenIR.ShoreDigZ under water statics at
-// GenIR.OceanZ, and rim statics go on the first dug ring. Shore that is not within reach
-// of genuinely open water (narrow straits, inlets) is left as plain water.
+// Every body of water (sea, straits, rivers, lakes) gets the same shore: a dug bed near land at ShoreDigZ, the
+// water surface over it as objects at OceanZ, and foam pieces along the first ring. Farther out the water is
+// plain water tiles at OceanZ. The land beside it starts flat and then rises by at most two per tile.
 public sealed class DigShorePass : IGenerationPass
 {
+    private const int BeachFlat = 4;
+
     public string Name => "Dig Shore";
-    public string Category => "Biome";
-
-    public IrFields Reads => IrFields.LandId | IrFields.Height;
-    public IrFields Writes => IrFields.LandId | IrFields.Height | IrFields.StaticOps;
-
+    public string Category => "Shore";
+    public IrFields Reads => IrFields.LandId | IrFields.Height | IrFields.Biome;
+    public IrFields Writes => IrFields.LandId | IrFields.Height | IrFields.Biome | IrFields.StaticOps;
     public object CreateDefaultParams() => new DigShoreParams();
-
-    // Ring-graded brown-bottom Land tile pools. Picked via LatticePick so the
-    // distribution is even across each ring without RNG sequence bias. Z is uniform
-    // across all rings (DigZ); only the LandId varies by ring distance to give a
-    // texture gradient like Felucca image #45 without exposing cliff-face brown.
-    private static readonly ushort[] Ring1Tiles = { 0x4C, 0x4D, 0x50, 0x53 };
-    private static readonly ushort[] Ring2Tiles = { 0x54, 0x58, 0x5C };
-    private static readonly ushort[] Ring3Tiles = { 0x60, 0x64 };
-
-    // Sand pool for the SandExtension cells (water cells right next to original
-    // beach repainted as walkable sand). Matches the procgen Beach palette.
-    private static readonly ushort[] SandTiles = { 0x16, 0x17, 0x18, 0x19 };
-
-    // Water surface static pool — the "wet" textured statics that Felucca lays over
-    // brown-bottom land. Samples from images #49/#50: 0x179A, 0x1797, 0x1798, 0x1799,
-    // 0x179B, 0x179C all observed densely overlapping the dug zone.
-    private static readonly ushort[] OverlayStatics = { 0x1797, 0x1798, 0x1799, 0x179A, 0x179B, 0x179C };
 
     public void Run(GenContext ctx, object parameters)
     {
         var p = (DigShoreParams)parameters;
-        if (!p.Enabled || p.DigBandWidth <= 0) return;
-
         var ir = ctx.IR;
-        if (ir.LandId is null || ir.Height_Z is null) return;
-        var l = ir.LandId;
-        var z = ir.Height_Z;
-        var bio = ir.Biome;
-        var scope = ir.Scope;
-        int sw = scope.Width, sh = scope.Height;
-        int n = sw * sh;
+        var tiles = ir.Tiles.Water;
+        var l = ir.LandId!; var z = ir.Height_Z!; var bio = ir.Biome!;
+        int w = ir.Width, h = ir.Height, n = ir.TileCount;
+        int waterZ = ir.OceanZ, bedZ = ir.ShoreDigZ, band = Math.Max(8, p.DigBandWidth);
 
-        int G(int li) => ir.Index(scope.X1 + li % sw, scope.Y1 + li / sw);
-        // Ocean only: rivers and lakes keep plain water against their banks.
-        bool IsOcean(int li)
-        {
-            int g = G(li);
-            if (bio is not null)
-            {
-                var id = (BiomeId)bio[g];
-                if (id is BiomeId.DeepWater or BiomeId.ShallowWater) return true;
-                if (p.AllWater && id == BiomeId.River) return true;
-                if (p.DigNarrowInlets && id == BiomeId.River && z[g] == ir.OceanZ) return true;
-                if (p.AllWater && TileFlags.IsWaterLandId(l[g])) return true;
-                if (id != BiomeId.Unassigned) return false;
-            }
-            return TileFlags.IsWaterLandId(l[g]);
-        }
-        bool IsLandCell(int li)
-        {
-            int g = G(li);
-            if (bio is not null && (BiomeId)bio[g] is BiomeId.River) return false;
-            if (p.AllWater && IsOcean(li)) return false;
-            return !IsOcean(li) && !TileFlags.IsWaterLandId(l[g]);
-        }
-
-        // Felucca's plane: open water and statics at OceanZ, dug bottom at ShoreDigZ. The
-        // legacy absolute params are only honoured when they are consistent with it.
-        int staticZ = ir.OceanZ;
-        int digZ = ir.ShoreDigZ;
-        // Sand extension must stay ABOVE the water surface (else it is dry sand drawn under
-        // the water statics) and not above sea level.
-        int sandZ = Math.Clamp(ir.SeaLevelZ + (p.SandExtensionZ - 0), staticZ + 1, ir.SeaLevelZ);
-        int sandExt = p.AllWater ? 0 : Math.Max(0, p.SandExtension);
-        int band = p.AllWater ? Math.Max(8, p.DigBandWidth) : Math.Max(0, p.DigBandWidth);
-        int reach = sandExt + band;
-
-        // dL: Chebyshev distance from land through ocean cells (0 on land).
-        var dL = new int[n];
+        var wet = new bool[n];
+        var dry = new bool[n];
+        var fromLand = new int[n];
         var q = new Queue<int>();
-        var ocean = new bool[n];
         for (int i = 0; i < n; i++)
         {
-            ocean[i] = IsOcean(i);
-            if (ocean[i]) dL[i] = int.MaxValue;
-            else if (IsLandCell(i)) { dL[i] = 0; q.Enqueue(i); }
-            else dL[i] = int.MaxValue; // river/lake: neither seed nor ocean
+            wet[i] = ir.IsWater(i);
+            dry[i] = !wet[i];
+            fromLand[i] = wet[i] ? int.MaxValue : 0;
+            if (dry[i]) q.Enqueue(i);
         }
-        Bfs8(q, dL, ocean, sw, sh, int.MaxValue);
+        Spread(q, fromLand, wet, w, h, int.MaxValue);
 
-        if (p.AllWater && p.FlatBankWidth > 0)
-        {
-            // Only seed the wet frontier. Distances on the dry side use the same
-            // eight neighbours as the exported shore profile.
-            var dry = new bool[n];
-            var bankDist = new int[n];
-            Array.Fill(bankDist, int.MaxValue);
-            for (int i = 0; i < n; i++)
-            {
-                dry[i] = !ocean[i];
-                if (ocean[i] && dL[i] == 1) { bankDist[i] = 0; q.Enqueue(i); }
-            }
-            Bfs8(q, bankDist, dry, sw, sh, p.FlatBankWidth + 128);
-            for (int i = 0; i < n; i++)
-            {
-                if (!dry[i] || bankDist[i] == int.MaxValue) continue;
-                int g = G(i);
-                int ceiling = ir.SeaLevelZ + 2 * Math.Max(0, bankDist[i] - p.FlatBankWidth);
-                if (z[g] > ceiling) z[g] = (sbyte)ceiling;
-            }
-        }
-
-        // Openness: a channel narrower than 2*reach has no cell farther than `reach` from land.
-        // Only shore within `reach` of such open water is dug/extended; narrow straits and
-        // inlets stay plain water instead of being filled with sand.
-        var dOpen = new int[n];
+        // The dry side: flat for FlatBankWidth tiles, then a ceiling that rises by two per tile. Sand stays at sea level.
+        var fromWater = new int[n];
+        Array.Fill(fromWater, int.MaxValue);
+        for (int i = 0; i < n; i++)
+            if (wet[i] && fromLand[i] == 1) { fromWater[i] = 0; q.Enqueue(i); }
+        Spread(q, fromWater, dry, w, h, Math.Max(p.FlatBankWidth, BeachFlat) + 128);
         for (int i = 0; i < n; i++)
         {
-            if (ocean[i] && dL[i] > reach) { dOpen[i] = 0; q.Enqueue(i); }
-            else dOpen[i] = int.MaxValue;
+            if (!dry[i] || fromWater[i] == int.MaxValue) continue;
+            if (p.FlatBankWidth > 0)
+                z[i] = (sbyte)Math.Min(z[i], ir.SeaLevelZ + 2 * Math.Max(0, fromWater[i] - p.FlatBankWidth));
+            if ((BiomeId)bio[i] == BiomeId.Beach && fromWater[i] <= Math.Max(p.FlatBankWidth, BeachFlat) && z[i] > ir.SeaLevelZ)
+                z[i] = (sbyte)ir.SeaLevelZ;
+            // Dry land at or below the water surface would show through it.
+            if (z[i] <= waterZ) z[i] = (sbyte)(waterZ + 1);
         }
-        Bfs8(q, dOpen, ocean, sw, sh, reach + 1);
 
-        var sandSet = new bool[n];
-        var digRing = new int[n];
-        int sandPainted = 0, ring1 = 0, ring2 = 0, ring3 = 0, statics = 0, narrowSkipped = 0;
+        int dug = 0, open = 0, foam = 0, decor = 0;
         for (int i = 0; i < n; i++)
         {
-            if (!ocean[i]) continue;
-            int d = dL[i];
-            if (d < 1 || d > reach) continue;
-            if (!p.AllWater && dOpen[i] > reach && (!p.DigNarrowInlets || d <= sandExt)) { narrowSkipped++; continue; }
-            int g = G(i);
-            int gx = scope.X1 + i % sw, gy = scope.Y1 + i / sw;
-            if (d <= sandExt)
+            if (!wet[i]) continue;
+            int x = i % w, y = i / w, ring = fromLand[i];
+            if (ring > band)
             {
-                l[g] = LatticePick.Pick(SandTiles, gx, gy, ir.Seed);
-                z[g] = (sbyte)sandZ;
-                if (bio is not null) bio[g] = (byte)BiomeId.Beach;
-                sandSet[i] = true;
-                sandPainted++;
+                if (z[i] != waterZ) { z[i] = (sbyte)waterZ; open++; }
                 continue;
             }
-            int ring = d - sandExt;
-            digRing[i] = ring;
-            ushort newLand;
-            if (ring == 1)      { newLand = LatticePick.Pick(Ring1Tiles, gx, gy, ir.Seed); ring1++; }
-            else if (ring == 2) { newLand = LatticePick.Pick(Ring2Tiles, gx, gy, ir.Seed); ring2++; }
-            else                { newLand = p.PlainDeepBed ? (ushort)0x64 : LatticePick.Pick(Ring3Tiles, gx, gy, ir.Seed); ring3++; }
-            l[g] = newLand;
-            z[g] = (sbyte)digZ;
-            // A lake drawn only as water tiles has a land biome; under the bed it is water.
-            if (p.AllWater && bio is not null && (BiomeId)bio[g] is not (BiomeId.DeepWater or BiomeId.ShallowWater or BiomeId.River))
-                bio[g] = (byte)BiomeId.ShallowWater;
-            ushort overlayId = LatticePick.Pick(OverlayStatics, gx, gy, ir.Seed ^ 0xC0A571DEUL);
-            ir.StaticOps.Add(new StaticOp(StaticOpKind.Add, (ushort)gx, (ushort)gy, (sbyte)staticZ, overlayId, 0));
-            statics++;
-            if (p.AllWater && p.SeabedDecor && ring >= 2)
+            l[i] = ring <= tiles.Bed.Length ? LatticePick.Pick(tiles.Bed[ring - 1], x, y, ir.Seed) : tiles.DeepBed;
+            z[i] = (sbyte)bedZ;
+            Add(x, y, waterZ, LatticePick.Pick(tiles.Surface, x, y, ir.Seed ^ 0xC0A571DEUL));
+            dug++;
+            uint sample = FieldOps.Hash(x, y, ir.Seed ^ 0x5EABEDUL);
+            if (p.BedDecor && ring >= 2 && sample % 64 == 0)
             {
-                uint sample = FieldOps.Hash(gx, gy, ir.Seed ^ 0x5EABEDUL);
-                if (sample % 64 == 0)
-                {
-                    ushort item = ((sample >> 6) % 4) switch
-                    {
-                        0 => (ushort)0x1365, 1 => (ushort)0x1366,
-                        2 => (ushort)0x0DBA, _ => (ushort)0x0DBB
-                    };
-                    ir.AddWaterPlacement(new StaticOp(StaticOpKind.Add, (ushort)gx, (ushort)gy, (sbyte)digZ, item, 0));
-                    statics++;
-                }
+                ir.AddWaterPlacement(new StaticOp((ushort)x, (ushort)y, (sbyte)bedZ, tiles.BedDecor[(sample >> 6) % (uint)tiles.BedDecor.Length], 0));
+                decor++;
             }
+            if (ring == 1)
+                foreach (ushort id in Foam(tiles, LandAround(dry, x, y, w, h), FieldOps.Hash(x, y, ir.Seed ^ 0x51DEUL)))
+                { Add(x, y, waterZ, id); foam++; }
         }
 
-        // Stock shores: dry land never sits at or below the water plane (it would show through the
-        // water statics of the bed beside it). Lift such cells to just above the plane.
-        if (p.AllWater)
-            for (int i = 0; i < n; i++)
-            {
-                if (ocean[i]) continue;
-                int g = G(i);
-                if (bio is not null && (BiomeId)bio[g] is BiomeId.DeepWater or BiomeId.ShallowWater or BiomeId.River or BiomeId.Unassigned) continue;
-                if (z[g] <= staticZ) z[g] = (sbyte)(staticZ + 1);
-            }
+        ctx.Report.StaticsAdded = dug + foam + decor;
+        ctx.Report.Notes.Add($"dug shore cells={dug}, foam pieces={foam}, bed decor={decor}, open water levelled={open}");
 
-        // Open water: plain 0xA8-0xAB at the ocean plane, no statics (Felucca has almost
-        // none out there). OverlayOpenWater is a legacy opt-in.
-        int oceanCells = 0, oceanStatics = 0;
-        for (int i = 0; i < n; i++)
-        {
-            if (!ocean[i] || sandSet[i] || digRing[i] > 0) continue;
-            int g = G(i);
-            if (z[g] != staticZ) { z[g] = (sbyte)staticZ; oceanCells++; }
-            if (p.OverlayOpenWater)
-            {
-                int gx = scope.X1 + i % sw, gy = scope.Y1 + i / sw;
-                ushort overlayId = LatticePick.Pick(OverlayStatics, gx, gy, ir.Seed ^ 0xDEADCAFEUL);
-                ir.StaticOps.Add(new StaticOp(StaticOpKind.Add, (ushort)gx, (ushort)gy, (sbyte)staticZ, overlayId, 0));
-                oceanStatics++;
-            }
-        }
-
-        // Rim: on the FIRST dig ring (water side, like Felucca), the mask is the set of land
-        // neighbours seen from the water cell, flipped into the land-POV frame the
-        // transition table was authored in. Only real land counts — deep water and
-        // unvisited cells never set a bit.
-        int rimZ = staticZ;
-        int rimPlaced = 0;
-        for (int i = 0; i < n; i++)
-        {
-            if (digRing[i] != 1) continue;
-            int lx = i % sw, ly = i / sw;
-            var landMask = CoastRimMatcher.Dir.None;
-            foreach (var (dx, dy, bit) in CoastRimMatcher.Offsets)
-            {
-                int nx = lx + dx, ny = ly + dy;
-                if ((uint)nx >= (uint)sw || (uint)ny >= (uint)sh) continue;
-                int j = ny * sw + nx;
-                if (sandSet[j] || (!ocean[j] && dL[j] == 0)) landMask |= bit;
-            }
-            if (landMask == CoastRimMatcher.Dir.None) continue;
-            int gx = scope.X1 + lx, gy = scope.Y1 + ly;
-            ushort tileId = CoastRimMatcher.Match(CoastRimMatcher.Flip(landMask), FieldOps.Hash(gx, gy, ir.Seed ^ 0x51DEUL));
-            if (tileId == 0) continue;
-            ir.StaticOps.Add(new StaticOp(StaticOpKind.Add, (ushort)gx, (ushort)gy, (sbyte)rimZ, tileId, 0));
-            rimPlaced++;
-        }
-
-        ctx.Report.Notes.Add($"DigShore sandExt={sandExt}({sandPainted} at Z{sandZ}) band={band} digZ={digZ}: ring1={ring1} ring2={ring2} ring3={ring3}, dig statics={statics}, narrow-channel cells left as water={narrowSkipped}; open water Z={staticZ} cells={oceanCells} statics={oceanStatics}; rim={rimPlaced}");
-        ctx.Report.StaticsAdded += statics + oceanStatics + rimPlaced;
+        void Add(int x, int y, int at, ushort id) => ir.StaticOps.Add(new StaticOp((ushort)x, (ushort)y, (sbyte)at, id, 0));
     }
 
-    // Multi-source 8-connected BFS through `passable` cells; dist holds seeds at their
-    // value and int.MaxValue elsewhere. Stops expanding at `cap`.
-    private static void Bfs8(Queue<int> q, int[] dist, bool[] passable, int w, int h, int cap)
+    private static byte LandAround(bool[] dry, int x, int y, int w, int h)
+    {
+        byte mask = 0;
+        foreach (var (dx, dy, bit) in EdgeShapes.Around)
+        {
+            int nx = x + dx, ny = y + dy;
+            if ((uint)nx < (uint)w && (uint)ny < (uint)h && dry[ny * w + nx]) mask |= bit;
+        }
+        return mask;
+    }
+
+    /// <summary>The foam pieces for a water cell with land on the sides in <paramref name="land"/>.</summary>
+    internal static IEnumerable<ushort> Foam(WaterTiles tiles, byte land, uint hash)
+    {
+        const byte Straight = EdgeShapes.N | EdgeShapes.E | EdgeShapes.S | EdgeShapes.W;
+        if (land == 0) yield break;
+        bool narrow = (land & (EdgeShapes.N | EdgeShapes.S)) == (EdgeShapes.N | EdgeShapes.S) || (land & (EdgeShapes.E | EdgeShapes.W)) == (EdgeShapes.E | EdgeShapes.W);
+        if (!narrow && (land & Straight) != 0 && EdgeShapes.ShapeOf(land) is { } shape) { yield return Of(shape); yield break; }
+        // Land on opposite banks: one piece per bank. Land only at corners: the first corner's piece.
+        foreach (var (name, bit) in new[] { ("N", EdgeShapes.N), ("E", EdgeShapes.E), ("S", EdgeShapes.S), ("W", EdgeShapes.W) })
+            if ((land & bit) != 0) yield return Of(name);
+        if ((land & Straight) != 0) yield break;
+        foreach (var (name, bit) in new[] { ("in_NE", EdgeShapes.NE), ("in_SE", EdgeShapes.SE), ("in_SW", EdgeShapes.SW), ("in_NW", EdgeShapes.NW) })
+            if ((land & bit) != 0) { yield return Of(name); yield break; }
+
+        ushort Of(string s) => tiles.Foam[s][hash % (uint)tiles.Foam[s].Length];
+    }
+
+    // 8-neighbour distance from the queued cells through `passable`, up to `cap`.
+    private static void Spread(Queue<int> q, int[] dist, bool[] passable, int w, int h, int cap)
     {
         while (q.Count > 0)
         {
-            int c = q.Dequeue();
-            int d = dist[c];
+            int c = q.Dequeue(), d = dist[c];
             if (d >= cap) continue;
             int cx = c % w, cy = c / w;
-            for (int dy = -1; dy <= 1; dy++)
-            for (int dx = -1; dx <= 1; dx++)
+            foreach (var (dx, dy, _) in EdgeShapes.Around)
             {
-                if (dx == 0 && dy == 0) continue;
                 int nx = cx + dx, ny = cy + dy;
                 if ((uint)nx >= (uint)w || (uint)ny >= (uint)h) continue;
                 int j = ny * w + nx;

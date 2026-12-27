@@ -1,98 +1,56 @@
-using CentrED.MapGen.IR;
-using CentrED.MapGen.Pipeline;
-using CentrED.MapGen.Stamps;
-using CentrED.MapGen.Validation;
+using GUO.MapGen.IR;
+using GUO.MapGen.Pipeline;
 
-namespace CentrED.MapGen.Passes.Scatter;
+namespace GUO.MapGen.Passes.Scatter;
 
-public sealed class StaticResnapParams
-{
-    [TunableDisplay("Re-snap statics to land", Tooltip = "Move placed statics by the change in land Z under them since they were placed (validator Z-step / flat-water fixes run after scatter).")]
-    public bool Resnap { get; set; } = true;
-
-    [TunableDisplay("Drop duplicate statics", Tooltip = "Remove exact duplicates (same tile, Z and id).")]
-    public bool DropDuplicates { get; set; } = true;
-
-    [TunableDisplay("Repair partial multi-tile groups", Tooltip = "Remove the remaining pieces of scatter groups that lost a piece to a later pass.")]
-    public bool RepairPartialGroups { get; set; } = true;
-
-    [TunableDisplay("Report static Z vs land", Tooltip = "Warn about sunk / floating statics and overlapping stamps.")]
-    public bool ReportChecks { get; set; } = true;
-}
-
-// Final static-layer pass, meant to run AFTER Map Validator. The validator's ZStep and
-// FlatWater rules change land Z after every scatter/stamp pass has placed its statics;
-// without this pass those statics float above or sink into the corrected land.
-//
-// Placers record the land Z each static was put on (OccupancyGrid ground record); this
-// pass moves each recorded static by (current land Z - recorded land Z), then runs the
-// stamp/static checks: duplicates, partial multi-tile groups, Z vs land, overlaps.
-// Statics from passes that do not use the occupancy grid are left alone.
+// Runs after the map checker, which may still move land or drop an object that stood on water: groups that lost
+// a piece are removed whole, plants and rocks follow the land under them, and exact duplicates go.
 public sealed class StaticResnapPass : IGenerationPass
 {
-    public string Name => "Static Resnap";
-    public string Category => "Validation";
+    private const int Sunk = 2;
 
+    public string Name => "Static Resnap";
     public IrFields Reads => IrFields.Height;
     public IrFields Writes => IrFields.StaticOps;
-
-    public object CreateDefaultParams() => new StaticResnapParams();
+    public object CreateDefaultParams() => new();
 
     public void Run(GenContext ctx, object parameters)
     {
-        var p = (StaticResnapParams)parameters;
         var ir = ctx.IR;
-        int before = ir.StaticOps.Count;
-
-        var ruleCtx = new RuleContext { Rng = ctx.Rng, SeaLevelZ = ir.SeaLevelZ };
-        if (ir.Occupancy is { } occ)
-        {
-            int cleared = occ.FlushClears();
-            if (cleared > 0) ctx.Report.Notes.Add($"flushed {cleared} queued scatter clears");
-            // Partial groups are matched by the Z they were placed at, so check before moving anything.
-            if (p.RepairPartialGroups) Apply(ctx, new PartialObjectRule(), ir, ruleCtx);
-            if (p.Resnap && ir.Height_Z is { } h)
-            {
-                int moved = Resnap(ir, occ, h);
-                ctx.Report.Notes.Add($"re-snapped {moved} statics to changed land");
-            }
-        }
-        if (p.DropDuplicates) Apply(ctx, new DuplicateStaticRule(), ir, ruleCtx);
-        if (p.ReportChecks)
-        {
-            Apply(ctx, new StaticLandZRule(), ir, ruleCtx);
-            Apply(ctx, new OverlappingStampsRule(), ir, ruleCtx);
-        }
-        ctx.Report.StaticsRemoved = Math.Max(0, before - ir.StaticOps.Count);
-    }
-
-    private static void Apply(GenContext ctx, IMapRule rule, GenIR ir, RuleContext ruleCtx)
-    {
-        var r = rule.Validate(ir, ir.Scope, ruleCtx);
-        foreach (var f in r.Findings)
-        {
-            if (f.Severity == ValidationSeverity.Info) ctx.Report.Notes.Add($"{rule.Name}: {f.Message}");
-            else ctx.Report.Warnings.Add($"{rule.Name}: {f.Message}");
-        }
-    }
-
-    /// <summary>Moves every static with a ground record by the land-Z change under it. Returns the count moved.</summary>
-    public static int Resnap(GenIR ir, OccupancyGrid occ, sbyte[] heightZ)
-    {
-        int moved = 0;
+        var z = ir.Height_Z!;
         var ops = ir.StaticOps;
-        for (int i = 0; i < ops.Count; i++)
+        int before = ops.Count;
+
+        var present = new HashSet<StaticOp>(ops);
+        var orphans = new HashSet<StaticOp>();
+        int broken = 0;
+        foreach (var group in ir.Occupancy.Groups)
         {
-            var op = ops[i];
-            if (op.Kind != StaticOpKind.Add) continue;
-            int idx = ir.Index(op.X, op.Y);
-            if (!occ.TryGetGround(idx, out sbyte ground)) continue;
-            int delta = heightZ[idx] - ground;
-            if (delta == 0) continue;
-            ops[i] = op with { Z = (sbyte)Math.Clamp(op.Z + delta, sbyte.MinValue, sbyte.MaxValue) };
-            moved++;
+            int left = group.Count(present.Contains);
+            if (left == 0 || left == group.Length) continue;
+            broken++;
+            orphans.UnionWith(group);
         }
-        occ.RebaseGround(heightZ);
-        return moved;
+        if (orphans.Count > 0) ops.RemoveAll(orphans.Contains);
+        var seen = new HashSet<StaticOp>();
+        ops.RemoveAll(op => !seen.Add(op));
+
+        int moved = 0, sunk = 0;
+        for (int k = 0; k < ops.Count; k++)
+        {
+            var op = ops[k];
+            int i = ir.Index(op.X, op.Y);
+            if (!ir.Occupancy.TryGround(i, out sbyte ground) || ir.IsWater(i)) continue;
+            if (z[i] != ground)
+            {
+                op = ops[k] = op with { Z = (sbyte)Math.Clamp(op.Z + z[i] - ground, sbyte.MinValue, sbyte.MaxValue) };
+                moved++;
+            }
+            if (op.Z < z[i] - Sunk) sunk++;
+        }
+
+        ctx.Report.StaticsRemoved = before - ops.Count;
+        ctx.Report.Notes.Add($"objects moved with the land={moved}, broken groups removed={broken}, removed in all={before - ops.Count}");
+        if (sunk > 0) ctx.Report.Warnings.Add($"{sunk} plants or rocks are sunk into the ground");
     }
 }
