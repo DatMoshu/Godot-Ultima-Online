@@ -35,5 +35,9 @@
  },
  "crowd": {
   "city": ["TownCrier", "Noble", "Merchant", "Peasant", "Messenger", "SeekerOfAdventure", "Artist", "Sculptor"], "town": ["Peasant", "Merchant", "Noble", "Messenger"], "village": ["Peasant", "Farmer"], "hamlet": ["Peasant"]
+ },
+ "names": {
+  "first": ["Alder", "Ash", "Bar", "Bram", "Brine", "Cal", "Copper", "Corn", "Dun", "Eld", "Elm", "Fair", "Fen", "Fern", "Glen", "Gold", "Grey", "Hart", "Haver", "Hazel", "High", "Holly", "Iron", "Kes", "Lang", "Lark", "Maple", "Mar", "Mill", "Moss", "North", "Oak", "Otter", "Raven", "Red", "Rook", "Salt", "Sand", "Silver", "Stone", "Thorn", "Wether", "Whit", "Willow", "Wind", "Wolf"],
+  "last": ["bank", "bridge", "brook", "burn", "bury", "by", "cross", "dale", "den", "fell", "field", "ford", "gate", "ham", "haven", "holt", "hurst", "ley", "mere", "moor", "port", "reach", "stead", "ton", "vale", "wick", "worth"]
  }
 }

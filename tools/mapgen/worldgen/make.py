@@ -77,15 +77,23 @@ def generate(out, land, size, seed, sliders, client_data, tile_step, progress, e
         shutil.copyfile(drawing, copy)
         shape = {"picture": copy, "margin": 0.035, "desert": True}
     clock, started = {}, time.perf_counter()
+    # The usual share of the time each step takes, for a progress bar.
+    share = {"land": 0.27, "roads": 0.33, "towns": 0.18, "tiles": 0.09, "bridges": 0.01, "buildings": 0.01, "check": 0.1}
+    begun = 0.0
 
     def step(name, message, work):
-        progress(message)
+        nonlocal begun
+        progress(message, part=round(begun, 2))
+        begun += share[name]
         t = time.perf_counter()
         result = work()
         clock[name] = round(time.perf_counter() - t, 1)
         return result
 
     res = step("land", "Shaping the land", lambda: pipeline.generate(size, seed, shape, land_cfg, progress))
+    shaded = relief(res["height"], res["biome"], res["water"])
+    shaded.save(out / "relief.png")
+    progress("The land is ready", picture=str(out / "relief.png"))
     world = World(f"{land} {seed}", seed, {k: res[k] for k in ("height", "biome", "water")}, {"nodes": [], "edges": []},
                   settings={"land": land, "edge": edge, "snow": snow, **sliders})
     laid = step("roads", "Laying roads", lambda: roads.plan(world, sliders["roads"] / 50))
@@ -109,7 +117,10 @@ def generate(out, land, size, seed, sliders, client_data, tile_step, progress, e
     if not (np.array_equal(back.tile, m.tile) and np.array_equal(back.z, m.z) and len(back.statics) == len(m.statics)):
         raise MakeError("the written map does not read back the same")
     preview(m, Path(client_data) / "radarcol.mul").save(out / "preview.png")
-    relief(res["height"], res["biome"], res["water"]).save(out / "relief.png")
+    shaded = relief(res["height"], res["biome"], res["water"], world.networks, settled)     # towns level the ground they stand on
+    shaded.save(out / "relief.png")
+    shaded.thumbnail((256, 256))
+    shaded.save(out / "thumb.png")
     _write(out / "check.json", report)
     run = {"schema": RUN_SCHEMA, "land": land, "seed": str(seed), "size": [w, h], "edge": edge, "snow": snow, "sliders": sliders, "hash": mapfiles.digest(out / "map", 0),
            "objects": len(m.statics), **laid, "towns": len(settled["towns"]), "buildings": sum(len(t["buildings"]) for t in settled["towns"]), "seconds": {**clock, "all": round(time.perf_counter() - started, 1)}}
@@ -152,8 +163,8 @@ RELIEF = {"grassland": (118, 160, 82), "forest": (72, 118, 62), "dense_forest": 
           "swamp": (92, 110, 76), "beach": (226, 210, 160)}
 
 
-def relief(height, biome, water):
-    """The map with hill shading, light from the north-west: shows the shape of the land, not its tiles."""
+def relief(height, biome, water, networks=None, settled=None):
+    """The map with hill shading, light from the north-west: shows the shape of the land, not its tiles. Roads and roofs when given."""
     palette = np.array([RELIEF.get(name, RELIEF["grassland"]) for name in ENGINE_BIOMES], "f4")
     z = ndimage.gaussian_filter(np.where(water > 0, 0, height).astype("f4"), 1.0)
     dy, dx = np.gradient(z)
@@ -165,6 +176,20 @@ def relief(height, biome, water):
     picture = np.where(ocean[..., None], sea, picture)
     for name in ("lake", "river"):
         picture[water == WATER.index(name)] = (74, 132, 178)
+    for edge in (networks or {"edges": []})["edges"]:
+        if edge["class"] in ("road", "trail"):
+            x, y = np.asarray(edge["path"]).T
+            for k in range(max(1, edge.get("width", 1))):
+                k -= (edge.get("width", 1) - 1) // 2
+                for a, b in ((np.clip(x + k, 0, picture.shape[1] - 1), y), (x, np.clip(y + k, 0, picture.shape[0] - 1))):
+                    picture[b, a] = (92, 84, 76) if edge["class"] == "road" else (122, 100, 72)
+    for town in (settled or {"towns": []})["towns"]:
+        for b in town["buildings"]:
+            (x, y), (w, h) = (b["x"] + 2, b["y"] + 2), (max(1, b["size"][0] - 4), max(1, b["size"][1] - 4))
+            roof = np.array((150, 82, 62) if (b["x"] + b["y"]) % 3 else (104, 112, 126), "f4")
+            picture[y:y + h, x:x + w] = roof
+            half = (np.s_[y + h // 2:y + h, x:x + w] if b["facing"] in "SN" else np.s_[y:y + h, x + w // 2:x + w])
+            picture[half] = roof * 0.76
     return Image.fromarray(picture.astype("u1"), "RGB")
 
 
@@ -182,6 +207,12 @@ def export(run_folder, out, facet, tile_step=None, project=None, origin=(0, 0)):
         override.append(f"{name}={(out / name).resolve()}\n")
     (out / "files_override.txt").write_text("".join(override), encoding="utf-8")
     _write(out / "stage.json", {"schema": "guo/stage@1", "map": {str(facet): run["size"]}})
+    if (run_folder / "towns.json").is_file():
+        # what a ModernUO shard needs besides the map: doors that open and the people of the towns
+        shard, name = out / "shard", towns.FACETS[facet]
+        (shard / "Decoration" / name).mkdir(parents=True)
+        shutil.copyfile(run_folder / "doors.cfg", shard / "Decoration" / name / "generated_doors.cfg")
+        towns.write_spawners(json.loads((run_folder / "towns.json").read_text(encoding="utf-8")), shard / "generated_spawners.json", facet)
     if project is not None:
         w, h = run["size"]
         command = [str(tile_step), "project", "--map", str(run_folder / "map"), "--size", f"{w}x{h}", "--out", str(project), "--hash", run["hash"],

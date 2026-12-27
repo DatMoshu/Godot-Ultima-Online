@@ -683,6 +683,7 @@ public partial class EditorTour : Node
                 ("assetoverlay", "Asset overlay: replace art, never the install", AssetOverlaySeg),
                 ("we_export", "Export and verify the project", WeExport),
                 ("mapgen_result", "MapGen result and cancellation", MapGenResultSeg),
+                ("experimental", "Experimental tools: off until asked for", ExperimentalSeg),
                 ("export", "Export and verify", ExportSeg),
                 ("shard", "UO Shard dock: live", ShardSeg),
                 ("server_console", "Server console: managed output in Logs", ServerConsoleSeg),

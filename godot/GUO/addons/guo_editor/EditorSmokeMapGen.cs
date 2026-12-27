@@ -83,6 +83,17 @@ public partial class EditorSmoke
                 MapGenCheck("tab_shows_map", view.ShowRun(_mapgenRun) && view.PreviewShown && view.ResultHash == (string)_mapgenReport["hash"], view.StatusText);
                 MapGenCheck("tab_refuses_other_folder", !view.ShowRun(Path.GetDirectoryName(_mapgenRun)) && view.LastRun == _mapgenRun);
                 view.SetSlider("forest", 50);
+                view.Choose("drawing", 512, 9);
+                view.Board.Stroke(new Vector2(200, 200), new Vector2(300, 300), 60, true);
+                string drawn = view.Board.HasLand ? view.Board.Save(Path.Combine(Path.GetFullPath(_out), "mapgen" + Suffix)) : null;
+                using (Image back = drawn == null ? null : Image.LoadFromFile(drawn))
+                    MapGenCheck("tab_drawing", back != null && back.GetPixel(250, 250).R > 0.9f && back.GetPixel(20, 480).R < 0.1f && view.Board.Open(drawn) == null && view.Board.HasLand);
+                view.Choose("island", 256 * 2, 9);
+                MapGenCheck("tab_places", view.PlaceCount == JsonDocument.Parse(File.ReadAllText(Path.Combine(_mapgenRun, "towns.json"))).RootElement.GetProperty("towns").GetArrayLength());
+                bool walked = _world != null && _world.ShowGenerated(Path.Combine(_mapgenRun, "map"), "smoke", new Vector2I(256, 256), new Vector2I(128, 128));
+                bool there = walked && _world.ShowingGenerated && _world.Host.X == 128;
+                _world?.LeaveGenerated();
+                MapGenCheck("walk_and_return", there && !_world.ShowingGenerated && _world.Host.Project != null);
             }
             else
             {

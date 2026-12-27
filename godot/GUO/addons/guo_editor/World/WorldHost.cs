@@ -35,7 +35,7 @@ using CPoint = GUO.Compat.Point;
 /// whole draw on <c>World.InGame</c>. Moving it is how the camera moves.
 /// </para>
 /// </remarks>
-internal sealed class WorldHost : IDisposable
+internal sealed partial class WorldHost : IDisposable
 {
     private const uint PlayerSerial = 0x0000_0001;
 
@@ -767,6 +767,7 @@ internal sealed class WorldHost : IDisposable
 
     public void Dispose()
     {
+        CloseGenerated();
         _assets?.Dispose();
         _assets = null;
         try

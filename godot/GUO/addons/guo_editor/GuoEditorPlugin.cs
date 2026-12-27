@@ -308,7 +308,8 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
 
         // The Map Generator (ADR-0030): a main-screen tab (GuoMapGenPlugin owns its button). It runs
         // tools/mapgen as a process and opens what it exports in the World tab.
-        _mapgen = new MapGenView { OpenInWorld = OpenGeneratedWorld };
+        _mapgen = new MapGenView { OpenInWorld = OpenGeneratedWorld, WalkInWorld = WalkGeneratedMap };
+        _world.BackToMapMaker = () => EditorInterface.Singleton.SetMainScreenEditor(MapGenView.TabName);
         MapGenMain = _mapgen;
         EditorInterface.Singleton.GetEditorMainScreen().AddChild(_mapgen);
         _mapgen.Visible = _mapgenWasVisible;
@@ -356,7 +357,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
 
             // While the world runs, the radar reads the world's map (with the
             // world project over it) and repaints the blocks an edit touches.
-            maps.MapSource = () => _world != null && _world.IsBooted ? Client.Game?.UO.FileManager.Maps : null;
+            maps.MapSource = () => _world != null && _world.IsBooted && !_world.ShowingGenerated ? Client.Game?.UO.FileManager.Maps : null;
             _world.Host.OverlayChanged += maps.RefreshBlocks;
         }
 
@@ -448,6 +449,10 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         }
 
         AddToolMenuItem(ResetMenuLabel, Callable.From(ResetLayout));
+        _menu = GuoEditorMenu.Install(ResetLayout);
+        ExperimentalFeatures.Changed += ApplyExperimental;
+        // The other plugins add their tabs after this one.
+        Callable.From(() => { foreach (var f in ExperimentalFeatures.All) if (!ExperimentalFeatures.Enabled(f.Id)) ApplyExperimental(f.Id, false); }).CallDeferred();
 
         // The default layout, once: never over a layout the user has changed.
         Callable.From(ApplyDefaultLayoutOnFirstRun).CallDeferred();
@@ -556,12 +561,47 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
     /// <summary>The confirm shown when Open in UO World would replace a project with undo history (smoke).</summary>
     internal static ConfirmationDialog PendingWorldReplace { get; private set; }
 
+    private void WalkGeneratedMap(string folder, string title, Vector2I size, Vector2I cell)
+    {
+        if (_world == null) return;
+        EditorInterface.Singleton.SetMainScreenEditor(WorldTabName);
+        _world.Visible = true;
+        _world.ShowGenerated(folder, title, size, cell);
+    }
+
+    private readonly System.Collections.Generic.HashSet<EditorDock> _hiddenDocks = new();
+    private PopupMenu _menu;
+
+    /// <summary>The unfinished tools' panels, by the id GUO > Experimental knows them by.</summary>
+    private EditorDock ExperimentalDock(string id) => id switch
+    {
+        ExperimentalFeatures.FitLab => _spriteMotion,
+        ExperimentalFeatures.StaticStudio => _studio,
+        _ => null,
+    };
+
+    private void ApplyExperimental(string id, bool on)
+    {
+        if (id == ExperimentalFeatures.Pixelorama) { ExperimentalFeatures.ShowTab("Pixelorama", on); return; }
+        EditorDock dock = ExperimentalDock(id);
+        if (dock == null || on != _hiddenDocks.Contains(dock)) return;
+        if (on) { _hiddenDocks.Remove(dock); AddDock(dock); dock.MakeVisible(); }
+        else { _hiddenDocks.Add(dock); RemoveDock(dock); }
+    }
+
+    private void DropDock(EditorDock dock)
+    {
+        if (!_hiddenDocks.Remove(dock)) RemoveDock(dock);
+    }
+
     private void OpenGeneratedWorld(string root, int facet, int x, int y)
     {
         void Open()
         {
             ShowInWorld(facet, x, y);
+            _world?.LeaveGenerated();
             _world?.OpenProject(root);
+            _world?.GoTo(facet, x, y);
         }
 
         // Another project with edits in its undo history: say what ends before replacing it.
@@ -668,6 +708,9 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         _inspector?.Sound?.StashDrafts();
         _inspector?.Hues?.StashDrafts();
         RemoveUoLayout();
+        ExperimentalFeatures.Changed -= ApplyExperimental;
+        GuoEditorMenu.Remove(_menu);
+        _menu = null;
 
         if (_collapseBottomPanels != null)
         {
@@ -776,7 +819,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         if (_studio != null)
         {
             _studio.Shutdown();
-            RemoveDock(_studio);
+            DropDock(_studio);
             _studio.QueueFree();
             _studio = null;
         }
@@ -793,7 +836,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         if (_spriteMotion != null)
         {
             _spriteMotion.Shutdown();
-            RemoveDock(_spriteMotion);
+            DropDock(_spriteMotion);
             _spriteMotion.QueueFree();
             _spriteMotion = null;
         }

@@ -12,6 +12,8 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
+from guo.formats import FACETS  # noqa: E402
+
 from . import uotiles
 from .land import noise
 from .land.biomes import ENGINE_BIOMES, WATER
@@ -57,14 +59,24 @@ def plan(world, density, pieces, say=lambda text: None):
     good &= ndimage.distance_transform_edt(water == WATER.index("none")) > 5
     good[:16], good[-16:], good[:, :16], good[:, -16:] = False, False, False, False
     taken = np.zeros(height.shape, bool)
+    names = _names(noise.child_rng(world.seed, "town names"))
     places = [n for n in world.networks["nodes"] if "rank" in n]
     order = {"city": 0, "town": 1, "village": 2, "hamlet": 3}
     for node in sorted(places, key=lambda n: (order[n["rank"]], n["id"])):
         say(f"Building {node['rank']} {len(out['towns']) + 1} of {len(places)}")
         town = _town(world, node, density, pieces, good & ~taken, taken)
         if town:
-            out["towns"].append(town)
+            out["towns"].append({"id": town.pop("id"), "name": next(names), **town})
     return out
+
+
+def _names(rng):
+    """Made-up place names, each once."""
+    first, last = DEFAULTS["names"]["first"], DEFAULTS["names"]["last"]
+    for k in rng.permutation(len(first) * len(last)):
+        a, b = first[k // len(last)], last[k % len(last)]
+        if a[-1] != b[0] and not (a[-1] in "aeiou" and b[0] in "aeiou"):
+            yield a + b
 
 
 def _town(world, node, density, pieces, good, taken):
@@ -398,9 +410,6 @@ def _people(piece, b, dx, dy):
     return [{"kind": k, "x": x + dx, "y": y + dy, "z": b["z"] + (7 if (x, y) in floors else 0)} for k in kinds]
 
 
-FACETS = ["Felucca", "Trammel", "Ilshenar", "Malas", "Tokuno", "TerMur"]
-
-
 def write_spawners(plan, path, facet=0):
     """The towns' people as ModernUO spawners."""
     out = []
@@ -413,10 +422,10 @@ def write_spawners(plan, path, facet=0):
     for town in plan["towns"]:
         for b in town["buildings"]:
             for p in b.get("people", []):
-                add([p["kind"]], p["x"], p["y"], p["z"], f"{town['id']} {b['spec']}", 3, 1)
+                add([p["kind"]], p["x"], p["y"], p["z"], f"{town['name']} {b['spec']}", 3, 1)
         if len(town["buildings"]) > 2:
             crowd = DEFAULTS["crowd"][town["rank"]]
-            add(crowd, town["x"], town["y"], town["z"], f"{town['id']} square", 14, len(crowd))
+            add(crowd, town["x"], town["y"], town["z"], f"{town['name']} square", 14, len(crowd))
     Path(path).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 

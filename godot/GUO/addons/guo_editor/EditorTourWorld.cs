@@ -507,18 +507,45 @@ public partial class EditorTour
             await Shot(settle: 1);
         }
 
-        view.Choose("island", 512, 7);
         await Frames(15); // the native editor rearranges its chrome after a compact resize
-        await capture("The map tab: land shape, map border, snow, size, seed and sliders");
+        await capture("The map maker: pick a shape, set the sliders, press Generate");
         Rect2 window = EditorInterface.Singleton.GetBaseControl().GetGlobalRect();
         Button button(string label) => All<Button>(view).First(b => b.Text == label);
-        Check(new[] { "Generate", "Export", "Roll" }.All(l => window.Encloses(button(l).GetGlobalRect())), "the buttons are inside the editor window");
+        Check(new[] { "Generate", "Roll" }.All(l => window.Encloses(button(l).GetGlobalRect())), "the buttons are inside the editor window");
+        Check(!All<Label>(EditorInterface.Singleton.GetEditorMainScreen()).Any(l => l.Text == "UO Inspector" && l.IsVisibleInTree()), "the map maker has no inspector beside it");
+
+        view.Choose("drawing", 1024, 3);
+        Vector2 at = (Vector2)view.Board.GridSize;
+        view.Board.Stroke(at * new Vector2(0.25f, 0.3f), at * new Vector2(0.3f, 0.75f), 60, true);
+        view.Board.Stroke(at * new Vector2(0.3f, 0.75f), at * new Vector2(0.75f, 0.7f), 55, true);
+        view.Board.Stroke(at * new Vector2(0.7f, 0.25f), at * new Vector2(0.75f, 0.3f), 42, true);
+        await capture("Draw your own: the drawing is right there, and so are the brushes");
+
         button("Generate").EmitSignal(BaseButton.SignalName.Pressed);
+        for (int i = 0; i < 7200 && view.Busy && !view.PreviewShown; i++) await Frames(1);
+        Check(view.PreviewShown, "the land shows while the towns are still being built");
+        await capture("The land shows early, while roads and towns are still being made");
         await finish(7200);
         string made = view.LastRun;
-        Check(made != null && view.PreviewShown, $"a map was made: {view.StatusText}");
+        Check(made != null && view.PreviewShown && view.PlaceCount > 0, $"a map with places was made: {view.StatusText}");
         if (made == null) return;
-        await capture("The finished map and what the checker found");
+        await capture("The finished map, its towns by name, and earlier maps along the bottom");
+        MapPlace place = view.FirstPlace;
+        view.Canvas.FlyTo(place.At);
+        await Frames(60);
+        Check(view.Canvas.Centre.DistanceTo(place.At) < 3, "a place in the list brings the map there");
+        await capture($"{place.Name} up close");
+
+        button("See it in game art").EmitSignal(BaseButton.SignalName.Pressed);
+        await Frames(60);
+        Check(_world.ShowingGenerated && _world.IsVisibleInTree() && _world.Host.X == view.Canvas.Centre.X, "the World tab shows the generated map at that spot, without an export");
+        await capture($"{place.Name} as the game draws it");
+        button2("Return to my world").EmitSignal(BaseButton.SignalName.Pressed);
+        await Frames(10);
+        Check(!_world.ShowingGenerated && _world.Host.Project != null, "the person's own world comes back");
+        Button button2(string label) => All<Button>(_world).First(b => b.Text == label);
+        EditorInterface.Singleton.SetMainScreenEditor(MapGenView.TabName);
+        await Frames(10);
 
         view.Choose("continent", 1024, 8);
         Check(view.StaleShown, "changed settings are pointed out");
@@ -527,16 +554,25 @@ public partial class EditorTour
         button("Cancel").EmitSignal(BaseButton.SignalName.Pressed);
         await finish(900);
         Check(view.LastRun == made && view.StatusText == "Cancelled.", "Cancel keeps the map that was shown");
+    }
 
-        button("Export").EmitSignal(BaseButton.SignalName.Pressed);
-        await finish(7200);
-        Check(view.OpenWorldEnabled, $"the map was exported: {view.StatusText}");
-        if (!view.OpenWorldEnabled) return;
-        await capture("Exported, ready for the World tab");
-        button("Open in UO World").EmitSignal(BaseButton.SignalName.Pressed);
-        await Frames(30);
-        Check(WorldUp && _world.IsVisibleInTree() && _world.Host.X == 256 && _world.Host.Y == 256, "the World tab opened at the middle of the map");
-        await capture($"World at {_world.Host.X}, {_world.Host.Y}");
+    /// <summary>GUO > Experimental: an unfinished tool that is off is nowhere, and comes back when it is turned on.</summary>
+    private async Task ExperimentalSeg()
+    {
+        Control root = EditorInterface.Singleton.GetBaseControl();
+        // A panel's own node: the engine keeps the tab buttons of its panels to itself.
+        bool Shown(string name) => name == "Pixelorama" ? All<Button>(root).Any(b => b.Text == name && b.IsVisibleInTree()) : All<EditorDock>(root).Any(d => d.Name == name);
+        string[] names = { "Pixelorama", "SpriteMotion", "UOStaticStudio" };
+        Check(All<MenuBar>(EditorInterface.Singleton.GetBaseControl()).Any(m => m.GetNodeOrNull("GUO") is PopupMenu), "the menu strip has a GUO menu");
+        Check(names.All(Shown), "the experimental tools are there while they are on");
+        foreach (var f in ExperimentalFeatures.All) ExperimentalFeatures.Set(f.Id, false);
+        await Frames(20);
+        Check(!names.Any(Shown), "turned off, their tab and panels are gone");
+        Say("Unfinished tools are off until you turn them on in GUO > Experimental.", title: "Experimental tools");
+        await Shot(5);
+        foreach (var f in ExperimentalFeatures.All) ExperimentalFeatures.Set(f.Id, true);
+        await Frames(20);
+        Check(names.All(Shown), "turned on again, they come back");
     }
 
     private async Task WeSafety()

@@ -32,7 +32,7 @@ using GUO.Assets;
 [Tool]
 public partial class MapPanel : AssetPanel
 {
-    private const int Stride = 4;
+    internal const int Stride = 4;
     private const int Around = 32;
 
     private OptionButton _facet;

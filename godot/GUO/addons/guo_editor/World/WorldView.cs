@@ -647,6 +647,7 @@ public partial class WorldView : VBoxContainer
     /// <summary>Opens a world project (creating it if needed) and forgets the old one's undo history.</summary>
     public WorldProject OpenProject(string root)
     {
+        EndGenerated();
         ResetMapContext();
         _editor.Clear();
         WorldProject project = _host.OpenProject(root);
