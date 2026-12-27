@@ -185,7 +185,7 @@ def _surface(line, shape):
 def _roads(world, x0, y0, shape):
     out = np.zeros(shape, bool)
     for edge in world.networks["edges"]:
-        if edge["class"] == "ferry" or edge.get("street"):
+        if edge["class"] not in ("road", "trail") or edge.get("street"):
             continue
         p = np.asarray(edge["path"]) - (x0, y0)
         p = p[(p[:, 0] >= 0) & (p[:, 1] >= 0) & (p[:, 0] < shape[1]) & (p[:, 1] < shape[0])]
@@ -197,7 +197,7 @@ def _join_roads(world, node, x0, y0, streets):
     """A road that ends at the place now ends where it first meets a street. Its stretch inside the town goes, unless a bridge is on it."""
     h, w = streets.shape
     for edge in list(world.networks["edges"]):
-        if edge["class"] == "ferry" or edge.get("street") or node["id"] not in (edge["from"], edge["to"]):
+        if edge["class"] not in ("road", "trail") or edge.get("street") or node["id"] not in (edge["from"], edge["to"]):
             continue
         path = edge["path"]
         at_end = edge["to"] == node["id"]
@@ -267,7 +267,7 @@ def _spot(free, lines, px, py, name, pieces, rng, seen):
                 continue
             far = np.hypot(x + w / 2 - px, y + h / 2 - py)
             # a player sees the south and east fronts, so those come first; the same building again stands elsewhere
-            far = far + (12 if facing in "NW" else 0) + rng.uniform(0, 4) + sum(max(0, 40 - np.hypot(*q)) for q in ((x - a, y - b) for a, b in seen.get(name, [])))
+            far = far + (12 if facing in "NW" else 0) + rng.uniform(0, 4) + sum(np.maximum(0, 40 - np.hypot(*q)) for q in ((x - a, y - b) for a, b in seen.get(name, [])))
             k = int(far.argmin())
             if best is None or far[k] < best[0]:
                 best = far[k], facing, int(x[k]), int(y[k]), piece

@@ -37,7 +37,7 @@ def build(m, items, networks, seed):
     inside = {k for k, (deck, _) in enumerate(decks) for j, cells in enumerate(under)
               if j != k and {tuple(c) for c in (*deck["cells"], deck["a"], deck["b"])} <= cells and (len(under[k]), k) < (len(cells), j)}
     # a rail never stands on a road, such as a second one that runs along the bank
-    lanes = {tuple(p) for edge in networks["edges"] if edge["class"] != "ferry" for p in edge["path"]}
+    lanes = {tuple(p) for edge in networks["edges"] if edge["class"] in ("road", "trail") for p in edge["path"]}
     rows, kept = [], []
     for k, ((_, members), p) in enumerate(zip(decks, plans)):
         if k in inside:
