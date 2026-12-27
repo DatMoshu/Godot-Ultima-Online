@@ -6,6 +6,8 @@ uniform sampler2D art : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D page_art : filter_linear_mipmap, repeat_disable;
 uniform sampler2D page_coverage : hint_default_white, filter_linear_mipmap, repeat_disable;
 uniform bool packed_page = false;
+// The page holds paint cut from the player's own art (ArtSheet), not an installed model's.
+uniform bool art_sheet = false;
 uniform float grid_weight = 0.0;
 // GUO samples native art one texel at a time. Filtering it is the player's choice (UohdSmoothArt, ADR-0062).
 uniform bool smooth_art = false;
@@ -85,6 +87,13 @@ vec4 page_sample(vec2 uv) {
         // PointClamp in FNA still chooses a mip level when a projected
         // surface recedes, especially along the short axis of a 2:1 tile.
         float level = max(0.0, floor(0.5 * log2(max(footprint, 1.0)) + 0.5));
+        if (art_sheet && !smooth_art && grid_weight > 0.5) {
+            // On the aligned grid the player's own art shows single texels of the full picture, as in fragment().
+            // A mean of four would also depend on where on the sheet the piece happens to lie. A level 2:1 face
+            // hits the boundary between two source rows: take the second one, as there.
+            level = 0.0;
+            if (abs(dx.y) < 0.01 && dot(dy, dy) > 2.25) sharp = floor(px + dy * 0.125) + 0.5;
+        }
         float span = exp2(level);
         vec2 sample_px = level > 0.0 ? (floor(px / span) + 0.5) * span : sharp;
         vec4 sample_color = textureLod(page_art, sample_px / size, level);

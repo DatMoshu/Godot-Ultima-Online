@@ -190,6 +190,7 @@ internal sealed partial class WorldView : IDisposable
         if (page)
         {
             material.SetShaderParameter("packed_page", true);
+            material.SetShaderParameter("art_sheet", _models.OwnArt(texture));
             if (_models.Coverage(texture) is { } mask) material.SetShaderParameter("page_coverage", mask);
         }
         material.SetShaderParameter("hues", Client.Game.WorldHueTexture);

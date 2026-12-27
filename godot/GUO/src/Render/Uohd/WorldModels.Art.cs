@@ -152,6 +152,14 @@ internal sealed partial class WorldModels
         _sheets[number] = ids;
     }
 
+    /// <summary>True for a sheet of the player's own art, false for a page of an installed model.</summary>
+    internal bool OwnArt(Texture2D page)
+    {
+        foreach (ushort number in _sheets.Keys)
+            if (ReferenceEquals(_pages.GetValueOrDefault((number, false)), page)) return true;
+        return false;
+    }
+
     // A sheet nothing shows any more takes its shapes with it. They are read again if they come back into view.
     private void ForgetSheet(ushort number)
     {
