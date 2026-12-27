@@ -509,7 +509,7 @@ public partial class EditorTour
 
         view.Choose("island", 512, 7);
         await Frames(15); // the native editor rearranges its chrome after a compact resize
-        await capture("The map tab: land shape, size, seed and six sliders");
+        await capture("The map tab: land shape, map border, snow, size, seed and sliders");
         Rect2 window = EditorInterface.Singleton.GetBaseControl().GetGlobalRect();
         Button button(string label) => All<Button>(view).First(b => b.Text == label);
         Check(new[] { "Generate", "Export", "Roll" }.All(l => window.Encloses(button(l).GetGlobalRect())), "the buttons are inside the editor window");

@@ -120,6 +120,9 @@ def to_cells(pts):
 
 
 # ----------------------------------------------------------------------------------------------- terrain
+ROAD_FRAME = 12  # cells between a road and the map border
+
+
 class Terrain:
     """Everything the router needs, built from plain arrays.
 
@@ -155,6 +158,10 @@ class Terrain:
         halfw = ndimage.distance_transform_edt(self.river) if self.river.any() else np.zeros(self.shape)
         self.bridgeable = self.river & (halfw <= c["max_span"] / 2.0)
         self.blocked = (self.wet & ~self.bridgeable) | self.steep | snow_summit
+        # land may run off the map; a road along its very edge could not be walked
+        frame = np.ones(self.shape, dtype=bool)
+        frame[ROAD_FRAME:-ROAD_FRAME, ROAD_FRAME:-ROAD_FRAME] = False
+        self.blocked |= frame
         self.clearance = ndimage.distance_transform_edt(dry & ~self.steep)
 
     def cost_surface(self):

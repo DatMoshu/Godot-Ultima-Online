@@ -1,0 +1,20 @@
+{
+  "about": "High country cut by a long sea inlet with side arms running deep inland.",
+  "window": false,
+  "margin": 0.035,
+  "land_share": [0.5, 0.56],
+  "border_sea_min": 0.3,
+  "desert": true,
+  "primitives": [
+    {"id": "plateau", "type": "blob", "at": [[0.45, 0.55], [0.45, 0.55]], "rx": [0.46, 0.56], "ry": [0.42, 0.52], "rot": [-30, 30], "lobes": 0.2},
+    {"type": "blob", "at": {"from": "plateau", "angle": [0, 360], "dist": [0.3, 0.4]}, "rx": [0.14, 0.22], "ry": [0.12, 0.2], "lobes": 0.25},
+    {"type": "blob", "at": {"from": "plateau", "angle": [0, 360], "dist": [0.3, 0.42]}, "rx": [0.12, 0.2], "ry": [0.12, 0.2], "lobes": 0.25},
+    {"id": "valley", "type": "trough", "path": [{"edge": ["n", "s", "e", "w"]}, {"from": "plateau", "angle": [0, 360], "dist": [0.02, 0.14]}], "bends": 3, "wiggle": 0.12, "width": [0.075, 0.095], "taper": [0.22, 0.3]},
+    {"type": "trough", "branch": {"on": "valley", "t": [0.2, 0.45], "rel": [35, 75], "dist": [0.2, 0.3]}, "path": [], "bends": 1, "wiggle": 0.05, "width": [0.03, 0.045], "taper": [0.3, 0.5]},
+    {"type": "trough", "branch": {"on": "valley", "t": [0.4, 0.65], "rel": [35, 80], "dist": [0.18, 0.28]}, "path": [], "bends": 1, "wiggle": 0.05, "width": [0.028, 0.04], "taper": [0.3, 0.5]},
+    {"type": "trough", "branch": {"on": "valley", "t": [0.55, 0.85], "rel": [35, 80], "dist": [0.14, 0.24]}, "path": [], "bends": 1, "wiggle": 0.04, "width": [0.025, 0.035], "taper": [0.3, 0.5]},
+    {"type": "trough", "branch": {"on": "valley", "t": [0.1, 0.3], "rel": [30, 70], "dist": [0.18, 0.26]}, "path": [], "bends": 1, "wiggle": 0.05, "width": [0.03, 0.04], "taper": [0.3, 0.5]},
+    {"type": "scatter", "count": [6, 11], "around": "@valley", "spread": 0.3, "radius": [0.01, 0.03], "min_dist": 0.02},
+    {"type": "scatter", "count": [5, 9], "radius": [0.01, 0.03], "min_dist": 0.03}
+  ]
+}

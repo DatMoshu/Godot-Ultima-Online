@@ -9,6 +9,16 @@ import numpy as np
 from . import noise
 
 
+def warm_share(y, h, cold):
+    """0 at the cold end of the map, 1 at the warm end."""
+    south = np.asarray(y) / max(h - 1, 1)
+    if cold == "none":
+        return np.ones_like(south)
+    if cold == "both":
+        return 1 - np.abs(2 * south - 1)
+    return 1 - south if cold == "south" else south
+
+
 def run(mesh, elevation, water, cfg, rng_seed, w, h):
     rng = noise.child_rng(rng_seed, "wind")
     ang = cfg["wind_angle"]
@@ -78,9 +88,9 @@ def run(mesh, elevation, water, cfg, rng_seed, w, h):
     else:
         phys = np.zeros(n)
     rainfall = np.where(land, cfg["rain_rank_mix"] * rank + (1 - cfg["rain_rank_mix"]) * phys, 1.0)
-    # temperature: latitude (y, north cold) and a lapse rate with elevation, plus slow noise
+    # temperature: latitude (which end is cold is a setting) and a lapse rate with elevation, plus slow noise
     tn = noise.Fbm(noise.child_rng(rng_seed, "temp"), w, h, cfg["temp_noise_cell"], 3).points(x, y)
-    lat = y / max(h - 1, 1)
+    lat = warm_share(y, h, cfg["cold"])
     temp = cfg["temp_south"] - cfg["temp_lat_range"] * (1 - lat) - cfg["temp_lapse"] * np.clip(elevation, 0, None) / 100.0
     temp = np.clip(temp + cfg["temp_noise"] * tn, 0, 1)
     return {"rainfall": np.clip(rainfall, 0, 1).astype(np.float32), "temperature": temp.astype(np.float32),

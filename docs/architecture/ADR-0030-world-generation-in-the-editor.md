@@ -13,7 +13,7 @@ The owner asked for the old generator, its presets and its importers to be remov
   no tile numbers in it.
 - **Tiles last.** The C# library turns that folder into map files. `uo-tiles.json` is the only link to tile numbers.
 
-The tab has a land shape, a size, a seed, six sliders, Generate, Export and a preview. It no longer builds itself from
+The tab has a land shape or a drawing, a map border, snow, a size, a seed, sliders, Generate, Export and a preview. It no longer builds itself from
 pass parameters. Presets, the likeness score, step previews, the painted draft, the per-user data folder
 (`UO_MAPGEN_DATA`) and the outside importers are gone. The rules that stay: run it as a separate process, write each
 result to a fresh folder, never into the client folder, and export and deploy as separate steps. The rest of this

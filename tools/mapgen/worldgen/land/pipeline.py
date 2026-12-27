@@ -6,14 +6,24 @@ from .raster import Fields
 
 
 def _outline(size, seed, shape, cfg):
-    """The land and sea field of the map. The sea always closes round the map border."""
+    """The land and sea field of the map."""
     w, h = size
+    if "picture" in shape:
+        return _close(sketch.from_picture(shape["picture"], w, h, cfg), size, seed, shape, cfg)
     ww, wh = sketch.world_dims(w, h, cfg) if shape.get("window", True) else (w, h)
     F = sketch.build(noise.child_rng(seed, "sketch"), ww, wh, cfg, shape)
     if (ww, wh) != (w, h):
         x0, y0 = sketch.pick_window(F, ww, wh, w, h, cfg["sketch_cell"], noise.child_rng(seed, "window"), float(shape.get("window_land", 0.55)))
         x0, y0 = int(np.clip(x0, 0, ww - w)), int(np.clip(y0, 0, wh - h))
         F = sketch.crop(F, ww, wh, x0, y0, w, h, cfg["sketch_cell"])
+    return _close(F, size, seed, shape, cfg)
+
+
+def _close(F, size, seed, shape, cfg):
+    """Closes the sea round the map border, unless land may run off the map."""
+    if cfg["edge"] == "open":
+        return F
+    w, h = size
     # Taper before the drainage runs, so the rivers meet the new coast.
     xs, ys = np.linspace(0, w - 1, F.shape[1]), np.linspace(0, h - 1, F.shape[0])
     distance = np.minimum(np.minimum(xs, w - 1 - xs)[None, :], np.minimum(ys, h - 1 - ys)[:, None])
@@ -27,6 +37,9 @@ def generate(size, seed, shape, cfg, log=lambda message: None):
     """The rasters and rivers of one map. `shape` is a land shape (shapes/*.json), `cfg` settings.load()."""
     w, h = size
     cfg = {**cfg, **shape.get("settings", {})}
+    # The outline stretches with the map and the noise does not, so the same noise breaks up more of a big map's coast.
+    cfg["coast_noise"] *= cfg["coast_amount"] * min(1.0, cfg["coast_calm_size"] / max(w, h))
+    cfg["coast_tile_amp"] *= 0.25 + 0.75 * cfg["coast_amount"]
     if not shape.get("desert"):
         cfg["desert_region_radius"] = 0
     log("Drawing the coast")

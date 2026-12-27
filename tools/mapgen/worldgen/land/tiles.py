@@ -3,7 +3,7 @@ import numpy as np
 from scipy import ndimage
 
 from . import biomes as bm
-from . import landrelief, noise, raster
+from . import landrelief, noise, rain, raster
 
 B = {n: i for i, n in enumerate(bm.ENGINE_BIOMES)}
 
@@ -312,9 +312,9 @@ def build(mesh, fields, chains, cfg, seed, w, h, table, ridge=None):
             biome = np.where(rim, B["savanna"], biome).astype(np.uint8)
     if cfg["snow"]:
         # Climate-gated snow, as on a real continent: a rock peak is white only where the air is cold enough
-        # (latitude: north is cold; lapse rate: height is cold) or where it is simply very high. Tundra covers the
+        # (latitude; lapse rate: height is cold) or where it is simply very high. Tundra covers the
         # cold lowland. Same temperature model as rain.py, evaluated per tile.
-        tile_t = (float(cfg["temp_south"]) - float(cfg["temp_lat_range"]) * (1.0 - np.arange(h, dtype=np.float32) / max(h - 1, 1))[:, None]
+        tile_t = (float(cfg["temp_south"]) - float(cfg["temp_lat_range"]) * (1.0 - rain.warm_share(np.arange(h, dtype=np.float32), h, cfg["cold"]))[:, None]
                   - float(cfg["temp_lapse"]) * np.clip(height, 0, None).astype(np.float32) / 100.0)
         rock_b = (biome == B["high_mountain"]) | (biome == B["mountain"])
         cold = (tile_t < float(cfg["snow_temp_max"])) & (height >= float(cfg["snow_min_z"]))

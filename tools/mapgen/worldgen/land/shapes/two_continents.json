@@ -1,0 +1,18 @@
+{
+  "about": "Two continents facing each other across a winding strait, with peninsulas and islets.",
+  "window": false,
+  "margin": 0.035,
+  "land_share": [0.48, 0.54],
+  "border_sea_min": 0.4,
+  "desert": true,
+  "primitives": [
+    {"id": "west", "type": "blob", "at": [[0.2, 0.3], [0.3, 0.7]], "rx": [0.24, 0.32], "ry": [0.32, 0.44], "rot": [-35, 35], "lobes": 0.22},
+    {"id": "east", "type": "blob", "at": [[0.7, 0.8], [0.3, 0.7]], "rx": [0.22, 0.3], "ry": [0.3, 0.42], "rot": [-35, 35], "lobes": 0.22},
+    {"type": "ridge", "path": [{"from": "west", "angle": [0, 360], "dist": [0.05, 0.1]}, {"from": "west", "angle": [0, 360], "dist": [0.3, 0.4]}], "bends": 2, "wiggle": 0.1, "width": [0.045, 0.07], "taper": [0.35, 0.5]},
+    {"type": "ridge", "path": [{"from": "east", "angle": [0, 360], "dist": [0.05, 0.1]}, {"from": "east", "angle": [0, 360], "dist": [0.3, 0.4]}], "bends": 2, "wiggle": 0.1, "width": [0.045, 0.07], "taper": [0.35, 0.5]},
+    {"type": "ridge", "path": [{"from": "east", "angle": [0, 360], "dist": [0.05, 0.1]}, {"from": "east", "angle": [0, 360], "dist": [0.28, 0.38]}], "bends": 2, "wiggle": 0.1, "width": [0.04, 0.06], "taper": [0.35, 0.5]},
+    {"id": "strait", "type": "trough", "path": [{"edge": ["n"], "along": [0.42, 0.58]}, {"edge": ["s"], "along": [0.42, 0.58]}], "bends": 4, "wiggle": 0.07, "width": [0.028, 0.04], "taper": 1.0},
+    {"type": "scatter", "count": [3, 6], "around": "@strait", "spread": 0.3, "radius": [0.01, 0.025], "min_dist": 0.02},
+    {"type": "scatter", "count": [6, 10], "radius": [0.01, 0.03], "min_dist": 0.03}
+  ]
+}

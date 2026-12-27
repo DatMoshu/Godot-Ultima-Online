@@ -1,12 +1,12 @@
 """Make a map from a seed.
 
-    python tools/mapgen/run.py generate [--land island|continent|archipelago] [--size 1024 | --size 1536x1024] [--seed N]
-                                        [--mountains 0-100] [--rivers ..] [--forest ..] [--warmth ..] [--beaches ..] [--roads ..] [--out DIR]
+    python tools/mapgen/run.py generate [--land NAME | --drawing PICTURE] [--edge sea|open] [--snow north|south|both|none] [--size 1024 | --size 1536x1024] [--seed N]
+                                        [--sea 0-100] [--coast ..] [--mountains ..] [--rivers ..] [--forest ..] [--warmth ..] [--beaches ..] [--roads ..] [--out DIR]
     python tools/mapgen/run.py export --run DIR [--out DIR] [--facet N] [--project DIR [--origin X,Y]]
     python tools/mapgen/run.py choices
     python tools/mapgen/run.py --build-only
 
-generate writes a run folder: preview.png, check.json, run.json, map/ (the client's map files) and world/ (the map as
+generate writes a run folder: preview.png (tile colours), relief.png (hill shading), check.json, run.json, map/ (the client's map files) and world/ (the map as
 names, docs/data_formats.md section 26). export copies the map under a facet's file names with a files_override.txt for
 the client. Every stdout line is one JSON value; an error is {"event": "error"} and exit code 2.
 """
@@ -89,6 +89,9 @@ def main(argv=None) -> int:
     commands.add_parser("choices", help="the land shapes and sliders, as JSON")
     g = commands.add_parser("generate", help="make a map")
     g.add_argument("--land", default="island", choices=sketch.shape_names())
+    g.add_argument("--drawing", type=Path, help="a picture to use in place of --land: light is land, dark is sea")
+    g.add_argument("--edge", default="sea", choices=make.EDGES, help="sea all round, or land that may run off the map")
+    g.add_argument("--snow", default="north", choices=make.SNOW, help="which end of the map is cold")
     g.add_argument("--size", type=parse_size, default=(1024, 1024))
     g.add_argument("--seed", type=int, default=None, help="any whole number; left out, one is picked")
     g.add_argument("--out", type=Path)
@@ -106,7 +109,7 @@ def main(argv=None) -> int:
         print(build(cfg, force=True))
         return 0
     if args.command == "choices":
-        print(json.dumps({"lands": {n: sketch.load_shape(n)["about"] for n in sketch.shape_names()}, "sliders": make.SLIDERS, "max_size": make.MAX_SIZE}))
+        print(json.dumps({"lands": {n: sketch.load_shape(n)["about"] for n in sketch.shape_names()}, "edges": make.EDGES, "snow": make.SNOW, "sliders": make.SLIDERS, "max_size": make.MAX_SIZE}))
         return 0
     if args.command is None:
         parser.print_help()
@@ -116,9 +119,9 @@ def main(argv=None) -> int:
             seed = random.randrange(1, 2**31) if args.seed is None else args.seed
             if not -(2**63) <= seed < 2**63:
                 return fail("The seed must fit in 64 bits.")
-            out = new_folder(cfg, args.out, "runs", f"{time.strftime('%Y%m%d-%H%M%S')}-{args.land}-{seed}")
+            out = new_folder(cfg, args.out, "runs", f"{time.strftime('%Y%m%d-%H%M%S')}-{make.DRAWING if args.drawing else args.land}-{seed}")
             sliders = {name: getattr(args, name) for name in make.SLIDERS}
-            run, report = make.generate(out, args.land, args.size, seed, sliders, cfg.client_data, build(cfg), lambda message: emit("progress", message=message))
+            run, report = make.generate(out, args.land, args.size, seed, sliders, cfg.client_data, build(cfg), lambda message: emit("progress", message=message), args.edge, args.snow, args.drawing)
             emit("done", run=str(out), check=report, **{k: run[k] for k in ("seed", "size", "hash", "objects", "places", "roads", "bridges", "seconds")})
         else:
             source = args.run.resolve()

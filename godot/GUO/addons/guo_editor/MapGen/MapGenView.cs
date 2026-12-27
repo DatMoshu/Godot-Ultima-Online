@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 using Godot;
 
 /// <summary>
-/// The map maker tab (ADR-0030): land shape, size, seed and six sliders on the left; the map, what the checker
+/// The map maker tab (ADR-0030): land shape or drawing, size, seed and sliders on the left; the map, what the checker
 /// found, and Export on the right. The work is done by tools/mapgen/run.py; this only shows it.
 /// </summary>
 [Tool]
@@ -27,8 +27,19 @@ public partial class MapGenView : VBoxContainer
     {
         ("island", "Island", "One main island with bays, a second land mass and scattered islets."),
         ("continent", "Continent", "One large land mass that nearly fills the map, with a desert."),
+        ("two_continents", "Two continents", "Two continents facing each other across a winding strait."),
+        ("inland_sea", "Inland sea", "A broad land around a large sea with two ways out to the ocean."),
+        ("peninsula", "Peninsula", "A mainland with a long hooked peninsula round a sheltered sound."),
+        ("fjords", "Fjords", "High country cut by a long sea inlet with side arms."),
         ("archipelago", "Islands", "Several islands, island chains and islets in open sea."),
+        (Drawing, "From a drawing", "Your own picture: light is land, dark is sea."),
     };
+
+    private const string Drawing = "drawing";
+
+    private static readonly (string Id, string Label)[] Edges = { ("sea", "Sea all round"), ("open", "Land may run off the map") };
+
+    private static readonly (string Id, string Label)[] Snows = { ("north", "Snow in the north"), ("south", "Snow in the south"), ("both", "Snow at both ends"), ("none", "Snow on high peaks only") };
 
     private static readonly (int W, int H, string Note)[] Sizes =
     {
@@ -38,15 +49,18 @@ public partial class MapGenView : VBoxContainer
 
     private static readonly (string Id, string Label, string Low, string High)[] Sliders =
     {
-        ("mountains", "Mountains", "flat", "many"), ("rivers", "Rivers", "none", "many"), ("forest", "Forest", "open", "wooded"),
+        ("sea", "Sea", "little", "much"), ("coast", "Coast", "calm", "ragged"), ("mountains", "Mountains", "flat", "many"), ("rivers", "Rivers", "none", "many"), ("forest", "Forest", "open", "wooded"),
         ("warmth", "Climate", "cold", "hot"), ("beaches", "Beaches", "none", "everywhere"), ("roads", "Roads", "none", "many"),
     };
 
     private readonly Dictionary<string, HSlider> _sliders = new();
     private readonly List<string> _recentRuns = new();
     private readonly Random _random = new();
-    private OptionButton _size;
-    private SegmentedChoice _land;
+    private OptionButton _size, _land, _edge, _snow;
+    private SegmentedChoice _look;
+    private Button _pickDrawing;
+    private EditorFileDialog _drawingDialog;
+    private string _drawing = "";
     private LineEdit _seed;
     private Button _generate, _cancel, _export, _openWorld, _openFolder, _roll, _reset;
     private MenuButton _recent;
@@ -93,11 +107,17 @@ public partial class MapGenView : VBoxContainer
         scroll.AddChild(col);
 
         col.AddChild(Heading("Land"));
-        _land = new SegmentedChoice { GroupName = "Land shape", AllowCollapse = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, TooltipText = string.Join("\n", Lands.Select(l => $"{l.Label}: {l.Tip}")) };
-        foreach (var land in Lands) _land.AddItem(land.Label);
-        _land.Select(0);
-        _land.ItemSelected += _ => UpdateStale();
+        _land = Choice("Land shape", Lands.Select(l => l.Label));
+        for (int i = 0; i < Lands.Length; i++) _land.SetItemTooltip(i, Lands[i].Tip);
+        _land.ItemSelected += _ => { _pickDrawing.Visible = LandId == Drawing; UpdateStale(); };
         col.AddChild(_land);
+        _pickDrawing = new Button { Text = "Choose a picture...", Visible = false, ClipText = true, TooltipText = "Light is land, dark is sea. The picture is stretched to the map size." };
+        _pickDrawing.Pressed += PickDrawing;
+        col.AddChild(_pickDrawing);
+        _edge = Choice("Map border", Edges.Select(e => e.Label));
+        col.AddChild(_edge);
+        _snow = Choice("Snow", Snows.Select(s => s.Label));
+        col.AddChild(_snow);
 
         col.AddChild(Heading("Size"));
         _size = new OptionButton { FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, TooltipText = "In tiles. Start small to find a seed you like." };
@@ -135,6 +155,36 @@ public partial class MapGenView : VBoxContainer
         return scroll;
     }
 
+    private OptionButton Choice(string name, IEnumerable<string> labels)
+    {
+        var choice = new OptionButton { FitToLongestItem = false, SizeFlagsHorizontal = SizeFlags.ExpandFill, AccessibilityName = name, TooltipText = name };
+        foreach (string label in labels) choice.AddItem(label);
+        choice.Select(0);
+        choice.ItemSelected += _ => UpdateStale();
+        return choice;
+    }
+
+    private string LandId => Lands[_land.Selected].Id;
+
+    private void PickDrawing()
+    {
+        if (_drawingDialog == null)
+        {
+            _drawingDialog = new EditorFileDialog { FileMode = EditorFileDialog.FileModeEnum.OpenFile, Access = EditorFileDialog.AccessEnum.Filesystem, Title = "Choose a picture of the land" };
+            _drawingDialog.AddFilter("*.png, *.jpg, *.jpeg, *.bmp, *.webp", "Pictures");
+            _drawingDialog.FileSelected += SetDrawing;
+            AddChild(_drawingDialog);
+        }
+        _drawingDialog.PopupCenteredRatio(0.6f);
+    }
+
+    internal void SetDrawing(string path)
+    {
+        _drawing = path;
+        _pickDrawing.Text = Path.GetFileName(path);
+        UpdateStale();
+    }
+
     private Control BuildResult()
     {
         var col = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -158,6 +208,12 @@ public partial class MapGenView : VBoxContainer
         _title = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
         _cell = new Label();
         head.AddChild(_title);
+        _look = new SegmentedChoice { GroupName = "Picture", Visible = false, TooltipText = "Shaded shows the shape of the land. Tile colours are the client's own map colours." };
+        _look.AddItem("Shaded");
+        _look.AddItem("Tile colours");
+        _look.Select(0);
+        _look.ItemSelected += _ => { if (LastRun != null) ShowPicture(); };
+        head.AddChild(_look);
         head.AddChild(_cell);
         _empty = new Label { Text = "No map yet.", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, SizeFlagsVertical = SizeFlags.ExpandFill };
         _preview = new TextureRect
@@ -188,7 +244,9 @@ public partial class MapGenView : VBoxContainer
     public List<string> BuildRunArgs(string outDir)
     {
         var (w, h, _) = Sizes[_size.Selected];
-        var args = new List<string> { "generate", "--land", Lands[_land.Selected].Id, "--size", $"{w}x{h}", "--seed", _seed.Text.Trim() };
+        var args = new List<string> { "generate" };
+        args.AddRange(LandId == Drawing ? new[] { "--drawing", _drawing } : new[] { "--land", LandId });
+        args.AddRange(new[] { "--edge", Edges[_edge.Selected].Id, "--snow", Snows[_snow.Selected].Id, "--size", $"{w}x{h}", "--seed", _seed.Text.Trim() });
         foreach (var (id, _, _, _) in Sliders) args.AddRange(new[] { $"--{id}", ((int)_sliders[id].Value).ToString(CultureInfo.InvariantCulture) });
         if (outDir != null) args.AddRange(new[] { "--out", outDir });
         return args;
@@ -198,6 +256,7 @@ public partial class MapGenView : VBoxContainer
     internal void Choose(string land, int width, long seed)
     {
         _land.Select(Array.FindIndex(Lands, l => l.Id == land));
+        _pickDrawing.Visible = LandId == Drawing;
         _size.Select(Array.FindIndex(Sizes, s => s.W == width));
         _seed.Text = seed.ToString(CultureInfo.InvariantCulture);
         UpdateStale();
@@ -221,7 +280,13 @@ public partial class MapGenView : VBoxContainer
             _seed.GrabFocus();
             return;
         }
-        string run = MapGenCli.NewRunDir(Lands[_land.Selected].Id, seed), settings = Settings();
+        if (LandId == Drawing && !File.Exists(_drawing))
+        {
+            _status.Text = "Choose a picture first.";
+            _pickDrawing.GrabFocus();
+            return;
+        }
+        string run = MapGenCli.NewRunDir(LandId, seed), settings = Settings();
         var (done, error) = await RunAsync(BuildRunArgs(run), "Starting…");
         SetBusy(false, error);
         if (done == null || !ShowRun(run)) return;
@@ -264,15 +329,14 @@ public partial class MapGenView : VBoxContainer
         {
             using var made = JsonDocument.Parse(File.ReadAllText(Path.Combine(run, "run.json")));
             using var check = JsonDocument.Parse(File.ReadAllText(Path.Combine(run, "check.json")));
-            using Image image = Image.LoadFromFile(Path.Combine(run, "preview.png"));
-            if (image == null || image.IsEmpty()) throw new IOException("preview.png is missing");
+            if (!File.Exists(Path.Combine(run, "preview.png"))) throw new IOException("preview.png is missing");
             var r = made.RootElement;
             _mapSize = new Vector2I(r.GetProperty("size")[0].GetInt32(), r.GetProperty("size")[1].GetInt32());
             LastRun = run;
             ResultHash = r.GetProperty("hash").GetString();
             LastWorld = MapGenCli.FindWorldProject(run, ResultHash);
             _shownSettings = null;
-            _preview.Texture = ImageTexture.CreateFromImage(image);
+            ShowPicture();
             _preview.Show();
             _empty.Hide();
             _title.Text = $"{Lands.First(l => l.Id == r.GetProperty("land").GetString()).Label}, {_mapSize.X} x {_mapSize.Y}, seed {r.GetProperty("seed").GetString()}: "
@@ -286,6 +350,17 @@ public partial class MapGenView : VBoxContainer
             SetBusy(false, $"That map could not be shown: {e.Message}");
             return false;
         }
+    }
+
+    /// <summary>The shaded picture or the tile colours; maps made before the shaded one existed only have the second.</summary>
+    private void ShowPicture()
+    {
+        string shaded = Path.Combine(LastRun, "relief.png");
+        bool both = File.Exists(shaded);
+        _look.Visible = both;
+        using Image image = Image.LoadFromFile(both && _look.Selected == 0 ? shaded : Path.Combine(LastRun, "preview.png"));
+        if (image == null || image.IsEmpty()) throw new IOException("the map's picture could not be read");
+        _preview.Texture = ImageTexture.CreateFromImage(image);
     }
 
     private void ShowProblems(JsonElement check)

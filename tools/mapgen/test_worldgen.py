@@ -232,7 +232,37 @@ def said(capsys):
 
 def test_choices(capsys):
     assert cli.main(["choices"]) == 0
-    assert set(said(capsys)[0]["lands"]) == {"island", "continent", "archipelago"}
+    assert set(said(capsys)[0]["lands"]) == {"island", "continent", "archipelago", "two_continents", "inland_sea", "peninsula", "fjords"}
+
+
+def picture(path, light=255):
+    from PIL import Image, ImageDraw
+    im = Image.new("L", (300, 200), 0)
+    ImageDraw.Draw(im).ellipse((20, 40, 160, 180), fill=light)
+    im.save(path)
+    return path
+
+
+def test_a_drawing_becomes_the_land(tmp_path):
+    shape = {"picture": picture(tmp_path / "a.png"), "margin": 0.035}
+    cfg = make.land_settings(dict.fromkeys(make.SLIDERS, 50))
+    dry = pipeline.generate((384, 256), 5, shape, cfg)["water"] != biomes.WATER.index("ocean")
+    assert dry[100:180, 70:160].mean() > 0.9 and dry[:, 260:].mean() < 0.05
+    with pytest.raises(ValueError, match="light land and dark sea"):
+        sketch.from_picture(picture(tmp_path / "b.png", light=0), 384, 256, cfg)
+    (tmp_path / "c.png").write_text("no picture")
+    with pytest.raises(ValueError, match="could not be read"):
+        sketch.from_picture(tmp_path / "c.png", 384, 256, cfg)
+
+
+def test_border_and_cold_end_follow_the_choice():
+    def made(**choice):
+        return pipeline.generate((256, 256), 5, sketch.load_shape("continent"), make.land_settings({**dict.fromkeys(make.SLIDERS, 50), "warmth": 0}, **choice))
+    cold = [biomes.ENGINE_BIOMES.index(n) for n in ("snow", "tundra")]
+    north, south = (np.isin(made(snow=end)["biome"], cold) for end in ("north", "south"))
+    assert north[:128].sum() > north[128:].sum() and south[:128].sum() < south[128:].sum()
+    res = made(edge="open")["water"] == 0
+    assert np.concatenate([res[0], res[-1], res[:, 0], res[:, -1]]).any()
 
 
 def test_output_is_never_written_over_or_into_the_client(tmp_path, monkeypatch, capsys):

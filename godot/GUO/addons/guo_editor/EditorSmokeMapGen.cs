@@ -79,7 +79,7 @@ public partial class EditorSmoke
                 view.Choose("archipelago", 512, 9);
                 view.SetSlider("forest", 80);
                 List<string> args = view.BuildRunArgs("x");
-                MapGenCheck("tab_args", view.SliderCount == 6 && string.Join(' ', args) == "generate --land archipelago --size 512x512 --seed 9 --mountains 50 --rivers 50 --forest 80 --warmth 50 --beaches 50 --roads 50 --out x", string.Join(' ', args));
+                MapGenCheck("tab_args", view.SliderCount == 8 && string.Join(' ', args) == "generate --land archipelago --edge sea --snow north --size 512x512 --seed 9 --sea 50 --coast 50 --mountains 50 --rivers 50 --forest 80 --warmth 50 --beaches 50 --roads 50 --out x", string.Join(' ', args));
                 MapGenCheck("tab_shows_map", view.ShowRun(_mapgenRun) && view.PreviewShown && view.ResultHash == (string)_mapgenReport["hash"], view.StatusText);
                 MapGenCheck("tab_refuses_other_folder", !view.ShowRun(Path.GetDirectoryName(_mapgenRun)) && view.LastRun == _mapgenRun);
                 view.SetSlider("forest", 50);
@@ -112,7 +112,7 @@ public partial class EditorSmoke
         string again = await Make(Path.Combine(root, "run-b"), common, cancel);
         string bare = await Make(Path.Combine(root, "run-c"), common.Concat(new[] { "--forest", "0" }).ToArray(), cancel);
         _mapgenReport["hash"] = hash;
-        MapGenCheck("made", hash != null && new[] { "preview.png", "check.json", "world/world.json", "map/map0.mul" }.All(f => File.Exists(Path.Combine(a, f))));
+        MapGenCheck("made", hash != null && new[] { "preview.png", "relief.png", "check.json", "world/world.json", "map/map0.mul" }.All(f => File.Exists(Path.Combine(a, f))));
         MapGenCheck("same_seed_same_map", hash != null && hash == again, $"{hash} vs {again}");
         MapGenCheck("slider_changes_map", bare != null && bare != hash, bare);
         if (hash == null) return;

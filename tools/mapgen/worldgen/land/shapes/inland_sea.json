@@ -1,0 +1,18 @@
+{
+  "about": "A broad land around a large inland sea with two ways out to the ocean.",
+  "window": false,
+  "margin": 0.035,
+  "land_share": [0.54, 0.6],
+  "border_sea_min": 0.3,
+  "desert": true,
+  "primitives": [
+    {"id": "cont", "type": "blob", "at": [[0.45, 0.55], [0.45, 0.55]], "rx": [0.42, 0.5], "ry": [0.4, 0.48], "rot": [-30, 30], "lobes": 0.2},
+    {"type": "blob", "at": {"from": "cont", "angle": [0, 360], "dist": [0.3, 0.4]}, "rx": [0.14, 0.22], "ry": [0.12, 0.2], "lobes": 0.25},
+    {"type": "blob", "at": {"from": "cont", "angle": [0, 360], "dist": [0.3, 0.42]}, "rx": [0.12, 0.2], "ry": [0.12, 0.2], "lobes": 0.25},
+    {"type": "blob", "at": {"from": "cont", "angle": [0, 360], "dist": [0.3, 0.42]}, "rx": [0.1, 0.18], "ry": [0.1, 0.18], "lobes": 0.25},
+    {"id": "sea", "type": "bay", "at": [[0.4, 0.6], [0.4, 0.6]], "rx": [0.22, 0.3], "ry": [0.11, 0.17], "rot": [0, 180], "lobes": 0.28, "strength": 3},
+    {"id": "exit1", "type": "trough", "path": ["@sea", {"edge": ["n", "w"]}], "bends": 2, "wiggle": 0.09, "width": [0.03, 0.04], "taper": [0.8, 1.1]},
+    {"id": "exit2", "type": "trough", "path": ["@sea", {"edge": ["s", "e"]}], "bends": 2, "wiggle": 0.09, "width": [0.03, 0.04], "taper": [0.8, 1.1]},
+    {"type": "scatter", "count": [10, 16], "radius": [0.012, 0.035], "min_dist": 0.03}
+  ]
+}

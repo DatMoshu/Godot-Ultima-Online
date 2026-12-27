@@ -1,5 +1,7 @@
 {
   "about": "One main island with bays, a second land mass and scattered islets.",
+  "window": false,
+  "margin": 0.05,
   "land_share": [0.42, 0.52],
   "border_sea_min": 0.5,
   "primitives": [

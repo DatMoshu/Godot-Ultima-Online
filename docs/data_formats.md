@@ -1578,8 +1578,9 @@ unchanged by server console capture; the earlier `build/editor_servers/` layout 
 
 ## 26. Map maker (`tools/mapgen`, ADR-0030)
 
-`python tools/mapgen/run.py generate | export | choices` makes a map from a land shape, a size, a seed and six
-sliders. The editor's MapGen tab runs the same command. **Every stdout line is one JSON value**: `{"event":
+`python tools/mapgen/run.py generate | export | choices` makes a map from a land shape (or `--drawing`, a
+picture where light is land and dark is sea), a size, a seed, `--edge sea|open`, `--snow north|south|both|none` and
+eight sliders. The editor's MapGen tab runs the same command. **Every stdout line is one JSON value**: `{"event":
 "progress", "message"}`, `{"event": "done", ...}` or `{"event": "error", "message"}`. Exit codes: `0` ok, `2` an
 error. Nothing is written over an existing folder or into `UO_CLIENT_DATA`.
 
@@ -1590,14 +1591,16 @@ file, `tools/mapgen/MapGen/uo-tiles.json`.
 
 | File | Contents |
 |---|---|
-| `run.json` | `"schema": "guo.mapgen.run/1"`, `land`, `seed` (text), `size` `[width, height]`, `sliders` (0 to 100 each: `mountains`, `rivers`, `forest`, `warmth`, `beaches`, `roads`; 50 is normal), `hash`, counts (`objects`, `places`, `roads`, `bridges`, `ferries`), `seconds` per step. Written last: a folder without it is not a finished map |
+| `run.json` | `"schema": "guo.mapgen.run/1"`, `land`, `seed` (text), `size` `[width, height]`, `edge`, `snow`, `sliders` (0 to 100 each: `sea`, `coast`, `mountains`, `rivers`, `forest`, `warmth`, `beaches`, `roads`; 50 is normal), `hash`, counts (`objects`, `places`, `roads`, `bridges`, `ferries`), `seconds` per step. Written last: a folder without it is not a finished map |
 | `check.json` | `ok`, `problems[]` (`check` in plain words, `count`, `at`: the first places as `[x, y]`), `bridges` (`built`, `crossed`: walked from bank to bank with the client's step rules), `repaired_road_edges`, `tile_warnings` |
 | `preview.png` | The map in the client's radar colours |
+| `relief.png` | The same map with hill shading, one pixel per tile |
+| `drawing.*` | Only for `--drawing`: a copy of the picture used; `land` is then `drawing` |
 | `world/` | The map as names: a world folder, below |
 | `map/` | `map0.mul`, `staidx0.mul`, `statics0.mul`, and `tiles.json` (`guo.mapgen.tiles-run/1`: size, hash, and time, notes and warnings of each tile step) |
 
-`hash` is SHA-256 over the size, land, heights and objects of the finished map. The same land shape, size, seed and
-sliders give the same hash.
+`hash` is SHA-256 over the size, land, heights and objects of the finished map. The same land shape or drawing, size, seed
+and settings give the same hash.
 
 ### World folder (`world.json`, `"schema": "guo.world/1"`)
 

@@ -318,7 +318,7 @@ def build(rng, w, h, cfg, tpl):
     nz = noise.Fbm(rng, gw, gh, gw * 0.22, 6, gain=0.55)
     F = F + na * 2.2 * nz.grid(ys, xs)
     F = ndimage.gaussian_filter(F, 0.8)
-    share = rec.num(tpl.get("land_share", cfg["land_share"]))
+    share = min(0.92, max(0.05, rec.num(tpl.get("land_share", cfg["land_share"])) * cfg["land_amount"]))
     t = float(np.quantile(F, 1.0 - share))
     F = F - t
     pos, neg = F > 0, F <= 0
@@ -330,6 +330,28 @@ def build(rng, w, h, cfg, tpl):
     F = carve_border(F, bsm, rng, cell)
     F = np.clip(F, -1, 1)
     return F.astype(np.float32)
+
+
+def from_picture(path, w, h, cfg):
+    """The field of a drawing: light is land, dark is sea. It is stretched to the map; the coast detail comes later."""
+    cell = max(float(cfg["sketch_cell"]), max(w, h) / float(cfg["sketch_max_grid"]))
+    gw, gh = max(32, int(round(w / cell))), max(32, int(round(h / cell)))
+    try:
+        with Image.open(path) as picture:
+            picture = picture.convert("RGBA")
+            sheet = Image.new("RGBA", picture.size, (0, 0, 0, 255))
+            sheet.alpha_composite(picture)
+            light = np.asarray(sheet.convert("L").resize((gw, gh), Image.BILINEAR), dtype=np.float32)
+    except (OSError, ValueError, Image.DecompressionBombError) as error:
+        raise ValueError(f"the drawing could not be read: {error}") from None
+    land = ndimage.gaussian_filter(light, 0.8) > 127
+    if not 0.01 < land.mean() < 0.99:
+        raise ValueError("the drawing needs both light land and dark sea")
+    # Distance to the coast, so a two-colour drawing still slopes from deep sea to inland. It is a share of the
+    # short side: a drawing gives the same slopes at every size.
+    reach = 0.2 * min(gw, gh)
+    inside, outside = (ndimage.distance_transform_edt(side) - 0.5 for side in (land, ~land))
+    return np.clip(np.where(land, inside, -outside) / reach, -1, 1).astype(np.float32)
 
 
 def sample(F, w, h, points):

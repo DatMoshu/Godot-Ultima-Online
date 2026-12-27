@@ -7,16 +7,19 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 from . import bridges, check, mapfiles, roads
 from .land import pipeline, settings, sketch
-from .land.biomes import WATER
+from .land.biomes import ENGINE_BIOMES, WATER
 from .world import World, save
 
 RUN_SCHEMA = "guo.mapgen.run/1"
 MAX_SIZE = (7168, 4096)
 # Each slider is 0 to 100 and 50 is normal.
 SLIDERS = {
+    "sea": "How much of the map is sea",
+    "coast": "A calm coast to a ragged one",
     "mountains": "How much of the land is mountain",
     "rivers": "How many rivers; 0 for none",
     "forest": "How much of the land is wooded",
@@ -24,19 +27,23 @@ SLIDERS = {
     "beaches": "How much of the coast is beach",
     "roads": "How many places the roads join; 0 for no roads",
 }
+EDGES = {"sea": "Sea all round the map", "open": "Land may run off the map"}
+SNOW = {"north": "Cold in the north", "south": "Cold in the south", "both": "Cold at both ends", "none": "Snow on high peaks only"}
+DRAWING = "drawing"  # the land name of a map made from a picture
 
 
 class MakeError(Exception):
     pass
 
 
-def land_settings(sliders):
-    """The land settings the sliders stand for."""
+def land_settings(sliders, edge="sea", snow="north"):
+    """The land settings the choices stand for."""
     base = settings.load()
     mountains, rivers, forest = (sliders[name] / 50 for name in ("mountains", "rivers", "forest"))
     warmth = (sliders["warmth"] - 50) / 50
     few, many = min(1.0, mountains), max(0.0, mountains - 1)
     return settings.load(
+        edge=edge, cold=snow, land_amount=1.6 - 0.012 * sliders["sea"], coast_amount=sliders["coast"] / 50,
         range_per_mpx=base["range_per_mpx"] * mountains, mountain_target=base["mountain_target"] * mountains,
         range_height=max(5, base["range_height"] * min(1.0, 1.5 * mountains)), range_width=[v * (1 + 0.5 * many) for v in base["range_width"]],
         range_scale_max=base["range_scale_max"] + 0.7 * many, mountain_height=base["mountain_height"] * max(0.2, few),
@@ -48,17 +55,26 @@ def land_settings(sliders):
         snow=warmth < 0.9)
 
 
-def generate(out, land, size, seed, sliders, client_data, tile_step, progress):
-    """Make a map in the new folder `out`. tile_step is the built guo-mapgen program."""
+def generate(out, land, size, seed, sliders, client_data, tile_step, progress, edge="sea", snow="north", drawing=None):
+    """Make a map in the new folder `out`. tile_step is the built guo-mapgen program; `drawing` replaces the land shape."""
     w, h = size
-    if land not in sketch.shape_names():
+    if drawing is None and land not in sketch.shape_names():
         raise MakeError(f"there is no land shape '{land}'; choose {', '.join(sketch.shape_names())}")
     if w % 8 or h % 8 or not (256 <= w <= MAX_SIZE[0] and 256 <= h <= MAX_SIZE[1]):
         raise MakeError(f"size {w}x{h}: both sides must be multiples of 8, from 256x256 to {MAX_SIZE[0]}x{MAX_SIZE[1]}")
     for name in ("tiledata.mul", "radarcol.mul"):
         if not (Path(client_data) / name).is_file():
             raise MakeError(f"{name} was not found in the client data folder: {client_data}")
+    land_cfg = land_settings(sliders, edge, snow)
+    if drawing is not None:
+        sketch.from_picture(drawing, w, h, land_cfg)  # a bad drawing stops here, before the folder exists
     out.mkdir(parents=True)
+    if drawing is None:
+        shape = sketch.load_shape(land)
+    else:
+        land, copy = DRAWING, out / ("drawing" + Path(drawing).suffix.lower())
+        shutil.copyfile(drawing, copy)
+        shape = {"picture": copy, "margin": 0.035, "desert": True}
     clock, started = {}, time.perf_counter()
 
     def step(name, message, work):
@@ -68,9 +84,9 @@ def generate(out, land, size, seed, sliders, client_data, tile_step, progress):
         clock[name] = round(time.perf_counter() - t, 1)
         return result
 
-    res = step("land", "Shaping the land", lambda: pipeline.generate(size, seed, sketch.load_shape(land), land_settings(sliders), progress))
+    res = step("land", "Shaping the land", lambda: pipeline.generate(size, seed, shape, land_cfg, progress))
     world = World(f"{land} {seed}", seed, {k: res[k] for k in ("height", "biome", "water")}, {"nodes": [], "edges": []},
-                  settings={"land": land, **sliders})
+                  settings={"land": land, "edge": edge, "snow": snow, **sliders})
     laid = step("roads", "Laying roads", lambda: roads.plan(world, sliders["roads"] / 50))
     save(world, out / "world")
     tiles = step("tiles", "Placing tiles", lambda: _tiles(tile_step, out, sliders, progress))
@@ -86,8 +102,9 @@ def generate(out, land, size, seed, sliders, client_data, tile_step, progress):
     if not (np.array_equal(back.tile, m.tile) and np.array_equal(back.z, m.z) and len(back.statics) == len(m.statics)):
         raise MakeError("the written map does not read back the same")
     preview(m, Path(client_data) / "radarcol.mul").save(out / "preview.png")
+    relief(res["height"], res["biome"], res["water"]).save(out / "relief.png")
     _write(out / "check.json", report)
-    run = {"schema": RUN_SCHEMA, "land": land, "seed": str(seed), "size": [w, h], "sliders": sliders, "hash": mapfiles.digest(out / "map", 0),
+    run = {"schema": RUN_SCHEMA, "land": land, "seed": str(seed), "size": [w, h], "edge": edge, "snow": snow, "sliders": sliders, "hash": mapfiles.digest(out / "map", 0),
            "objects": len(m.statics), **laid, "seconds": {**clock, "all": round(time.perf_counter() - started, 1)}}
     _write(out / "run.json", run)
     return run, report
@@ -121,6 +138,27 @@ def preview(m, radarcol):
     seen[s["y"][has], s["x"][has]] = 0x4000 + s["id"][has]
     c = colour[seen]
     return Image.fromarray(np.stack([((c >> shift) & 31) * 255 // 31 for shift in (10, 5, 0)], -1).astype("u1"), "RGB")
+
+
+RELIEF = {"grassland": (118, 160, 82), "forest": (72, 118, 62), "dense_forest": (52, 98, 54), "jungle": (50, 112, 58), "savanna": (170, 172, 96),
+          "desert": (212, 188, 124), "tundra": (184, 190, 176), "snow": (244, 247, 250), "mountain": (128, 118, 108), "high_mountain": (150, 142, 134),
+          "swamp": (92, 110, 76), "beach": (226, 210, 160)}
+
+
+def relief(height, biome, water):
+    """The map with hill shading, light from the north-west: shows the shape of the land, not its tiles."""
+    palette = np.array([RELIEF.get(name, RELIEF["grassland"]) for name in ENGINE_BIOMES], "f4")
+    z = ndimage.gaussian_filter(np.where(water > 0, 0, height).astype("f4"), 1.0)
+    dy, dx = np.gradient(z)
+    light = np.clip(1 + 0.22 * (dx + dy), 0.55, 1.35)[..., None]
+    picture = np.clip(palette[np.minimum(biome, len(palette) - 1)] * light, 0, 255)
+    ocean = water == WATER.index("ocean")
+    depth = np.clip(ndimage.distance_transform_edt(ocean) / 40, 0, 1)[..., None]
+    sea = np.array((74, 136, 176), "f4") * (1 - depth) + np.array((24, 52, 100), "f4") * depth
+    picture = np.where(ocean[..., None], sea, picture)
+    for name in ("lake", "river"):
+        picture[water == WATER.index(name)] = (74, 132, 178)
+    return Image.fromarray(picture.astype("u1"), "RGB")
 
 
 def export(run_folder, out, facet, tile_step=None, project=None, origin=(0, 0)):
