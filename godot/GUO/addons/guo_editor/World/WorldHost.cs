@@ -378,7 +378,6 @@ internal sealed partial class WorldHost : IDisposable
         _scene.EditorFadeStepNow();
         _game.DrawEmbedded(host, new Rectangle(0, 0, size.X, size.Y));
         _lastDrawTicks = GUO.Time.Ticks;
-        FreeOldBlocks();
     }
 
     /// <summary>

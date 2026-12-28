@@ -746,6 +746,8 @@ public partial class WorldView : VBoxContainer
             return;
         }
 
+        PostAfterFrame(); // loading ahead, freeing blocks and the pause, after this frame's draw (WorldView.Pace.cs)
+
         if (_status.Text != _seenStatus)
         {
             _seenStatus = _status.Text;

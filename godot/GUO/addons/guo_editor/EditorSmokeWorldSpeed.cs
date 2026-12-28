@@ -12,7 +12,8 @@ using GUO.Game.GameObjects;
 
 /// <summary>
 /// The World view's work per frame stays bounded: the editor loads an optimised build, the layer switches are applied to a
-/// block once, not every frame, and blocks the view has left are freed. At map0 Britain, 1496,1628. Part of the whole walk, and alone with
+/// block once, not every frame, blocks the view has left are freed, and work that can wait runs after the draw, before a
+/// pause that lets the input be read late. At map0 Britain, 1496,1628. Part of the whole walk, and alone with
 /// <c>--world-speed</c> (a scratch world project).
 /// </summary>
 public partial class EditorSmoke
@@ -132,6 +133,58 @@ public partial class EditorSmoke
         _frames = 0;
     }
 
+    // The pause after a frame (FramePace): grows in small steps, the dearest frame sets it, shrinks at once, 0 after a late one.
+    private void CheckFramePace()
+    {
+        var pace = new FramePace();
+        double first = pace.Next(0, 13, false), second = pace.Next(first, 13 - first, false);
+        SpeedExpect(first == FramePace.StepMs && second == 2 * FramePace.StepMs, "pause_grows_in_small_steps");
+        for (int i = 0; i < 100; i++) pace.Next(pace.PauseMs, 13 - pace.PauseMs, false);
+        SpeedExpect(Math.Abs(pace.PauseMs - (13 - FramePace.KeepMs)) < 0.001, "pause_leaves_a_little_waiting");
+
+        // One dear frame (4 ms more work): shortened at once, and held for as long as that frame is remembered.
+        double before = pace.PauseMs;
+        pace.Next(before, 13 - before - 4 + 0.0, false);
+        SpeedExpect(pace.PauseMs == 0, "pause_off_when_nothing_was_left_to_wait_for");
+        for (int i = 0; i < 100; i++) pace.Next(pace.PauseMs, 13 - pace.PauseMs, false);
+        before = pace.PauseMs;
+        pace.Next(before, 1.0, false);
+        double shortened = pace.PauseMs;
+        for (int i = 0; i < FramePace.Frames - 1; i++) pace.Next(pace.PauseMs, 13 - pace.PauseMs, false);
+        SpeedExpect(Math.Abs(shortened - (before - 0.5)) < 0.001 && Math.Abs(pace.PauseMs - shortened) < 0.001, "dearest_frame_sets_the_pause");
+        SpeedExpect(pace.Next(pace.PauseMs, 5, true) == 0, "pause_off_after_a_late_frame");
+    }
+
+    // Loading ahead runs in the end-of-frame callback, not between the input and the picture.
+    private void AddAfterDrawSteps(int wait)
+    {
+        long frames = 0;
+        _steps.Add((1, () =>
+        {
+            CheckFramePace();
+            frames = _world.AfterFrames;
+            _world.GoTo(0, SpeedX, SpeedY);
+        }));
+        _steps.Add((wait, () =>
+        {
+            SpeedExpect(_world.AfterFrames > frames, "end_of_frame_work_runs");
+            SettleWithin("speed_loaded_ahead", 8000, () => _world.Host.AheadPending == 0);
+        }));
+        _steps.Add((1, () =>
+        {
+            // Two blocks on: a few blocks of the square and the ring are new, none of them needed by the screen at once.
+            _world.GoTo(0, SpeedX + 16, SpeedY);
+            int loaded = _world.Host.AheadLoaded;
+            _world.DrawOnce();
+            int pending = _world.Host.AheadPending, atDraw = _world.Host.AheadLoaded;
+            _world.Host.AfterDraw();
+            _speedReport["loaded_before_draw"] = atDraw - loaded;
+            _speedReport["loaded_after_draw"] = _world.Host.AheadLoaded - atDraw;
+            SpeedExpect(pending > 0 && _world.Host.AheadLoaded > atDraw, "off_screen_blocks_load_after_the_draw");
+            _world.GoTo(0, SpeedX, SpeedY);
+        }));
+    }
+
     private void AddWorldSpeedSteps(int wait)
     {
         _editReport["speed"] = _speedReport;
@@ -203,6 +256,8 @@ public partial class EditorSmoke
             _world.Host.ShowStatics = true;
         }));
         _steps.Add((wait, () => SpeedExpect(SpeedStatics(left.X, left.Y, true) == statics, "reloaded_block_shown_again")));
+
+        AddAfterDrawSteps(wait);
     }
 }
 #endif
