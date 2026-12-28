@@ -69,7 +69,7 @@ internal sealed class WorldEditor
     }
 
     // Started once the World tab has applied its first project. No Godot objects,
-    // map readers or project files on this thread, including during hot reload.
+    // map readers or user project files on this thread, including during hot reload.
     private static readonly Lazy<Task> Preparation = new(() => Task.Run(() =>
     {
         const BindingFlags declared = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic
@@ -93,7 +93,7 @@ internal sealed class WorldEditor
     }));
 
     internal static Task PrepareEdits() => Preparation.Value;
-    internal static bool EditsPrepared => Preparation.IsValueCreated && Preparation.Value.Wait(10000);
+    internal static bool EditsPrepared => Preparation.IsValueCreated && Preparation.Value.Wait(30000);
 
     public int UndoCount => _undo.Count;
     public int RedoCount => _redo.Count;

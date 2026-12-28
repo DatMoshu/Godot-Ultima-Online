@@ -487,6 +487,10 @@ internal sealed partial class WorldHost : IDisposable
         return _project;
     }
 
+    // A host with no game or scene, used only with synthetic blocks. No map
+    // capture, project switch or loading the install on the warm-up thread.
+    internal static WorldEditor ScratchEditor(WorldProject sample) => new(new WorldHost { _project = sample });
+
     /// <summary>Re-reads the project from disk and lays it over the current facet.</summary>
     public int ApplyOverlay()
     {

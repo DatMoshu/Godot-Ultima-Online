@@ -235,18 +235,37 @@ public sealed partial class WorldProject : IDisposable
     {
         // Exercise generic collection, JSON, UTF-8 and checksum paths with synthetic
         // data. A static and a land change use both branches of the block codec.
-        var block = new WorldBlock();
-        block.Statics.Add(new WorldStatic { Id = 1 });
-        string text = BlockContents(block);
-        var before = new BlockSnapshot(0, 0, 0, null);
-        Record(new Edit(new[] { before }, new[] { before with { Text = text } }));
-        ForBlocks(8, _ =>
+        DirectoryInfo temp = Directory.CreateTempSubdirectory("guo-edit-");
+        try
         {
-            var parsed = ParseBlock(text);
-            parsed.LandZ[0]++;
-            Encode(parsed);
-            parsed.Statics.ToArray().SequenceEqual(block.Statics);
-        });
+            using var sample = new WorldProject(temp.FullName);
+            var editor = WorldHost.ScratchEditor(sample);
+            var block = new WorldBlock();
+            block.Statics.Add(new WorldStatic { Id = 1 });
+            sample.WriteBlock(block);
+            sample.WriteBlock(new WorldBlock { Bx = 1 });
+            editor.Stamp(0, 1, 1, 0, 1, 0);
+            editor.SetHue(0, 1, 1, 0, 1, 2);
+            editor.Erase(0, 1, 1, 0, 1);
+            editor.Altitude(0, 1, 1, 1);
+            var stroke = new WorldBrush.StrokePlan(new WorldBrush.CellEdit[]
+            {
+                new(0, 0, WorldBrush.EditKind.Material, 1, 0),
+                new(1, 1, WorldBrush.EditKind.Height, 0, 2),
+                new(2, 2, WorldBrush.EditKind.Add, 1, 0),
+                new(2, 2, WorldBrush.EditKind.Hue, 1, 0),
+                new(8, 0, WorldBrush.EditKind.Erase, 0, 0),
+                new(8, 1, WorldBrush.EditKind.Material, 2, 0),
+            }, 0, "", 1, -128, 127);
+            stroke.Apply(editor, 0, "brush");
+            editor.Undo();
+            editor.Redo();
+            ForBlocks(8, i => Encode(ParseBlock(sample.BlockText(0, i % 2, 0))));
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
     }
 
     /// <summary>Each block file's text, in the order asked; null where the project does not replace the block.</summary>
