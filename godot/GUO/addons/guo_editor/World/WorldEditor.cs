@@ -40,8 +40,8 @@ public enum WorldTool
 /// <summary>
 /// Edits to the world project, block by block, with undo. Every edit reads
 /// the block (from the project, or from the map when the project does not
-/// have it yet), changes it, writes it, and lays the project over the map
-/// again, so the view shows the edit at once. The block file is the save:
+/// have it yet), changes it, writes it, and lays the changed blocks over the
+/// map, so the view shows the edit at once. The block file is the save:
 /// there is no unsaved state to lose.
 /// </summary>
 /// <remarks>
@@ -122,7 +122,7 @@ internal sealed class WorldEditor
             return false;
         }
 
-        _host.ApplyOverlay();
+        _host.ApplyOverlay(block.Facet, new[] { (block.Bx, block.By) });
         Changed?.Invoke($"remote: {from} changed block {block.Bx},{block.By}");
         return true;
     }
@@ -170,7 +170,7 @@ internal sealed class WorldEditor
         }
 
         _redo.Clear();
-        _host.ApplyOverlay();
+        _host.ApplyOverlay(facet, changes.Select(c => (c.Bx, c.By)));
         Changed?.Invoke(what);
         foreach (Change c in changes) Written(c.Facet, c.Bx, c.By);
         return true;
@@ -230,7 +230,7 @@ internal sealed class WorldEditor
             _undo.AddLast(changes);
         }
 
-        _host.ApplyOverlay();
+        _host.ApplyOverlay(changes[0].Facet, changes.Select(c => (c.Bx, c.By)));
         Changed?.Invoke($"{(undo ? "undo" : "redo")}: {changes[0].What}");
         return true;
     }
