@@ -183,6 +183,8 @@ def deck_load(gate: dict, during: dict, after: dict) -> dict:
         "mains": gate["mains"], "battery_percent": gate["battery_percent"], "battery_status": gate["battery_status"],
         "governor": gate["governor"], "temp_sensors": gate["temp_sensors"],
         "cpu_temp_c": {"before": gate["cpu_temp_c"], "after": after["cpu_temp_c"]},
+        "cpu_mhz": {"before": gate.get("cpu_mhz"), "during": during.get("cpu_mhz_during"),
+                    "during_min": during.get("cpu_mhz_during_min"), "after": after.get("cpu_mhz")},
         "waited_s": gate["waited_s"], "started_without": gate["started_without"],
     }
 
