@@ -4,8 +4,8 @@ Measures the editor's World tab on a fixed course, the same course used to compa
 it with CentrED#. It only measures; it changes nothing in how the view draws.
 
 ```
-python tools/map_editor_bench/run.py --arm shipped --pace shipped --zoom 1.0 --out FOLDER
-python tools/map_editor_bench/run.py --arm optimised --pace open --zoom 0.4 --round 2 --out FOLDER
+python tools/map_editor_bench/run.py --arm shipped --pace shipped --zoom 1.0 --out FOLDER --cover-screen
+python tools/map_editor_bench/run.py --arm optimised --pace open --zoom 0.4 --round 2 --out FOLDER --cover-screen
 python tools/map_editor_bench/run.py --arm shipped --stages --routes still-britain,pan-britain,pan-fast \
     --phases routes --passes 1 --out FOLDER
 python tools/map_editor_bench/analyze.py FOLDER/*_result_*.json --out FOLDER/summary.md
@@ -27,7 +27,8 @@ editor loads; `optimised`: the same with `-p:Optimize=true`, which differs only 
 the project is built to step through code, `GuoStepThrough`), then
 opens the pinned Godot editor on the project with `--guo-editor-map-bench`. The
 window is put on the primary screen, maximized and on top, without taking the
-keyboard; the map is the course's view size (1920x1080 in `course.json`) at 100 %
+keyboard. It covers whatever is there until the run ends, so on Windows a run needs
+`--cover-screen`. The map is the course's view size (1920x1080 in `course.json`) at 100 %
 scale, in full daylight, all heights, no grid and no minimap. On Windows the whole
 map must be on screen; on a smaller screen (Linux) a note says how much is, and it
 is still drawn in full. The driver

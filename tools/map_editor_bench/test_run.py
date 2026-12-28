@@ -1,10 +1,14 @@
 """The benchmark tool's own checks: what counts as a complete result, and the tables. No editor, no client data."""
 import argparse
+import contextlib
 import importlib.util
+import io
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -110,6 +114,18 @@ class Tables(unittest.TestCase):
     def test_other_schema_is_refused(self):
         with self.assertRaises(ValueError):
             analyze.report([("a.json", {"schema": "other"})])
+
+
+class Screen(unittest.TestCase):
+    def test_windows_needs_leave_to_cover_the_screen(self):
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(run, "LINUX", False), \
+                mock.patch.object(run, "build_client") as build, contextlib.redirect_stderr(io.StringIO()) as said:
+            with self.assertRaises(SystemExit) as stop:
+                run.main(["--arm", "shipped", "--out", out])
+            self.assertEqual(stop.exception.code, 2)
+            self.assertIn("--cover-screen", said.getvalue())
+            build.assert_not_called()
+            self.assertEqual(list(Path(out).iterdir()), [])
 
 
 class Load(unittest.TestCase):
