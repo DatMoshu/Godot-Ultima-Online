@@ -50,6 +50,8 @@ PARTS = [
     ("AndroidX, Kotlin and other Java libraries", "Inside the Android build.",
      [UPSTREAM / "ANDROID_LIBRARIES.md", UPSTREAM / "LICENSE-Apache-2.0"]),
     ("LLVM libc++", "The C++ library in the Android build.", [UPSTREAM / "LICENSE-libcxx"]),
+    ("Microsoft .NET Library License", "Two files of .NET in the Windows build; the rest of .NET is MIT.",
+     [UPSTREAM / "LICENSE-dotnet-library"]),
 ]
 
 
