@@ -250,6 +250,20 @@ public partial class EditorSmoke
         check("full_scratch_replaced", At(ax, ay).MapFile.FilePath != first && Shown(ax, ay) == Text(ax, ay)
             && Shown(ax, free + 4) == Text(ax, free + 4) && !File.Exists(first));
 
+        // --- the status line counts the project's blocks without reading one -----------------------------------------
+        const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var label = (Godot.Label)typeof(WorldView).GetField("_status", Hidden)!.GetValue(_world)!;
+        System.Reflection.MethodInfo refresh = typeof(WorldView).GetMethod("UpdateStatus", Hidden)!;
+        bool counted;
+        using (new FileStream(project.BlockPath(0, ax, ay), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            label.Text = ""; // or another message's four-second hold skips the count
+            try { refresh.Invoke(_world, null); counted = label.Text.Contains("blocks here"); }
+            catch (System.Reflection.TargetInvocationException) { counted = false; }
+        }
+
+        check("status_line_reads_no_block_file", counted);
+
         // --- the cost of one edit does not grow with the project ----------------------------------------------------
         string costRoot = Path.Combine(_out, $"world_project_cost{Suffix}");
         if (Directory.Exists(costRoot)) Directory.Delete(costRoot, true);
