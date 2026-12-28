@@ -223,6 +223,7 @@ namespace GUO.Renderer.PostFx
             _subscribedStack = PostFxStack.Instance;
             _subscribedStack.PresetChanged += OnPresetChanged;
             _ready = true;
+            SetProcess(false); // a closed menu has nothing to lay out: see Open and Close
         }
 
         public override void _Input(InputEvent e)
@@ -300,6 +301,7 @@ namespace GUO.Renderer.PostFx
             _card.Scale = new Vector2(_scale, _scale);
             Refresh();
             _layer.Visible = true;
+            SetProcess(true);
         }
 
         private void Close()
@@ -311,6 +313,7 @@ namespace GUO.Renderer.PostFx
             }
 
             _layer.Visible = false;
+            SetProcess(false);
             _saveName.ReleaseFocus();
         }
 
