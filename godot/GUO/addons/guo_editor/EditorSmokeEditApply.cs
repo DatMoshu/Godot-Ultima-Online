@@ -244,6 +244,27 @@ public partial class EditorSmoke
                 && Text(ax, free + 2) == two && Text(ax + 1, free + 2) == null);
         }
 
+        // Simulate a failed flush after preparation. No history, notification or
+        // changed map may escape, even if the writer was slower than Chunk.Load.
+        string saved = Text(ax, ay);
+        int history = editor.UndoCount, announced = 0;
+        void Announced(int _, List<int> __) => announced++;
+        host.OverlayChanged += Announced;
+        project.SaveCheckpoint = step =>
+        {
+            if (step == "prepared") throw new IOException("injected save failure");
+        };
+        try
+        {
+            check("failed_flush_rolls_back_preparation", !Stamp(ax, ay, EditTree) && Shown(ax, ay) == saved
+                && editor.UndoCount == history && announced == 0 && Text(ax, ay) == saved && new FileInfo(log).Length == 0);
+        }
+        finally
+        {
+            project.SaveCheckpoint = null;
+            host.OverlayChanged -= Announced;
+        }
+
         // Change a block after the save returned but before the worker can publish it.
         string conflictRoot = Path.Combine(root, "conflict");
         using (var conflict = WorldProject.OpenOrCreate(conflictRoot, _data.ClientData, _data.ClientVersion))

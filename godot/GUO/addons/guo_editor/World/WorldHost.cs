@@ -524,6 +524,52 @@ internal sealed partial class WorldHost : IDisposable
         return applied;
     }
 
+    // No events, drawing or game callbacks until the entire edit is durable.
+    // The main thread still owns the map. It can reload the chunks while the
+    // OS flushes the record, and undo that preparation if the flush fails.
+    internal void ApplyOverlay(WorldProject.BlockSnapshot[] before, WorldProject.BlockSnapshot[] after)
+    {
+        int facet = after[0].Facet;
+        if (World?.Map == null || facet != World.MapIndex)
+        {
+            _project.ReplaceBlocks(before, after);
+            return;
+        }
+
+        var maps = _game.UO.FileManager.Maps;
+        var keys = Array.ConvertAll(after, b => (b.Bx, b.By));
+        if (!_project.CanApplyEdit(maps, facet))
+        {
+            _project.ReplaceBlocks(before, after);
+            ApplyOverlay(facet, keys);
+            return;
+        }
+
+        List<int> Prepare(WorldProject.BlockSnapshot[] state)
+        {
+            List<int> changed = _project.Apply(maps, facet, keys, out _, state);
+            ReloadBlocks(facet, changed);
+            return changed;
+        }
+
+        bool started = false;
+        List<int> ready = null;
+        try
+        {
+            _project.ReplaceBlocks(before, after, () =>
+            {
+                started = true;
+                ready = Prepare(after);
+            });
+        }
+        catch
+        {
+            if (started) Prepare(before);
+            throw;
+        }
+        OverlayChanged?.Invoke(facet, ready);
+    }
+
     /// <summary>Takes the overlay off and puts the install's blocks back.</summary>
     public void CloseProject()
     {

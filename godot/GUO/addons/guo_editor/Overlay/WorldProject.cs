@@ -532,7 +532,11 @@ public sealed partial class WorldProject : IDisposable
     public List<int> Apply(MapLoader maps, int facet, IEnumerable<(int Bx, int By)> edited) =>
         Apply(maps, facet, edited, out _);
 
-    internal List<int> Apply(MapLoader maps, int facet, IEnumerable<(int Bx, int By)> edited, out int applied)
+    internal bool CanApplyEdit(MapLoader maps, int facet) =>
+        _overlays.TryGetValue(facet, out Scratch s) && s.Applied && maps.BlockData[facet] != null;
+
+    internal List<int> Apply(MapLoader maps, int facet, IEnumerable<(int Bx, int By)> edited, out int applied,
+        BlockSnapshot[] prepared = null)
     {
         if (!_overlays.TryGetValue(facet, out Scratch s) || !s.Applied || maps.BlockData[facet] == null)
         {
@@ -546,7 +550,7 @@ public sealed partial class WorldProject : IDisposable
         var encoded = new byte[blocks.Length][]; // null: the project does not replace the block
         ForBlocks(blocks.Length, i =>
         {
-            string text = BlockText(facet, blocks[i].Bx, blocks[i].By);
+            string text = prepared == null ? BlockText(facet, blocks[i].Bx, blocks[i].By) : prepared[i].Text;
             encoded[i] = text == null ? null : Encode(ParseBlock(text));
         });
 

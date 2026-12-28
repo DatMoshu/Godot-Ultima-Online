@@ -205,7 +205,6 @@ internal sealed class WorldEditor
         }
 
         _redo.Clear();
-        _host.ApplyOverlay(facet, changes.Select(c => (c.Bx, c.By)));
         Changed?.Invoke(what);
         foreach (Change c in changes) Written(c.Facet, c.Bx, c.By);
         return true;
@@ -213,12 +212,11 @@ internal sealed class WorldEditor
 
     private bool Replace(List<Change> changes, bool undo)
     {
-        var project = _host.Project;
         var before = changes.Select(c => new WorldProject.BlockSnapshot(c.Facet, c.Bx, c.By, undo ? c.After : c.Before)).ToArray();
         var after = changes.Select(c => new WorldProject.BlockSnapshot(c.Facet, c.Bx, c.By, undo ? c.Before : c.After)).ToArray();
         try
         {
-            project.ReplaceBlocks(before, after);
+            _host.ApplyOverlay(before, after);
             return true;
         }
         catch (IOException ex)
@@ -258,7 +256,6 @@ internal sealed class WorldEditor
             _undo.AddLast(changes);
         }
 
-        _host.ApplyOverlay(changes[0].Facet, changes.Select(c => (c.Bx, c.By)));
         Changed?.Invoke($"{(undo ? "undo" : "redo")}: {changes[0].What}");
         return true;
     }

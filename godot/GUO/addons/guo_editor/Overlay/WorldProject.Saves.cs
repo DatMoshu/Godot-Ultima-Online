@@ -66,7 +66,7 @@ public sealed partial class WorldProject
         return buffer.ToArray();
     }
 
-    internal void ReplaceBlocks(BlockSnapshot[] before, BlockSnapshot[] after)
+    internal void ReplaceBlocks(BlockSnapshot[] before, BlockSnapshot[] after, Action prepare = null)
     {
         var edit = new Edit(before, after);
         byte[] record = Record(edit);
@@ -96,7 +96,16 @@ public sealed partial class WorldProject
                 try
                 {
                     _log.Write(record);
-                    _log.Flush(true);
+                    if (prepare == null) _log.Flush(true);
+                    else
+                    {
+                        // Only the I/O thread touches the stream. During this wait
+                        // the main thread can prepare the map from immutable text.
+                        Task flush = Task.Run(() => _log.Flush(true));
+                        try { prepare(); }
+                        finally { flush.GetAwaiter().GetResult(); }
+                        SaveCheckpoint?.Invoke("prepared");
+                    }
                 }
                 catch
                 {

@@ -122,10 +122,14 @@ table when they load.
 ### Editing and undo (phase 3)
 
 - The World tab prepares the edit tools and block codecs once on a worker,
-  using synthetic blocks without accessing project files or the map.
+  using synthetic blocks in a temporary project, away from the user's
+  project and map. It exercises the tools, brush, undo and redo.
 - An edit, undo or redo validates the expected text and appends a checksummed
   record to the project's exclusive edit log. The editor flushes once before
-  acknowledging the edit. Pending text, including a deletion, is immediately
+  acknowledging the edit. While the OS flushes the log the main thread
+  prepares the changed chunks from the same text. It publishes no events
+  until success and restores the previous blocks on failure. Pending text,
+  including a deletion, is immediately
   visible to the map and the next edit.
 - One writer publishes the block files in order. It stages a flushed file in
   the destination directory, checks the previous content and atomically
