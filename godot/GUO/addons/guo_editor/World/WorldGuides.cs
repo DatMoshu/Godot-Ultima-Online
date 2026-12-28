@@ -25,6 +25,7 @@ public partial class WorldGuides : Node2D
 {
     private WorldHost _host;
     private Font _font;
+    private readonly System.Collections.Generic.List<(int X, int Y)> _marked = new();
 
     public bool Grid { get; set; }
     public bool Altitude { get; set; }
@@ -53,6 +54,22 @@ public partial class WorldGuides : Node2D
 
     public override void _Process(double delta) => QueueRedraw();
 
+    // The brush's cells, the source of a move and the cell under the pointer, each once and in the order the full walk has.
+    private System.Collections.Generic.List<(int X, int Y)> MarkedCells()
+    {
+        _marked.Clear();
+        _marked.AddRange(BrushCells);
+        foreach (var cell in BrushRepairs)
+        {
+            if (!BrushCells.Contains(cell)) _marked.Add(cell);
+        }
+
+        if (MoveSource is { } source && !_marked.Contains(source)) _marked.Add(source);
+        if (Hover is { } hover && !_marked.Contains(hover)) _marked.Add(hover);
+        _marked.Sort();
+        return _marked;
+    }
+
     public override void _Draw()
     {
         CellsDrawn = 0;
@@ -76,7 +93,11 @@ public partial class WorldGuides : Node2D
         var hoverColour = new Color(0.3f, 1f, 0.3f, 0.95f);
 
         {
-            foreach (CellQuad q in geo.Cells())
+            // The grid, the blocks, the heights, an area and a boundary draft look at every cell in view. Without them only
+            // the marked cells have anything to draw: working out thousands of corners for the one cell under the pointer took
+            // a third of the main thread's time.
+            bool everyCell = Grid || Blocks || Altitude || Area != null || BoundaryDraft != null;
+            foreach (CellQuad q in everyCell ? geo.Cells() : geo.Cells(MarkedCells()))
             {
                 int x = q.X, y = q.Y;
                 Vector2 top = q.Top, right = q.Right, bottom = q.Bottom, left = q.Left;
