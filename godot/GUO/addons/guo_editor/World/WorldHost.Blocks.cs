@@ -1,6 +1,7 @@
 #if TOOLS
 namespace GUO.Editor;
 
+using System;
 using System.Runtime.CompilerServices;
 using GUO.Game;
 using GUO.Game.GameObjects;
@@ -8,8 +9,9 @@ using GUO.Game.Managers;
 using GUO.Game.Map;
 
 /// <summary>
-/// The layer switches and heights, applied to a loaded block once, when it is loaded or rebuilt and when a switch changes,
-/// not to every object of every loaded block in every frame.
+/// The loaded map blocks. The layer switches and heights are applied to a block once, when it is loaded or rebuilt and when a
+/// switch changes, not to every object of every loaded block in every frame; and blocks the view has left are freed, as the
+/// game's own scene frees them (<c>GameScene.Update</c>, which the editor never runs).
 /// </summary>
 internal sealed partial class WorldHost
 {
@@ -25,6 +27,8 @@ internal sealed partial class WorldHost
     private readonly ConditionalWeakTable<Chunk, BlockRecord> _blocks = new();
     private int _switches;
     private int _themesSeen;
+    private ulong _nextCleanup;
+    private uint _lastDrawTicks;
 
     private bool SwitchesAtDefault => _showLand && _showStatics && _showMultis && !_ghostRoofs && _minVisibleZ == -128 && _maxVisibleZ == 127;
 
@@ -78,6 +82,34 @@ internal sealed partial class WorldHost
 
             record.Version = chunk.ObjectsVersion;
             record.Switches = _switches;
+        }
+    }
+
+    /// <summary>
+    /// Frees the blocks no draw has used for a while, at the game's own pace (twice a second, at most its limit per pass).
+    /// "A while" never reaches back past the last draw, so a view that rests keeps what it shows. Blocks holding anything but
+    /// land and statics (the stand-in player, placed multis, shard objects, live mobiles) are kept, as the game keeps them;
+    /// edits live in the world project, and a freed block reads them again from there when the view returns.
+    /// </summary>
+    private void FreeOldBlocks()
+    {
+        ulong now = Godot.Time.GetTicksMsec();
+        Map map = World?.Map;
+        if (now < _nextCleanup || map == null || _lastDrawTicks == 0)
+        {
+            return;
+        }
+
+        _nextCleanup = now + 500;
+        uint ticks = GUO.Time.Ticks;
+        GUO.Time.Ticks = (uint)Math.Min(now, (ulong)_lastDrawTicks + Constants.CLEAR_TEXTURES_DELAY);
+        try
+        {
+            map.ClearUnusedBlocks();
+        }
+        finally
+        {
+            GUO.Time.Ticks = ticks;
         }
     }
 

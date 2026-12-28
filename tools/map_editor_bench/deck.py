@@ -174,12 +174,14 @@ def finish_result(cfg, args, out: Path) -> int:
     result = json.loads(results[0].read_text(encoding="utf-8"))
     problems = result.setdefault("problems", [])
     run_dirs = [d for d in out.iterdir() if d.is_dir() and (d / "world").is_dir()]
-    if args.judge and "edits" in args.phases.split(",") and run_dirs:
+    if args.judge and "edits" in args.phases.split(","):
         bench = load_module("map_editor_bench_run", HERE / "run.py")
         # The judge compares the Deck's edited world with the PC's client data: they must be the same bytes.
         theirs = result.get("map", {})
         ours = {p.name: bench.sha256(p) for p in bench.facet_files(cfg.client_data, 0) if p.is_file()}
-        if theirs != ours:
+        if not run_dirs:
+            result["correctness"] = {"ok": False, "why": "the run's world project was not fetched"}
+        elif theirs != ours:
             result["correctness"] = {"ok": False, "why": "the client data differs between this PC and the Deck"}
         else:
             result["correctness"] = bench.judge(cfg, run_dirs[0], args.judge.resolve(), keep_export=False)
@@ -225,6 +227,8 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
         ap.error("--remote-dir (or UO_DECK_BENCH_DIR): the benchmark folder on the Deck")
     if not args.build_only and not args.out:
         ap.error("--out: an evidence folder outside the checkout")
+    if args.judge and not args.judge.is_file():
+        ap.error(f"--judge {args.judge}: no such file")
     return args
 
 
@@ -293,7 +297,10 @@ def main(argv: list[str] | None = None) -> int:
         began, shown = time.monotonic(), ""
         while time.monotonic() - began < RUN_TIMEOUT_S:
             time.sleep(10)
-            text = remote.sh(f"grep -E '^\\[bench\\]|^BENCH-EXIT' {q(log)} | tail -8", timeout=30, check=False)
+            try:
+                text = remote.sh(f"grep -E '^\\[bench\\]|^BENCH-EXIT' {q(log)} | tail -8", timeout=30, check=False)
+            except subprocess.TimeoutExpired:
+                continue  # a slow connection; the run goes on
             fresh = [ln for ln in text.splitlines() if ln and ln not in shown]
             for line in fresh:
                 print(f"         {line}")
@@ -311,13 +318,17 @@ def main(argv: list[str] | None = None) -> int:
         print(remote.sh(f"tail -15 {q(log)}", check=False))
         return 2
 
+    remote_code = exit_text.rsplit("BENCH-EXIT", 1)[1].split()[0]
+    if remote_code != "0":
+        print(remote.sh(f"tail -15 {q(log)}", check=False))
+    if "yes" not in remote.sh(f"test -d {q(results)} && echo yes || true"):
+        return 1
     folder = args.out.resolve() / tag
     remote.fetch(results, folder)
     (folder / "deck.log").write_text(remote.sh(f"cat {q(log)}", check=False), encoding="utf-8")
     if not args.keep_remote:
         remote.sh(f"python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' {q(results)}; rm -f {q(log)} {q(build)}/run-{tag}.sh")
     code = finish_result(cfg, args, folder)
-    remote_code = exit_text.rsplit("BENCH-EXIT", 1)[1].split()[0]
     return code if remote_code == "0" else 1
 
 

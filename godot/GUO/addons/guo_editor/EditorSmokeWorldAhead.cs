@@ -36,6 +36,32 @@ public partial class EditorSmoke
         return (land, statics);
     }
 
+    // How many statics of the view the last frame left at full opacity, and how many somewhere on the way there.
+    private (int Full, int Partly) AheadOpacity()
+    {
+        int full = 0, partly = 0;
+        var (x0, y0, x1, y1) = _world.Host.Scene.GatherBlockRange();
+        for (int bx = x0; bx <= x1; bx++)
+        {
+            for (int by = y0; by <= y1; by++)
+            {
+                var chunk = _world.Host.World.Map.GetChunk2(bx, by, load: false);
+                for (int cell = 0; chunk != null && cell < 64; cell++)
+                {
+                    for (var o = chunk.GetHeadObject(cell % 8, cell / 8); o != null; o = o.TNext)
+                    {
+                        if (o is not GUO.Game.GameObjects.Static) continue;
+                        if (o.AlphaHue == byte.MaxValue) full++;
+                        // Not drawn, translucent by its data, or a tree over the view's centre.
+                        else if (o.AlphaHue is not (0 or 178 or GUO.Game.Constants.FOLIAGE_ALPHA)) partly++;
+                    }
+                }
+            }
+        }
+
+        return (full, partly);
+    }
+
     // Loaded and faded in: nothing left to load, and the fade has had its time.
     private void AheadSettle(string name)
     {
@@ -106,6 +132,10 @@ public partial class EditorSmoke
             was = _world.Host.LoadAhead;
             _world.Host.LoadAhead = false;
             _world.GoTo(0, AheadAX, AheadAY);
+            _world.DrawOnce();
+            var (full, partly) = AheadOpacity();
+            _aheadReport["first_frame_opacity"] = $"{full} full, {partly} partly";
+            AheadExpect(full > 0 && partly == 0, "first_frame_not_faded");
             AheadSettle("ahead_at_once");
         }));
         _steps.Add((wait, () =>

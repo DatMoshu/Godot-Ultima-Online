@@ -42,6 +42,8 @@ public partial class AiDock : EditorDock
     private PanelContainer _drawer;
     private double _age;
     private bool _sized;
+    private bool _wasDistractionFree;
+    private ulong _nextLook;
     private ulong _drawnColours;
     private readonly Queue<(AgentSession Session, JsonNode Params, TaskCompletionSource<JsonNode> Result)> _asks = new();
     private AcceptDialog _dialog;
@@ -156,7 +158,17 @@ public partial class AiDock : EditorDock
     {
         _hub.Drain();
         if (!_ready) return;
-        KeepOnScreen();
+        // In distraction-free mode this asks every dock column for its least size, too much for every frame. A change of
+        // mode is followed at once, a change of room within a fifth of a second.
+        bool distractionFree = EditorInterface.Singleton.DistractionFreeMode;
+        ulong now = Time.GetTicksMsec();
+        if (distractionFree != _wasDistractionFree || now >= _nextLook)
+        {
+            _wasDistractionFree = distractionFree;
+            _nextLook = now + 200;
+            KeepOnScreen();
+        }
+
         // Godot restores its own layout some time after the start and a width set before that is lost, so it is
         // looked at again later. The frame that loads the client data takes seconds: each frame counts for little.
         if (_sized || (_age += Math.Min(delta, 0.05)) < 1.5) return;

@@ -1,5 +1,8 @@
 """The Linux readings and the Deck driver's own checks, on fake /proc and /sys folders: no Deck, no editor."""
+import argparse
+import contextlib
 import importlib.util
+import io
 import json
 import sys
 import tempfile
@@ -126,6 +129,17 @@ class Driver(unittest.TestCase):
                   deck.build_key("abc", "shipped", {"tools/map_editor_bench/run.py": b"two"})}
         self.assertNotIn(key, others)
         self.assertEqual(len(others), 3)
+
+    def test_a_judged_run_without_its_world_is_not_complete(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            (out / "guo_map-editor-bench_shipped-shipped-z1.0-r1_result_1.json").write_text('{"map": {}}', encoding="utf-8")
+            args = argparse.Namespace(judge=HERE / "run.py", phases="edits")
+            cfg = argparse.Namespace(client_data=out)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(deck.finish_result(cfg, args, out), 1)
+            saved = json.loads((out / "guo_map-editor-bench_shipped-shipped-z1.0-r1_result_1.json").read_text(encoding="utf-8"))
+            self.assertIn("world project", saved["correctness"]["why"])
 
 
 if __name__ == "__main__":

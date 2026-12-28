@@ -253,6 +253,7 @@ internal sealed partial class WorldHost : IDisposable
             Profile p = ProfileManager.CurrentProfile;
             p.HighlightGameObjects = false;
             p.UseCircleOfTransparency = false;
+            p.UseObjectsFading = false; // a map tool shows what is there at once, not faded in over a fifth of a second
             p.DrawRoofs = true;
 
             // Upstream loads chair definitions once per process. The editor can
@@ -374,7 +375,10 @@ internal sealed partial class WorldHost : IDisposable
 
         LoadAheadStep(); // blocks load ahead within a budget (WorldHost.Ahead.cs)
         SyncBlocks();
+        _scene.EditorFadeStepNow();
         _game.DrawEmbedded(host, new Rectangle(0, 0, size.X, size.Y));
+        _lastDrawTicks = GUO.Time.Ticks;
+        FreeOldBlocks();
     }
 
     /// <summary>
@@ -502,6 +506,22 @@ internal sealed partial class WorldHost : IDisposable
         return changed.Count;
     }
 
+    /// <summary>
+    /// Lays over the facet in view only the blocks an edit changed. Another facet's blocks are laid over when the view goes there.
+    /// </summary>
+    public int ApplyOverlay(int facet, IEnumerable<(int Bx, int By)> blocks)
+    {
+        if (_project == null || World?.Map == null || facet != World.MapIndex)
+        {
+            return 0;
+        }
+
+        List<int> changed = _project.Apply(_game.UO.FileManager.Maps, facet, blocks);
+        ReloadBlocks(facet, changed);
+        OverlayChanged?.Invoke(facet, changed);
+        return changed.Count;
+    }
+
     /// <summary>Takes the overlay off and puts the install's blocks back.</summary>
     public void CloseProject()
     {
@@ -576,6 +596,9 @@ internal sealed partial class WorldHost : IDisposable
                 chunk.AddGameObject(o, o.X % 8, o.Y % 8);
             }
         }
+
+        // The reloaded objects are invisible until the fade steps: have the next frame step it.
+        Scene?.EditorFadeStepNow();
     }
 
     private AssetOverlay.Applied _assets;

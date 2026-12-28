@@ -103,6 +103,24 @@ internal sealed class CellGeometry
     /// <summary>Whether a diamond whose top corner is here can be on the view at all.</summary>
     public bool OnView(Vector2 top) => !(top.X < -64 || top.X > Width + 64 || top.Y < -64 || top.Y > Height + 128);
 
+    /// <summary>Of these cells, the ones <see cref="Cells()"/> would give, without walking the whole view for them.</summary>
+    public IEnumerable<CellQuad> Cells(IEnumerable<(int X, int Y)> cells)
+    {
+        foreach ((int x, int y) in cells)
+        {
+            if (x < 0 || y < 0 || Math.Abs(x - CentreX) > Range || Math.Abs(y - CentreY) > Range)
+            {
+                continue;
+            }
+
+            Vector2 top = Corner(x, y);
+            if (OnView(top))
+            {
+                yield return new CellQuad(x, y, top, Corner(x + 1, y), Corner(x + 1, y + 1), Corner(x, y + 1));
+            }
+        }
+    }
+
     /// <summary>The cells in range whose diamonds are on the view, corners shared between neighbours.</summary>
     public IEnumerable<CellQuad> Cells()
     {
