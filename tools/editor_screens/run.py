@@ -39,7 +39,7 @@ def capture(config, folder, build):
     # Godot drops comments/defaults when it rewrites this file on editor exit.
     project_file = project / "project.godot"
     original = project_file.read_bytes()
-    command = [str(console), "--path", str(project), "--editor",
+    command = [str(console), "--path", str(project), "--editor", "--audio-driver", "Dummy",
                "--", "--guo-editor-screens", str(folder)]
     log = folder / "editor.log"
     print(f"Capturing with the windowed editor. Log: {log}", flush=True)

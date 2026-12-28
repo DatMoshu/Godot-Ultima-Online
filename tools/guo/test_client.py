@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 import sys
 from pathlib import Path
@@ -128,6 +129,19 @@ def test_every_start_with_a_window_is_silent():
                  if re.match(r'\s*(if !?\s*)?(exec )?"(%GODOT_CONSOLE%|\$GODOT_CONSOLE)"', line)
                  and not re.search(r"--audio-driver Dummy|--headless|--version", line)]
     assert not loud, "add --audio-driver Dummy before the --: " + ", ".join(loud)
+
+
+def test_every_editor_start_is_silent():
+    """An editor start is written out by hand, often from a variable, so look at every list that says --editor."""
+    loud = []
+    for rel, text in _tool_sources():
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.List):
+                said = {e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}
+                # A --headless inside a condition is not in `said`: that start has a window when the condition fails.
+                if "--editor" in said and not said & {"--headless", "--audio-driver"}:
+                    loud.append(f"{rel}:{node.lineno}")
+    assert not loud, "add --audio-driver Dummy to the editor start: " + ", ".join(loud)
 
 
 def test_allow_list_names_real_files():
