@@ -20,6 +20,8 @@ SYS = Path("/sys")
 # What a run waits for before it starts, and for how long.
 LOAD_LIMIT = 15.0
 TEMP_LIMIT = 60.0
+# A quiet run sees other programs at 20 % for a moment; a build beside it at 70 to 90 %.
+DISTURBED_CPU = 40.0
 WAIT_S = 180.0
 
 # Other game or editor programs are named in the result (their names only).

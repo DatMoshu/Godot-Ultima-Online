@@ -272,7 +272,8 @@ internal sealed partial class WorldHost
         _blocks = new();
         _animatedArt.Clear();
         _drawnFrames.Clear();
-        _blocksSeen = 0;
+        _syncedMap = -1;
+        _anyFiltered = false;
         _waterInView = false;
         _lastDrawTicks = 0;
         _artClock = null;

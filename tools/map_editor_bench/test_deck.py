@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -24,6 +25,7 @@ def load(name: str):
 
 
 deck = load("deck")
+run = load("run")
 
 
 def write(root: Path, rel: str, text: str) -> None:
@@ -140,6 +142,26 @@ class Driver(unittest.TestCase):
                 self.assertEqual(deck.finish_result(cfg, args, out), 1)
             saved = json.loads((out / "guo_map-editor-bench_shipped-shipped-z1.0-r1_result_1.json").read_text(encoding="utf-8"))
             self.assertIn("world project", saved["correctness"]["why"])
+
+
+class Alone(unittest.TestCase):
+    def test_the_lock_is_taken_before_the_build_and_returned_once(self):
+        calls = []
+        args = argparse.Namespace(rev="HEAD", out=None, remote_dir="bench", no_overlay=True, before_run="take", after_run="give", wait=5)
+        steamdeck = mock.Mock()
+        with mock.patch.multiple(deck, parse=lambda argv: args, load_config=mock.Mock(), Remote=mock.Mock(),
+                                 load_module=lambda *_: steamdeck, git=lambda *_, **__: deck.HOOK_TEXT,
+                                 local_command=lambda command, wait: calls.append(command)), \
+                mock.patch.object(deck, "ensure_build", side_effect=lambda *_: calls.append("build") or (_ for _ in ()).throw(SystemExit(2))), \
+                mock.patch.object(deck.subprocess, "run", lambda command, **_: calls.append(command)):
+            with self.assertRaises(SystemExit):
+                deck.main([])
+        self.assertEqual(calls, ["take", "build", "give"])
+
+    def test_a_run_beside_a_build_does_not_count(self):
+        self.assertEqual(run.disturbance({"cpu_during_max": 18.5}), [])
+        self.assertEqual(run.disturbance({}), [])
+        self.assertIn("88.8%", run.disturbance({"cpu_during_max": 88.8})[0])
 
 
 if __name__ == "__main__":

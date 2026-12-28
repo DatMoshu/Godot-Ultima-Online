@@ -25,7 +25,7 @@ internal sealed partial class WorldHost
 {
     // Processor time a frame may spend loading, in milliseconds: the first frame after a jump, each later frame while what
     // is on screen still loads, and the least and most while the view moves or rests.
-    private const double FirstFrameMs = 1.0, FillMs = 24.0, MoveMs = 1.5, RestMs = 4.0, MostMs = 8.0;
+    private const double FirstFrameMs = 1.0, FillMs = 48.0, MoveMs = 1.5, RestMs = 4.0, MostMs = 8.0;
     private const int RingBlocks = 2, LeadBlocks = 3;
     // This few blocks missing on screen load at once, so a slow pan never shows a hole.
     private const int AtOnce = 6;
@@ -141,7 +141,17 @@ internal sealed partial class WorldHost
     {
         if (_scene == null) return;
         // A view at rest draws nothing, so no draw plans a budget: the last plan still holds, and loading goes on.
-        if (DrawCount == _drawsSeen) _laterMs = RestMs;
+        if (DrawCount == _drawsSeen)
+        {
+            _laterMs = RestMs;
+            // What it shows and what was loaded around it stays; only the rest grows old while nothing is drawn.
+            if (Loads && ReferenceEquals(_planned.Map, World.Map))
+            {
+                Touch();
+                _lastDrawTicks = (uint)Godot.Time.GetTicksMsec();
+            }
+        }
+
         _drawsSeen = DrawCount;
         if (_laterMs > 0 && AheadPending > 0 && Loads && ReferenceEquals(_planned.Map, World.Map))
         {
@@ -168,6 +178,7 @@ internal sealed partial class WorldHost
         {
             LoadNext();
         }
+        // While filling in (onScreenOnly), stop as soon as the screen is loaded, so the finished picture is shown at once.
         while (AheadPending > 0 && (!onScreenOnly || _pendingOnScreen > 0) && Since(start) < budgetMs);
     }
 
@@ -184,9 +195,11 @@ internal sealed partial class WorldHost
         if (p.Tier <= Tier.MayShow) _pendingOnScreen--;
         ulong start = Stamp();
         World world = World;
+        bool inStep = Map.CoverTableVersion == _syncedMap;
         Chunk chunk = world.Map.GetChunk2(p.X, p.Y, load: true);
         if (chunk == null || chunk.IsDestroyed) return;
         if (!SwitchesAtDefault) Filter(world, chunk);
+        else if (inStep && !_anyFiltered) Notice(chunk); // known now: no walk through every block for it
         if (chunk.Mesh.IsDirty && !GpuWorld.Enabled) chunk.Mesh.Build(chunk, world);
         Decode(chunk);
         AheadLoaded++;

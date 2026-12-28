@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Measure the World tab on the shared map-editor course: one arm, one pace, one zoom per run.
 
-    python tools/map_editor_bench/run.py --arm shipped --pace shipped --zoom 1.0 --out FOLDER
-    python tools/map_editor_bench/run.py --arm optimised --pace open --zoom 0.4 --round 2 --out FOLDER
-    python tools/map_editor_bench/run.py --arm shipped --stages --routes pan-britain --out FOLDER
+    python tools/map_editor_bench/run.py --arm shipped --pace shipped --zoom 1.0 --out FOLDER --cover-screen
+    python tools/map_editor_bench/run.py --arm optimised --pace open --zoom 0.4 --round 2 --out FOLDER --cover-screen
+    python tools/map_editor_bench/run.py --arm shipped --stages --routes pan-britain --out FOLDER --cover-screen
 
 It builds the C# for the arm (``shipped`` is the project's own Debug build, ``optimised``
 the same with ``-p:Optimize=true``; the two differ only if the project is built to
@@ -13,7 +13,9 @@ processor; see linux_load), starts the pinned Godot editor with the benchmark fl
 godot/GUO/addons/guo_editor/MapBench), and writes one result file,
 ``guo-map-editor-bench/1``. Edits go to a throwaway world project in the run
 folder; its export is checked against the install (``--judge``), then deleted.
-The window is shown on the primary screen, on top, without taking the keyboard.
+The window covers the primary screen and stays on top for several minutes, without
+taking the keyboard, so Windows needs ``--cover-screen``: say that nobody is working
+there.
 
 Exit codes: 0 the result file is complete (and the judge, if given, found no
 wrong tile); 1 incomplete or a check failed; 2 the editor could not run.
@@ -189,6 +191,14 @@ def deck_load(gate: dict, during: dict, after: dict) -> dict:
     }
 
 
+def disturbance(deck: dict) -> list[str]:
+    """A run beside a build or another measurement does not count."""
+    most = deck.get("cpu_during_max")
+    if most is None or most <= linux_load.DISTURBED_CPU:
+        return []
+    return [f"disturbed: other programs used up to {most}% of the processor during the run"]
+
+
 def load_before() -> dict:
     out: dict = {"cpu_before": None, "gpu_before": None, "other_engines_before": other_engines(set())}
     try:
@@ -288,6 +298,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--revision", default="", help="the commit measured, when the tree is not a git checkout")
     ap.add_argument("--instrument", default="", help="the commit of the benchmark itself, when it differs")
     ap.add_argument("--no-gate", action="store_true", help="Linux: do not wait for mains power, little load and a cool processor")
+    ap.add_argument("--cover-screen", action="store_true",
+                    help="Windows: the window may cover the primary screen, on top of everything, for the whole run")
     ap.add_argument("--judge", type=Path, help="the correctness script (judge_map.py): ORIGINAL RESULT [--out]")
     ap.add_argument("--keep-export", action="store_true", help="keep the exported map files (about 200 MB)")
     args = ap.parse_args(argv)
@@ -301,6 +313,9 @@ def main(argv: list[str] | None = None) -> int:
     unknown = set(args.phases.split(",")) - set(PHASES)
     if unknown:
         ap.error(f"unknown phase {', '.join(sorted(unknown))}")
+    if not LINUX and not args.cover_screen:
+        ap.error("the window will cover the primary screen, on top of everything, until the run ends. Give --cover-screen "
+                 "if nobody is working there, or measure on another machine (DECK.md)")
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     name = f"{args.arm}-{args.pace}-z{args.zoom:.1f}-r{args.round}" + ("-stages" if args.stages else "")
@@ -393,6 +408,7 @@ def main(argv: list[str] | None = None) -> int:
     load = {**before, **(sampler.summary() if sampler else {}), "top_other_processes": top}
     if gate:
         load["deck"] = deck_load(gate, sampler.summary() if sampler else {}, linux_load.state())
+        problems += disturbance(load["deck"])
         if gate["started_without"]:
             result.setdefault("notes", []).append(f"started after {gate['waited_s']} s without: {', '.join(gate['started_without'])}")
     if args.instrument:

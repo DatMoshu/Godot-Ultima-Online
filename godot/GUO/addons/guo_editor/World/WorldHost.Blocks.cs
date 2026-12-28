@@ -30,13 +30,13 @@ internal sealed partial class WorldHost
 
     private ConditionalWeakTable<Chunk, BlockRecord> _blocks = new();
     private readonly HashSet<ushort> _animatedArt = new();
-    private int _blocksSeen;
+    private bool _freedSinceWalk;
     private bool _waterInView;
     private int _switches;
     private int _themesSeen;
     private ulong _nextCleanup;
     private bool _freeingBehind;  // the last pass freed all it may: there is more
-    internal const int FreeAtOnce = 6;
+    internal const int FreeAtOnce = 8;
     /// <summary>Blocks freed since the world started, and the most one pass freed (the checks).</summary>
     internal long FreedBlocks { get; private set; }
     internal long FreedMostAtOnce { get; private set; }
@@ -44,6 +44,10 @@ internal sealed partial class WorldHost
     private int _syncedSwitches;
     private ulong _syncedAt;
     private uint _lastDrawTicks;
+    private bool _anyFiltered; // some block may still carry flags the switches gave it
+
+    /// <summary>Times the loaded blocks were gone through for the switches (for the checks).</summary>
+    internal long BlockSyncs { get; private set; }
 
     private bool SwitchesAtDefault => _showLand && _showStatics && _showMultis && !_ghostRoofs && _minVisibleZ == -128 && _maxVisibleZ == 127;
 
@@ -69,17 +73,27 @@ internal sealed partial class WorldHost
             changed = true;
         }
 
-        // Walking every loaded block costs in every frame: only when a block came or went, a switch changed or an edit or
-        // object asked for a redraw, and four times a second for whatever else touches a block.
+        // Going through every loaded block took a third of the frame after a long tour. It is for the switches, while one is
+        // away from its default or was, and for what moves by itself, while animation is on.
+        bool forSwitches = filter || _anyFiltered;
+        if (!forSwitches && !_animate) return changed;
+
+        // And then only when there may be something to find: a block came (not through the loader or the freeing, which keep
+        // the count in step), a switch changed, a redraw was asked for. Four times a second while filtering, for whatever
+        // else touches a block; every two seconds after freeing, to forget what moved there.
         ulong now = Godot.Time.GetTicksMsec();
-        if (!changed && !_changed && Map.CoverTableVersion == _syncedMap && _switches == _syncedSwitches && now - _syncedAt < 250)
+        bool news = changed || _changed || _switches != _syncedSwitches || Map.CoverTableVersion != _syncedMap;
+        if (!news && !(forSwitches && now - _syncedAt >= 250) && !(_freedSinceWalk && now - _syncedAt >= 2000))
         {
             return false;
         }
 
-        (_syncedMap, _syncedSwitches, _syncedAt) = (Map.CoverTableVersion, _switches, now);
+        (_syncedMap, _syncedSwitches, _syncedAt, _freedSinceWalk) = (Map.CoverTableVersion, _switches, now, false);
+        if (forSwitches) BlockSyncs++;
+        _anyFiltered = filter;
+        _animatedArt.Clear();
+        _waterInView = false;
 
-        int count = 0;
         foreach (Chunk chunk in world.Map.GetUsedChunks())
         {
             if (chunk == null || chunk.IsDestroyed)
@@ -87,10 +101,10 @@ internal sealed partial class WorldHost
                 continue;
             }
 
-            count++;
             bool known = _blocks.TryGetValue(chunk, out BlockRecord record);
             if (known && record.Version == chunk.ObjectsVersion && record.Switches == _switches)
             {
+                Collect(record);
                 continue;
             }
 
@@ -122,15 +136,37 @@ internal sealed partial class WorldHost
 
             record.Version = chunk.ObjectsVersion;
             record.Switches = _switches;
-        }
-
-        if (changed || count != _blocksSeen)
-        {
-            _blocksSeen = count;
-            CollectAnimated(world);
+            Collect(record);
         }
 
         return changed;
+    }
+
+    // A block the loader just brought in, with nothing filtered: looked at here, so it needs no walk.
+    private void Notice(Chunk chunk)
+    {
+        if (!_blocks.TryGetValue(chunk, out BlockRecord record))
+        {
+            _blocks.Add(chunk, record = new BlockRecord());
+        }
+        else if (record.Version == chunk.ObjectsVersion)
+        {
+            Collect(record);
+            return;
+        }
+
+        Survey(chunk, record);
+        record.Version = chunk.ObjectsVersion;
+        record.Switches = _switches;
+        record.Filtered = false;
+        Collect(record);
+        _syncedMap = Map.CoverTableVersion;
+    }
+
+    private void Collect(BlockRecord record)
+    {
+        _waterInView |= record.Water;
+        if (record.Animated != null) _animatedArt.UnionWith(record.Animated);
     }
 
     // What in a block can move on its own: animated art, and water (a water style or the water wobble draws it anew each frame).
@@ -174,25 +210,6 @@ internal sealed partial class WorldHost
         record.Animated = animated?.ToArray();
     }
 
-    private void CollectAnimated(World world)
-    {
-        _animatedArt.Clear();
-        _waterInView = false;
-        foreach (Chunk chunk in world.Map.GetUsedChunks())
-        {
-            if (chunk == null || chunk.IsDestroyed || !_blocks.TryGetValue(chunk, out BlockRecord record))
-            {
-                continue;
-            }
-
-            _waterInView |= record.Water;
-            if (record.Animated != null)
-            {
-                _animatedArt.UnionWith(record.Animated);
-            }
-        }
-    }
-
     /// <summary>
     /// Frees the blocks no draw has used for a while, a few at a time: a pass twice a second, and while a pass finds more than
     /// it may free, one in every frame, so that a backlog after fast panning neither lasts nor makes a hitch.
@@ -214,12 +231,16 @@ internal sealed partial class WorldHost
         GUO.Time.Ticks = (uint)Math.Min(now, (ulong)_lastDrawTicks + Constants.CLEAR_TEXTURES_DELAY);
         try
         {
-            long before = Map.CoverTableVersion; // counts each block freed
+            long before = Map.CoverTableVersion; // one up for every block freed
+            bool inStep = before == _syncedMap;
             map.ClearUnusedBlocks(FreeAtOnce);
             long freed = Map.CoverTableVersion - before;
             FreedBlocks += freed;
             FreedMostAtOnce = Math.Max(FreedMostAtOnce, freed);
             _freeingBehind = freed >= FreeAtOnce;
+            // A freed block brings nothing to look at; what it moved is dropped at the next walk.
+            if (inStep) _syncedMap = Map.CoverTableVersion;
+            _freedSinceWalk |= freed > 0;
         }
         finally
         {
