@@ -777,6 +777,7 @@ namespace GUO
             }
 
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, borderless);
+            GUO.Platform.WindowPlacement.KeepShown(); // PORT DEVIATION (GUO): Godot hides an unfocusable window here.
 
             int screen = DisplayServer.WindowGetCurrentScreen();
             Vector2I screenSize = DisplayServer.ScreenGetSize(screen);
@@ -825,6 +826,7 @@ namespace GUO
         public void MaximizeWindow()
         {
             DisplayServer.WindowSetMode(KeepFullscreen ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Maximized);
+            GUO.Platform.WindowPlacement.KeepShown(); // PORT DEVIATION (GUO): Godot hides an unfocusable window here.
         }
 
         public bool IsWindowMaximized()
@@ -835,6 +837,7 @@ namespace GUO
         public void RestoreWindow()
         {
             DisplayServer.WindowSetMode(KeepFullscreen ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed);
+            GUO.Platform.WindowPlacement.KeepShown(); // PORT DEVIATION (GUO): Godot hides an unfocusable window here.
         }
 
         public void SetWindowPositionBySettings()

@@ -28,7 +28,8 @@ def main() -> int:
         return 1
     project_file = cfg.godot_project / "project.godot"
     original = project_file.read_bytes()
-    command = [str(cfg.godot_console_exe), *([] if args.windowed else ["--headless"]), "--editor", "--path", str(cfg.godot_project), "--",
+    command = [str(cfg.godot_console_exe), "--audio-driver", "Dummy", *([] if args.windowed else ["--headless"]),
+               "--editor", "--path", str(cfg.godot_project), "--",
                "--guo-editor-smoke", str(out), "--guo-gump-studio-only"]
     if args.reload:
         command += ["--guo-editor-smoke-reload"]

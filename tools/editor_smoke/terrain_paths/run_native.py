@@ -94,7 +94,7 @@ enabled=PackedStringArray("res://addons/proof/plugin.cfg")
     identity['probe_assembly_sha256'] = sha(project/'.godot/mono/temp/bin/Debug/TerrainProof.dll')
     identity['engine_sha256'] = sha(cfg.godot_console_exe)
     (out/'identity.json').write_text(json.dumps(identity, indent=2), encoding='utf-8')
-    engine = [str(cfg.godot_console_exe), '--editor', '--path', str(project)]
+    engine = [str(cfg.godot_console_exe), '--audio-driver', 'Dummy', '--editor', '--path', str(project)]
     if not args.windowed:
         engine.append('--headless')
     else:

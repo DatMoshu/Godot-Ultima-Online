@@ -409,7 +409,8 @@ def launch(cfg, build_path: Path, env_extra: dict, log: Path, out: Path, timeout
     cache.mkdir(parents=True, exist_ok=True)
     env = scrubbed_env({"UO_CLIENT_DATA": str(cfg.client_data), "UO_CLIENT_VERSION": cfg.client_version,
                         "GUO_BENCH_TIMEOUT_S": str(max(30, timeout - 30)), **env_extra})
-    cmd = [str(cfg.godot_console_exe), "--path", str(build_path / "godot" / "GUO"), "--rendering-method", "forward_plus",
+    cmd = [str(cfg.godot_console_exe), "--audio-driver", "Dummy", "--path", str(build_path / "godot" / "GUO"),
+           "--rendering-method", "forward_plus",
            "--rendering-driver", "vulkan", "res://src/Labs/CompetitionBench/CompetitionBenchProbe.tscn", "--",
            "--no-focus", "--no-splash", "--silent", "--pregame-classic", "--cache-dir", str(cache)]
     started = time.monotonic()

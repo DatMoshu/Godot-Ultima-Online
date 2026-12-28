@@ -9,5 +9,5 @@ REM  Deliberately NOT --headless: the dummy renderer uploads nothing, so it
 REM  would measure nothing and report that it was fast.
 REM ============================================================================
 call "%~dp0..\_shared\common.bat" || exit /b 1
-"%GODOT_CONSOLE%" --path "%UO_GODOT_PROJECT%" --script res://dev/atlas_probe.gd %*
+"%GODOT_CONSOLE%" --audio-driver Dummy --path "%UO_GODOT_PROJECT%" --script res://dev/atlas_probe.gd %*
 exit /b %ERRORLEVEL%

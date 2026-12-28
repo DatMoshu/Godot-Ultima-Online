@@ -21,6 +21,7 @@ the client refuses to start and shows how to write it.
 | Login | straight into the world when `--account` is given (not in probes that test the login screen) | `--no-autologin` |
 | Saved autologin | off when no `--account` is given, so a run never logs in as whoever last saved one | `--saved-login` |
 | "Reduce FPS when inactive" | ignored: full speed behind other windows | `--reduce-fps` |
+| Frame limit | the scratch profile's 60 | `--fps N` (12 to 250) |
 | Window title | `AGENT \| who: what for \| account \| branch@commit` | `--normal-title` |
 
 The order of the flags does not matter. An agent run also prints how many frames
@@ -45,6 +46,23 @@ a tool starts the client another way.
 | `hidden` (default) | real renderer and graphics card on a separate Windows desktop: nothing on screen or taskbar | screenshots, probes, recordings, playtests |
 | `logic` | Godot `--headless`: no picture at all | checks that read no pixels |
 | `visible` | an ordinary window that never takes focus | measuring performance, comparing windows side by side, watching |
+
+On Windows a `visible` client opens at 1920x1080, or smaller if that does not
+fit, in the middle of the primary monitor. It goes back there after login, even
+if the profile saved another place. When several are visible, give each its
+place with `--slot 0 --count 2` (or `slot` and `count` in Python) and they sit
+side by side; from four on they take two rows. A `--window-size` or
+`--window-position` among the client's own arguments wins. `--input-probe` moves
+its window itself and is left alone.
+
+For a run nobody looks at, use `logic`, which draws nothing. If it needs a
+renderer, add `--light`: a 640x480 window that draws 12 frames a second. Do not
+use `--light` for pictures you will judge or for measuring speed.
+
+```bat
+python tools\guo\client.py --what "watch the bank" --display visible -- --play --account agent01
+python tools\guo\client.py --what "keep a character online" --light -- --play --account agent02
+```
 
 Set `UO_AGENT_DISPLAY=visible` to watch a run that would be hidden. On Linux
 and macOS there is no hidden mode; it falls back to `visible`.
