@@ -49,10 +49,27 @@ def test_an_android_library_without_a_licence_is_noticed():
     assert any("Android library androidx.window" in problem for problem in problems)
 
 
-def test_a_new_godot_version_is_noticed(tmp_path, monkeypatch):
-    for part in ("launchers/_shared/config.bat", "godot/GUO/GUO.csproj"):
+def copy_of_what_the_check_reads(tmp_path: Path) -> Path:
+    for part in ("launchers/_shared/config.bat", *tool.PROJECTS):
         (tmp_path / part).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / part).write_bytes((ROOT / part).read_bytes())
+    return tmp_path
+
+
+@pytest.mark.parametrize("path, library", [("godot/GUO/GUO.csproj", "Microsoft.Data.Sqlite"),
+                                           ("tools/plugin_host/GUO.PluginHost.csproj", "System.Data.SQLite")])
+def test_a_new_library_is_noticed(tmp_path, monkeypatch, path, library):
+    project = copy_of_what_the_check_reads(tmp_path) / path
+    project.write_text(project.read_text(encoding="utf-8").replace(
+        "</Project>", f'<ItemGroup><PackageReference Include="{library}" Version="1.0.0" /></ItemGroup></Project>'),
+        encoding="utf-8")
+    full = text()
+    monkeypatch.setattr(tool, "ROOT", tmp_path)
+    assert any(library in problem for problem in tool.problems(full))
+
+
+def test_a_new_godot_version_is_noticed(tmp_path, monkeypatch):
+    copy_of_what_the_check_reads(tmp_path)
     old = text()
     config = tmp_path / "launchers" / "_shared" / "config.bat"
     config.write_text(config.read_text(encoding="utf-8").replace(f"GODOT_VERSION={tool.godot_version()}", "GODOT_VERSION=4.99-stable"),

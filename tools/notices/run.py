@@ -25,6 +25,8 @@ SUMS = Path(__file__).with_name("engine.sha256")  # written with OUT: the fetche
 UPSTREAM = ROOT / "docs" / "upstream"
 ASSETS = ROOT / "godot" / "GUO" / "src" / "Resources" / "embedded"
 RULE = "=" * 78
+# the projects whose packages and DLL references end up in a build
+PROJECTS = ("godot/GUO/GUO.csproj", "godot/GUO.ModApi/GUO.ModApi.csproj", "tools/plugin_host/GUO.PluginHost.csproj")
 # The runtime each export brings along (GUO.csproj: net8.0 on the desktop, net9.0 on Android and the web). The key is
 # the release tag of dotnet/runtime whose texts are used; they rarely change within one .NET version.
 DOTNET = {
@@ -34,7 +36,8 @@ DOTNET = {
 
 # title, what it is in GUO, the files that hold its licence text
 PARTS = [
-    ("GUO and ClassicUO", "GUO is a port of ClassicUO to Godot. Both are under the BSD 2-Clause licence.",
+    ("GUO and ClassicUO", "GUO is a port of ClassicUO to Godot. Both are under the BSD 2-Clause licence. cuoapi.dll, the"
+     " plugin interface, is from ClassicUO's repository too.",
      [ROOT / "LICENSE", UPSTREAM / "LICENSE-ClassicUO-BSD-2"]),
     ("UltimateProtocol and UltimateAssets", "The 3D views, and the camera pad, helm and sky images.",
      [UPSTREAM / "LICENSE-UltimateProtocol-BSD-2", UPSTREAM / "LICENSE-UltimateAssets-BSD-2", ASSETS / "uohd" / "License.txt"]),
@@ -50,6 +53,8 @@ PARTS = [
     ("AndroidX, Kotlin and other Java libraries", "Inside the Android build.",
      [UPSTREAM / "ANDROID_LIBRARIES.md", UPSTREAM / "LICENSE-Apache-2.0"]),
     ("LLVM libc++", "The C++ library in the Android build.", [UPSTREAM / "LICENSE-libcxx"]),
+    ("System.Buffers, System.Memory, System.Numerics.Vectors and System.Runtime.CompilerServices.Unsafe",
+     "Microsoft libraries beside the plugin host in the Windows build.", [UPSTREAM / "LICENSE-dotnet-packages-MIT"]),
     ("Microsoft .NET Library License", "Two files of .NET in the Windows build; the rest of .NET is MIT.",
      [UPSTREAM / "LICENSE-dotnet-library"]),
 ]
@@ -129,9 +134,11 @@ def problems(text: str) -> list[str]:
     for framework in re.findall(r">net(\d+\.\d+)</TargetFramework>", project):
         if not any(version.startswith(framework + ".") for version in DOTNET):
             found.append(f"GUO.csproj targets .NET {framework}, but the file has no notices for it")
-    for package in re.findall(r'PackageReference Include="([^"]+)"', project):
-        if package.split(".")[0].lower() not in text.lower():
-            found.append(f"package {package} ships with GUO, but no licence names it")
+    for path in PROJECTS:
+        source = (ROOT / path).read_text(encoding="utf-8")
+        for library in re.findall(r'<(?:PackageReference|Reference) Include="([^",]+)', source):
+            if library.lower() not in text.lower():
+                found.append(f"{library} ships with GUO ({path}), but no licence names it")
     for script in sorted((ROOT / "godot" / "GUO" / "addons").glob("*/*.gd")):  # the Gradle libraries an add-on asks for
         for library in re.findall(r'"([a-z][\w.]*):[\w.-]+:\d', script.read_text(encoding="utf-8")):
             if library not in text:
