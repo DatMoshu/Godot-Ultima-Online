@@ -165,6 +165,7 @@ public partial class Main : Node
             // an export preset or a stray override.cfg could have lost it.
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.NoFocus, true);
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.AlwaysOnTop, false);
+            GUO.Platform.WindowPlacement.KeepShown();
             GD.Print("[GUO] window        : no focus (scripted run; --focus to opt out)");
         }
         else
@@ -711,6 +712,11 @@ public partial class Main : Node
         if (_options.Agent != null && _options.Silent && _options.ScratchProfile && !_options.OwnProfile)
         {
             args.AddRange(new[] { "-login_music", "false" });
+        }
+
+        if (_options.Fps is int frames)
+        {
+            args.AddRange(new[] { "-fps", frames.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         }
 
         // An agent run that names no account must not log in as whoever last saved one: the
@@ -1916,6 +1922,9 @@ public partial class Main : Node
         /// <summary><c>--reduce-fps</c>: let an agent run slow down behind other windows as a player's would.</summary>
         public bool ReduceFps { get; private set; }
 
+        /// <summary><c>--fps N</c>: the frame limit of this run, instead of the saved one (upstream's -fps, 12 to 250).</summary>
+        public int? Fps { get; private set; }
+
         /// <summary><c>--normal-title</c>: leave the window title a player's, for a check of that title.</summary>
         public bool NormalTitle { get; private set; }
 
@@ -2402,6 +2411,13 @@ public partial class Main : Node
                         break;
                     case "--note":
                         o.Note = Next();
+                        break;
+                    case "--fps":
+                        if (int.TryParse(Next(), out int fps))
+                        {
+                            o.Fps = fps;
+                        }
+
                         break;
                     case "--reduce-fps":
                         o.ReduceFps = true;

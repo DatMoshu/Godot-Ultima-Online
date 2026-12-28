@@ -32,6 +32,9 @@ internal static class AgentOptionsProbe
         Check("--focus, --splash and --reduce-fps win",
             !Parse("--agent", "w: x", "--focus").NoFocus && Parse("--splash", "--agent", "w: x").Splash == true
             && Parse("--agent", "w: x", "--reduce-fps").ReduceFps);
+        Check("--fps is taken as a number and is unset otherwise",
+            Parse("--agent", "w: x", "--fps", "12").Fps == 12 && Parse("--agent", "w: x").Fps == null
+            && Parse("--agent", "w: x", "--fps", "fast").Fps == null);
         Check("--stay does not make an agent run a player's", Parse("--agent", "w: x", "--stay").Scripted);
         Main.Options bare = Parse("--agent", "--silent");
         Check("a missing text is refused and swallows no flag", AgentRun.LabelError(bare.Agent) != null && bare.Silent);

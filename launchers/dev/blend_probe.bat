@@ -9,5 +9,5 @@ REM
 REM  Deliberately NOT --headless: the dummy renderer never produces a frame.
 REM ============================================================================
 call "%~dp0..\_shared\common.bat" || exit /b 1
-"%GODOT_CONSOLE%" --path "%UO_GODOT_PROJECT%" --script res://dev/blend_probe.gd %*
+"%GODOT_CONSOLE%" --audio-driver Dummy --path "%UO_GODOT_PROJECT%" --script res://dev/blend_probe.gd %*
 exit /b %ERRORLEVEL%

@@ -26,7 +26,7 @@ def main():
     try:
         with (directory / "store-editor.log").open("w", encoding="utf-8") as log:
             result = subprocess.run([
-                str(config.godot_console_exe), "--editor", "--path", str(config.godot_project),
+                str(config.godot_console_exe), "--audio-driver", "Dummy", "--editor", "--path", str(config.godot_project),
                 "res://src/Store/StoreEditorProof.tscn",
             ], env=environment, stdout=log, stderr=subprocess.STDOUT, timeout=120, **no_activate())
         output = directory / "store-godot-editor.png"
