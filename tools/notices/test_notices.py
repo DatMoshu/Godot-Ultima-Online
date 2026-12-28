@@ -44,6 +44,11 @@ def test_every_framework_the_client_targets_has_its_notices(monkeypatch):
     assert any("targets .NET 9.0" in problem for problem in tool.problems(text()))
 
 
+def test_an_android_library_without_a_licence_is_noticed():
+    problems = tool.problems(text().replace("androidx.window", "another library"))
+    assert any("Android library androidx.window" in problem for problem in problems)
+
+
 def test_a_new_godot_version_is_noticed(tmp_path, monkeypatch):
     for part in ("launchers/_shared/config.bat", "godot/GUO/GUO.csproj"):
         (tmp_path / part).parent.mkdir(parents=True, exist_ok=True)

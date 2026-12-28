@@ -47,6 +47,9 @@ PARTS = [
     ("SDL3-CS", "The shape of keyboard and mouse events.", [UPSTREAM / "LICENSE-SDL3-CS-zlib"]),
     ("puff by Mark Adler", "The method for unpacking compressed data.", [UPSTREAM / "LICENSE-puff-zlib"]),
     ("Input Prompts Pixel by Kenney", "The button pictures.", [ASSETS / "glyphs" / "License.txt"]),
+    ("AndroidX, Kotlin and other Java libraries", "Inside the Android build.",
+     [UPSTREAM / "ANDROID_LIBRARIES.md", UPSTREAM / "LICENSE-Apache-2.0"]),
+    ("LLVM libc++", "The C++ library in the Android build.", [UPSTREAM / "LICENSE-libcxx"]),
 ]
 
 
@@ -127,6 +130,10 @@ def problems(text: str) -> list[str]:
     for package in re.findall(r'PackageReference Include="([^"]+)"', project):
         if package.split(".")[0].lower() not in text.lower():
             found.append(f"package {package} ships with GUO, but no licence names it")
+    for script in sorted((ROOT / "godot" / "GUO" / "addons").glob("*/*.gd")):  # the Gradle libraries an add-on asks for
+        for library in re.findall(r'"([a-z][\w.]*):[\w.-]+:\d', script.read_text(encoding="utf-8")):
+            if library not in text:
+                found.append(f"Android library {library} ships in the APK, but no licence names it")
     return found
 
 
