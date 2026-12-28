@@ -260,7 +260,8 @@ public partial class EditorMapBench : Node
         rec.Cpu[n] = _cpuEnd - _cpuStart;
         rec.T[n] = t;
         rec.Work[n] = Ms(now - _frameStart);
-        rec.Interval[n] = _lastPresent == 0 ? 0 : Ms(now - _lastPresent);
+        // The first frame counts from the route's start: a view that draws nothing at rest showed its last frame before it.
+        rec.Interval[n] = _lastPresent == 0 ? 0 : Ms(now - Math.Max(_lastPresent, rec.Origin));
         rec.Process[n] = _preDraw > _frameStart ? Ms(_preDraw - _frameStart) : 0;
         rec.Render[n] = _preDraw > _frameStart ? Ms(now - _preDraw) : 0;
         double gpu = 0;
