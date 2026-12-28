@@ -50,16 +50,18 @@ public partial class EditorSmoke
         return null;
     }
 
-    // A block near the spot with statics of its own and nothing a freed block would lose.
+    // A block the view itself has loaded, nearest the spot first, with statics of its own and nothing a freed block
+    // would lose. One the view does not load again would be loaded here, unfiltered, by the look at it.
     private (int X, int Y) SpeedBlock()
     {
-        for (int bx = (SpeedX >> 3) + 1; bx < (SpeedX >> 3) + 6; bx++)
+        var near = from dx in Enumerable.Range(-3, 7)
+                   from dy in Enumerable.Range(-3, 7)
+                   orderby dx * dx + dy * dy
+                   select (X: (SpeedX >> 3) + dx, Y: (SpeedY >> 3) + dy);
+        foreach (var (bx, by) in near)
         {
-            for (int by = (SpeedY >> 3) - 3; by < (SpeedY >> 3) + 3; by++)
-            {
-                var chunk = _world.Host.World.Map.GetChunk2(bx, by, load: true);
-                if (chunk != null && chunk.HasNoExternalData() && SpeedStatics(bx, by, false) > 0) return (bx, by);
-            }
+            if (SpeedLoaded(bx, by) && _world.Host.World.Map.GetChunk2(bx, by, load: false).HasNoExternalData()
+                && SpeedStatics(bx, by, false) > 0) return (bx, by);
         }
 
         return (-1, -1);
@@ -194,6 +196,8 @@ public partial class EditorSmoke
         }));
         _steps.Add((wait, () =>
         {
+            // Before anything that loads it: the view must have loaded the block again by itself.
+            SpeedExpect(SpeedLoaded(left.X, left.Y), "left_block_reloaded");
             SpeedExpect(SpeedStatics(left.X, left.Y, false) == statics, "undo_reaches_freed_block");
             SpeedExpect(SpeedStatics(left.X, left.Y, true) == 0, "reloaded_block_follows_switches");
             _world.Host.ShowStatics = true;
