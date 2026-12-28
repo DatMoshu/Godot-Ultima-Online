@@ -531,7 +531,17 @@ internal static class UoTheme
     /// only once it is built from the art (<see cref="Ready"/>); before that a
     /// flat stand-in is built each time.
     /// </summary>
-    public static Theme Theme => _theme ?? (Ready ? _theme = Build() : Build());
+    public static Theme Theme => _theme ?? BuildAndUpload();
+
+    private static Theme BuildAndUpload()
+    {
+        bool ready = Ready;
+        Theme built = Build();
+        // Building decodes gumps into the shared atlas, and a control asks for its theme after the client has
+        // drawn and uploaded. Send them now, so that no page is left waiting when this frame is shown.
+        GUO.Renderer.TextureAtlas.FlushAll();
+        return ready ? _theme = built : built;
+    }
 
     /// <summary>Forget the built theme and font (the client data changed, or it was not loaded yet).</summary>
     public static void Reset()
