@@ -264,6 +264,13 @@ public partial class EditorSmoke
 
         check("status_line_reads_no_block_file", counted);
 
+        // --- the frame after an edit draws the reloaded block --------------------------------------------------------
+        System.Reflection.FieldInfo fade = typeof(GUO.Game.Scenes.GameScene).GetField("_alphaTimer", Hidden)!;
+        fade.SetValue(_world.Host.Scene, long.MaxValue); // as if the fade had only just stepped
+        check("stamp_for_fade", Stamp(ax, ay, EditTree));
+        check("next_frame_draws_the_reloaded_block", (long)fade.GetValue(_world.Host.Scene)! == 0);
+        fade.SetValue(_world.Host.Scene, 0L);
+
         // --- the cost of one edit does not grow with the project ----------------------------------------------------
         string costRoot = Path.Combine(_out, $"world_project_cost{Suffix}");
         if (Directory.Exists(costRoot)) Directory.Delete(costRoot, true);

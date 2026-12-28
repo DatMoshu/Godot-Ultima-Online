@@ -637,6 +637,9 @@ internal sealed partial class WorldHost : IDisposable
                 chunk.AddGameObject(o, o.X % 8, o.Y % 8);
             }
         }
+
+        // The reloaded objects are invisible until the fade steps: have the next frame step it.
+        Scene?.EditorFadeStepNow();
     }
 
     private AssetOverlay.Applied _assets;
