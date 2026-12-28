@@ -21,7 +21,7 @@ the client refuses to start and shows how to write it.
 | Login | straight into the world when `--account` is given (not in probes that test the login screen) | `--no-autologin` |
 | Saved autologin | off when no `--account` is given, so a run never logs in as whoever last saved one | `--saved-login` |
 | "Reduce FPS when inactive" | ignored: full speed behind other windows | `--reduce-fps` |
-| Frame limit | the scratch profile's 60 | `--fps N` (12 to 250) |
+| Frame limit | the saved one (60 unless changed) | `--fps N` (12 to 250), taken in a scratch profile only |
 | Window title | `AGENT \| who: what for \| account \| branch@commit` | `--normal-title` |
 
 The order of the flags does not matter. An agent run also prints how many frames
@@ -56,8 +56,10 @@ side by side; from four on they take two rows. A `--window-size` or
 its window itself and is left alone.
 
 For a run nobody looks at, use `logic`, which draws nothing. If it needs a
-renderer, add `--light`: a 640x480 window that draws 12 frames a second. Do not
-use `--light` for pictures you will judge or for measuring speed.
+renderer, add `--light`: a 640x480 window that draws 12 frames a second. With
+`--own-profile` the window is small but the frame limit stays the profile's,
+which would otherwise keep the 12. Do not use `--light` for pictures you will
+judge or for measuring speed.
 
 ```bat
 python tools\guo\client.py --what "watch the bank" --display visible -- --play --account agent01

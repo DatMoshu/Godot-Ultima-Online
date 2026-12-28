@@ -18,7 +18,8 @@ Display modes:
              client's own arguments wins.
 
 light=True is for a run nobody looks at that still needs a renderer: a small window that
-draws 12 frames a second, the lowest the client takes. A run that reads no pixels at all uses logic, which draws nothing.
+draws 12 frames a second, the lowest the client takes (in a scratch profile: the client saves
+its frame limit, so --own-profile keeps its own). A run that reads no pixels at all uses logic, which draws nothing.
 
 UO_AGENT_DISPLAY=visible shows hidden runs, to watch one. UO_AGENT_NAME says
 who; launchers pass it through.
