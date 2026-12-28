@@ -142,6 +142,7 @@ def ensure_build(remote: Remote, cfg, args, rev: str, overlay: dict, bench: str)
         remote.put_tar(build, overlay)
     optimise = " -p:Optimize=true" if args.arm == "optimised" else ""
     script = (f"set -u; . {shlex.quote(bench)}/env.sh; cd {shlex.quote(build)} || exit 2; "
+              f"export UO_BUILD_DIR={shlex.quote(bench)}/out; "  # or the import writes a folder named with backslashes
               f"dotnet build godot/GUO/GUO.csproj -nologo -v:q{optimise} > build.log 2>&1 || {{ grep -E 'error|rror\\(s\\)' build.log | head -20; exit 3; }}; "
               "timeout 600 \"$GODOT\" --headless --audio-driver Dummy --path godot/GUO --import > import.log 2>&1 || { tail -20 import.log; exit 4; }; "
               ": > .built; echo built")
@@ -276,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = {
         "UO_CLIENT_DATA": shell_path(cfg.deck_client_data), "UO_CLIENT_VERSION": q(cfg.client_version),
         "GODOT_CONSOLE": '"$GODOT"', "UO_WORKSPACE_DIR": q(f"{bench}/workspace"), "UO_BUILD_DIR": q(f"{bench}/out"),
-        "GUO_EDITOR_SCRIPTED": "1", "MSBUILDDISABLENODEREUSE": "1",
+        "GUO_EDITOR_SCRIPTED": "1", "MSBUILDDISABLENODEREUSE": "1", "PYTHONUNBUFFERED": "1",
     }
     script = run_script(bench, build, tag, settings, run_args, sd.SESSION_ENV)
     remote.put_tar(build, {f"run-{tag}.sh": script.encode()}, mode=0o755)
