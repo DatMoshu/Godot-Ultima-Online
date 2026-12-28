@@ -1379,7 +1379,7 @@ internal static partial class PerfProbe
             ["os_version"] = OS.GetVersion(),
             ["screen"] = $"{DisplayServer.ScreenGetSize().X}x{DisplayServer.ScreenGetSize().Y}",
             ["refresh_hz"] = System.Math.Round(DisplayServer.ScreenGetRefreshRate(), 1),
-            ["engine"] = $"{engine["major"]}.{engine["minor"]}.{engine["patch"]}.{engine["status"]}",
+            ["engine"] = $"{(int)engine["major"]}.{(int)engine["minor"]}.{(int)engine["patch"]}.{(string)engine["status"]}",
         };
     }
 }

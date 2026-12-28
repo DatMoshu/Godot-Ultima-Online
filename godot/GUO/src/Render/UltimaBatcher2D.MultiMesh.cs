@@ -114,7 +114,8 @@ namespace GUO.Renderer
             _mmMaterial = new ShaderMaterial { Shader = GD.Load<Shader>(MULTIMESH_SHADER_PATH) };
             foreach (Godot.Collections.Dictionary uniform in _material.Shader.GetShaderUniformList())
             {
-                StringName name = uniform["name"].AsStringName();
+                // Through a string: a String Variant read as a StringName crashes the web build (see FeedbackReport.WriteBuild).
+                StringName name = uniform["name"].AsString();
                 _mmMaterial.SetShaderParameter(name, _material.GetShaderParameter(name));
             }
         }
