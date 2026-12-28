@@ -7,7 +7,8 @@
 
 It builds the C# for the arm (``shipped`` is the normal Debug build, ``optimised``
 the same with the JIT optimiser on), records what other programs load the machine
-with, starts the pinned Godot editor with the benchmark flag (the driver is
+with (on Linux it first waits for mains power, little other load and a cool
+processor; see linux_load), starts the pinned Godot editor with the benchmark flag (the driver is
 godot/GUO/addons/guo_editor/MapBench), and writes one result file,
 ``guo-map-editor-bench/1``. Edits go to a throwaway world project in the run
 folder; its export is checked against the install (``--judge``), then deleted.
@@ -33,13 +34,16 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE))
 
+import linux_load  # noqa: E402
 from guo import load_config  # noqa: E402
 from guo.build import build_client  # noqa: E402
 from guo.process import build_child_env, no_activate  # noqa: E402
 from guo.uomap import facet_files  # noqa: E402
 
 SCHEMA = "guo-map-editor-bench/1"
+LINUX = sys.platform.startswith("linux")
 TIMEOUT_S = 1200
 PHASES = ("routes", "latency-check", "jumps", "edits", "pictures")
 
@@ -169,6 +173,19 @@ class LoadSampler(threading.Thread):
         }
 
 
+def deck_load(gate: dict, during: dict, after: dict) -> dict:
+    """``other_load.deck``: what a run on a handheld Linux machine was taken under."""
+    return {
+        "cpu_before": gate["cpu_before"], "cpu_during": during.get("cpu_during"),
+        "cpu_during_max": during.get("cpu_during_max"),
+        "gpu_busy_percent": {"before": gate["gpu_busy_percent"], "during": during.get("gpu_during_total")},
+        "mains": gate["mains"], "battery_percent": gate["battery_percent"], "battery_status": gate["battery_status"],
+        "governor": gate["governor"], "temp_sensors": gate["temp_sensors"],
+        "cpu_temp_c": {"before": gate["cpu_temp_c"], "after": after["cpu_temp_c"]},
+        "waited_s": gate["waited_s"], "started_without": gate["started_without"],
+    }
+
+
 def load_before() -> dict:
     out: dict = {"cpu_before": None, "gpu_before": None, "other_engines_before": other_engines(set())}
     try:
@@ -265,6 +282,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--order", default="", help="this run's place in the comparison order, for example ABBA-2")
     ap.add_argument("--seed", type=int, default=20261228)
     ap.add_argument("--no-build", action="store_true", help="the assembly already matches the arm")
+    ap.add_argument("--revision", default="", help="the commit measured, when the tree is not a git checkout")
+    ap.add_argument("--instrument", default="", help="the commit of the benchmark itself, when it differs")
+    ap.add_argument("--no-gate", action="store_true", help="Linux: do not wait for mains power, little load and a cool processor")
     ap.add_argument("--judge", type=Path, help="the correctness script (judge_map.py): ORIGINAL RESULT [--out]")
     ap.add_argument("--keep-export", action="store_true", help="keep the exported map files (about 200 MB)")
     args = ap.parse_args(argv)
@@ -317,7 +337,13 @@ def main(argv: list[str] | None = None) -> int:
     env["UO_WORLD_PROJECT"] = str(run_dir / "world")
     project_godot = project / "project.godot"
     before_text = project_godot.read_bytes()
-    before = load_before()
+    if LINUX:
+        gate = linux_load.wait_quiet(0 if args.no_gate else linux_load.WAIT_S)
+        before = {"cpu_before": gate["cpu_before"], "gpu_before": gate["gpu_busy_percent"]}
+        print(f"[bench] start    : other load {gate['cpu_before']}%, processor {gate['cpu_temp_c']} C, mains {gate['mains']}, "
+              f"waited {gate['waited_s']} s" + (f"; without: {', '.join(gate['started_without'])}" if gate["started_without"] else ""))
+    else:
+        gate, before = None, load_before()
     usage_before, clock_before = cpu_seconds(), time.monotonic()
     print(f"[bench] {name}: starting the editor")
     started = datetime.now(timezone.utc)
@@ -326,7 +352,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with (run_dir / "editor.log").open("w", encoding="utf-8", errors="replace") as log:
             proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, **no_activate())
-            sampler = LoadSampler(proc.pid)
+            sampler = linux_load.Sampler(os.getpid()) if LINUX else LoadSampler(proc.pid)
             sampler.start()
             try:
                 code = proc.wait(timeout=TIMEOUT_S)
@@ -360,12 +386,21 @@ def main(argv: list[str] | None = None) -> int:
     log_text = (run_dir / "editor.log").read_text(encoding="utf-8", errors="replace")
     errors = [ln for ln in log_text.splitlines() if ln.startswith(("ERROR:", "SCRIPT ERROR:", "USER ERROR:"))]
 
+    load = {**before, **(sampler.summary() if sampler else {}), "top_other_processes": top}
+    if gate:
+        load["deck"] = deck_load(gate, sampler.summary() if sampler else {}, linux_load.state())
+        if gate["started_without"]:
+            result.setdefault("notes", []).append(f"started after {gate['waited_s']} s without: {', '.join(gate['started_without'])}")
+    if args.instrument:
+        result["instrument"] = args.instrument
+    if LINUX and not str(result.get("machine", {}).get("driver") or "").strip():
+        result.setdefault("machine", {})["driver"] = linux_load.driver_version()
     result.update({
-        "revision": revision(cfg.root),
+        "revision": args.revision or revision(cfg.root),
         "round": args.round,
         "order": args.order,
         "started_utc": started.isoformat(timespec="seconds"),
-        "other_load": {**before, **(sampler.summary() if sampler else {}), "top_other_processes": top},
+        "other_load": load,
         "map": hashes,
         "course_sha256": sha256(course_copy),
         "editor_exit": code,
@@ -385,7 +420,6 @@ def main(argv: list[str] | None = None) -> int:
         shutil.copyfile(p, out / f"guo_map-editor-bench_{name}_{p.stem.replace('_', '-')}_{stamp}.png")
     shutil.rmtree(run_dir / "pictures", ignore_errors=True)
 
-    load = result["other_load"]
     print(f"[bench] result   : {final}")
     print(f"[bench] other load: cpu {load.get('cpu_before')}% before, {load.get('cpu_during')}% during; gpu {load.get('gpu_before')}% before")
     if args.judge and "correctness" in result:

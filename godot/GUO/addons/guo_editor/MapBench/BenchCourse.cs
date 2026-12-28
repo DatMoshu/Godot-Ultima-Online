@@ -28,6 +28,9 @@ internal sealed class BenchCourse
 
     public string Schema { get; private set; }
     public int Facet { get; private set; }
+    /// <summary>The map area in pixels.</summary>
+    public int ViewWidth { get; private set; }
+    public int ViewHeight { get; private set; }
     public List<double> Zooms { get; } = new();
     public List<Route> Routes { get; } = new();
     public List<Edit> Edits { get; } = new();
@@ -47,6 +50,9 @@ internal sealed class BenchCourse
             LatencySamples = root.GetProperty("latency_samples_per_route").GetInt32(),
         };
         if (c.Schema != "guo-map-editor-course/1") throw new InvalidDataException($"unknown course schema {c.Schema}");
+        JsonElement view = root.GetProperty("view");
+        c.ViewWidth = view.GetProperty("width").GetInt32();
+        c.ViewHeight = view.GetProperty("height").GetInt32();
         foreach (JsonElement z in root.GetProperty("zooms").EnumerateArray()) c.Zooms.Add(z.GetDouble());
 
         foreach (JsonElement r in root.GetProperty("routes").EnumerateArray())

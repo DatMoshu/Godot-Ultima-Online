@@ -20,8 +20,10 @@ public partial class EditorMapBench
         _notes.Add("the camera moves in whole cells, as a drag or key press does; t is from the route start after 1 s at its first cell");
         _notes.Add("statics are not animated: the World tab never runs GameScene.Update, which animates them");
         _notes.Add("latency: a key press or a one-cell middle drag, alternating, sent from a thread into Godot's input queue; the pointer is held at the map centre for picking");
-        _notes.Add(_baseMHz > 0 ? $"cpu is the main thread's cycles over the base clock, {_baseMHz} MHz; drawing is on the main thread"
-            : "cpu is null: the processor's base clock is not readable here");
+        _notes.Add(_cpuPerMs <= 0 ? "cpu is null: the main thread's processor time cannot be read here"
+            : OperatingSystem.IsWindows() ? $"cpu is the main thread's cycles over the base clock, {_baseMHz} MHz; drawing is on the main thread"
+            : "cpu is the main thread's processor time, clock_gettime(CLOCK_THREAD_CPUTIME_ID); drawing is on the main thread");
+        _notes.Add("jumps and edits: cpu is the main thread's time from the request to the end of the completing frame, less the benchmark's own counting after each frame");
         if (_paceFights > 0) _notes.Add($"the editor changed the pace settings {_paceFights} time(s); they were put back");
         if (_routes.Any(r => r.Overflow)) _notes.Add("a route had more frames than its arrays hold: its last frames are missing");
         double counted = _routes.Sum(r => r.CountMsTotal), frames = _routes.Sum(r => r.Count);
@@ -60,6 +62,7 @@ public partial class EditorMapBench
             w.WriteNumber("pass", j.Pass);
             w.WriteNumber("first_frame", Math.Round(j.FirstFrameMs, 3));
             w.WriteNumber("complete", Math.Round(j.CompleteMs, 3));
+            WriteCpu(w, j.CpuMs);
             w.WriteNumber("land", j.Land);
             w.WriteNumber("statics", j.Statics);
             w.WriteEndObject();
@@ -74,6 +77,7 @@ public partial class EditorMapBench
             w.WriteString("name", e.Name);
             w.WriteString("op", e.Op);
             w.WriteNumber("ms", Math.Round(e.Ms, 3));
+            WriteCpu(w, e.CpuMs);
             w.WriteBoolean("changed", e.Changed);
             if (!e.Changed && e.Op == "do") w.WriteBoolean("noop", true);
             w.WriteNumber("land_before", e.LandBefore);
@@ -117,11 +121,11 @@ public partial class EditorMapBench
         WriteDoubles(w, "process", r.Process, r.Count);
         WriteDoubles(w, "render", r.Render, r.Count);
         WriteDoubles(w, "gpu", r.Gpu, r.Count);
-        // Main-thread processor time per frame: its thread cycles over the processor's base clock (the contract).
+        // Main-thread processor time per frame, over the same span as work (the contract).
         w.WriteStartArray("cpu");
         for (int i = 0; i < r.Count; i++)
         {
-            if (_baseMHz > 0) w.WriteNumberValue(Math.Round(r.Cycles[i] / (_baseMHz * 1000), 3));
+            if (_cpuPerMs > 0) w.WriteNumberValue(Math.Round(r.Cpu[i] / _cpuPerMs, 3));
             else w.WriteNullValue();
         }
 
@@ -155,6 +159,12 @@ public partial class EditorMapBench
         }
 
         w.WriteEndObject();
+    }
+
+    private static void WriteCpu(Utf8JsonWriter w, double ms)
+    {
+        if (double.IsFinite(ms)) w.WriteNumber("cpu", Math.Round(ms, 3));
+        else w.WriteNull("cpu");
     }
 
     private static void WriteDoubles(Utf8JsonWriter w, string name, double[] values, int count)

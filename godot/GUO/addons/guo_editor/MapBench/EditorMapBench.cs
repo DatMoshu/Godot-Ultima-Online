@@ -59,8 +59,11 @@ public partial class EditorMapBench : Node
 
     // Per frame.
     private long _frames, _frameStart, _preDraw, _lastPresent, _allocAtStart;
-    private ulong _cyclesStart, _cyclesEnd;
+    private ulong _cpuStart, _cpuEnd;
+    // The benchmark's own work after each frame's end (counting, recording), left out of jump and edit processor time.
+    private ulong _cpuOwn, _shownCpu;
     private readonly double _baseMHz = BenchThreadTime.BaseClockMHz();
+    private readonly double _cpuPerMs = BenchThreadTime.UnitsPerMs();
     private int _land, _statics;
     private readonly double[] _stageMs = new double[(int)PerfStages.Stage.Count];
     private readonly int[] _stageDrawn = new int[(int)PerfStages.Stage.Count];
@@ -79,7 +82,7 @@ public partial class EditorMapBench : Node
     // Edits and jumps.
     private bool _awaitShow;
     private long _shownAt;
-    private List<(long At, int Land, int Statics)> _jumpFrames;
+    private List<(long At, ulong Cpu, int Land, int Statics)> _jumpFrames;
     private readonly List<BenchJump> _jumps = new();
     private readonly List<BenchEdit> _edits = new();
     private int _removed = -1; // statics the last delete took out; -1 when the edit was not a delete
@@ -150,7 +153,7 @@ public partial class EditorMapBench : Node
     private void OnProcessFrame()
     {
         _frameStart = Stopwatch.GetTimestamp();
-        _cyclesStart = BenchThreadTime.Cycles();
+        _cpuStart = BenchThreadTime.Stamp();
         _frames++;
         _viewStart = _viewEnd = 0;
         if (_stageRun) _allocAtStart = GC.GetAllocatedBytesForCurrentThread();
@@ -178,10 +181,12 @@ public partial class EditorMapBench : Node
     private void OnPostDraw()
     {
         long now = Stopwatch.GetTimestamp();
-        _cyclesEnd = BenchThreadTime.Cycles();
+        _cpuEnd = BenchThreadTime.Stamp();
+        ulong work = _cpuEnd - _cpuOwn; // this thread's time so far, without the benchmark's own after-frame work
         if (_awaitShow)
         {
             _shownAt = now;
+            _shownCpu = work;
             _awaitShow = false;
         }
 
@@ -195,7 +200,7 @@ public partial class EditorMapBench : Node
         }
 
         double countMs = Ms(Stopwatch.GetTimestamp() - countFrom);
-        _jumpFrames?.Add((now, _land, _statics));
+        _jumpFrames?.Add((now, work, _land, _statics));
 
         if (_checkFrames != null)
         {
@@ -221,12 +226,13 @@ public partial class EditorMapBench : Node
 
         if (_stageRun) PerfStages.Take(_stageMs, _stageDrawn);
         _lastPresent = now;
+        _cpuOwn += BenchThreadTime.Stamp() - _cpuEnd;
     }
 
     private void Record(BenchRoute rec, double t, long now, double countMs)
     {
         int n = rec.Count++;
-        rec.Cycles[n] = _cyclesEnd - _cyclesStart;
+        rec.Cpu[n] = _cpuEnd - _cpuStart;
         rec.T[n] = t;
         rec.Work[n] = Ms(now - _frameStart);
         rec.Interval[n] = _lastPresent == 0 ? 0 : Ms(now - _lastPresent);
@@ -285,6 +291,8 @@ public partial class EditorMapBench : Node
     // --- the driver ------------------------------------------------------
 
     private static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+
+    private double CpuMs(ulong end, ulong start) => _cpuPerMs > 0 && end >= start ? (end - start) / _cpuPerMs : double.NaN;
 
     /// <summary>Runs <paramref name="tick"/> once a frame, before the view draws, until it returns false.</summary>
     private Task Ticks(Func<bool> tick)
@@ -375,22 +383,30 @@ public partial class EditorMapBench : Node
         _world.Guides.Grid = false;
         _world.Guides.Altitude = false;
         _world.Guides.Blocks = false;
-        _world.SetFixedSize(new Vector2I(1920, 1080));
+        var view = new Vector2I(_course.ViewWidth, _course.ViewHeight);
+        _world.SetFixedSize(view);
         await Frames(30);
         _world.Host.Scene.Camera.Zoom = (float)(1.0 / _zoom);
         // The pointer rests in the middle of the map, as it does while a user works there.
-        _world.ForcedMouse = new Vector2I(960, 540);
+        _world.ForcedMouse = view / 2;
         _world.BenchContainer.GuiInput += OnViewInput;
         await Frames(60);
 
         Vector2I size = _world.BenchViewport.Size;
-        if (size != new Vector2I(1920, 1080)) throw new InvalidOperationException($"the map area is {size}, not 1920x1080");
+        if (size != view) throw new InvalidOperationException($"the map area is {size}, not {view.X}x{view.Y}");
         if (Math.Abs(_world.Host.Scene.Camera.Zoom - 1.0 / _zoom) > 0.001)
             throw new InvalidOperationException($"the camera zoom is {_world.Host.Scene.Camera.Zoom}, not {1.0 / _zoom}");
 
         Rect2 rect = MapRect();
         var window = new Rect2(Vector2.Zero, GetTree().Root.Size);
-        if (!window.Encloses(rect)) throw new InvalidOperationException($"the map area {rect} is not all inside the window {window}");
+        if (!window.Encloses(rect))
+        {
+            double shown = 100 * window.Intersection(rect).Area / rect.Area;
+            string clipped = $"the map area {rect} is not all inside the window {window.Size}: {shown:0}% of it is on screen";
+            // On the PC the whole area must show. A smaller screen (the Steam Deck) still draws the whole area.
+            if (OperatingSystem.IsWindows()) throw new InvalidOperationException(clipped);
+            _notes.Add($"{clipped}; it is still drawn in full");
+        }
 
         FindViewports();
         RecordMachine(rect);
@@ -421,7 +437,8 @@ public partial class EditorMapBench : Node
         int screen = DisplayServer.WindowGetCurrentScreen();
         string[] driver = OS.GetVideoAdapterDriverInfo();
         _machine["cpu"] = OS.GetProcessorName();
-        _machine["cpu_base_mhz"] = _baseMHz;
+        _machine["cpu_base_mhz"] = _baseMHz > 0 ? _baseMHz : null;
+        _machine["display_server"] = DisplayServer.GetName();
         _machine["gpu"] = RenderingServer.GetVideoAdapterName();
         _machine["driver"] = driver is { Length: > 1 } ? $"{driver[0]} {driver[1]}" : string.Join(" ", driver ?? Array.Empty<string>());
         _machine["screen_hz"] = Math.Round(DisplayServer.ScreenGetRefreshRate(screen), 3);
@@ -543,11 +560,9 @@ public partial class EditorMapBench : Node
         int px = route.FromX, py = route.FromY;
         double mainCpu = 0;
         TimeSpan processCpu = default;
-        ulong cycles = 0;
         await Once(() =>
         {
             mainCpu = BenchThreadTime.Milliseconds();
-            cycles = BenchThreadTime.Cycles();
             processCpu = process.TotalProcessorTime;
             rec.Origin = Stopwatch.GetTimestamp();
             _kinds = kinds;
@@ -577,7 +592,6 @@ public partial class EditorMapBench : Node
 
         process.Refresh();
         rec.MainCpuMs = BenchThreadTime.Milliseconds() - mainCpu;
-        rec.CyclesTotal = BenchThreadTime.Cycles() - cycles;
         rec.ProcessCpuMs = (process.TotalProcessorTime - processCpu).TotalMilliseconds;
         rec.WorkingSetMb[1] = process.WorkingSet64 / 1048576.0;
         for (int i = 0; i < 3; i++) rec.Gc[i] = GC.CollectionCount(i) - gc[i];
@@ -660,7 +674,9 @@ public partial class EditorMapBench : Node
         await Seconds(1);
         InputEvent[][] all = MakeSamples(10, 12, out _, out string[] kinds);
         Rect2 rect = _world.BenchContainer.GetViewport().GetFinalTransform() * MapRect();
-        _checkRegion = new Rect2I((Vector2I)rect.Position.Round(), (Vector2I)rect.Size.Round());
+        // Only what is on screen can be read back; on a small screen part of the map is not.
+        _checkRegion = new Rect2I((Vector2I)rect.Position.Round(), (Vector2I)rect.Size.Round())
+            .Intersection(new Rect2I(Vector2I.Zero, GetTree().Root.Size));
 
         for (int i = 0; i < all.Length; i++)
         {
@@ -752,11 +768,13 @@ public partial class EditorMapBench : Node
         {
             foreach ((int x, int y) in _course.Jumps)
             {
-                var frames = new List<(long At, int Land, int Statics)>(4096);
+                var frames = new List<(long At, ulong Cpu, int Land, int Statics)>(4096);
                 long issued = 0;
+                ulong issuedCpu = 0;
                 await Once(() =>
                 {
                     issued = Stopwatch.GetTimestamp();
+                    issuedCpu = BenchThreadTime.Stamp() - _cpuOwn;
                     _jumpFrames = frames;
                     _world.GoTo(_course.Facet, x, y);
                 });
@@ -765,10 +783,11 @@ public partial class EditorMapBench : Node
                 if (frames.Count == 0) throw new InvalidOperationException($"no frame after the jump to {x},{y}");
 
                 // Complete: the first frame from which every later one drew what the last one drew.
-                (long At, int Land, int Statics) last = frames[^1];
+                (long At, ulong Cpu, int Land, int Statics) last = frames[^1];
                 int complete = frames.Count - 1;
                 while (complete > 0 && frames[complete - 1].Land == last.Land && frames[complete - 1].Statics == last.Statics) complete--;
-                _jumps.Add(new BenchJump(x, y, pass, Ms(frames[0].At - issued), Ms(frames[complete].At - issued), last.Land, last.Statics));
+                _jumps.Add(new BenchJump(x, y, pass, Ms(frames[0].At - issued), Ms(frames[complete].At - issued), last.Land, last.Statics,
+                    CpuMs(frames[complete].Cpu, issuedCpu)));
             }
         }
     }
@@ -792,18 +811,21 @@ public partial class EditorMapBench : Node
             {
                 int landBefore = _land, staticsBefore = _statics;
                 long issued = 0;
+                ulong issuedCpu = 0;
                 bool changed = false;
                 _removed = -1;
                 await Once(() =>
                 {
                     issued = Stopwatch.GetTimestamp();
+                    issuedCpu = BenchThreadTime.Stamp() - _cpuOwn;
                     changed = op switch { "undo" => editor.Undo(), "redo" => editor.Redo(), _ => Apply(editor, edit) };
                     _awaitShow = true;
                 });
                 await Ticks(() => _awaitShow);
                 double ms = Ms(_shownAt - issued);
+                double cpu = CpuMs(_shownCpu, issuedCpu);
                 await Seconds(0.5);
-                _edits.Add(new BenchEdit(edit.Name, op, ms, changed, landBefore, _land, staticsBefore, _statics));
+                _edits.Add(new BenchEdit(edit.Name, op, ms, changed, landBefore, _land, staticsBefore, _statics, cpu));
                 GD.Print($"[GUO bench] edit {edit.Name} {op}: {ms:0.0} ms, changed {changed}, statics {staticsBefore} -> {_statics}");
                 if (!changed && op == "do" && _removed == 0)
                 {

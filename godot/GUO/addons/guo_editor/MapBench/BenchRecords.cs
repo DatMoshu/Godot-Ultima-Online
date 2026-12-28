@@ -17,9 +17,8 @@ internal sealed class BenchRoute
     public bool Overflow;
     public readonly double[] T, Work, Interval, Process, Render, Gpu;
     public readonly int[] Land, Statics, X, Y;
-    /// <summary>Main-thread processor cycles each frame; turned into milliseconds with the route's own rate.</summary>
-    public readonly ulong[] Cycles;
-    public ulong CyclesTotal;
+    /// <summary>Main-thread processor time each frame, in BenchThreadTime.Stamp units.</summary>
+    public readonly ulong[] Cpu;
     public double MainCpuMs, ProcessCpuMs;
     public readonly List<double> Latency = new(256);
     public readonly List<string> LatencyKind = new(256);
@@ -46,7 +45,7 @@ internal sealed class BenchRoute
         Statics = new int[capacity];
         X = new int[capacity];
         Y = new int[capacity];
-        Cycles = new ulong[capacity];
+        Cpu = new ulong[capacity];
         if (stages)
         {
             Stages = new double[(int)PerfStages.Stage.Count][];
@@ -59,7 +58,7 @@ internal sealed class BenchRoute
     public bool Full => Count >= T.Length;
 }
 
-internal sealed record BenchJump(int X, int Y, int Pass, double FirstFrameMs, double CompleteMs, int Land, int Statics);
+internal sealed record BenchJump(int X, int Y, int Pass, double FirstFrameMs, double CompleteMs, int Land, int Statics, double CpuMs);
 
-internal sealed record BenchEdit(string Name, string Op, double Ms, bool Changed, int LandBefore, int LandAfter, int StaticsBefore, int StaticsAfter);
+internal sealed record BenchEdit(string Name, string Op, double Ms, bool Changed, int LandBefore, int LandAfter, int StaticsBefore, int StaticsAfter, double CpuMs);
 #endif

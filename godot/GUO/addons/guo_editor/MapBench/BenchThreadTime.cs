@@ -6,10 +6,24 @@ using System.Runtime.InteropServices;
 
 /// <summary>
 /// The calling thread's own processor time, so a frame that waited is told apart
-/// from a frame that computed. Windows only; elsewhere every value is 0.
+/// from a frame that computed. Windows counts the thread's cycles over the
+/// processor's base clock; Linux reads CLOCK_THREAD_CPUTIME_ID. Elsewhere every
+/// value is 0.
 /// </summary>
 internal static class BenchThreadTime
 {
+    private const int ThreadCpuClock = 3; // CLOCK_THREAD_CPUTIME_ID, linux/time.h
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Timespec
+    {
+        public nint Seconds;
+        public nint Nanoseconds;
+    }
+
+    [DllImport("libc.so.6", EntryPoint = "clock_gettime")]
+    private static extern int ClockGetTime(int clock, out Timespec time);
+
     [DllImport("kernel32.dll")]
     private static extern IntPtr GetCurrentThread();
 
@@ -19,7 +33,7 @@ internal static class BenchThreadTime
     [DllImport("kernel32.dll")]
     private static extern bool GetThreadTimes(IntPtr thread, out long created, out long exited, out long kernel, out long user);
 
-    /// <summary>The processor's base clock in MHz from the registry (the contract's divisor); 0 if unknown.</summary>
+    /// <summary>The processor's base clock in MHz from the registry (the contract's divisor on Windows); 0 if unknown or not Windows.</summary>
     public static double BaseClockMHz()
     {
         if (!OperatingSystem.IsWindows()) return 0;
@@ -27,17 +41,29 @@ internal static class BenchThreadTime
         return value is int mhz ? mhz : 0;
     }
 
-    public static ulong Cycles()
+    /// <summary>How many units of <see cref="Stamp"/> are a millisecond (cycles at the base clock on Windows, nanoseconds on Linux); 0 where cpu cannot be measured.</summary>
+    public static double UnitsPerMs()
     {
-        if (!OperatingSystem.IsWindows()) return 0;
-        return QueryThreadCycleTime(GetCurrentThread(), out ulong cycles) ? cycles : 0;
+        if (OperatingSystem.IsWindows()) return BaseClockMHz() * 1000;
+        return OperatingSystem.IsLinux() ? 1_000_000 : 0;
     }
 
-    /// <summary>Kernel plus user time, in milliseconds; advances in clock ticks, so use it over seconds.</summary>
+    /// <summary>This thread's processor time so far. Take two and divide the difference by <see cref="UnitsPerMs"/>.</summary>
+    public static ulong Stamp()
+    {
+        if (OperatingSystem.IsWindows()) return QueryThreadCycleTime(GetCurrentThread(), out ulong cycles) ? cycles : 0;
+        return OperatingSystem.IsLinux() ? Nanoseconds() : 0;
+    }
+
+    /// <summary>Kernel plus user time, in milliseconds; on Windows it advances in clock ticks, so use it over seconds.</summary>
     public static double Milliseconds()
     {
-        if (!OperatingSystem.IsWindows()) return 0;
-        return GetThreadTimes(GetCurrentThread(), out _, out _, out long kernel, out long user) ? (kernel + user) / 10_000.0 : 0;
+        if (OperatingSystem.IsWindows())
+            return GetThreadTimes(GetCurrentThread(), out _, out _, out long kernel, out long user) ? (kernel + user) / 10_000.0 : 0;
+        return OperatingSystem.IsLinux() ? Nanoseconds() / 1_000_000.0 : 0;
     }
+
+    private static ulong Nanoseconds() =>
+        ClockGetTime(ThreadCpuClock, out Timespec t) == 0 ? (ulong)t.Seconds * 1_000_000_000UL + (ulong)t.Nanoseconds : 0;
 }
 #endif
