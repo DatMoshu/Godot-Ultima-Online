@@ -5,6 +5,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using GUO.Assets;
 
 /// <summary>The World tab's tools (plan §5 phase 3).</summary>
@@ -64,6 +67,33 @@ internal sealed class WorldEditor
     {
         _host = host;
     }
+
+    // Started once the World tab has applied its first project. No Godot objects,
+    // map readers or project files on this thread, including during hot reload.
+    private static readonly Lazy<Task> Preparation = new(() => Task.Run(() =>
+    {
+        const BindingFlags declared = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic
+            | BindingFlags.Public | BindingFlags.DeclaredOnly;
+        static void Compile(Type type)
+        {
+            foreach (MethodInfo method in type.GetMethods(declared))
+                if (!method.ContainsGenericParameters && !method.IsAbstract)
+                    RuntimeHelpers.PrepareMethod(method.MethodHandle);
+            foreach (Type nested in type.GetNestedTypes(BindingFlags.NonPublic))
+                if (nested.IsDefined(typeof(CompilerGeneratedAttribute), false)) Compile(nested);
+        }
+
+        Compile(typeof(WorldEditor));
+        Compile(typeof(WorldBrush));
+        Compile(typeof(WorldProject));
+        foreach (MethodInfo method in typeof(WorldHost).GetMethods(declared))
+            if (method.Name is nameof(WorldHost.ApplyOverlay) or "ReloadBlocks")
+                RuntimeHelpers.PrepareMethod(method.MethodHandle);
+        WorldProject.PrepareBlocks();
+    }));
+
+    internal static Task PrepareEdits() => Preparation.Value;
+    internal static bool EditsPrepared => Preparation.IsValueCreated && Preparation.Value.Wait(10000);
 
     public int UndoCount => _undo.Count;
     public int RedoCount => _redo.Count;

@@ -230,6 +230,24 @@ public sealed partial class WorldProject : IDisposable
         }
     }
 
+    internal static void PrepareBlocks()
+    {
+        // Exercise generic collection, JSON, UTF-8 and checksum paths with synthetic
+        // data. A static and a land change use both branches of the block codec.
+        var block = new WorldBlock();
+        block.Statics.Add(new WorldStatic { Id = 1 });
+        string text = BlockContents(block);
+        var before = new BlockSnapshot(0, 0, 0, null);
+        Record(new Edit(new[] { before }, new[] { before with { Text = text } }));
+        ForBlocks(8, _ =>
+        {
+            var parsed = ParseBlock(text);
+            parsed.LandZ[0]++;
+            Encode(parsed);
+            parsed.Statics.ToArray().SequenceEqual(block.Statics);
+        });
+    }
+
     /// <summary>Each block file's text, in the order asked; null where the project does not replace the block.</summary>
     internal string[] BlockTexts(int facet, IReadOnlyList<(int Bx, int By)> blocks)
     {

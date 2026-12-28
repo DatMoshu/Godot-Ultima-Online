@@ -84,6 +84,8 @@ public partial class EditorSmoke
             Loaded(bx, by);
         }
 
+        check("edit_path_prepared", WorldEditor.EditsPrepared);
+
         // --- an edit applies and reloads only what it changed -------------------------------------------------------
         List<int> reloaded = null;
         void Overlay(int facet, List<int> blocks) => reloaded = blocks;

@@ -498,6 +498,7 @@ internal sealed partial class WorldHost : IDisposable
         var maps = _game.UO.FileManager.Maps;
         int facet = World.MapIndex;
         List<int> changed = _project.Apply(maps, facet);
+        _ = WorldEditor.PrepareEdits();
         ReloadBlocks(facet, changed);
         OverlayChanged?.Invoke(facet, changed);
         return changed.Count;
