@@ -25,3 +25,18 @@ https://attacker@accounts\.google\.com/
 
 # AI panel: a made-up link with a password in it, which the smoke checks is refused.
 SafeLink\("https://u:p@a\.example"\)
+
+# Authors named in Godot's and .NET's own notices, quoted word for word in godot/GUO/THIRD-PARTY-NOTICES.txt.
+bob_jenkins@burtleburtle\.net
+c@cryy22\.art
+contact@godotengine\.org
+dotnet@microsoft\.com
+freetype-devel@nongnu\.org
+freetype@nongnu\.org
+gparker@cs\.stanford\.edu
+jbevain@gmail\.com
+jloup@gzip\.org
+m-ou\.se@m-ou\.se
+madler@alumni\.caltech\.edu
+seander@cs\.stanford\.edu
+vigna@acm\.org

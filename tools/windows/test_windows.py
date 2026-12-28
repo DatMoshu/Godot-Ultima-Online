@@ -1,11 +1,14 @@
 """Portable export policy and unsafe PCK path negative controls."""
+import contextlib
 import hashlib
 import importlib.util
+import io
 from pathlib import Path
 import struct
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 import audit_scanner as scanner
 
@@ -55,6 +58,19 @@ class WindowsTests(unittest.TestCase):
                 self.assertIn('assets/comfy/*', line.split('"')[1].split(','))
                 self.assertIn('addons/guo_editor_admin/*', line.split('"')[1].split(','))
                 self.assertIn('addons/guo_editor_pixelorama/*', line.split('"')[1].split(','))
+
+    def test_no_export_without_the_licence_texts(self):
+        spec=importlib.util.spec_from_file_location('windows_run',Path(__file__).with_name('run.py'))
+        run=importlib.util.module_from_spec(spec); spec.loader.exec_module(run)
+        with tempfile.TemporaryDirectory() as directory:
+            tool=Path(directory)/'tool.exe'; tool.write_bytes(b'x')
+            p=SimpleNamespace(project=Path(directory),ico=tool,godot_console=lambda:tool)
+            out=io.StringIO()
+            with contextlib.redirect_stdout(out), mock.patch.object(run,'run') as engine:
+                self.assertEqual(run.export(p,Path(directory)/'out'/'GUO.exe'),1)
+            engine.assert_not_called()
+            self.assertFalse((Path(directory)/'out').exists())
+            self.assertIn('python tools/notices/run.py',out.getvalue())
 
 
 if __name__ == '__main__':

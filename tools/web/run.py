@@ -48,7 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from guo import lan  # noqa: E402
+from guo import lan, notices  # noqa: E402
 from guo.config import Config, load_config  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -290,6 +290,10 @@ def export(p: Paths, page: Path, release: bool = False) -> int:
             "`python tools\\web\\run.py doctor`. The official Godot cannot export C# to the web "
             f"(ADR-0008) and is never used instead; {page.parent} is untouched.")
         return 2
+    problem = notices.missing(p.project)
+    if problem:
+        say(f"export FAILED: {problem}; {page.parent} is untouched")
+        return 1
     p.out_dir.mkdir(parents=True, exist_ok=True)
     ensure_solution(p)
     # The engine writes into a staging folder; the last good export is only
@@ -373,6 +377,7 @@ def patch_page(p: Paths, page: Path) -> int:
             shutil.copyfileobj(source, target)
     shutil.copy2(HERE / "guo_data.js", page.parent / "guo_data.js")
     shutil.copy2(HERE / "guo_picker_worker.js", page.parent / "guo_picker_worker.js")
+    notices.add_to_build(p.project, page.parent)
     say(f"patched {js.name} (FS + guoBeforeMain) and copied guo_data.js, guo_picker_worker.js")
     return 0
 
