@@ -105,9 +105,9 @@ public partial class WorldModes : Node2D
             _changed = new HashSet<long>();
             if (_host.Project != null)
             {
-                foreach (WorldBlock b in _host.Project.Blocks(geo.Facet))
+                foreach (var (bx, by) in _host.Project.BlockKeys(geo.Facet))
                 {
-                    _changed.Add(((long)b.Bx << 20) | (uint)b.By);
+                    _changed.Add(((long)bx << 20) | (uint)by);
                 }
             }
         }

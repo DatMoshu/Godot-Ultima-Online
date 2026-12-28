@@ -732,7 +732,7 @@ public partial class WorldView : VBoxContainer
             return;
         }
 
-        string project = _host.Project != null ? $"project {_host.Project.Name} ({_host.Project.Blocks(_host.Facet).Count} blocks here)   " : "";
+        string project = _host.Project != null ? $"project {_host.Project.Name} ({_host.Project.BlockCount(_host.Facet)} blocks here)   " : "";
         _autoStatus = $"{project}zoom {_host.Scene.Camera.Zoom:0.0}   {_host.Scene.RenderedObjectsCount} objects   (arrows / right-drag pan, wheel zoom, click inspects)";
         _status.Text = _autoStatus;
         _seenStatus = _autoStatus;
