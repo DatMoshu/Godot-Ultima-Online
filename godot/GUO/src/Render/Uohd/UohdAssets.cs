@@ -114,7 +114,7 @@ internal static class UohdAssets
 
     /// <summary>
     ///     A panel or sky image: the player's own file, else the one built into GUO. Null when there is neither.
-    ///     Never throws for a missing or oversized file.
+    ///     Never throws for a missing, damaged or oversized file.
     /// </summary>
     internal static byte[] ReadPanel(string name)
     {
@@ -122,7 +122,14 @@ internal static class UohdAssets
         try
         {
             string path = Path.Combine(Panels, file);
-            if (File.Exists(path)) return ReadImage(path, 2048);
+            if (File.Exists(path))
+            {
+                byte[] players = ReadImage(path, 2048);
+                // A sound header over damaged data passes that check, and would then draw nothing.
+                using var image = new Godot.Image();
+                if (image.LoadPngFromBuffer(players) == Godot.Error.Ok) return players;
+                throw new InvalidDataException($"{path} cannot be read as a PNG.");
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
