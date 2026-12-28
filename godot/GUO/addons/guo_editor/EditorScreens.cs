@@ -230,6 +230,7 @@ public partial class EditorScreens : Node
         for (int i = 0; i < 900 && !world.IsBooted && world.Error == null; i++) await Frames(1);
         if (!world.IsBooted) throw new InvalidOperationException("The World view did not boot.");
 
+        world.FinishView(); // the pictures show a loaded view
         await Shot("world", world);
         foreach (string mode in new[] { "Off" }.Concat(world.Modes.ModeNames))
         {

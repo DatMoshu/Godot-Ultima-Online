@@ -560,6 +560,7 @@ public partial class WorldView : VBoxContainer
             return null;
         }
 
+        FinishView(); // a view still loading ahead is finished first (WorldView.Ahead.cs)
         return _viewport.GetTexture().GetImage();
     }
 
@@ -906,7 +907,8 @@ public partial class WorldView : VBoxContainer
     private void RefreshPointerPick(Vector2 position)
     {
         var mouse = ForcedMouse ?? new Vector2I((int)position.X, (int)position.Y);
-        if (_lastDrawMouse == mouse) return;
+        bool loaded = _host.FinishLoading(); // a pick needs every block of the view
+        if (!loaded && _lastDrawMouse == mouse) return;
         _host.Draw(_canvas, _viewport.Size, mouse);
         _lastDrawMouse = mouse;
     }
@@ -1394,6 +1396,7 @@ public partial class WorldView : VBoxContainer
         }
 
         GoTo(facet, x, y);
+        _host.FinishLoading(); // the splat's block must be loaded for this one frame
         Vector2I size = _viewport?.Size ?? new Vector2I(800, 600);
         _host.Draw(_canvas, size, null);
         return _host.Scene == null ? (-2, 0) : _host.Scene.SplatDrawn(name);
@@ -1546,7 +1549,16 @@ public partial class WorldView : VBoxContainer
     }
 
     /// <summary>The viewport's last frame, for the smoke check. Null headless.</summary>
-    public Image Capture() => DisplayServer.GetName() == "headless" ? null : _viewport?.GetTexture()?.GetImage();
+    public Image Capture()
+    {
+        if (DisplayServer.GetName() == "headless")
+        {
+            return null;
+        }
+
+        FinishView();
+        return _viewport?.GetTexture()?.GetImage();
+    }
 
     public void Shutdown()
     {

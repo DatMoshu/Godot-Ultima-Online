@@ -372,6 +372,7 @@ internal sealed partial class WorldHost : IDisposable
             _depthPin.Pin(_scene, p.X, p.Y, p.Z, !ShowRoofs);
         }
 
+        LoadAheadStep(); // blocks load ahead within a budget (WorldHost.Ahead.cs)
         SyncBlocks();
         _game.DrawEmbedded(host, new Rectangle(0, 0, size.X, size.Y));
     }
