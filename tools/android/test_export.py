@@ -1,14 +1,31 @@
+import contextlib
+import io
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 import os
 
 import subprocess
 import sys
 
-from run import BUILD_FAILED, abi_flags, apk_path, device_args, export_done, export_failure, export_problem, wait_for_export
+from run import BUILD_FAILED, abi_flags, apk_path, device_args, export, export_done, export_failure, export_problem, wait_for_export
+
+
+class NoticesGateTests(unittest.TestCase):
+    def test_no_export_without_the_licence_texts(self):
+        with tempfile.TemporaryDirectory() as t:
+            tool = Path(t) / "godot"
+            tool.write_bytes(b"x")
+            p = SimpleNamespace(project=Path(t), godot_console=lambda: tool)  # nothing else: it must stop early
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), mock.patch("subprocess.Popen") as engine:
+                self.assertEqual(export(p, "", Path(t) / "GUO.apk"), 1)
+            engine.assert_not_called()
+            self.assertIn("python tools/notices/run.py", out.getvalue())
 
 
 class ExportProblemTests(unittest.TestCase):
@@ -23,8 +40,12 @@ class ExportProblemTests(unittest.TestCase):
                 z.writestr(n, b"x")
 
     def test_a_build_with_the_assembly_passes(self):
-        self.pack("classes.dex", "assets/.godot/mono/publish/arm64/GUO.dll")
+        self.pack("classes.dex", "assets/.godot/mono/publish/arm64/GUO.dll", "assets/THIRD-PARTY-NOTICES.txt")
         self.assertIsNone(export_problem("exported", self.apk))
+
+    def test_a_build_without_the_licence_texts_fails(self):
+        self.pack("classes.dex", "assets/.godot/mono/publish/arm64/GUO.dll")
+        self.assertIn("THIRD-PARTY-NOTICES.txt", export_problem("exported", self.apk))
 
     def test_a_failed_csharp_build_fails_even_with_an_apk(self):
         self.pack("assets/.godot/mono/publish/arm64/GUO.dll")
