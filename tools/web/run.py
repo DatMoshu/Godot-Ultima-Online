@@ -290,6 +290,10 @@ def export(p: Paths, page: Path, release: bool = False) -> int:
             "`python tools\\web\\run.py doctor`. The official Godot cannot export C# to the web "
             f"(ADR-0008) and is never used instead; {page.parent} is untouched.")
         return 2
+    problem = notices.missing(p.project)
+    if problem:
+        say(f"export FAILED: {problem}; {page.parent} is untouched")
+        return 1
     p.out_dir.mkdir(parents=True, exist_ok=True)
     ensure_solution(p)
     # The engine writes into a staging folder; the last good export is only

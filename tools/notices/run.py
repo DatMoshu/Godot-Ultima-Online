@@ -100,8 +100,11 @@ def digests(text: str) -> dict[str, str]:
 
 def build() -> str:
     def get(url: str) -> str:
-        with urllib.request.urlopen(url, timeout=30) as answer:
-            return answer.read().decode("utf-8-sig").replace("\r\n", "\n").strip("\n")
+        try:
+            with urllib.request.urlopen(url, timeout=30) as answer:
+                return answer.read().decode("utf-8-sig").replace("\r\n", "\n").strip("\n")
+        except OSError as error:
+            sys.exit(f"[notices] cannot fetch {url} ({error}); the file is unchanged")
     godot, *dotnet = engine_headings()
     engine = f"https://raw.githubusercontent.com/godotengine/godot/{godot_version()}/"
     parts = [h + "\n" + body for h, body in own_parts()]

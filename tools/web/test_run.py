@@ -234,6 +234,21 @@ def main() -> int:
         fork = tmp / "fork_console.exe"
         fork.write_text("")
 
+        # No licence texts: refused before the engine runs.
+        p = paths(tmp, fork)
+        previous_build(p)
+        (p.project / "THIRD-PARTY-NOTICES.txt").unlink()
+        calls = []
+        web.run = lambda cmd, **kw: calls.append(cmd)
+        check(web.export(p, p.page) == 1, "no licence texts: export refused")
+        check(not calls, "no licence texts: the engine is never started")
+        check((p.out_dir / "GUO.wasm").read_text() == "old wasm", "no licence texts: the previous build is untouched")
+
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        fork = tmp / "fork_console.exe"
+        fork.write_text("")
+
         # The engine fails: the previous build stays.
         p = paths(tmp, fork)
         previous_build(p)

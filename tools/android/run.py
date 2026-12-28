@@ -769,6 +769,10 @@ def export(p: Paths, extra_args: str, apk: Path, sound: bool = False, client_dat
         if problems:
             say("no release export without your release key; launchers\\android\\doctor.bat --release checks it")
             return 1
+    problem = notices.missing(p.project)
+    if problem:
+        say(f"export FAILED: {problem}")
+        return 1
     p.out_dir.mkdir(parents=True, exist_ok=True)
     apk = apk_path(apk)
     apk.parent.mkdir(parents=True, exist_ok=True)
@@ -890,7 +894,7 @@ def export_problem(log_text: str, apk: Path) -> str | None:
             if not any(n.startswith("assets/.godot/mono/") and n.endswith("/GUO.dll") for n in z.namelist()):
                 return "the APK holds no GUO.dll (no C# assemblies were packed)"
             if f"assets/{notices.NAME}" not in z.namelist():
-                return f"the APK holds no {notices.NAME} (the licence texts every build must carry)"
+                return f"the APK holds no {notices.NAME}, the licence texts every build must carry; see the preset's include_filter"
     except zipfile.BadZipFile:
         return "the APK is not a valid zip"
     return None

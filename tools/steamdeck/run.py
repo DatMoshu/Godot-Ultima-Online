@@ -544,6 +544,10 @@ def export(p: Paths) -> int:
     if p.release and p.out_dir.exists():
         say(f"Release output already exists; choose a fresh UO_BUILD_DIR: {p.out_dir}")
         return 1
+    problem = notices.missing(p.project)
+    if problem:
+        say(f"export FAILED: {problem}")
+        return 1
     p.out_dir.mkdir(parents=True, exist_ok=True)
     (p.out_dir / "artifact-manifest.json").write_text(
         json.dumps({"qualified": False, "reason": "export preparation incomplete"}), encoding="utf-8")
@@ -600,6 +604,8 @@ def export_dry(p: Paths, console: Path) -> int:
         say(f"no Godot console at {console}; a real export stops here (run doctor)")
     if not p.template_bin.exists():
         say(f"no Linux export template at {p.template_bin}; a real export stops here (run doctor)")
+    if notices.missing(p.project):
+        say(f"{notices.missing(p.project)}; a real export stops here")
     if not p.out_dir.exists():
         would(f"create {p.out_dir}")
     ensure_solution(p)

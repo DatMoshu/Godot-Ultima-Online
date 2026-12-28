@@ -74,6 +74,16 @@ def test_zero_exit_stock_template_is_failure(tmp_path,monkeypatch):
     assert "data_" in receipt["reason"]  # the stock template writes no managed data folder
 
 
+def test_no_export_without_the_licence_texts(tmp_path,monkeypatch,capsys):
+    tool=tmp_path/"engine";tool.write_bytes(b"engine");out=tmp_path/"fresh"
+    p=SimpleNamespace(out_dir=out,exe=out/"GUO.x86_64",pck=out/"GUO.pck",release=True,template_bin=tool,
+                      godot_console=lambda:tool,project=tmp_path)
+    monkeypatch.setattr(run,"ensure_solution",lambda p:pytest.fail("must refuse before preparation"))
+    monkeypatch.setattr(run,"DRY_RUN",False)
+    assert run.export(p)==1 and not out.exists()
+    assert "python tools/notices/run.py" in capsys.readouterr().out
+
+
 def test_release_existing_output_preserved(tmp_path,monkeypatch):
     p=package(tmp_path);marker=tmp_path/"keep";marker.write_text("prior evidence")
     p.template_bin=p.exe;p.godot_console=lambda:p.exe

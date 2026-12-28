@@ -305,6 +305,10 @@ def export(p: Paths, exe: Path, release: bool = False, manifest: bool = False) -
         sys.exit(f"[windows] Godot console not found at {console}; run doctor")
     if not p.ico.exists():
         sys.exit(f"[windows] no {p.ico}; run python tools\\brand\\run.py first")
+    problem = notices.missing(p.project)
+    if problem:
+        say(f"export FAILED: {problem}")
+        return 1
     exe.parent.mkdir(parents=True, exist_ok=True)
     ensure_solution(p)
     render_preset(p, exe)
