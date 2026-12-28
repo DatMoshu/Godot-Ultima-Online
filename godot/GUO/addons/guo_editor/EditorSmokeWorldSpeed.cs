@@ -13,7 +13,8 @@ using GUO.Game.GameObjects;
 /// <summary>
 /// The World view's work per frame stays bounded: the editor loads an optimised build, the layer switches are applied to a
 /// block once, not every frame, blocks the view has left are freed, work that can wait runs after the draw, before a pause
-/// that lets the input be read late, and a picture that would not change is not drawn again. At map0 Britain, 1496,1628. Part of the whole walk, and alone with
+/// that lets the input be read late, a picture that would not change is not drawn again, and the editor's sleep between
+/// frames is lifted only while the map is dragged. At map0 Britain, 1496,1628. Part of the whole walk, and alone with
 /// <c>--world-speed</c> (a scratch world project).
 /// </summary>
 public partial class EditorSmoke
@@ -286,6 +287,40 @@ public partial class EditorSmoke
         }));
     }
 
+    private void AddDragSteps(int wait)
+    {
+        void Send(InputEvent e) => _world.BenchContainer.EmitSignal(Control.SignalName.GuiInput, e);
+        void Middle(bool pressed, Vector2 at) =>
+            Send(new InputEventMouseButton { ButtonIndex = MouseButton.Middle, Pressed = pressed, Position = at });
+
+        int users = 0;
+        Vector2 at = default;
+        _steps.Add((1, () =>
+        {
+            users = OS.LowProcessorUsageModeSleepUsec;
+            OS.LowProcessorUsageModeSleepUsec = 6900;
+            at = _world.CanvasSize / 2;
+            Middle(true, at);
+            Send(new InputEventMouseMotion { Position = at + new Vector2(40, 10), Relative = new Vector2(40, 10), ButtonMask = MouseButtonMask.Middle });
+            SpeedExpect(OS.LowProcessorUsageModeSleepUsec <= 1000, "drag_lifts_sleep");
+        }));
+        _steps.Add((wait, () =>
+        {
+            SpeedExpect(OS.LowProcessorUsageModeSleepUsec <= 1000, "drag_keeps_sleep_lifted");
+            Middle(false, at + new Vector2(40, 10));
+            SpeedExpect(OS.LowProcessorUsageModeSleepUsec == 6900, "release_restores_sleep");
+            Middle(true, at);
+            SpeedExpect(OS.LowProcessorUsageModeSleepUsec <= 1000, "drag_lifts_sleep_again");
+            EditorInterface.Singleton.SetMainScreenEditor("Script");
+        }));
+        _steps.Add((wait, () =>
+        {
+            SpeedExpect(OS.LowProcessorUsageModeSleepUsec == 6900, "leaving_the_tab_restores_sleep");
+            OS.LowProcessorUsageModeSleepUsec = users;
+            EditorInterface.Singleton.SetMainScreenEditor(GuoEditorPlugin.WorldTabName);
+        }));
+    }
+
     private void AddWorldSpeedSteps(int wait)
     {
         _editReport["speed"] = _speedReport;
@@ -360,6 +395,7 @@ public partial class EditorSmoke
 
         AddAfterDrawSteps(wait);
         AddRedrawSteps(wait);
+        AddDragSteps(wait);
     }
 }
 #endif

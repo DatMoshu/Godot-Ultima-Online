@@ -822,9 +822,11 @@ public partial class WorldView : VBoxContainer
             if (_pointerDragged && _selectionStart is { } start && _host.Picked is GameObject end && mouse != null)
                 PreviewArea(start, (end.X, end.Y));
             RefreshGuides(_host.DrawCount != drawn);
+            HoldDragPace();
         }
         catch (Exception ex)
         {
+            RestoreDragPace();
             _status.Text = $"draw failed: {ex.GetType().Name}: {ex.Message}";
             GD.PrintErr($"[GUO editor] world draw: {ex}");
             SetProcess(false);
@@ -867,6 +869,7 @@ public partial class WorldView : VBoxContainer
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right or MouseButton.Middle } button:
                 HandlePointerButton(button);
+                HoldDragPace();
                 _container.AcceptEvent();
                 break;
             case InputEventMouseMotion motion when _pointerButton != MouseButton.None:
@@ -882,6 +885,7 @@ public partial class WorldView : VBoxContainer
                     // The tour drives the same handler without the OS pointer.
                     ExtendStroke();
                 }
+                HoldDragPace();
                 _container.AcceptEvent();
                 break;
             case InputEventKey { Pressed: true, CtrlPressed: true, Keycode: Key.Z } z:
@@ -1022,6 +1026,7 @@ public partial class WorldView : VBoxContainer
 
     private void CancelPointer()
     {
+        RestoreDragPace();
         _pointerButton = MouseButton.None;
         _pointerPan = _pointerDragged = _spacePan = _painting = false;
         _selectionStart = _lastStroke = null;
@@ -1583,6 +1588,7 @@ public partial class WorldView : VBoxContainer
         _brushArt?.Shutdown();
         if (_data != null) _data.Loaded -= OnBrushDataLoaded;
         SetProcess(false);
+        RestoreDragPace();
         VisibilityChanged -= OnVisibilityChanged;
         if (_container != null)
         {

@@ -5,16 +5,25 @@ using Godot;
 
 /// <summary>
 /// The World tab's frame: draw when the picture would change, rest otherwise (WorldHost.Redraw.cs), and draw the editor's
-/// own layers over it only when they change.
+/// own layers over it only when they change. While the map is dragged or painted, the editor's low-processor sleep is lifted.
 /// </summary>
 public partial class WorldView
 {
+    // The sleep between frames while the map is dragged or painted, in place of the editor's low-processor setting.
+    private const int DragSleepUsec = 1000;
+    private int _sleepBeforeDrag = -1;
     private ulong _minimapRetryAt;
     private bool _minimapStale = true;
     private bool _minimapHadLayers;
     private int _guideStamp;
     private IWorldViewMode _seenViewMode;
     private bool _wasLent;
+
+    /// <summary>True while the low-processor sleep is lifted for a drag (the benchmark holds its own pace otherwise).</summary>
+    internal bool DragPaceHeld => _sleepBeforeDrag >= 0;
+
+    private bool Dragging => _pointerButton != MouseButton.None
+        && (_painting || _pointerDragged || (_pointerPan && _pointerButton != MouseButton.Right));
 
     private void DrawIfChanged(Vector2I size, Vector2I? mouse)
     {
@@ -63,5 +72,29 @@ public partial class WorldView
         _guideStamp = stamp;
         _guides.QueueRedraw();
     }
+
+    private void HoldDragPace()
+    {
+        if (!Dragging)
+        {
+            RestoreDragPace();
+            return;
+        }
+
+        int sleep = OS.LowProcessorUsageModeSleepUsec;
+        if (_sleepBeforeDrag >= 0 || sleep <= DragSleepUsec) return;
+        _sleepBeforeDrag = sleep;
+        OS.LowProcessorUsageModeSleepUsec = DragSleepUsec;
+    }
+
+    // The user's own setting back. The editor sets it anew when its window loses or gains focus; that wins.
+    private void RestoreDragPace()
+    {
+        if (_sleepBeforeDrag < 0) return;
+        if (OS.LowProcessorUsageModeSleepUsec == DragSleepUsec) OS.LowProcessorUsageModeSleepUsec = _sleepBeforeDrag;
+        _sleepBeforeDrag = -1;
+    }
+
+    public override void _ExitTree() => RestoreDragPace();
 }
 #endif
