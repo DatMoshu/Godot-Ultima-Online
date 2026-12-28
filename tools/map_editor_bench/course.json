@@ -16,7 +16,7 @@
     {"name": "stroke-32", "op": "add_static", "id": 3277, "hue": 0, "z": "land", "line": {"from": [1500, 1650], "to": [1531, 1650]}, "note": "one cell per step, as a mouse stroke; one undo takes back the whole stroke"},
     {"name": "raise-32", "op": "land_z", "delta": 5, "rect": [1240, 1040, 32, 32]},
     {"name": "paint-64", "op": "land_id", "id": 3, "rect": [1240, 1040, 64, 64]},
-    {"name": "delete-16", "op": "delete_statics", "rect": [1260, 1060, 16, 16]}
+    {"name": "delete-16", "op": "delete_statics", "rect": [1312, 1048, 16, 16], "note": "151 trees and plants"}
   ],
   "edit_rule": "Each edit runs as do, undo, redo. Its result stays for the next edit. z 'land' is the stored land height of that cell. Heights stay within -128 to 127. Save after the last redo.",
   "latency_samples_per_route": 100

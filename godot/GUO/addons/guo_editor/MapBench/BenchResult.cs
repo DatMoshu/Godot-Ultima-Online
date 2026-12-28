@@ -20,6 +20,8 @@ public partial class EditorMapBench
         _notes.Add("the camera moves in whole cells, as a drag or key press does; t is from the route start after 1 s at its first cell");
         _notes.Add("statics are not animated: the World tab never runs GameScene.Update, which animates them");
         _notes.Add("latency: a key press or a one-cell middle drag, alternating, sent from a thread into Godot's input queue; the pointer is held at the map centre for picking");
+        _notes.Add(_baseMHz > 0 ? $"cpu is the main thread's cycles over the base clock, {_baseMHz} MHz; drawing is on the main thread"
+            : "cpu is null: the processor's base clock is not readable here");
         if (_paceFights > 0) _notes.Add($"the editor changed the pace settings {_paceFights} time(s); they were put back");
         if (_routes.Any(r => r.Overflow)) _notes.Add("a route had more frames than its arrays hold: its last frames are missing");
         double counted = _routes.Sum(r => r.CountMsTotal), frames = _routes.Sum(r => r.Count);
@@ -115,10 +117,14 @@ public partial class EditorMapBench
         WriteDoubles(w, "process", r.Process, r.Count);
         WriteDoubles(w, "render", r.Render, r.Count);
         WriteDoubles(w, "gpu", r.Gpu, r.Count);
-        // Main-thread processor time per frame, from its cycles at this route's own cycles-to-time rate.
-        double perCycle = r.CyclesTotal > 0 ? r.MainCpuMs / r.CyclesTotal : 0;
+        // Main-thread processor time per frame: its thread cycles over the processor's base clock (the contract).
         w.WriteStartArray("cpu");
-        for (int i = 0; i < r.Count; i++) w.WriteNumberValue(Math.Round(r.Cycles[i] * perCycle, 3));
+        for (int i = 0; i < r.Count; i++)
+        {
+            if (_baseMHz > 0) w.WriteNumberValue(Math.Round(r.Cycles[i] / (_baseMHz * 1000), 3));
+            else w.WriteNullValue();
+        }
+
         w.WriteEndArray();
         w.WriteNumber("main_cpu_ms", Math.Round(r.MainCpuMs, 1));
         w.WriteNumber("process_cpu_ms", Math.Round(r.ProcessCpuMs, 1));

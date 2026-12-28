@@ -59,7 +59,8 @@ public partial class EditorMapBench : Node
 
     // Per frame.
     private long _frames, _frameStart, _preDraw, _lastPresent, _allocAtStart;
-    private ulong _cyclesStart;
+    private ulong _cyclesStart, _cyclesEnd;
+    private readonly double _baseMHz = BenchThreadTime.BaseClockMHz();
     private int _land, _statics;
     private readonly double[] _stageMs = new double[(int)PerfStages.Stage.Count];
     private readonly int[] _stageDrawn = new int[(int)PerfStages.Stage.Count];
@@ -177,6 +178,7 @@ public partial class EditorMapBench : Node
     private void OnPostDraw()
     {
         long now = Stopwatch.GetTimestamp();
+        _cyclesEnd = BenchThreadTime.Cycles();
         if (_awaitShow)
         {
             _shownAt = now;
@@ -224,7 +226,7 @@ public partial class EditorMapBench : Node
     private void Record(BenchRoute rec, double t, long now, double countMs)
     {
         int n = rec.Count++;
-        rec.Cycles[n] = BenchThreadTime.Cycles() - _cyclesStart;
+        rec.Cycles[n] = _cyclesEnd - _cyclesStart;
         rec.T[n] = t;
         rec.Work[n] = Ms(now - _frameStart);
         rec.Interval[n] = _lastPresent == 0 ? 0 : Ms(now - _lastPresent);
@@ -419,6 +421,7 @@ public partial class EditorMapBench : Node
         int screen = DisplayServer.WindowGetCurrentScreen();
         string[] driver = OS.GetVideoAdapterDriverInfo();
         _machine["cpu"] = OS.GetProcessorName();
+        _machine["cpu_base_mhz"] = _baseMHz;
         _machine["gpu"] = RenderingServer.GetVideoAdapterName();
         _machine["driver"] = driver is { Length: > 1 } ? $"{driver[0]} {driver[1]}" : string.Join(" ", driver ?? Array.Empty<string>());
         _machine["screen_hz"] = Math.Round(DisplayServer.ScreenGetRefreshRate(screen), 3);

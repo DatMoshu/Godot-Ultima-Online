@@ -19,6 +19,14 @@ internal static class BenchThreadTime
     [DllImport("kernel32.dll")]
     private static extern bool GetThreadTimes(IntPtr thread, out long created, out long exited, out long kernel, out long user);
 
+    /// <summary>The processor's base clock in MHz from the registry (the contract's divisor); 0 if unknown.</summary>
+    public static double BaseClockMHz()
+    {
+        if (!OperatingSystem.IsWindows()) return 0;
+        object value = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "~MHz", null);
+        return value is int mhz ? mhz : 0;
+    }
+
     public static ulong Cycles()
     {
         if (!OperatingSystem.IsWindows()) return 0;

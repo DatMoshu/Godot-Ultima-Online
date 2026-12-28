@@ -271,7 +271,8 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = load_config()
     project = cfg.godot_project
-    course = json.loads(args.course.read_text(encoding="utf-8"))
+    course_bytes = args.course.read_bytes()
+    course = json.loads(course_bytes.decode("utf-8"))
     if args.zoom not in course["zooms"]:
         ap.error(f"--zoom is one of {course['zooms']}")
     unknown = set(args.phases.split(",")) - set(PHASES)
@@ -285,6 +286,9 @@ def main(argv: list[str] | None = None) -> int:
         ap.error(f"--out {out} is inside the checkout; give an evidence folder outside it")
     run_dir = out / f"{name}_{stamp}"
     run_dir.mkdir(parents=True, exist_ok=False)
+    # The course as this run reads it, so an edit to the file mid-run cannot mix two courses in one result.
+    course_copy = run_dir / "course.json"
+    course_copy.write_bytes(course_bytes)
 
     facet = int(course["facet"])
     files = [p for p in facet_files(cfg.client_data, facet) if p.is_file()]
@@ -301,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     cmd = [str(cfg.godot_console_exe), "--editor", "--path", str(project), "--audio-driver", "Dummy", "--",
-           "--guo-editor-map-bench", str(run_dir), "--guo-bench-course", str(args.course.resolve()),
+           "--guo-editor-map-bench", str(run_dir), "--guo-bench-course", str(course_copy),
            "--guo-bench-arm", args.arm, "--guo-bench-pace", args.pace, "--guo-bench-zoom", f"{args.zoom}",
            "--guo-bench-passes", str(args.passes), "--guo-bench-seed", str(args.seed),
            "--guo-bench-phases", args.phases + (",stages" if args.stages else "")]
@@ -363,7 +367,7 @@ def main(argv: list[str] | None = None) -> int:
         "started_utc": started.isoformat(timespec="seconds"),
         "other_load": {**before, **(sampler.summary() if sampler else {}), "top_other_processes": top},
         "map": hashes,
-        "course_sha256": sha256(args.course),
+        "course_sha256": sha256(course_copy),
         "editor_exit": code,
         "editor_errors": errors[:20],
         "editor_error_count": len(errors),
