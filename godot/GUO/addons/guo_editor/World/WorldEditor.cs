@@ -83,7 +83,8 @@ internal sealed class WorldEditor
 
     private void Written(int facet, int bx, int by)
     {
-        if (BlockWritten == null || _host.Project == null)
+        // Reading the block back for a shard that is not there cost two file reads and a parse per edited block.
+        if (BlockWritten == null || _host.Project == null || LiveConnected?.Invoke() == false)
         {
             return;
         }
