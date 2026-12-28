@@ -203,6 +203,8 @@ def main() -> int:
                     help="World view depth: the ceiling holds while panning, cutaway on demand, presets skip view state (scratch world project)")
     ap.add_argument("--view-overlay", action="store_true",
                     help="World view overlay: input blocking, All heights, floor steps, readout, view-mode slot, narrow layout (scratch world project)")
+    ap.add_argument("--world-speed", action="store_true",
+                    help="World view work per frame: layer switches applied per block, not every frame (scratch world project)")
     ap.add_argument("--world-project", type=Path,
                     help="open this world project (UO_WORLD_PROJECT) in the World tab and check it there; needs --look")
     ap.add_argument("--look", help="FACET,X,Y: the cell the World tab shows for --world-project; its block must be one the project edits")
@@ -246,6 +248,8 @@ def main() -> int:
         mode += "_view_depth"
     if args.view_overlay:
         mode += "_view_overlay"
+    if args.world_speed:
+        mode += "_world_speed"
     out = (args.out or (Path(evidence_out) / mode if evidence_out else cfg.build / "editor_smoke" / mode)).resolve()
 
     # Old markers from an earlier run would make the addon think it is past a
@@ -284,6 +288,9 @@ def main() -> int:
         env.update(UO_WORLD_PROJECT=str(out / "world" / "default"))
     if args.view_depth:
         cmd.append("--guo-editor-view-depth")
+        env.update(UO_WORLD_PROJECT=str(out / "world" / "default"))
+    if args.world_speed:
+        cmd.append("--guo-editor-world-speed")
         env.update(UO_WORLD_PROJECT=str(out / "world" / "default"))
     if look:
         # The World tab opens UO_WORLD_PROJECT when it boots, as it does for a user.
@@ -459,6 +466,13 @@ def main() -> int:
         for k in checks:
             if edit[k] is False:
                 print(f"[editor_smoke]        failed: {k}")
+    speed = report.get("world_speed") or edit.get("speed") or {}
+    if speed:
+        checks = [k for k, v in speed.items() if v is True or v is False]
+        bad = [k for k in checks if speed[k] is False]
+        print(f"[editor_smoke]   {'ok  ' if not bad else 'FAIL'} Speed   {len(checks) - len(bad)}/{len(checks)} checks of the World view's work per frame")
+        for k in bad:
+            print(f"[editor_smoke]        failed: {k}")
     assets = report.get("assets") or {}
     if assets:
         print(f"[editor_smoke]   {'ok  ' if assets.get('ok') else 'FAIL'} Assets  land 0x0244, static 0x0E75, gump 0x0064, "
