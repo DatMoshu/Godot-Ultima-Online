@@ -99,7 +99,13 @@ internal sealed partial class WorldHost
     }
 
     /// <summary>
-    /// Frees the blocks no draw has used for a while, as the game does: twice a second, at most its limit per pass. While
+    /// How many blocks stay loaded, those the view has left included, so that going back to a place shows it at once: about
+    /// ten views at zoom 1.0. A block takes some 45 KB. Beyond that the blocks loaded first go first.
+    /// </summary>
+    internal int KeepBlocks { get; set; } = 2500;
+
+    /// <summary>
+    /// Above <see cref="KeepBlocks"/>, frees the blocks no draw has used for a while, as the game does: twice a second, at most its limit per pass. While
     /// there are more than that, it goes on twenty times a second, because a fast tour loads hundreds of blocks a second.
     /// "A while" never reaches back past the last draw, so a view that rests keeps what it shows. Blocks holding anything but
     /// land and statics (the stand-in player, placed multis, shard objects, live mobiles) are kept, as the game keeps them;
@@ -115,6 +121,17 @@ internal sealed partial class WorldHost
         }
 
         _nextCleanup = now + 500;
+        int loaded = 0;
+        foreach (Chunk _ in map.GetUsedChunks())
+        {
+            loaded++;
+        }
+
+        if (loaded <= KeepBlocks)
+        {
+            return;
+        }
+
         uint ticks = GUO.Time.Ticks;
         GUO.Time.Ticks = (uint)Math.Min(now, (ulong)_lastDrawTicks + Constants.CLEAR_TEXTURES_DELAY);
         try

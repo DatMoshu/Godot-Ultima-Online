@@ -176,6 +176,24 @@ public partial class EditorSmoke
         }));
         _steps.Add((wait, () => SpeedExpect(_world.Host.BlockSyncs == syncs, "all_shown_looks_at_no_block")));
 
+        // A place the view has left stays loaded (KeepBlocks), so going back to it loads nothing. A block counts as old three
+        // seconds after its last use, and old blocks are looked for twice a second.
+        (int X, int Y) seen = default;
+        int keep = _world.Host.KeepBlocks;
+        _steps.Add((1, () =>
+        {
+            seen = SpeedBlock();
+            _world.GoTo(0, SpeedFarX, SpeedFarY);
+            ulong leftAt = Time.GetTicksMsec();
+            SettleWithin("speed_place_left", 20000, () => Time.GetTicksMsec() - leftAt > 4500);
+        }));
+        _steps.Add((1, () =>
+        {
+            SpeedExpect(seen.X >= 0 && SpeedLoaded(seen.X, seen.Y), "left_place_stays_loaded");
+            _world.GoTo(0, SpeedX, SpeedY);
+            _world.Host.KeepBlocks = 0;   // the checks below look at the freeing itself
+        }));
+
         // More old blocks than one pass frees: the passes follow each other at once, not twice a second (three seconds here).
         ulong firstFreed = 0, lastFreed = 0;
         _steps.Add((1, () =>
@@ -228,7 +246,11 @@ public partial class EditorSmoke
             SpeedExpect(SpeedStatics(left.X, left.Y, true) == 0, "reloaded_block_follows_switches");
             _world.Host.ShowStatics = true;
         }));
-        _steps.Add((wait, () => SpeedExpect(SpeedStatics(left.X, left.Y, true) == statics, "reloaded_block_shown_again")));
+        _steps.Add((wait, () =>
+        {
+            SpeedExpect(SpeedStatics(left.X, left.Y, true) == statics, "reloaded_block_shown_again");
+            _world.Host.KeepBlocks = keep;
+        }));
     }
 }
 #endif
