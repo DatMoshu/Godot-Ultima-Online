@@ -31,12 +31,17 @@ def test_a_changed_or_missing_text_is_noticed():
 
 
 def test_a_cut_or_edited_engine_text_is_noticed():
-    godot, dotnet = tool.engine_headings()
+    godot, dotnet, *_ = tool.engine_headings()
     full = text()
     cut = full[:full.index(godot)] + godot + "\nCopyright (c) 2014-present Godot Engine contributors\n\n" + full[full.index(dotnet):]
     assert any("Godot Engine" in problem for problem in tool.problems(cut))
     edited = full[:full.index(dotnet)] + full[full.index(dotnet):].replace("Copyright (c) .NET Foundation", "Copyright (c) somebody")
     assert any(".NET" in problem for problem in tool.problems(edited))
+
+
+def test_every_framework_the_client_targets_has_its_notices(monkeypatch):
+    monkeypatch.setattr(tool, "DOTNET", {"8.0.34": tool.DOTNET["8.0.34"]})
+    assert any("targets .NET 9.0" in problem for problem in tool.problems(text()))
 
 
 def test_a_new_godot_version_is_noticed(tmp_path, monkeypatch):

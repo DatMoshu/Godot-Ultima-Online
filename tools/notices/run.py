@@ -25,7 +25,12 @@ SUMS = Path(__file__).with_name("engine.sha256")  # written with OUT: the fetche
 UPSTREAM = ROOT / "docs" / "upstream"
 ASSETS = ROOT / "godot" / "GUO" / "src" / "Resources" / "embedded"
 RULE = "=" * 78
-DOTNET = "8.0.34"  # the runtime an export brings along (GUO.csproj: net8.0); a release tag of dotnet/runtime
+# The runtime each export brings along (GUO.csproj: net8.0 on the desktop, net9.0 on Android and the web). The key is
+# the release tag of dotnet/runtime whose texts are used; they rarely change within one .NET version.
+DOTNET = {
+    "8.0.34": "The runtime for GUO's code in the Windows and Steam Deck builds, and the libraries inside it.",
+    "9.0.23": "The runtime in the Android build; the web build has 9.0.20, with the same texts. With its libraries.",
+}
 
 # title, what it is in GUO, the files that hold its licence text
 PARTS = [
@@ -62,9 +67,9 @@ def own_parts() -> list[tuple[str, str]]:
     return [(heading(title, use), "\n\n".join(read(f) for f in files)) for title, use, files in PARTS]
 
 
-def engine_headings() -> tuple[str, str]:
-    return (heading(f"Godot Engine {godot_version()}", "The engine GUO runs on, and the libraries inside it."),
-            heading(f".NET {DOTNET}", "The runtime for GUO's code, and the libraries inside it."))
+def engine_headings() -> list[str]:
+    return [heading(f"Godot Engine {godot_version()}", "The engine GUO runs on, and the libraries inside it."),
+            *(heading(f".NET {version}", use) for version, use in DOTNET.items())]
 
 
 def engine_sections(text: str) -> list[str | None]:
@@ -84,16 +89,18 @@ def build() -> str:
     def get(url: str) -> str:
         with urllib.request.urlopen(url, timeout=30) as answer:
             return answer.read().decode("utf-8-sig").replace("\r\n", "\n").strip("\n")
-    godot, dotnet = engine_headings()
+    godot, *dotnet = engine_headings()
     engine = f"https://raw.githubusercontent.com/godotengine/godot/{godot_version()}/"
-    runtime = f"https://raw.githubusercontent.com/dotnet/runtime/v{DOTNET}/"
     parts = [h + "\n" + body for h, body in own_parts()]
     parts.append(godot + "\n" + get(engine + "LICENSE.txt") + "\n\n" + get(engine + "COPYRIGHT.txt"))
-    parts.append(dotnet + "\n" + get(runtime + "LICENSE.TXT") + "\n\n" + get(runtime + "THIRD-PARTY-NOTICES.TXT"))
+    for head, version in zip(dotnet, DOTNET):
+        runtime = f"https://raw.githubusercontent.com/dotnet/runtime/v{version}/"
+        parts.append(head + "\n" + get(runtime + "LICENSE.TXT") + "\n\n" + get(runtime + "THIRD-PARTY-NOTICES.TXT"))
     intro = ("GUO contains work by other people. Their licences ask that these texts stay with every copy.\n"
              "GUO contains no Ultima Online files: it reads the ones on your own computer.\n\n"
              "In this file:\n" + "".join(f"- {t}: {u}\n" for t, u, _ in PARTS)
-             + f"- Godot Engine {godot_version()} and its libraries\n- .NET {DOTNET} and its libraries\n")
+             + f"- Godot Engine {godot_version()} and its libraries\n"
+             + "".join(f"- .NET {version} and its libraries\n" for version in DOTNET))
     return intro + "\n" + "\n\n\n".join(parts) + "\n"
 
 
@@ -112,6 +119,9 @@ def problems(text: str) -> list[str]:
         elif present[title] != recorded.get(title):
             found.append(f"{title}: its text is not the one fetched with this file")
     project = (ROOT / "godot" / "GUO" / "GUO.csproj").read_text(encoding="utf-8")
+    for framework in re.findall(r">net(\d+\.\d+)</TargetFramework>", project):
+        if not any(version.startswith(framework + ".") for version in DOTNET):
+            found.append(f"GUO.csproj targets .NET {framework}, but the file has no notices for it")
     for package in re.findall(r'PackageReference Include="([^"]+)"', project):
         if package.split(".")[0].lower() not in text.lower():
             found.append(f"package {package} ships with GUO, but no licence names it")
