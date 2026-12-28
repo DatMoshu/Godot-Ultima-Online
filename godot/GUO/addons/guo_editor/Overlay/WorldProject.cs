@@ -2,6 +2,7 @@
 namespace GUO.Editor;
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -605,6 +606,27 @@ public sealed partial class WorldProject : IDisposable
         return s;
     }
 
+    internal Action<byte[]> ScratchRead; // let the smoke check simulate a stale mapped view
+
+    private bool VisibleToReader(Scratch s, byte[] bytes)
+    {
+        // A mapped view need not see a separate WriteFile immediately on Windows.
+        // Check the same reader Chunk.Load uses before publishing the new address.
+        byte[] copy = ArrayPool<byte>.Shared.Rent(bytes.Length);
+        try
+        {
+            s.Reader.Seek(s.Used, SeekOrigin.Begin);
+            var seen = copy.AsSpan(0, bytes.Length);
+            s.Reader.Reader.BaseStream.ReadExactly(seen);
+            ScratchRead?.Invoke(copy);
+            return seen.SequenceEqual(bytes);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(copy);
+        }
+    }
+
     // Writes one block's bytes into the facet's scratch file and points the map at them. A full file is replaced by a new
     // one holding only the current bytes; reading without a memory map (MMFileReader.UseMemoryMap) needs that every time.
     private Scratch Put(MapLoader maps, int facet, Scratch s, int number, byte[] bytes)
@@ -614,10 +636,13 @@ public sealed partial class WorldProject : IDisposable
             s.Writer.Position = s.Used;
             s.Writer.Write(bytes);
             s.Writer.Flush();
-            s.Blocks[number] = (s.Used, bytes);
-            s.Used += bytes.Length;
-            Point(maps, facet, number, s);
-            return s;
+            if (VisibleToReader(s, bytes))
+            {
+                s.Blocks[number] = (s.Used, bytes);
+                s.Used += bytes.Length;
+                Point(maps, facet, number, s);
+                return s;
+            }
         }
 
         Dictionary<int, byte[]> blocks = s.Blocks.ToDictionary(p => p.Key, p => p.Value.Bytes);

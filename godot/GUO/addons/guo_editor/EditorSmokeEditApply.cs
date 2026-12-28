@@ -318,6 +318,18 @@ public partial class EditorSmoke
         _world.GoTo(0, ax * 8, ay * 8);
         check("back_and_edit", Stamp(ax, ay, EditTree) && Shown(ax, ay) == Text(ax, ay));
 
+        if (GUO.IO.MMFileReader.UseMemoryMap)
+        {
+            string stale = At(ax, ay).MapFile.FilePath;
+            project.ScratchRead = bytes => bytes[0] ^= 1;
+            try
+            {
+                check("stale_mapping_replaced", Stamp(ax, ay, EditTree) && At(ax, ay).MapFile.FilePath != stale
+                    && !File.Exists(stale) && Shown(ax, ay) == Text(ax, ay) && Shown(farX, ay) == Text(farX, ay));
+            }
+            finally { project.ScratchRead = null; }
+        }
+
         // --- a full scratch file is replaced, with the current bytes only ------------------------------------------
         string first = At(ax, ay).MapFile.FilePath;
         WorldBlock heavy = WorldProject.Capture(maps, 0, ax, free + 4);
