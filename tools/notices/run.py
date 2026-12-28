@@ -55,6 +55,7 @@ PARTS = [
     ("LLVM libc++", "The C++ library in the Android build.", [UPSTREAM / "LICENSE-libcxx"]),
     ("System.Buffers, System.Memory, System.Numerics.Vectors and System.Runtime.CompilerServices.Unsafe",
      "Microsoft libraries beside the plugin host in the Windows build.", [UPSTREAM / "LICENSE-dotnet-packages-MIT"]),
+    ("Emscripten", "The web build's loader and C runtime, in GUO.js and GUO.wasm.", [UPSTREAM / "LICENSE-Emscripten"]),
     ("Microsoft .NET Library License", "Two files of .NET in the Windows build; the rest of .NET is MIT.",
      [UPSTREAM / "LICENSE-dotnet-library"]),
 ]
