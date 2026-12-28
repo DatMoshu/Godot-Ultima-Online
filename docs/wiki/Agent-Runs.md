@@ -47,13 +47,14 @@ a tool starts the client another way.
 | `logic` | Godot `--headless`: no picture at all | checks that read no pixels |
 | `visible` | an ordinary window that never takes focus | measuring performance, comparing windows side by side, watching |
 
-On Windows a `visible` client opens at 1920x1080, or smaller if that does not
-fit, in the middle of the primary monitor. It goes back there after login, even
-if the profile saved another place. When several are visible, give each its
-place with `--slot 0 --count 2` (or `slot` and `count` in Python) and they sit
-side by side; from four on they take two rows. A `--window-size` or
-`--window-position` among the client's own arguments wins. `--input-probe` moves
-its window itself and is left alone.
+On Windows a `visible` client is given a place in the middle of the primary
+monitor: 1920x1080, or smaller if that does not fit. It takes that size when it
+enters the world, even if the profile saved another one; the login screen keeps
+its classic small window, at the top left of that place. When several are
+visible, give each its place with `--slot 0 --count 2` (or `slot` and `count` in
+Python) and they sit side by side; from four on they take two rows. A
+`--window-size` or `--window-position` among the client's own arguments wins.
+`--input-probe` moves its window itself and is left alone.
 
 For a run nobody looks at, use `logic`, which draws nothing. If it needs a
 renderer, add `--light`: a 640x480 window that draws 12 frames a second. With

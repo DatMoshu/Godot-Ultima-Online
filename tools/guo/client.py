@@ -13,9 +13,10 @@ Display modes:
     hidden   picture: real renderer and GPU, nothing on screen (Windows; visible elsewhere)
     logic    Godot --headless: no picture at all, for checks that read no pixels
     visible  an ordinary window that never takes focus (measuring, or a person watches):
-             1920x1080 or what fits, centred on the primary monitor; with slot and count
-             several sit side by side (tools/guo/window.py). A size or position among the
-             client's own arguments wins.
+             in the world 1920x1080 or what fits, centred on the primary monitor (the login
+             screen is the classic small window at that place's top left); with slot and
+             count several sit side by side (tools/guo/window.py). A size or position among
+             the client's own arguments wins.
 
 light=True is for a run nobody looks at that still needs a renderer: a small window that
 draws 12 frames a second, the lowest the client takes (in a scratch profile: the client saves
