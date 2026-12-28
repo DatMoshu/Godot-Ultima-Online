@@ -39,3 +39,7 @@ licence text and the reviewed upstream commit are in docs/upstream/.
 
 The UOHD shared code from UltimateProtocol is also BSD-2-Clause. Include
 docs/upstream/LICENSE-UltimateProtocol-BSD-2 with redistributions.
+
+A built GUO also contains Godot, .NET and other people's work. Their licence
+texts are in godot/GUO/THIRD-PARTY-NOTICES.txt, which every build carries.
+Pass that file on with the build.

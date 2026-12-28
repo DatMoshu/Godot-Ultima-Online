@@ -104,11 +104,21 @@ chunks among the changed blocks the UltimaLive way. Unloaded chunks read the
 new entry when first needed. `CloseProject` restores every original, reloads,
 and deletes the scratch files.
 
+That full apply happens when a project is opened, the facet switches or the
+view's Reload is pressed. An edit (undo, redo, a live neighbour's block) calls
+`Apply(maps, facet, blocks)` instead: it appends only those blocks' new bytes
+to the facet's scratch file (which has headroom, and is replaced when full),
+puts back the original of a block the project dropped, and reloads the changed
+blocks plus the project's blocks beside them when a height their land shades
+against changed. A block file changed by another program is read at the next
+full apply.
+
 ### Editing and undo (phase 3)
 
 - Every edit reads the block (from the project, or captured from the map
   when the project does not have it yet), changes it, writes the file, and
-  re-applies the overlay. The file is the save; there is no unsaved state.
+  lays the changed blocks over the map. The file is the save; there is no
+  unsaved state.
 - Undo is the block ring buffer the plan proposed: each entry holds the
   block file's text before and after, with null meaning "the install's
   block". Undo writes the before text (or removes the file), redo writes the
@@ -132,8 +142,8 @@ project from another install (fingerprint mismatch), is refused. `mapdif`/
 
 `WorldProject.OpenOrCreate(root, clientData, version)`, `Blocks(facet)`,
 `ReadBlock(path)`, `WriteBlock(block)`, `Capture(maps, facet, bx, by)`,
-`Apply(maps, facet)`, `Restore(maps, facet)`; `WorldHost.OpenProject`,
-`ApplyOverlay`, `CloseProject`. Config: `UO_WORLD_PROJECT` in
+`Apply(maps, facet)`, `Apply(maps, facet, blocks)`, `Restore(maps, facet)`;
+`WorldHost.OpenProject`, `ApplyOverlay`, `CloseProject`. Config: `UO_WORLD_PROJECT` in
 `launchers\_shared\config.bat` and `tools/guo/config.py` (`world_project`),
 default `build\world\default`.
 
@@ -178,9 +188,9 @@ all readers consistent. Rejected.
 
 ### Negative
 
-- Applying rewrites the facet's scratch file each time: fine for tens or
-  hundreds of blocks; a facet-wide edit (thousands of blocks) will want an
-  append-only scratch file.
+- ~~Applying rewrites the facet's scratch file each time.~~ Since the map
+  editor speed work an edit appends only its own blocks; a full apply still
+  reads every block file of the facet.
 - ~~The Maps radar does not show the overlay.~~ Since phase 3 it reads the
   world's loader while the world runs and repaints edited blocks.
 - `World.MapIndex` changes re-apply the overlay; a full `LoadMap` of a facet
@@ -191,7 +201,7 @@ all readers consistent. Rejected.
 
 | Risk | Mitigation |
 |---|---|
-| A scratch file stays mapped and cannot be deleted | Each apply uses a new file name; old readers are disposed, then deleted |
+| A scratch file stays mapped and cannot be deleted | Each full apply, and each replacement of a full file, uses a new file name; old readers are disposed, then deleted |
 | A project made on another install is applied blindly | `base.fingerprint` is recorded; phase 3's tools check it before export |
 
 ## Performance Implications

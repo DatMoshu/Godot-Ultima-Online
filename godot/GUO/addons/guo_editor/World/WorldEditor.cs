@@ -40,8 +40,8 @@ public enum WorldTool
 /// <summary>
 /// Edits to the world project, block by block, with undo. Every edit reads
 /// the block (from the project, or from the map when the project does not
-/// have it yet), changes it, writes it, and lays the project over the map
-/// again, so the view shows the edit at once. The block file is the save:
+/// have it yet), changes it, writes it, and lays the changed blocks over the
+/// map, so the view shows the edit at once. The block file is the save:
 /// there is no unsaved state to lose.
 /// </summary>
 /// <remarks>
@@ -83,7 +83,8 @@ internal sealed class WorldEditor
 
     private void Written(int facet, int bx, int by)
     {
-        if (BlockWritten == null || _host.Project == null)
+        // Reading the block back for a shard that is not there cost two file reads and a parse per edited block.
+        if (BlockWritten == null || _host.Project == null || LiveConnected?.Invoke() == false)
         {
             return;
         }
@@ -122,7 +123,7 @@ internal sealed class WorldEditor
             return false;
         }
 
-        _host.ApplyOverlay();
+        _host.ApplyOverlay(block.Facet, new[] { (block.Bx, block.By) });
         Changed?.Invoke($"remote: {from} changed block {block.Bx},{block.By}");
         return true;
     }
@@ -146,19 +147,21 @@ internal sealed class WorldEditor
         }
 
         var changes = new List<Change>();
-        foreach (var edit in edits)
+        var keys = edits.Keys.ToArray();
+        string[] texts = project.BlockTexts(facet, keys);
+        for (int k = 0; k < keys.Length; k++)
         {
-            int bx = edit.Key.X, by = edit.Key.Y;
-            string before = project.BlockText(facet, bx, by);
+            var (bx, by) = keys[k];
+            string before = texts[k];
             WorldBlock block = before != null
-                ? WorldProject.ReadBlock(project.BlockPath(facet, bx, by))
+                ? WorldProject.ParseBlock(before)
                 : WorldProject.Capture(Maps, facet, bx, by);
             if (block == null) continue;
 
             ushort[] ids = block.LandId.ToArray();
             sbyte[] heights = block.LandZ.ToArray();
             WorldStatic[] statics = block.Statics.ToArray();
-            edit.Value(block);
+            edits[keys[k]](block);
             if (ids.SequenceEqual(block.LandId) && heights.SequenceEqual(block.LandZ) && statics.SequenceEqual(block.Statics)) continue;
             changes.Add(new Change(facet, bx, by, before, WorldProject.BlockContents(block), what));
         }
@@ -170,7 +173,7 @@ internal sealed class WorldEditor
         }
 
         _redo.Clear();
-        _host.ApplyOverlay();
+        _host.ApplyOverlay(facet, changes.Select(c => (c.Bx, c.By)));
         Changed?.Invoke(what);
         foreach (Change c in changes) Written(c.Facet, c.Bx, c.By);
         return true;
@@ -183,10 +186,9 @@ internal sealed class WorldEditor
         var after = changes.Select(c => new WorldProject.BlockSnapshot(c.Facet, c.Bx, c.By, undo ? c.Before : c.After)).ToArray();
         try
         {
-            foreach (var b in before)
+            if (project.FirstChanged(before) is { } stale)
             {
-                if (project.BlockText(b.Facet, b.Bx, b.By) == b.Text) continue;
-                Changed?.Invoke($"Block map{b.Facet} {b.Bx},{b.By} changed after this edit; history entry kept");
+                Changed?.Invoke($"Block map{stale.Facet} {stale.Bx},{stale.By} changed after this edit; history entry kept");
                 return false;
             }
 
@@ -230,7 +232,7 @@ internal sealed class WorldEditor
             _undo.AddLast(changes);
         }
 
-        _host.ApplyOverlay();
+        _host.ApplyOverlay(changes[0].Facet, changes.Select(c => (c.Bx, c.By)));
         Changed?.Invoke($"{(undo ? "undo" : "redo")}: {changes[0].What}");
         return true;
     }

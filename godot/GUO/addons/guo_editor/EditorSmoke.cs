@@ -552,6 +552,7 @@ public partial class EditorSmoke : Node
                 if (_frames >= 5)
                 {
                     CheckRestored();
+                    VerifyEditApply();
                     if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--guo-editor-overlay-only") >= 0)
                     {
                         _report["panels"] = _panels;

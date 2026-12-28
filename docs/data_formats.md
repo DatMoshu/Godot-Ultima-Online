@@ -284,10 +284,11 @@ and 64 cells of id and z; `StaticsBlock`: id, x, y, z, hue), so a project
 converts to `mapdif`/`stadif` or patched `map`/`statics` files without loss.
 **`.block-transaction.json`** is a temporary rollback journal. Each entry
 holds a facet, block coordinates and the prior file text (null if the block
-came from the install). World saves the journal before replacing any block
-in a stroke, and removes it after every replacement succeeds. Reloading or
-reopening the project restores the prior files if a journal remains. Keep this scratch
-file with the project until recovery completes.
+came from the install). Before a stroke replaces more than one block, World
+saves the journal, and removes it after every replacement succeeds (one block
+is a single atomic write and needs none). Reloading or reopening the project
+restores the prior files if a journal remains. Keep this scratch file with the
+project until recovery completes.
 
 World's Undo and Redo keep up to 200 edit batches in the current editor
 session. History replays only if every affected block still matches the

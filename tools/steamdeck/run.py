@@ -70,6 +70,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from guo import notices  # noqa: E402
 from guo.config import Config, godot_config_dir, godot_data_dir, load_config  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -500,6 +501,7 @@ def artifact_manifest(p: Paths) -> dict:
                     raise ValueError(f"invalid export artifact header: {path.name}")
     require(p.exe, b"\x7fELF")
     require(p.pck, b"GDPC")
+    require(p.out_dir / notices.NAME)
     folders = sorted(p.out_dir.glob("data_*"))
     if len(folders) != 1 or not folders[0].is_dir() or folders[0].is_symlink():
         raise ValueError("expected exactly one non-linked managed data_* directory")
@@ -515,7 +517,7 @@ def artifact_manifest(p: Paths) -> dict:
             raise ValueError(f"invalid managed metadata: {name}") from error
         if not isinstance(value, dict) or not isinstance(value.get(key), dict) or not value[key]:
             raise ValueError(f"missing managed metadata {key}: {name}")
-    files = [p.exe, p.pck]
+    files = [p.exe, p.pck, p.out_dir / notices.NAME]
     for path in sorted(data.rglob("*")):
         if path.is_symlink():
             raise ValueError("linked managed payload is not admitted")
@@ -541,6 +543,10 @@ def export(p: Paths) -> int:
         sys.exit(f"[steamdeck] no Linux export template at {p.template_bin}; run doctor")
     if p.release and p.out_dir.exists():
         say(f"Release output already exists; choose a fresh UO_BUILD_DIR: {p.out_dir}")
+        return 1
+    problem = notices.missing(p.project)
+    if problem:
+        say(f"export FAILED: {problem}")
         return 1
     p.out_dir.mkdir(parents=True, exist_ok=True)
     (p.out_dir / "artifact-manifest.json").write_text(
@@ -573,8 +579,9 @@ def export(p: Paths) -> int:
     try:
         if result.returncode != 0:
             raise ValueError(f"exporter exited {result.returncode}")
+        notices.add_to_build(p.project, p.out_dir)
         manifest = artifact_manifest(p)
-    except ValueError as error:
+    except (ValueError, OSError) as error:
         manifest = {"qualified": False, "reason": str(error), "exporter_exit": result.returncode}
         (p.out_dir / "artifact-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         say(f"export FAILED: {error}; full log: {log}")
@@ -597,6 +604,8 @@ def export_dry(p: Paths, console: Path) -> int:
         say(f"no Godot console at {console}; a real export stops here (run doctor)")
     if not p.template_bin.exists():
         say(f"no Linux export template at {p.template_bin}; a real export stops here (run doctor)")
+    if notices.missing(p.project):
+        say(f"{notices.missing(p.project)}; a real export stops here")
     if not p.out_dir.exists():
         would(f"create {p.out_dir}")
     ensure_solution(p)

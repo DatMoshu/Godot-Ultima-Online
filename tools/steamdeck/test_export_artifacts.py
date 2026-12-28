@@ -16,13 +16,14 @@ def package(tmp_path):
         (data/name).write_bytes(content)
     exe=tmp_path/"GUO.x86_64";exe.write_bytes(b"\x7fELFtemplate")
     pck=tmp_path/"GUO.pck";pck.write_bytes(b"GDPCpack")
+    (tmp_path/"THIRD-PARTY-NOTICES.txt").write_text("licence texts")
     return SimpleNamespace(out_dir=tmp_path,exe=exe,pck=pck,release=True)
 
 
 def test_complete_package_records_every_hash(tmp_path):
     p=package(tmp_path);result=run.artifact_manifest(p)
     assert result["qualified"] and result["configuration"]=="Release"
-    assert len(result["files"])==6
+    assert len(result["files"])==7
     for name, receipt in result["files"].items():
         assert receipt["sha256"]==hashlib.sha256((tmp_path/name).read_bytes()).hexdigest()
         assert receipt["bytes"]==(tmp_path/name).stat().st_size
@@ -41,6 +42,11 @@ def test_empty_corrupt_or_invalid_metadata_rejects(tmp_path,name,value):
     with pytest.raises(ValueError):run.artifact_manifest(p)
 
 
+def test_missing_licence_texts_reject(tmp_path):
+    p=package(tmp_path);(tmp_path/"THIRD-PARTY-NOTICES.txt").unlink()
+    with pytest.raises(ValueError,match="THIRD-PARTY-NOTICES"):run.artifact_manifest(p)
+
+
 def test_multiple_managed_roots_reject(tmp_path):
     p=package(tmp_path);(tmp_path/"data_stale").mkdir()
     with pytest.raises(ValueError,match="exactly one"):run.artifact_manifest(p)
@@ -49,6 +55,7 @@ def test_multiple_managed_roots_reject(tmp_path):
 def test_zero_exit_stock_template_is_failure(tmp_path,monkeypatch):
     out=tmp_path/"fresh";exe=out/"GUO.x86_64";pck=out/"GUO.pck"
     tool=tmp_path/"engine";tool.write_bytes(b"engine")
+    (tmp_path/"THIRD-PARTY-NOTICES.txt").write_text("licence texts")
     p=SimpleNamespace(out_dir=out,exe=exe,pck=pck,release=True,template_bin=tool,
                       godot_console=lambda:tool,project=tmp_path,data_dir=lambda:None)
     calls=[]
@@ -64,6 +71,17 @@ def test_zero_exit_stock_template_is_failure(tmp_path,monkeypatch):
     assert "--export-release" in calls[2]
     receipt=json.loads((out/"artifact-manifest.json").read_text())
     assert receipt["qualified"] is False and receipt["exporter_exit"]==0
+    assert "data_" in receipt["reason"]  # the stock template writes no managed data folder
+
+
+def test_no_export_without_the_licence_texts(tmp_path,monkeypatch,capsys):
+    tool=tmp_path/"engine";tool.write_bytes(b"engine");out=tmp_path/"fresh"
+    p=SimpleNamespace(out_dir=out,exe=out/"GUO.x86_64",pck=out/"GUO.pck",release=True,template_bin=tool,
+                      godot_console=lambda:tool,project=tmp_path)
+    monkeypatch.setattr(run,"ensure_solution",lambda p:pytest.fail("must refuse before preparation"))
+    monkeypatch.setattr(run,"DRY_RUN",False)
+    assert run.export(p)==1 and not out.exists()
+    assert "python tools/notices/run.py" in capsys.readouterr().out
 
 
 def test_release_existing_output_preserved(tmp_path,monkeypatch):

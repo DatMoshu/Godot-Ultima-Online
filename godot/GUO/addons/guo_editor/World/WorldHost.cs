@@ -503,6 +503,22 @@ internal sealed partial class WorldHost : IDisposable
         return changed.Count;
     }
 
+    /// <summary>
+    /// Lays over the facet in view only the blocks an edit changed. Another facet's blocks are laid over when the view goes there.
+    /// </summary>
+    public int ApplyOverlay(int facet, IEnumerable<(int Bx, int By)> blocks)
+    {
+        if (_project == null || World?.Map == null || facet != World.MapIndex)
+        {
+            return 0;
+        }
+
+        List<int> changed = _project.Apply(_game.UO.FileManager.Maps, facet, blocks);
+        ReloadBlocks(facet, changed);
+        OverlayChanged?.Invoke(facet, changed);
+        return changed.Count;
+    }
+
     /// <summary>Takes the overlay off and puts the install's blocks back.</summary>
     public void CloseProject()
     {
@@ -577,6 +593,9 @@ internal sealed partial class WorldHost : IDisposable
                 chunk.AddGameObject(o, o.X % 8, o.Y % 8);
             }
         }
+
+        // The reloaded objects are invisible until the fade steps: have the next frame step it.
+        Scene?.EditorFadeStepNow();
     }
 
     private AssetOverlay.Applied _assets;
