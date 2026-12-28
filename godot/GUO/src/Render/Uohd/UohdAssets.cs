@@ -112,19 +112,34 @@ internal static class UohdAssets
         if (missing) Godot.GD.Print("[UOHD] " + Hint);
     }
 
-    /// <summary>An optional panel image, or null. Never throws for a missing or oversized file.</summary>
+    /// <summary>
+    ///     A panel or sky image: the player's own file, else the one built into GUO. Null when there is neither.
+    ///     Never throws for a missing, damaged or oversized file.
+    /// </summary>
     internal static byte[] ReadPanel(string name)
     {
+        string file = Path.GetFileName(name);
         try
         {
-            string path = Path.Combine(Panels, Path.GetFileName(name));
-            return File.Exists(path) ? ReadImage(path, 2048) : null;
+            string path = Path.Combine(Panels, file);
+            if (File.Exists(path))
+            {
+                byte[] players = ReadImage(path, 2048);
+                // A sound header over damaged data passes that check, and would then draw nothing.
+                using var image = new Godot.Image();
+                if (image.LoadPngFromBuffer(players) == Godot.Error.Ok) return players;
+                throw new InvalidDataException($"{path} cannot be read as a PNG.");
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            Godot.GD.PushWarning($"[UOHD] Using the stock panel. {ex.Message}");
-            return null;
+            Godot.GD.PushWarning($"[UOHD] Using GUO's own {file}. {ex.Message}");
         }
+        using Stream own = typeof(UohdAssets).Assembly.GetManifestResourceStream("uohd/ui/" + file);
+        if (own == null) return null;
+        byte[] data = new byte[own.Length];
+        own.ReadExactly(data);
+        return data;
     }
 
     /// <summary>Reads an image file whose header promises no more than <paramref name="maxSide" /> pixels a side.</summary>

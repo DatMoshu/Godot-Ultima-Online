@@ -261,7 +261,7 @@ def main() -> int:
     project_godot = project / "project.godot"
     before = project_godot.read_bytes()
 
-    cmd = [str(cfg.godot_console_exe), "--editor", "--path", str(project)]
+    cmd = [str(cfg.godot_console_exe), "--audio-driver", "Dummy", "--editor", "--path", str(project)]
     if args.headless:
         cmd.insert(1, "--headless")
     cmd += ["--", "--guo-editor-smoke", str(out), "--guo-editor-smoke-art", args.art]

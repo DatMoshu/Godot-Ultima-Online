@@ -12,5 +12,5 @@ REM
 REM  Deliberately NOT --headless, to stay consistent with the other probes.
 REM ============================================================================
 call "%~dp0..\_shared\common.bat" || exit /b 1
-"%GODOT_CONSOLE%" --path "%UO_GODOT_PROJECT%" --script res://dev/audio_probe.gd %*
+"%GODOT_CONSOLE%" --audio-driver Dummy --path "%UO_GODOT_PROJECT%" --script res://dev/audio_probe.gd %*
 exit /b %ERRORLEVEL%

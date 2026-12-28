@@ -203,7 +203,8 @@ def main() -> int:
 
     project_godot = project / "project.godot"
     before = project_godot.read_bytes()
-    cmd = [str(cfg.godot_console_exe), "--editor", "--path", str(project), "--", "--guo-editor-tour", str(out),
+    cmd = [str(cfg.godot_console_exe), "--audio-driver", "Dummy", "--editor", "--path", str(project),
+           "--", "--guo-editor-tour", str(out),
            "--guo-editor-tour-size", args.size]
     if args.segments:
         cmd += ["--guo-editor-tour-segments", args.segments]

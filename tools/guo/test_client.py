@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 import sys
 from pathlib import Path
@@ -40,6 +41,7 @@ class Cfg:
 def test_command_is_an_agent_run_with_no_sound_out(monkeypatch):
     monkeypatch.delenv("UO_AGENT_DISPLAY", raising=False)
     monkeypatch.setenv("UO_AGENT_NAME", "tester")
+    monkeypatch.setattr(client.window, "primary", lambda: None)
     line = client.command(Cfg(), "walk  about", ["--play"], display=client.VISIBLE)
     engine, user = line[:line.index("--")], line[line.index("--") + 1:]
     assert engine == ["godot-console", "--audio-driver", "Dummy", "--path", "project"]
@@ -110,6 +112,36 @@ def test_every_launcher_that_starts_a_client_is_an_agent_run():
                     and "--headless" not in line):
                 offenders.append(f"{rel}{path.suffix}: {line.strip()[:80]}")
     assert not offenders, "use tools/guo/client.py:\n" + "\n".join(offenders)
+
+
+def test_every_start_with_a_window_is_silent():
+    """--headless already uses the dummy audio driver; anything else says so, unless a person plays."""
+    loud = []
+    for rel, text in _tool_sources():
+        for start in re.finditer(r"\[\s*str\(\w+\.godot_console_exe\),(.{0,80})", text, re.S):
+            if not re.search(r"--audio-driver|--headless|--version", start.group(0)):
+                loud.append(rel)
+    for path in sorted((ROOT / "launchers").rglob("*")):
+        rel = path.relative_to(ROOT).with_suffix("").as_posix()
+        if path.suffix not in (".bat", ".sh") or "_shared" in rel or rel in DIRECT_LAUNCHERS:
+            continue
+        loud += [f"{rel}{path.suffix}" for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+                 if re.match(r'\s*(if !?\s*)?(exec )?"(%GODOT_CONSOLE%|\$GODOT_CONSOLE)"', line)
+                 and not re.search(r"--audio-driver Dummy|--headless|--version", line)]
+    assert not loud, "add --audio-driver Dummy before the --: " + ", ".join(loud)
+
+
+def test_every_editor_start_is_silent():
+    """An editor start is written out by hand, often from a variable, so look at every list that says --editor."""
+    loud = []
+    for rel, text in _tool_sources():
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.List):
+                said = {e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}
+                # A --headless inside a condition is not in `said`: that start has a window when the condition fails.
+                if "--editor" in said and not said & {"--headless", "--audio-driver"}:
+                    loud.append(f"{rel}:{node.lineno}")
+    assert not loud, "add --audio-driver Dummy to the editor start: " + ", ".join(loud)
 
 
 def test_allow_list_names_real_files():

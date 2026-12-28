@@ -165,6 +165,7 @@ public partial class Main : Node
             // an export preset or a stray override.cfg could have lost it.
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.NoFocus, true);
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.AlwaysOnTop, false);
+            GUO.Platform.WindowPlacement.KeepShown();
             GD.Print("[GUO] window        : no focus (scripted run; --focus to opt out)");
         }
         else
@@ -625,9 +626,13 @@ public partial class Main : Node
         // pad; a probe driving a pad must not meet it unless it is the probe for it.
         GUO.Input.Gamepad.PadWizard.OfferAllowed = !_options.Scripted || _options.PadWheelsProbe;
 
+        bool ownHome = false; // this run's settings are a copy that nobody plays with
+
         if (_options.ScratchProfile && !_options.OwnProfile)
         {
+            string usual = dataDir;
             dataDir = ScratchHome(dataDir);
+            ownHome = dataDir != usual;
         }
 
         // Clean shots: --hide-gumps starts with the UI hidden; Ctrl+Shift+H toggles it.
@@ -711,6 +716,20 @@ public partial class Main : Node
         if (_options.Agent != null && _options.Silent && _options.ScratchProfile && !_options.OwnProfile)
         {
             args.AddRange(new[] { "-login_music", "false" });
+        }
+
+        // The client saves its frame limit with the other settings, so --fps is taken only by a run
+        // in a scratch home: in the usual one it would stay the player's limit afterwards.
+        if (_options.Fps is int frames)
+        {
+            if (ownHome)
+            {
+                args.AddRange(new[] { "-fps", frames.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+            }
+            else
+            {
+                GD.Print("[GUO] --fps          : not taken without a scratch profile, which would keep it");
+            }
         }
 
         // An agent run that names no account must not log in as whoever last saved one: the
@@ -1916,6 +1935,9 @@ public partial class Main : Node
         /// <summary><c>--reduce-fps</c>: let an agent run slow down behind other windows as a player's would.</summary>
         public bool ReduceFps { get; private set; }
 
+        /// <summary><c>--fps N</c>: the frame limit of a run in a scratch profile (upstream's -fps, 12 to 250).</summary>
+        public int? Fps { get; private set; }
+
         /// <summary><c>--normal-title</c>: leave the window title a player's, for a check of that title.</summary>
         public bool NormalTitle { get; private set; }
 
@@ -2402,6 +2424,13 @@ public partial class Main : Node
                         break;
                     case "--note":
                         o.Note = Next();
+                        break;
+                    case "--fps":
+                        if (int.TryParse(Next(), out int fps))
+                        {
+                            o.Fps = fps;
+                        }
+
                         break;
                     case "--reduce-fps":
                         o.ReduceFps = true;

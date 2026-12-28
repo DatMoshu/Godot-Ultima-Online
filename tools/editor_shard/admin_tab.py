@@ -100,7 +100,7 @@ def run(cfg, shard_home: Path, token: str, secrets: list[str], windowed: bool, s
     workspace.mkdir(parents=True, exist_ok=True)
 
     project = cfg.godot_project
-    cmd = [str(cfg.godot_console_exe), "--editor", "--path", str(project),
+    cmd = [str(cfg.godot_console_exe), "--audio-driver", "Dummy", "--editor", "--path", str(project),
            "--", "--guo-editor-smoke", str(out), "--guo-editor-admin", str(shard_home)]
     if not windowed:
         cmd.insert(1, "--headless")

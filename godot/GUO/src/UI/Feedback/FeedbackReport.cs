@@ -201,7 +201,9 @@ internal sealed class FeedbackReport
         w.WriteString("guo_version", CUOEnviroment.Version);
         w.WriteString("commit", commit);
         w.WriteString("branch", branch);
-        w.WriteString("godot", $"{godot["major"]}.{godot["minor"]}.{godot["patch"]}-{godot["status"]}");
+        // Typed on purpose: turning a number Variant into text crashes the web build
+        // ("function signature mismatch"; godotsharp_variant_as_string returns a small struct by value).
+        w.WriteString("godot", $"{(int)godot["major"]}.{(int)godot["minor"]}.{(int)godot["patch"]}-{(string)godot["status"]}");
         w.WriteString("client_version", clientVersion);
         w.WriteString("os", OS.GetName());
         w.WriteString("renderer", RenderingServer.GetCurrentRenderingDriverName());

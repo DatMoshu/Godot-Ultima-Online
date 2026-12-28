@@ -30,7 +30,7 @@ def main():
         available.bind(("127.0.0.1", 0))
         port = available.getsockname()[1]
     env = dict(os.environ, GUO_MCP_PORT=str(port), GUO_MCP_TOKEN=secrets.token_hex(32))
-    command = [str(cfg.godot_console_exe), "--path", str(root / "godot/GUO")]
+    command = [str(cfg.godot_console_exe), "--audio-driver", "Dummy", "--path", str(root / "godot/GUO")]
     command += [] if args.headed else ["--headless"]
     command += ["--resolution", "640x480"]
     if args.client:

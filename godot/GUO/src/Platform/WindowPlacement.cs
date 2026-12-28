@@ -24,6 +24,19 @@ internal static class WindowPlacement
         var centered=home.Position+new Vector2I(Math.Max(0,(home.Size.X-decorated.Size.X)/2),Math.Max(0,(home.Size.Y-decorated.Size.Y)/2));
         return clientPosition+centered-decorated.Position;
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr window, int command);
+
+    /// <summary>
+    /// Show a window that never takes focus again. On Windows, Godot 4.7.2 hides such a window whenever
+    /// its style is rebuilt after creation (setting a flag or the mode), and nothing brings it back.
+    /// </summary>
+    internal static void KeepShown()
+    {
+        if(!OperatingSystem.IsWindows() || !GUO.Host.Main.NoFocus || DisplayServer.GetName()!="Windows") return;
+        const int showWithoutFocus=8; // SW_SHOWNA: as it is, and not activated
+        ShowWindow((IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle),showWithoutFocus);
+    }
     internal static bool RecoverCurrent()
     {
         if(OS.HasFeature("mobile") || DisplayServer.GetName()=="headless" || DisplayServer.WindowGetMode()!=DisplayServer.WindowMode.Windowed) return false;

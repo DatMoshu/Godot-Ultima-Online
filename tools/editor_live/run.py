@@ -161,7 +161,8 @@ def main() -> int:
 
         # 4. The two editors.
         def editor(role: str, headless: bool) -> subprocess.Popen:
-            c = [console, *(["--headless"] if headless else []), "--editor", "--path", str(project), "--",
+            c = [console, *(["--headless"] if headless else []), "--editor", "--audio-driver", "Dummy",
+                 "--path", str(project), "--",
                  "--guo-editor-smoke", str(out / role), "--guo-editor-live", role,
                  "--guo-editor-live-port", str(BRIDGE), "--guo-editor-live-as", PROBE_CHARACTER,
                  "--guo-editor-live-facet", str(args.facet)]

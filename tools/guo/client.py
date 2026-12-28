@@ -12,7 +12,15 @@ client command any other way.
 Display modes:
     hidden   picture: real renderer and GPU, nothing on screen (Windows; visible elsewhere)
     logic    Godot --headless: no picture at all, for checks that read no pixels
-    visible  an ordinary window that never takes focus (measuring, or a person watches)
+    visible  an ordinary window that never takes focus (measuring, or a person watches):
+             in the world 1920x1080 or what fits, centred on the primary monitor (the login
+             screen is the classic small window at that place's top left); with slot and
+             count several sit side by side (tools/guo/window.py). A size or position among
+             the client's own arguments wins.
+
+light=True is for a run nobody looks at that still needs a renderer: a small window that
+draws 12 frames a second, the lowest the client takes (in a scratch profile: the client saves
+its frame limit, so --own-profile keeps its own). A run that reads no pixels at all uses logic, which draws nothing.
 
 UO_AGENT_DISPLAY=visible shows hidden runs, to watch one. UO_AGENT_NAME says
 who; launchers pass it through.
@@ -33,10 +41,12 @@ from typing import Sequence
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from guo import window  # noqa: E402
 from guo.config import Config, load_config  # noqa: E402
 
 HIDDEN, LOGIC, VISIBLE = "hidden", "logic", "visible"
 DISPLAYS = (HIDDEN, LOGIC, VISIBLE)
+LIGHT_SIZE, LIGHT_FPS = "640x480", "12"  # 12 is the client's lowest frame limit
 _WRAPPER = Path(__file__).resolve().with_name("desktop.py")
 
 
@@ -100,13 +110,19 @@ def engine_args(display: str, sound: bool = False) -> list[str]:
 def command(cfg: Config, what: str, user_args: Sequence[str] = (), *, who: str | None = None,
             display: str = HIDDEN, engine: Sequence[str] = (), exe: Path | str | None = None,
             project: Path | str | None = None, sound: bool = False, speakers: bool = False,
-            own_profile: bool = False) -> list[str]:
+            own_profile: bool = False, light: bool = False, slot: int = 0, count: int = 1) -> list[str]:
     """The whole command of a client started by a tool.
 
     ``exe`` without ``project`` is an exported client. ``engine`` goes before
     the ``--``. ``sound`` unmutes the client; ``speakers`` also lets it be heard,
-    which only a test of the audio output itself wants.
+    which only a test of the audio output itself wants. ``slot`` of ``count`` is
+    this client's place when several are visible at once.
     """
+    user_args = [str(a) for a in user_args]
+    if light:
+        user_args = [*([] if "--fps" in user_args else ["--fps", LIGHT_FPS]), *([] if "--window-size" in user_args else ["--window-size", LIGHT_SIZE]), *user_args]
+    if display_mode(display) == VISIBLE:
+        user_args = [*window.client_args(user_args, slot, count), *user_args]
     if exe is None:
         exe, project = cfg.godot_console_exe, project or cfg.godot_project
     line = [str(exe), *engine_args(display, speakers)]
@@ -143,13 +159,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--display", choices=DISPLAYS, default=HIDDEN)
     parser.add_argument("--own-profile", action="store_true", help="keep the usual client home and profile")
     parser.add_argument("--speakers", action="store_true", help="a test of the audio output: let it be heard")
+    parser.add_argument("--light", action="store_true", help="nobody looks: a small window at 12 frames a second")
+    parser.add_argument("--slot", type=int, default=0, help="this client's place among --count visible ones, from 0")
+    parser.add_argument("--count", type=int, default=1, help="how many visible clients share the primary monitor")
     parser.add_argument("--engine", action="append", default=[], help="an engine flag, before the -- (repeatable)")
     args = parser.parse_args(argv[:split])
     user_args = argv[split + 1:]
     try:
         cfg = load_config()
         line = command(cfg, args.what, user_args, display=args.display, engine=args.engine,
-                       own_profile=args.own_profile, speakers=args.speakers)
+                       own_profile=args.own_profile, speakers=args.speakers, light=args.light,
+                       slot=args.slot, count=args.count)
         return subprocess.call(line, env=environment(cfg))
     except (ValueError, OSError) as error:
         print(f"[client] FATAL: {error}", file=sys.stderr)

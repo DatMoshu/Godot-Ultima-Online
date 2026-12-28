@@ -64,8 +64,27 @@ The player controls use the same ClassicUO revision. The sources under
 the key drawing and art loader from `WorldCameraGump.cs`, `EmoteGump.cs`,
 `ShipHelmGump.cs` and `TopBarGump.cs`. The standard helm interception is
 adapted from `Network/PacketHandlers.cs`. The controls use native gump art.
-The sibling client's camera, ship and sky images are not included. A player who
-has them can put them in the `ui` folder of the UOHD files (data_formats section 67).
+
+## Panel and sky images
+
+Six images in `godot/GUO/src/Resources/embedded/uohd/` come unchanged from the ClassicUO revision above. Alex Yankov
+(fooladder) allowed GUO to check them in and ship them under BSD-2-Clause with the notices for this work
+([UltimateProtocol](LICENSE-UltimateProtocol-BSD-2), [UltimateAssets](LICENSE-UltimateAssets-BSD-2)) in
+[pull request 214](https://github.com/DatMoshu/Godot-Ultima-Online/pull/214#discussion_r5069105190), 2026-12-27.
+The permission covers these six files only.
+
+| File | Origin |
+| --- | --- |
+| `camera_case.png`, `helm.png`, `needle.png` | Drawn with coding agents as SVG, rendered with `rsvg-convert` |
+| `orbit_marker.png` | Drawn with a coding agent |
+| `moon_albedo.png` | Made by a script, no source picture |
+| `sky_clouds.png` | Made by a script from two photos their authors released into the public domain: [Cumulus humilis](https://commons.wikimedia.org/wiki/File:Cumulus_humilis_sweden_2009.jpg) by Kr-val and [Cirrus clouds](https://commons.wikimedia.org/wiki/File:Cirrus_Clouds.jpg) by Kevinlyfellow |
+
+They hold no UO art. The compass and the crystals on the camera pad (gumps 5011 and 2152) are drawn over the case at run
+time from the player's own files. A file with the same name in the `ui` folder of the UOHD files (data_formats section
+67) is used instead of GUO's.
+
+## Characters and motion
 
 The same revision supplies the glTF loader, CPU mesh and animation routines,
 outfit validation, equipment motion, body paint, mount seats, jump clips and

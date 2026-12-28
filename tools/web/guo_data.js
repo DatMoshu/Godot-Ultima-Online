@@ -36,17 +36,39 @@
 		console.log('[GUO-web] ' + msg);
 	}
 
+	// A read can fail for a moment when the computer is out of network buffers
+	// (net::ERR_NO_BUFFER_SPACE), and one lost read ends the game. So it is sent
+	// up to five times over about 1.5 seconds. A synchronous read cannot sleep.
+	// From the second failure on it gives up once 1.5 seconds have passed, so
+	// reads that are slow to fail do not hold the page five times as long.
+	function sendWithRetry(xhr, url, range) {
+		const started = performance.now();
+		for (let tries = 1; ; tries++) {
+			xhr.open('GET', url, false);
+			xhr.overrideMimeType('text/plain; charset=x-user-defined');
+			if (range) {
+				xhr.setRequestHeader('Range', 'bytes=' + range[0] + '-' + range[1]);
+			}
+			try {
+				xhr.send(null);
+				return;
+			} catch (e) {
+				if (tries === 5 || (tries > 1 && performance.now() - started > 1500)) {
+					throw e;
+				}
+				log('read failed, trying again: ' + url);
+				const until = performance.now() + 100 * (1 << (tries - 1));
+				while (performance.now() < until) { /* wait */ }
+			}
+		}
+	}
+
 	// A synchronous binary GET. Browsers refuse responseType 'arraybuffer' on
 	// a synchronous request from the main thread, so it goes the old way:
 	// the body as a "user-defined" charset string, one char per byte.
 	function syncGet(url, range) {
 		const xhr = new XMLHttpRequest();
-		xhr.open('GET', url, false);
-		xhr.overrideMimeType('text/plain; charset=x-user-defined');
-		if (range) {
-			xhr.setRequestHeader('Range', 'bytes=' + range[0] + '-' + range[1]);
-		}
-		xhr.send(null);
+		sendWithRetry(xhr, url, range);
 		if (xhr.status !== 200 && xhr.status !== 206) {
 			throw new Error('GET ' + url + ' -> ' + xhr.status);
 		}

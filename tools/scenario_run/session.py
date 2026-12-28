@@ -108,7 +108,8 @@ class EditorSession:
                     "GUO_EDITOR_MCP_PREAPPROVED": ",".join(sorted(self.preapproved)), "GUO_EDITOR_SCRIPTED": "1",
                     "UO_WORKSPACE_DIR": str(self.scratch / "workspace"),
                     "GUO_EDITOR_WINDOW_SIZE": self.size})
-        cmd = [str(self.cfg.godot_console_exe), "--editor", "--path", str(self.cfg.godot_project)]
+        cmd = [str(self.cfg.godot_console_exe), "--editor", "--audio-driver", "Dummy",
+               "--path", str(self.cfg.godot_project)]
         if self.headless:
             cmd.insert(1, "--headless")
         self._project_before = self._project_godot.read_bytes()

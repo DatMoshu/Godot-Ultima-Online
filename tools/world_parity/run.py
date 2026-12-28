@@ -87,7 +87,7 @@ def editor_shot(cfg, x: int, y: int, facet: int, out: Path, season: str, world_p
     # The install alone, unless a world project is to be drawn over it.
     world = world_project or out / "empty_world_project"
     env = {**os.environ, "UO_WORLD_PROJECT": str(world), "UO_CLIENT_DATA": str(cfg.client_data)}
-    cmd = [str(cfg.godot_console_exe), "--editor", "--path", str(project), "--",
+    cmd = [str(cfg.godot_console_exe), "--audio-driver", "Dummy", "--editor", "--path", str(project), "--",
            "--guo-editor-smoke", str(out / "editor"),
            "--guo-editor-world-shot", f"{facet},{x},{y},{VIEW_SIZE[0]},{VIEW_SIZE[1]},{season}"]
     print(f"[parity] editor: {' '.join(cmd[:6])} ...")
