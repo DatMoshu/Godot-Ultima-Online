@@ -253,6 +253,7 @@ internal sealed partial class WorldHost : IDisposable
             Profile p = ProfileManager.CurrentProfile;
             p.HighlightGameObjects = false;
             p.UseCircleOfTransparency = false;
+            p.UseObjectsFading = false; // a map tool shows what is there at once, not faded in over a fifth of a second
             p.DrawRoofs = true;
 
             // Upstream loads chair definitions once per process. The editor can
@@ -373,6 +374,7 @@ internal sealed partial class WorldHost : IDisposable
         }
 
         SyncBlocks();
+        _scene.EditorFadeStepNow();
         _game.DrawEmbedded(host, new Rectangle(0, 0, size.X, size.Y));
         _lastDrawTicks = GUO.Time.Ticks;
         FreeOldBlocks();
