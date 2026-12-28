@@ -147,19 +147,21 @@ internal sealed class WorldEditor
         }
 
         var changes = new List<Change>();
-        foreach (var edit in edits)
+        var keys = edits.Keys.ToArray();
+        string[] texts = project.BlockTexts(facet, keys);
+        for (int k = 0; k < keys.Length; k++)
         {
-            int bx = edit.Key.X, by = edit.Key.Y;
-            string before = project.BlockText(facet, bx, by);
+            var (bx, by) = keys[k];
+            string before = texts[k];
             WorldBlock block = before != null
-                ? WorldProject.ReadBlock(project.BlockPath(facet, bx, by))
+                ? WorldProject.ParseBlock(before)
                 : WorldProject.Capture(Maps, facet, bx, by);
             if (block == null) continue;
 
             ushort[] ids = block.LandId.ToArray();
             sbyte[] heights = block.LandZ.ToArray();
             WorldStatic[] statics = block.Statics.ToArray();
-            edit.Value(block);
+            edits[keys[k]](block);
             if (ids.SequenceEqual(block.LandId) && heights.SequenceEqual(block.LandZ) && statics.SequenceEqual(block.Statics)) continue;
             changes.Add(new Change(facet, bx, by, before, WorldProject.BlockContents(block), what));
         }
@@ -184,10 +186,9 @@ internal sealed class WorldEditor
         var after = changes.Select(c => new WorldProject.BlockSnapshot(c.Facet, c.Bx, c.By, undo ? c.Before : c.After)).ToArray();
         try
         {
-            foreach (var b in before)
+            if (project.FirstChanged(before) is { } stale)
             {
-                if (project.BlockText(b.Facet, b.Bx, b.By) == b.Text) continue;
-                Changed?.Invoke($"Block map{b.Facet} {b.Bx},{b.By} changed after this edit; history entry kept");
+                Changed?.Invoke($"Block map{stale.Facet} {stale.Bx},{stale.By} changed after this edit; history entry kept");
                 return false;
             }
 

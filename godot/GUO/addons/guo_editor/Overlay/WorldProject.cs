@@ -6,10 +6,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
 using GUO.Assets;
 using GUO.IO;
 using GUO.Workspace;
@@ -191,6 +193,43 @@ public sealed class WorldProject : IDisposable
 
     internal sealed record BlockSnapshot(int Facet, int Bx, int By, string Text);
 
+    // A stroke's block files are read and written on several threads: each write is flushed to disk, and one after the other
+    // they add up. One block is done inline. An exception comes out as itself, which is what callers catch.
+    private static void ForBlocks(int count, Action<int> one)
+    {
+        if (count == 1)
+        {
+            one(0);
+            return;
+        }
+
+        try
+        {
+            Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = 8 }, one);
+        }
+        catch (AggregateException ex)
+        {
+            ExceptionDispatchInfo.Capture(ex.InnerExceptions[0]).Throw();
+        }
+    }
+
+    /// <summary>Each block file's text, in the order asked; null where the project does not replace the block.</summary>
+    internal string[] BlockTexts(int facet, IReadOnlyList<(int Bx, int By)> blocks)
+    {
+        var texts = new string[blocks.Count];
+        ForBlocks(texts.Length, i => texts[i] = BlockText(facet, blocks[i].Bx, blocks[i].By));
+        return texts;
+    }
+
+    /// <summary>The first of <paramref name="blocks"/> whose file no longer holds that text, or null.</summary>
+    internal BlockSnapshot FirstChanged(BlockSnapshot[] blocks)
+    {
+        var same = new bool[blocks.Length];
+        ForBlocks(blocks.Length, i => same[i] = BlockText(blocks[i].Facet, blocks[i].Bx, blocks[i].By) == blocks[i].Text);
+        int first = Array.IndexOf(same, false);
+        return first < 0 ? null : blocks[first];
+    }
+
     private string BlockJournal => Path.Combine(Root, ".block-transaction.json");
 
     private void RestoreBlocks(IEnumerable<BlockSnapshot> blocks)
@@ -224,7 +263,7 @@ public sealed class WorldProject : IDisposable
         Workspace.WriteAtomic(BlockJournal, JsonSerializer.Serialize(before));
         try
         {
-            RestoreBlocks(after);
+            ForBlocks(after.Length, i => SetBlockText(after[i].Facet, after[i].Bx, after[i].By, after[i].Text));
             File.Delete(BlockJournal);
         }
         catch
@@ -480,17 +519,25 @@ public sealed class WorldProject : IDisposable
         int height = maps.MapBlocksSize[facet, 1];
         var changed = new List<int>();
         var beside = new HashSet<int>();
-        foreach (var (bx, by) in edited)
+        var blocks = edited.ToArray();
+        var encoded = new byte[blocks.Length][]; // null: the project does not replace the block
+        ForBlocks(blocks.Length, i =>
         {
+            string text = BlockText(facet, blocks[i].Bx, blocks[i].By);
+            encoded[i] = text == null ? null : Encode(ParseBlock(text));
+        });
+
+        for (int i = 0; i < blocks.Length; i++)
+        {
+            var (bx, by) = blocks[i];
             int number = bx * height + by;
-            string text = BlockText(facet, bx, by);
-            if (text == null && !_originals.ContainsKey((facet, number)))
+            if (encoded[i] == null && !_originals.ContainsKey((facet, number)))
             {
                 continue; // nothing of ours there, on disk or on the map
             }
 
             sbyte[] before = Heights(maps.BlockData[facet][number]);
-            if (text == null)
+            if (encoded[i] == null)
             {
                 maps.BlockData[facet][number] = _originals[(facet, number)];
                 _originals.Remove((facet, number));
@@ -498,7 +545,7 @@ public sealed class WorldProject : IDisposable
             }
             else
             {
-                s = Put(maps, facet, s, number, Encode(ParseBlock(text)));
+                s = Put(maps, facet, s, number, encoded[i]);
             }
 
             changed.Add(number);
