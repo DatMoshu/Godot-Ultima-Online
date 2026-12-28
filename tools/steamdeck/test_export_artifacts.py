@@ -55,6 +55,7 @@ def test_multiple_managed_roots_reject(tmp_path):
 def test_zero_exit_stock_template_is_failure(tmp_path,monkeypatch):
     out=tmp_path/"fresh";exe=out/"GUO.x86_64";pck=out/"GUO.pck"
     tool=tmp_path/"engine";tool.write_bytes(b"engine")
+    (tmp_path/"THIRD-PARTY-NOTICES.txt").write_text("licence texts")
     p=SimpleNamespace(out_dir=out,exe=exe,pck=pck,release=True,template_bin=tool,
                       godot_console=lambda:tool,project=tmp_path,data_dir=lambda:None)
     calls=[]
@@ -70,6 +71,7 @@ def test_zero_exit_stock_template_is_failure(tmp_path,monkeypatch):
     assert "--export-release" in calls[2]
     receipt=json.loads((out/"artifact-manifest.json").read_text())
     assert receipt["qualified"] is False and receipt["exporter_exit"]==0
+    assert "data_" in receipt["reason"]  # the stock template writes no managed data folder
 
 
 def test_release_existing_output_preserved(tmp_path,monkeypatch):
