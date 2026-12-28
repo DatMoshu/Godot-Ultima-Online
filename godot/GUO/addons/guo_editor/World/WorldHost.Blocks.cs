@@ -35,6 +35,14 @@ internal sealed partial class WorldHost
     private int _switches;
     private int _themesSeen;
     private ulong _nextCleanup;
+    private bool _freeingBehind;  // the last pass freed all it may: there is more
+    internal const int FreeAtOnce = 6;
+    /// <summary>Blocks freed since the world started, and the most one pass freed (the checks).</summary>
+    internal long FreedBlocks { get; private set; }
+    internal long FreedMostAtOnce { get; private set; }
+    private long _syncedMap = -1;
+    private int _syncedSwitches;
+    private ulong _syncedAt;
     private uint _lastDrawTicks;
 
     private bool SwitchesAtDefault => _showLand && _showStatics && _showMultis && !_ghostRoofs && _minVisibleZ == -128 && _maxVisibleZ == 127;
@@ -60,6 +68,16 @@ internal sealed partial class WorldHost
             _switches++;
             changed = true;
         }
+
+        // Walking every loaded block costs in every frame: only when a block came or went, a switch changed or an edit or
+        // object asked for a redraw, and four times a second for whatever else touches a block.
+        ulong now = Godot.Time.GetTicksMsec();
+        if (!changed && !_changed && Map.CoverTableVersion == _syncedMap && _switches == _syncedSwitches && now - _syncedAt < 250)
+        {
+            return false;
+        }
+
+        (_syncedMap, _syncedSwitches, _syncedAt) = (Map.CoverTableVersion, _switches, now);
 
         int count = 0;
         foreach (Chunk chunk in world.Map.GetUsedChunks())
@@ -176,7 +194,8 @@ internal sealed partial class WorldHost
     }
 
     /// <summary>
-    /// Frees the blocks no draw has used for a while, at the game's own pace (twice a second, at most its limit per pass).
+    /// Frees the blocks no draw has used for a while, a few at a time: a pass twice a second, and while a pass finds more than
+    /// it may free, one in every frame, so that a backlog after fast panning neither lasts nor makes a hitch.
     /// "A while" never reaches back past the last draw, so a view that rests keeps what it shows. Blocks holding anything but
     /// land and statics (the stand-in player, placed multis, shard objects, live mobiles) are kept, as the game keeps them;
     /// edits live in the world project, and a freed block reads them again from there when the view returns.
@@ -185,7 +204,7 @@ internal sealed partial class WorldHost
     {
         ulong now = Godot.Time.GetTicksMsec();
         Map map = World?.Map;
-        if (now < _nextCleanup || map == null || _lastDrawTicks == 0)
+        if ((!_freeingBehind && now < _nextCleanup) || map == null || _lastDrawTicks == 0)
         {
             return;
         }
@@ -195,7 +214,12 @@ internal sealed partial class WorldHost
         GUO.Time.Ticks = (uint)Math.Min(now, (ulong)_lastDrawTicks + Constants.CLEAR_TEXTURES_DELAY);
         try
         {
-            map.ClearUnusedBlocks();
+            long before = Map.CoverTableVersion; // counts each block freed
+            map.ClearUnusedBlocks(FreeAtOnce);
+            long freed = Map.CoverTableVersion - before;
+            FreedBlocks += freed;
+            FreedMostAtOnce = Math.Max(FreedMostAtOnce, freed);
+            _freeingBehind = freed >= FreeAtOnce;
         }
         finally
         {

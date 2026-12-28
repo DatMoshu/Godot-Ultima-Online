@@ -397,6 +397,9 @@ public partial class EditorSmoke
         _steps.Add((1, () =>
         {
             SpeedExpect(!SpeedLoaded(left.X, left.Y), "left_block_freed");
+            // The backlog of a whole view goes a few blocks at a time, never many in one frame.
+            _speedReport["freed_blocks"] = _world.Host.FreedBlocks;
+            SpeedExpect(_world.Host.FreedMostAtOnce <= WorldHost.FreeAtOnce && _world.Host.FreedBlocks > 2 * WorldHost.FreeAtOnce, "blocks_freed_a_few_at_a_time");
             _world.Editor.Undo();
             _world.Host.ShowStatics = false;
             _world.GoTo(0, SpeedX, SpeedY);
