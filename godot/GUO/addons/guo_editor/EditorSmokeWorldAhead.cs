@@ -62,11 +62,19 @@ public partial class EditorSmoke
         return (full, partly);
     }
 
+    // Draws a frame each time it is asked. The check does not rely on the editor drawing the view: a hidden view, or a view
+    // mode in front, stops that, and then nothing loads and no block ages.
+    private void AheadWait(string name, ulong limit, Func<bool> done) => SettleWithin(name, limit, () =>
+    {
+        _world.DrawOnce();
+        return done();
+    });
+
     // Loaded and faded in: nothing left to load, and the fade has had its time.
     private void AheadSettle(string name)
     {
         ulong done = 0;
-        SettleWithin(name, 30_000, () =>
+        AheadWait(name, 30_000, () =>
         {
             if (_world.Host.AheadPending > 0 || _world.Host.Loading) return false;
             if (done == 0) done = Time.GetTicksMsec();
@@ -144,7 +152,7 @@ public partial class EditorSmoke
             _world.Host.LoadAhead = was;
             _world.GoTo(0, NearX, NearY);
             ulong left = Time.GetTicksMsec();
-            SettleWithin("ahead_unused", 10_000, () => Time.GetTicksMsec() - left > 3500);
+            AheadWait("ahead_unused", 10_000, () => Time.GetTicksMsec() - left > 3500);
         }));
 
         // A jump back to it, its blocks freed: the first frame draws what has loaded, then the view fills in.
@@ -166,8 +174,10 @@ public partial class EditorSmoke
             _aheadReport["drawn"] = $"at once {atOnce.Land}/{atOnce.Statics}, filled {drawn.Land}/{drawn.Statics}";
             AheadExpect(drawn == atOnce && drawn.Land > 0, "draws_what_loading_at_once_draws");
             loaded = _world.Host.AheadLoaded;
+            int frames = 0;
+            AheadWait("ahead_rest", 10_000, () => ++frames >= 30);
         }));
-        _steps.Add((30, () =>
+        _steps.Add((wait, () =>
         {
             AheadExpect(_world.Host.AheadPending == 0 && _world.Host.AheadLoaded == loaded, "at_rest_loads_nothing");
             _world.GoTo(0, AheadBX, AheadBY);
