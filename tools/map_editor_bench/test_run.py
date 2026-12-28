@@ -35,8 +35,9 @@ def result(args, **changes):
         "schema": run.SCHEMA, "program": "guo", "arm": "shipped", "pace": "open", "zoom": 1.0, "round": 1,
         "complete": True, "notes": [],
         "routes": [route(r["name"], warm) for warm in (False, True) for r in COURSE["routes"]][:want["routes"]],
-        "jumps": [{"to": [1, 1], "pass": 1 + i // 10, "first_frame": 5.0, "complete": 9.0} for i in range(want["jumps"])],
-        "edits": [{"name": name, "op": op, "ms": 3.0, "changed": True}
+        "jumps": [{"to": [1, 1], "pass": 1 + i // 10, "first_frame": 5.0, "complete": 9.0, "cpu": 7.0}
+                  for i in range(want["jumps"])],
+        "edits": [{"name": name, "op": op, "ms": 3.0, "cpu": 2.0, "changed": True}
                   for name in want["edits"] for op in ("do", "undo", "redo")],
         "latency_check": [],
     }
@@ -102,7 +103,8 @@ class Tables(unittest.TestCase):
         staged["routes"] = [dict(route("pan-fast"), stages={"Gather": [1.0, 1.0, 1.0, 9.0], "view_process": [2.0] * 4,
                                                             "alloc_kb": [10.0] * 4})]
         text = analyze.report([("a.json", first), ("b.json", second), ("c.json", staged)])
-        for expected in ("## Runs", "## Spread between equal runs", "(2 runs)", "| median |", "Gather 9.0", "1 / 121"):
+        for expected in ("## Runs", "## Spread between equal runs", "(2 runs)", "| median |", "Gather 9.0", "1 / 121",
+                         "5.0 / 9.0 / 7.0", "3.0 / 3.0 / 3.0 (2.0 / 2.0 / 2.0)", "cpu median"):
             self.assertIn(expected, text)
 
     def test_other_schema_is_refused(self):
