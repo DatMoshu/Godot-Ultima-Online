@@ -4,13 +4,13 @@ GUO contains no Ultima Online files: it reads the ones on your own computer.
 In this file:
 - GUO and ClassicUO: GUO is a port of ClassicUO to Godot. Both are under the BSD 2-Clause licence. cuoapi.dll, the plugin interface, is from ClassicUO's repository too.
 - UltimateProtocol and UltimateAssets: The 3D views, and the camera pad, helm and sky images.
-- ModernUO Client: How map objects are reused.
+- ModernUO Client: Reuse of map objects and buffers, a text cache and a request queue.
 - SharpGLTF: Reads 3D models.
 - xBR by Hyllian: The smoothing rule of a shader.
 - FNA: The values of a few small types. FNA derived them from Mono.Xna's.
 - listsort by Simon Tatham: The method for sorting the items in a container.
 - SDL3-CS: The shape of keyboard and mouse events.
-- puff by Mark Adler: The method for unpacking compressed data.
+- puff by Mark Adler: The method of GUO's own unpacker for compressed data, which the web build uses.
 - Input Prompts Pixel by Kenney: The button pictures.
 - AndroidX, Kotlin and other Java libraries: Inside the Android build.
 - LLVM libc++: The C++ library in the Android build.
@@ -68,9 +68,9 @@ licence text and the reviewed upstream commit are in docs/upstream/.
 The UOHD shared code from UltimateProtocol is also BSD-2-Clause. Include
 docs/upstream/LICENSE-UltimateProtocol-BSD-2 with redistributions.
 
-A built GUO also contains Godot, .NET and other people's work. All of their
-licence texts are in godot/GUO/THIRD-PARTY-NOTICES.txt, which every build
-carries. Pass that file on with the build.
+A built GUO also contains Godot, .NET and other people's work. Their licence
+texts are in godot/GUO/THIRD-PARTY-NOTICES.txt, which every build carries.
+Pass that file on with the build.
 
 BSD 2-Clause License
 
@@ -167,7 +167,7 @@ sky_clouds.png is made from two public domain photos by Kr-val and Kevinlyfellow
 
 ==============================================================================
 ModernUO Client
-How map objects are reused.
+Reuse of map objects and buffers, a text cache and a request queue.
 ==============================================================================
 
 ModernUO-Client — BSD 2-Clause License
@@ -461,7 +461,7 @@ The shape of keyboard and mouse events.
 
 ==============================================================================
 puff by Mark Adler
-The method for unpacking compressed data.
+The method of GUO's own unpacker for compressed data, which the web build uses.
 ==============================================================================
 
 /* puff.h

@@ -94,6 +94,6 @@ Include the build/commit and reproducible steps; remove private account,
 chat, token and machine details from logs and screenshots.
 
 GUO is BSD 2-Clause; see [LICENSE](LICENSE) and [upstream notices](docs/upstream/). Every build carries
-[the licence texts of everything in it](godot/GUO/THIRD-PARTY-NOTICES.txt).
+[the third-party licence texts](godot/GUO/THIRD-PARTY-NOTICES.txt).
 Ultima Online is a trademark of Electronic Arts. This unofficial fan project
 is unaffiliated with Electronic Arts or Broadsword Online Games.

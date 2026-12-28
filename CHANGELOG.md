@@ -6,7 +6,7 @@ detail lives in the commit history and the ADRs under `docs/architecture/`.
 ## Unreleased
 
 - Every download carries `THIRD-PARTY-NOTICES.txt`, the licence texts of
-  ClassicUO, UltimateProtocol, Godot, .NET and the others whose work is in GUO.
+  ClassicUO, UltimateProtocol, Godot, .NET and other third-party work in GUO.
 
 ## 0.1.0 (2026-11-14)
 

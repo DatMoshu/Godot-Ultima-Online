@@ -4,7 +4,8 @@
     python tools/notices/run.py            write it again (reads Godot's and .NET's own notices, needs the network once)
     python tools/notices/run.py --check    is it complete and up to date? No network; the tool's test runs this too
 
-Run it after changing a licence text, adding a package or asset by someone else, or moving to another Godot version.
+Run it after changing a licence text, adding code, art or a library by someone else, or moving to another Godot or
+.NET version.
 """
 
 from __future__ import annotations
@@ -41,14 +42,14 @@ PARTS = [
      [ROOT / "LICENSE", UPSTREAM / "LICENSE-ClassicUO-BSD-2"]),
     ("UltimateProtocol and UltimateAssets", "The 3D views, and the camera pad, helm and sky images.",
      [UPSTREAM / "LICENSE-UltimateProtocol-BSD-2", UPSTREAM / "LICENSE-UltimateAssets-BSD-2", ASSETS / "uohd" / "License.txt"]),
-    ("ModernUO Client", "How map objects are reused.", [UPSTREAM / "LICENSE-ModernUO-Client-BSD-2"]),
+    ("ModernUO Client", "Reuse of map objects and buffers, a text cache and a request queue.", [UPSTREAM / "LICENSE-ModernUO-Client-BSD-2"]),
     ("SharpGLTF", "Reads 3D models.", [UPSTREAM / "SHARPGLTF-MIT.md"]),
     ("xBR by Hyllian", "The smoothing rule of a shader.", [UPSTREAM / "XBR-HYLLIAN-MIT.md"]),
     ("FNA", "The values of a few small types. FNA derived them from Mono.Xna's.",
      [UPSTREAM / "LICENSE-FNA-MS-PL", UPSTREAM / "LICENSE-Mono.Xna-MIT"]),
     ("listsort by Simon Tatham", "The method for sorting the items in a container.", [UPSTREAM / "LICENSE-listsort-MIT"]),
     ("SDL3-CS", "The shape of keyboard and mouse events.", [UPSTREAM / "LICENSE-SDL3-CS-zlib"]),
-    ("puff by Mark Adler", "The method for unpacking compressed data.", [UPSTREAM / "LICENSE-puff-zlib"]),
+    ("puff by Mark Adler", "The method of GUO's own unpacker for compressed data, which the web build uses.", [UPSTREAM / "LICENSE-puff-zlib"]),
     ("Input Prompts Pixel by Kenney", "The button pictures.", [ASSETS / "glyphs" / "License.txt"]),
     ("AndroidX, Kotlin and other Java libraries", "Inside the Android build.",
      [UPSTREAM / "ANDROID_LIBRARIES.md", UPSTREAM / "LICENSE-Apache-2.0"]),
