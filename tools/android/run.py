@@ -55,6 +55,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from guo import notices  # noqa: E402
 from guo.config import Config, godot_config_dir, godot_data_dir, load_config  # noqa: E402
 from guo.datasources import WIZARD_EXIT, resolve_config  # noqa: E402
 
@@ -888,6 +889,8 @@ def export_problem(log_text: str, apk: Path) -> str | None:
         with zipfile.ZipFile(apk) as z:
             if not any(n.startswith("assets/.godot/mono/") and n.endswith("/GUO.dll") for n in z.namelist()):
                 return "the APK holds no GUO.dll (no C# assemblies were packed)"
+            if f"assets/{notices.NAME}" not in z.namelist():
+                return f"the APK holds no {notices.NAME} (the licence texts every build must carry)"
     except zipfile.BadZipFile:
         return "the APK is not a valid zip"
     return None

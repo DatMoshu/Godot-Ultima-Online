@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Build godot/GUO/THIRD-PARTY-NOTICES.txt: the licence texts that travel with every GUO build.
+
+    python tools/notices/run.py            write it again (reads Godot's and .NET's own notices, needs the network once)
+    python tools/notices/run.py --check    is it complete and up to date? No network; the tool's test runs this too
+
+Run it after changing a licence text, adding a package or asset by someone else, or moving to another Godot version.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from guo.notices import NAME  # noqa: E402
+
+OUT = ROOT / "godot" / "GUO" / NAME
+UPSTREAM = ROOT / "docs" / "upstream"
+ASSETS = ROOT / "godot" / "GUO" / "src" / "Resources" / "embedded"
+RULE = "=" * 78
+DOTNET = "8.0.34"  # the runtime an export brings along (GUO.csproj: net8.0); a release tag of dotnet/runtime
+
+# title, what it is in GUO, the files that hold its licence text
+PARTS = [
+    ("GUO and ClassicUO", "GUO is a port of ClassicUO to Godot. Both are under the BSD 2-Clause licence.",
+     [ROOT / "LICENSE", UPSTREAM / "LICENSE-ClassicUO-BSD-2"]),
+    ("UltimateProtocol and UltimateAssets", "The 3D views, and the camera pad, helm and sky images.",
+     [UPSTREAM / "LICENSE-UltimateProtocol-BSD-2", UPSTREAM / "LICENSE-UltimateAssets-BSD-2", ASSETS / "uohd" / "License.txt"]),
+    ("ModernUO Client", "How map objects are reused.", [UPSTREAM / "LICENSE-ModernUO-Client-BSD-2"]),
+    ("SharpGLTF", "Reads 3D models.", [UPSTREAM / "SHARPGLTF-MIT.md"]),
+    ("xBR by Hyllian", "The smoothing rule of a shader.", [UPSTREAM / "XBR-HYLLIAN-MIT.md"]),
+    ("FNA", "The values of a few small types.", [UPSTREAM / "LICENSE-FNA-MS-PL"]),
+    ("SDL3-CS", "The shape of keyboard and mouse events.", [UPSTREAM / "LICENSE-SDL3-CS-zlib"]),
+    ("puff by Mark Adler", "The method for unpacking compressed data.", [UPSTREAM / "LICENSE-puff-zlib"]),
+    ("Input Prompts Pixel by Kenney", "The button pictures.", [ASSETS / "glyphs" / "License.txt"]),
+]
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").strip("\n")
+
+
+def godot_version() -> str:
+    text = (ROOT / "tools" / "guo" / "config.py").read_text(encoding="utf-8") + (ROOT / "launchers" / "_shared" / "config.bat").read_text(encoding="utf-8")
+    return re.search(r"4\.\d+(?:\.\d+)?-stable", text)[0]
+
+
+def heading(title: str, use: str) -> str:
+    return f"{RULE}\n{title}\n{use}\n{RULE}\n"
+
+
+def own_parts() -> list[tuple[str, str]]:
+    """(heading, body) for everything whose licence text is kept in this repository."""
+    return [(heading(title, use), "\n\n".join(read(f) for f in files)) for title, use, files in PARTS]
+
+
+def engine_headings() -> tuple[str, str]:
+    return (heading(f"Godot Engine {godot_version()}", "The engine GUO runs on, and the libraries inside it."),
+            heading(f".NET {DOTNET}", "The runtime for GUO's code, and the libraries inside it."))
+
+
+def build() -> str:
+    def get(url: str) -> str:
+        with urllib.request.urlopen(url, timeout=30) as answer:
+            return answer.read().decode("utf-8-sig").replace("\r\n", "\n").strip("\n")
+    godot, dotnet = engine_headings()
+    engine = f"https://raw.githubusercontent.com/godotengine/godot/{godot_version()}/"
+    runtime = f"https://raw.githubusercontent.com/dotnet/runtime/v{DOTNET}/"
+    parts = [h + "\n" + body for h, body in own_parts()]
+    parts.append(godot + "\n" + get(engine + "LICENSE.txt") + "\n\n" + get(engine + "COPYRIGHT.txt"))
+    parts.append(dotnet + "\n" + get(runtime + "LICENSE.TXT") + "\n\n" + get(runtime + "THIRD-PARTY-NOTICES.TXT"))
+    intro = ("GUO contains work by other people. Their licences ask that these texts stay with every copy.\n"
+             "GUO contains no Ultima Online files: it reads the ones on your own computer.\n\n"
+             "In this file:\n" + "".join(f"- {t}: {u}\n" for t, u, _ in PARTS)
+             + f"- Godot Engine {godot_version()} and its libraries\n- .NET {DOTNET} and its libraries\n")
+    return intro + "\n" + "\n\n\n".join(parts) + "\n"
+
+
+def problems(text: str) -> list[str]:
+    """What the notices file lacks. Nothing here needs the network."""
+    found = []
+    for (head, body), (title, _, _) in zip(own_parts(), PARTS):
+        if head not in text or body not in text:
+            found.append(f"{title}: its licence text is missing or has changed")
+    for head, proof in zip(engine_headings(), ("Copyright (c) 2014-present Godot Engine contributors", "Copyright (c) .NET Foundation")):
+        if head not in text or proof not in text:
+            found.append(f"{head.splitlines()[1]}: not in the file")
+    project = (ROOT / "godot" / "GUO" / "GUO.csproj").read_text(encoding="utf-8")
+    for package in re.findall(r'PackageReference Include="([^"]+)"', project):
+        if package.split(".")[0].lower() not in text.lower():
+            found.append(f"package {package} ships with GUO, but no licence names it")
+    return found
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--check", action="store_true", help="only say what is missing; exit 1 if anything is")
+    if not ap.parse_args().check:
+        OUT.write_text(build(), encoding="utf-8", newline="\n")
+        print(f"[notices] wrote {OUT.relative_to(ROOT).as_posix()} ({OUT.stat().st_size // 1024} KB)")
+    found = problems(read(OUT) + "\n") if OUT.exists() else [f"{NAME} does not exist"]
+    for line in found:
+        print(f"[notices] {line}")
+    print("[notices] " + (f"{len(found)} problem(s): run python tools/notices/run.py" if found else "complete"))
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

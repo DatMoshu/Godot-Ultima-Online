@@ -23,8 +23,12 @@ class ExportProblemTests(unittest.TestCase):
                 z.writestr(n, b"x")
 
     def test_a_build_with_the_assembly_passes(self):
-        self.pack("classes.dex", "assets/.godot/mono/publish/arm64/GUO.dll")
+        self.pack("classes.dex", "assets/.godot/mono/publish/arm64/GUO.dll", "assets/THIRD-PARTY-NOTICES.txt")
         self.assertIsNone(export_problem("exported", self.apk))
+
+    def test_a_build_without_the_licence_texts_fails(self):
+        self.pack("classes.dex", "assets/.godot/mono/publish/arm64/GUO.dll")
+        self.assertIn("THIRD-PARTY-NOTICES.txt", export_problem("exported", self.apk))
 
     def test_a_failed_csharp_build_fails_even_with_an_apk(self):
         self.pack("assets/.godot/mono/publish/arm64/GUO.dll")

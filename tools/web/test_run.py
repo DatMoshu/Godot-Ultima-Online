@@ -50,6 +50,8 @@ def paths(tmp: Path, fork: Path | None) -> web.Paths:
     cfg = dataclasses.replace(web.load_config(), root=tmp, build_dir=None, web_godot=fork)
     p = web.Paths(cfg)
     check(p.out_dir.resolve().is_relative_to(tmp.resolve()), "test outputs stay under the temp root")
+    p.project.mkdir(parents=True, exist_ok=True)
+    (p.project / "THIRD-PARTY-NOTICES.txt").write_text("licence texts")
     return p
 
 
@@ -246,6 +248,7 @@ def main() -> int:
         check((p.out_dir / "GUO.wasm").read_text() == "new wasm", "good export: the new wasm replaces the old")
         check("guoBeforeMain" in (p.out_dir / "GUO.js").read_text(), "good export: the page is patched")
         check((p.out_dir / "guo_data.js").exists(), "good export: guo_data.js is copied next to the page")
+        check((p.out_dir / "THIRD-PARTY-NOTICES.txt").exists(), "good export: the licence texts lie next to the page")
         check(not (p.out_dir / "_export_staging").exists(), "good export: the staging folder is gone")
 
     with tempfile.TemporaryDirectory() as t:

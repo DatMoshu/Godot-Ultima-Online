@@ -46,6 +46,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from guo import notices  # noqa: E402
 from guo.config import Config, godot_config_dir, godot_data_dir, load_config  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -326,6 +327,7 @@ def export(p: Paths, exe: Path, release: bool = False, manifest: bool = False) -
     if result.returncode != 0 or not exe.exists():
         say(f"export FAILED (exit {result.returncode}); full log: {log}")
         return 1
+    notices.add_to_build(p.project, exe.parent)
     say(f"exported {exe} ({exe.stat().st_size // 1024} KB); log: {log}")
     if manifest:
         record_build(exe, before, build_inputs(p.project.parents[1], console), command)

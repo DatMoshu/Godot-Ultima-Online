@@ -48,7 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from guo import lan  # noqa: E402
+from guo import lan, notices  # noqa: E402
 from guo.config import Config, load_config  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -373,6 +373,7 @@ def patch_page(p: Paths, page: Path) -> int:
             shutil.copyfileobj(source, target)
     shutil.copy2(HERE / "guo_data.js", page.parent / "guo_data.js")
     shutil.copy2(HERE / "guo_picker_worker.js", page.parent / "guo_picker_worker.js")
+    notices.add_to_build(p.project, page.parent)
     say(f"patched {js.name} (FS + guoBeforeMain) and copied guo_data.js, guo_picker_worker.js")
     return 0
 

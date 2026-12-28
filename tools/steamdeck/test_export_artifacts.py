@@ -16,13 +16,14 @@ def package(tmp_path):
         (data/name).write_bytes(content)
     exe=tmp_path/"GUO.x86_64";exe.write_bytes(b"\x7fELFtemplate")
     pck=tmp_path/"GUO.pck";pck.write_bytes(b"GDPCpack")
+    (tmp_path/"THIRD-PARTY-NOTICES.txt").write_text("licence texts")
     return SimpleNamespace(out_dir=tmp_path,exe=exe,pck=pck,release=True)
 
 
 def test_complete_package_records_every_hash(tmp_path):
     p=package(tmp_path);result=run.artifact_manifest(p)
     assert result["qualified"] and result["configuration"]=="Release"
-    assert len(result["files"])==6
+    assert len(result["files"])==7
     for name, receipt in result["files"].items():
         assert receipt["sha256"]==hashlib.sha256((tmp_path/name).read_bytes()).hexdigest()
         assert receipt["bytes"]==(tmp_path/name).stat().st_size
@@ -39,6 +40,11 @@ def test_missing_managed_artifact_rejects(tmp_path,name):
 def test_empty_corrupt_or_invalid_metadata_rejects(tmp_path,name,value):
     p=package(tmp_path);next(tmp_path.glob("data_*")).joinpath(name).write_bytes(value)
     with pytest.raises(ValueError):run.artifact_manifest(p)
+
+
+def test_missing_licence_texts_reject(tmp_path):
+    p=package(tmp_path);(tmp_path/"THIRD-PARTY-NOTICES.txt").unlink()
+    with pytest.raises(ValueError,match="THIRD-PARTY-NOTICES"):run.artifact_manifest(p)
 
 
 def test_multiple_managed_roots_reject(tmp_path):

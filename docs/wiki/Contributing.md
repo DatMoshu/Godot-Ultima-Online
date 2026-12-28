@@ -100,6 +100,11 @@ way. Ported files keep their upstream `SPDX-License-Identifier` header, and
 new C# files start with `// SPDX-License-Identifier: BSD-2-Clause`. The
 ModernUO patches are GPL-3.0.
 
+If you add code, art or a package by someone else that ends up in the client,
+add its licence text to `docs/upstream/` and to the list in
+[tools/notices](../../tools/notices/README.md). That builds the notices file
+every download carries.
+
 ## Reporting bugs
 
 Use the issue templates. Include your client version (`UO_CLIENT_VERSION`),
