@@ -39,7 +39,10 @@
 	// A read can fail for a moment when the computer is out of network buffers
 	// (net::ERR_NO_BUFFER_SPACE), and one lost read ends the game. So it is sent
 	// up to five times over about 1.5 seconds. A synchronous read cannot sleep.
+	// From the second failure on it gives up once 1.5 seconds have passed, so
+	// reads that are slow to fail do not hold the page five times as long.
 	function sendWithRetry(xhr, url, range) {
+		const started = performance.now();
 		for (let tries = 1; ; tries++) {
 			xhr.open('GET', url, false);
 			xhr.overrideMimeType('text/plain; charset=x-user-defined');
@@ -50,7 +53,7 @@
 				xhr.send(null);
 				return;
 			} catch (e) {
-				if (tries === 5) {
+				if (tries === 5 || (tries > 1 && performance.now() - started > 1500)) {
 					throw e;
 				}
 				log('read failed, trying again: ' + url);
