@@ -25,9 +25,9 @@ using GUO.Renderer;
 /// node's _Process) to C#'s end-of-frame callback of a frame that was drawn:
 /// the first thing after the draw and its swap, and before the next input is
 /// read. It is posted from process_frame, so it runs before anything a node
-/// posts later (the World tab's pause). RenderingServer's frame_post_draw may
-/// be deferred into the next round; how far it comes after is noted. All times
-/// are Stopwatch ticks, recorded into arrays made before the route starts.
+/// posts later (the World tab's pause). How long after RenderingServer's
+/// frame_post_draw it comes is noted. All times are Stopwatch ticks, recorded
+/// into arrays made before the route starts.
 /// </remarks>
 [Tool]
 public partial class EditorMapBench : Node
@@ -62,10 +62,10 @@ public partial class EditorMapBench : Node
 
     // Per frame.
     private long _frames, _frameStart, _preDraw, _lastPresent, _allocAtStart;
-    private long _frameEndAt;
+    private long _postDrawAt;
     private int _framesDrawn;
     private bool _endPosted;
-    private readonly List<double> _postDrawAfterMs = new(65536), _pauseMs = new(65536);
+    private readonly List<double> _afterPostDrawMs = new(65536), _pauseMs = new(65536);
     private PropertyInfo _viewPause;
     private ulong _cpuStart, _cpuEnd;
     // The benchmark's own work after each frame's end (counting, recording), left out of jump and edit processor time.
@@ -192,10 +192,7 @@ public partial class EditorMapBench : Node
 
     private void OnPreDraw() => _preDraw = Stopwatch.GetTimestamp();
 
-    private void OnPostDraw()
-    {
-        if (_frameEndAt != 0 && _postDrawAfterMs.Count < _postDrawAfterMs.Capacity) _postDrawAfterMs.Add(Ms(Stopwatch.GetTimestamp() - _frameEndAt));
-    }
+    private void OnPostDraw() => _postDrawAt = Stopwatch.GetTimestamp();
 
     private void OnFrameEnd()
     {
@@ -206,7 +203,7 @@ public partial class EditorMapBench : Node
         _framesDrawn = drawn;
 
         long now = Stopwatch.GetTimestamp();
-        _frameEndAt = now;
+        if (_postDrawAt != 0 && _afterPostDrawMs.Count < _afterPostDrawMs.Capacity) _afterPostDrawMs.Add(Ms(now - _postDrawAt));
         // The pause the World tab took after the last frame, where the commit under test has one.
         if (_rec != null && _viewPause?.GetValue(_world) is double pause && _pauseMs.Count < _pauseMs.Capacity) _pauseMs.Add(pause);
         _cpuEnd = BenchThreadTime.Stamp();
@@ -994,7 +991,7 @@ public partial class EditorMapBench : Node
             return $"median {ms[ms.Count / 2]:0.00} ms, p95 {ms[ms.Count * 95 / 100]:0.00}, max {ms[^1]:0.00} over {ms.Count}";
         }
 
-        _notes.Add($"a frame ends in C#'s end-of-frame callback; frame_post_draw came after it: {Spread(_postDrawAfterMs)}");
+        _notes.Add($"a frame ends in C#'s end-of-frame callback, which came after that frame's frame_post_draw by: {Spread(_afterPostDrawMs)}");
         if (_viewPause != null) _notes.Add($"the World tab's pause during the routes: {Spread(_pauseMs)}");
     }
 

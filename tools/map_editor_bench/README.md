@@ -37,7 +37,7 @@ is still drawn in full. The driver
   warm in the second, and records every frame;
 - on each route, sends at least 100 synthetic key presses and one-cell middle
   drags through Godot's input queue at random moments, from a second thread, and
-  times each until the present of the first frame that shows it;
+  times each until the end of the first frame that shows it (C#'s end-of-frame callback, right after the swap);
 - checks that timing on a still view by reading the pixels back;
 - jumps to ten far places, twice;
 - makes the course's five edits through the World tab's editor, each with undo
