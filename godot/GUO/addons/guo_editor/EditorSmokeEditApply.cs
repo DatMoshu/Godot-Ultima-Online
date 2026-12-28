@@ -294,14 +294,14 @@ public partial class EditorSmoke
     private double PlaceOneCost(int bx, int by, Dictionary<string, object> report, string name)
     {
         WorldEditor editor = _world.Editor;
-        double perMs = BenchThreadTime.BaseClockMHz() * 1000;
+        double perMs = BenchThreadTime.UnitsPerMs();
         if (perMs <= 0) perMs = 4_000_000;
         var costs = new List<double>();
         for (int i = 0; i < 18; i++)
         {
-            ulong start = BenchThreadTime.Cycles();
+            ulong start = BenchThreadTime.Stamp();
             editor.Stamp(0, bx * 8 + 4, by * 8 + 4, 5, EditTree, 0);
-            ulong end = BenchThreadTime.Cycles();
+            ulong end = BenchThreadTime.Stamp();
             if (i >= 3) costs.Add((end - start) / perMs);
             editor.Undo();
         }
