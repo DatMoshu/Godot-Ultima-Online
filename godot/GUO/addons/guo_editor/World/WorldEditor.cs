@@ -41,7 +41,7 @@ public enum WorldTool
 /// Edits to the world project, block by block, with undo. Every edit reads
 /// the block (from the project, or from the map when the project does not
 /// have it yet), changes it, writes it, and lays the changed blocks over the
-/// map, so the view shows the edit at once. The block file is the save:
+/// map, so the view shows the edit at once. The flushed edit log is the save:
 /// there is no unsaved state to lose.
 /// </summary>
 /// <remarks>
@@ -89,6 +89,7 @@ internal sealed class WorldEditor
             return;
         }
 
+        _host.Project.Drain();
         WorldBlock now = _host.Project.BlockText(facet, bx, by) != null
             ? WorldProject.ReadBlock(_host.Project.BlockPath(facet, bx, by))
             : WorldProject.Capture(Maps, facet, bx, by);
@@ -116,6 +117,7 @@ internal sealed class WorldEditor
             var before = new WorldProject.BlockSnapshot(block.Facet, block.Bx, block.By,
                 project.BlockText(block.Facet, block.Bx, block.By));
             project.ReplaceBlocks(new[] { before }, new[] { before with { Text = WorldProject.BlockContents(block) } });
+            project.Drain();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -186,12 +188,6 @@ internal sealed class WorldEditor
         var after = changes.Select(c => new WorldProject.BlockSnapshot(c.Facet, c.Bx, c.By, undo ? c.Before : c.After)).ToArray();
         try
         {
-            if (project.FirstChanged(before) is { } stale)
-            {
-                Changed?.Invoke($"Block map{stale.Facet} {stale.Bx},{stale.By} changed after this edit; history entry kept");
-                return false;
-            }
-
             project.ReplaceBlocks(before, after);
             return true;
         }
@@ -316,8 +312,8 @@ internal sealed class WorldEditor
         {
             for (int by = y0 >> 3; by <= y1 >> 3; by++)
             {
-                WorldBlock b = project?.BlockText(facet, bx, by) != null
-                    ? WorldProject.ReadBlock(project.BlockPath(facet, bx, by))
+                WorldBlock b = project?.BlockText(facet, bx, by) is string text
+                    ? WorldProject.ParseBlock(text)
                     : WorldProject.Capture(Maps, facet, bx, by);
                 if (b == null)
                 {
@@ -343,8 +339,8 @@ internal sealed class WorldEditor
     {
         WorldProject project = _host.Project;
         int bx = x >> 3, by = y >> 3;
-        WorldBlock b = project?.BlockText(facet, bx, by) != null
-            ? WorldProject.ReadBlock(project.BlockPath(facet, bx, by))
+        WorldBlock b = project?.BlockText(facet, bx, by) is string text
+            ? WorldProject.ParseBlock(text)
             : WorldProject.Capture(Maps, facet, bx, by);
         return b?.Statics.Where(s => s.X == (x & 7) && s.Y == (y & 7)).OrderBy(s => s.Z).ToList() ?? new List<WorldStatic>();
     }

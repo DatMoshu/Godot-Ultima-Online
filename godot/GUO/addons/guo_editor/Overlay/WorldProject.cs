@@ -61,7 +61,7 @@ public struct WorldStatic
 /// path into <c>UO_CLIENT_DATA</c> except reading the fingerprint.
 /// </para>
 /// </remarks>
-public sealed class WorldProject : IDisposable
+public sealed partial class WorldProject : IDisposable
 {
     public const int Format = 1;
     private const int MapBlockSize = 4 + 64 * 3;
@@ -71,6 +71,7 @@ public sealed class WorldProject : IDisposable
 
     private readonly Dictionary<int, Scratch> _overlays = new();
     private readonly Dictionary<(int facet, int block), IndexMap> _originals = new();
+    private readonly string _session = Guid.NewGuid().ToString("N");
     private int _generation;
 
     /// <summary>One facet's scratch file, the reader the block table points into, and where each applied block's bytes are.</summary>
@@ -91,13 +92,14 @@ public sealed class WorldProject : IDisposable
         }
     }
 
-    public string Root { get; }
+    private readonly string _root;
+    public string Root { get { Drain(); return _root; } }
     public string Name { get; private set; }
     public string BaseFingerprint { get; private set; }
 
     private WorldProject(string root)
     {
-        Root = root;
+        _root = root;
     }
 
     /// <summary>
@@ -157,17 +159,25 @@ public sealed class WorldProject : IDisposable
         return Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant();
     }
 
-    private string BlockDir(int facet) => Path.Combine(Root, "blocks", facet.ToString(CultureInfo.InvariantCulture));
+    private string BlockDir(int facet) => Path.Combine(_root, "blocks", facet.ToString(CultureInfo.InvariantCulture));
 
     /// <summary>Where a block's file lives, whether or not it exists.</summary>
-    public string BlockPath(int facet, int bx, int by) =>
-        Path.Combine(BlockDir(facet), $"{bx}_{by}.json");
+    public string BlockPath(int facet, int bx, int by)
+    {
+        Drain();
+        return DiskPath(facet, bx, by);
+    }
 
-    /// <summary>A block file's text, or null when the project does not replace that block.</summary>
+    private string DiskPath(int facet, int bx, int by) => Path.Combine(BlockDir(facet), $"{bx}_{by}.json");
+
+    /// <summary>The latest saved text, including a deletion waiting for the writer.</summary>
     public string BlockText(int facet, int bx, int by)
     {
-        string path = BlockPath(facet, bx, by);
-        return File.Exists(path) ? File.ReadAllText(path) : null;
+        lock (_gate)
+        {
+            if (_pending.TryGetValue((facet, bx, by), out var pending)) return pending.Text;
+        }
+        return ReadDisk(DiskPath(facet, bx, by));
     }
 
     /// <summary>
@@ -176,7 +186,15 @@ public sealed class WorldProject : IDisposable
     /// </summary>
     public void SetBlockText(int facet, int bx, int by, string text)
     {
-        string path = BlockPath(facet, bx, by);
+        Drain();
+        using var lease = OpenLog();
+        RequireEmpty(lease);
+        WriteDisk(facet, bx, by, text);
+    }
+
+    private void WriteDisk(int facet, int bx, int by, string text)
+    {
+        string path = DiskPath(facet, bx, by);
         if (text == null)
         {
             if (File.Exists(path))
@@ -193,8 +211,7 @@ public sealed class WorldProject : IDisposable
 
     internal sealed record BlockSnapshot(int Facet, int Bx, int By, string Text);
 
-    // A stroke's block files are read and written on several threads: each write is flushed to disk, and one after the other
-    // they add up. One block is done inline. An exception comes out as itself, which is what callers catch.
+    // Independent reads and decodes can run in parallel. An exception comes out as itself, which is what callers catch.
     private static void ForBlocks(int count, Action<int> one)
     {
         if (count == 1)
@@ -221,62 +238,15 @@ public sealed class WorldProject : IDisposable
         return texts;
     }
 
-    /// <summary>The first of <paramref name="blocks"/> whose file no longer holds that text, or null.</summary>
-    internal BlockSnapshot FirstChanged(BlockSnapshot[] blocks)
-    {
-        var same = new bool[blocks.Length];
-        ForBlocks(blocks.Length, i => same[i] = BlockText(blocks[i].Facet, blocks[i].Bx, blocks[i].By) == blocks[i].Text);
-        int first = Array.IndexOf(same, false);
-        return first < 0 ? null : blocks[first];
-    }
-
-    private string BlockJournal => Path.Combine(Root, ".block-transaction.json");
-
-    private void RestoreBlocks(IEnumerable<BlockSnapshot> blocks)
-    {
-        foreach (var b in blocks)
-            SetBlockText(b.Facet, b.Bx, b.By, b.Text);
-    }
-
-    internal bool RecoverBlockTransaction()
-    {
-        if (!File.Exists(BlockJournal)) return false;
-        RestoreBlocks(JsonSerializer.Deserialize<BlockSnapshot[]>(File.ReadAllText(BlockJournal))
-            ?? throw new InvalidDataException("Missing world block transaction data"));
-        File.Delete(BlockJournal);
-        return true;
-    }
-
-    // The journal holds the rollback state until all block files have been replaced.
-    internal void ReplaceBlocks(BlockSnapshot[] before, BlockSnapshot[] after)
-    {
-        if (File.Exists(BlockJournal))
-            throw new IOException("Reopen the world project to recover an unfinished block edit");
-
-        // One block is one atomic write (or delete): after a crash it is the old file or the new one, so no journal.
-        if (after.Length == 1)
-        {
-            RestoreBlocks(after);
-            return;
-        }
-
-        Workspace.WriteAtomic(BlockJournal, JsonSerializer.Serialize(before));
-        try
-        {
-            ForBlocks(after.Length, i => SetBlockText(after[i].Facet, after[i].Bx, after[i].By, after[i].Text));
-            File.Delete(BlockJournal);
-        }
-        catch
-        {
-            RecoverBlockTransaction();
-            throw;
-        }
-    }
+    private string BlockJournal => Path.Combine(_root, ".block-transaction.json");
 
     /// <summary>Every block the project replaces on a facet.</summary>
     public List<WorldBlock> Blocks(int facet)
     {
         var list = new List<WorldBlock>();
+        Drain();
+        using var lease = OpenLog();
+        RequireEmpty(lease);
         string dir = BlockDir(facet);
         if (!Directory.Exists(dir))
         {
@@ -436,6 +406,9 @@ public sealed class WorldProject : IDisposable
     /// <summary>The blocks of a facet the project replaces, from the file names alone.</summary>
     public IEnumerable<(int Bx, int By)> BlockKeys(int facet)
     {
+        Drain();
+        using var lease = OpenLog();
+        RequireEmpty(lease);
         string dir = BlockDir(facet);
         if (!Directory.Exists(dir))
         {
@@ -583,9 +556,9 @@ public sealed class WorldProject : IDisposable
 
     private Scratch NewScratch(int facet, IReadOnlyDictionary<int, byte[]> blocks)
     {
-        string cache = Path.Combine(Root, ".cache");
+        string cache = Path.Combine(_root, ".cache");
         Directory.CreateDirectory(cache);
-        var s = new Scratch { File = Path.Combine(cache, $"overlay_map{facet}_{++_generation}.bin") };
+        var s = new Scratch { File = Path.Combine(cache, $"overlay_map{facet}_{_session}_{++_generation}.bin") };
         s.Writer = new FileStream(s.File, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
         foreach (var (number, bytes) in blocks)
         {
@@ -706,6 +679,7 @@ public sealed class WorldProject : IDisposable
     /// <summary>Puts the install's blocks back and closes the scratch files.</summary>
     public void Dispose()
     {
+        Drain();
         foreach (Scratch s in _overlays.Values)
         {
             s.Dispose();
@@ -717,6 +691,7 @@ public sealed class WorldProject : IDisposable
     /// <summary>Restores every facet before any scratch reader is disposed.</summary>
     public Dictionary<int, List<int>> RestoreAll(MapLoader maps)
     {
+        Drain();
         var restored = new Dictionary<int, List<int>>();
         foreach (int facet in _originals.Keys.Select(key => key.facet).Distinct().ToList())
         {
@@ -731,6 +706,7 @@ public sealed class WorldProject : IDisposable
     /// </summary>
     public List<int> Restore(MapLoader maps, int facet)
     {
+        Drain();
         var restored = new List<int>();
         foreach (var ((f, number), original) in _originals.ToList())
         {

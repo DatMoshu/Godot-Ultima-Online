@@ -301,6 +301,16 @@ public partial class EditorSmoke : Node
                 if (_data.IsLoaded || _data.Error != null)
                 {
                     CheckLoaded();
+                    if (Headless && Array.IndexOf(OS.GetCmdlineUserArgs(), "--guo-editor-overlay-only") >= 0)
+                    {
+                        if (_failures.Count == 0) StartWorld();
+                        if (!_world.IsBooted) WorldFail("Could not boot the World tab for the edit checks.");
+                        else VerifyEditApply();
+                        _report["panels"] = _panels;
+                        _report["world"] = _worldReport;
+                        Finish();
+                        break;
+                    }
                     if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--guo-editor-sounds-only") >= 0)
                     {
                         if (_failures.Count == 0) RunSoundAssetsOnly();

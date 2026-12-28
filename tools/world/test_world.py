@@ -46,6 +46,16 @@ def main() -> int:
         data, out, project = tmp / "install", tmp / "export", tmp / "project"
         for f in (data, out, project / "assets" / "art" / "texmaps"):
             f.mkdir(parents=True)
+        log = project / ".block-edits.log"
+        log.write_bytes(b"unfinished")
+        try:
+            world.project_blocks(project)
+        except OSError as error:
+            check("Reopen" in str(error), "export requires recovery of a crashed save")
+        else:
+            check(False, "export refused a partial snapshot")
+        log.write_bytes(b"")
+        check(not world.project_blocks(project), "export accepts a drained project")
         fake_install(data)
         before = {f: (data / f).read_bytes() for f in ("texidx.mul", "texmaps.mul")}
         # one texmap: a 64x64 gradient, replacing entry 3

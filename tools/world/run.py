@@ -71,6 +71,8 @@ import json
 import shutil
 import struct
 import sys
+import time
+from contextlib import contextmanager
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -103,11 +105,37 @@ def read_block(path: Path) -> tuple[int, int, int, Block]:
     return int(j["facet"]), int(bx), int(by), b
 
 
+@contextmanager
+def saved_blocks(project: Path):
+    """Wait for the editor writer and keep it out while taking the export snapshot."""
+    path = project / ".block-edits.log"
+    if not path.exists():  # legacy or generated project
+        yield
+        return
+    deadline = time.monotonic() + 60
+    while True:
+        try:
+            stream = path.open("rb")  # FileShare.None denies this on Windows
+            break
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise OSError("Cannot read the world edit log. Check the editor and project permissions.")
+            time.sleep(0.05)
+    with stream:
+        if sys.platform != "win32":
+            import fcntl
+            fcntl.flock(stream, fcntl.LOCK_SH)
+        if stream.read(1) or (project / ".block-transaction.json").is_file():
+            raise OSError("Unfinished world edit. Reopen the project in the World tab before exporting.")
+        yield
+
+
 def project_blocks(project: Path) -> dict[int, dict[tuple[int, int], Block]]:
     out: dict[int, dict[tuple[int, int], Block]] = {}
-    for f in sorted((project / "blocks").glob("*/*.json")):
-        facet, bx, by, b = read_block(f)
-        out.setdefault(facet, {})[(bx, by)] = b
+    with saved_blocks(project):
+        for f in sorted((project / "blocks").glob("*/*.json")):
+            facet, bx, by, b = read_block(f)
+            out.setdefault(facet, {})[(bx, by)] = b
     return out
 
 
@@ -675,6 +703,11 @@ pack instead. See docs/wiki/Manage-Your-Shard-From-The-Editor.md.
 
 def cmd_pack(cfg, project: Path, out: Path) -> int:
     """Zip a project's edits (and nothing derived from the install) for sending to a shard owner."""
+    with saved_blocks(project):
+        return pack_saved(cfg, project, out)
+
+
+def pack_saved(cfg, project: Path, out: Path) -> int:
     import zipfile
 
     if inside(out, cfg.client_data):
@@ -899,4 +932,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except OSError as error:
+        print(f"[world] REFUSED: {error}")
+        sys.exit(1)
