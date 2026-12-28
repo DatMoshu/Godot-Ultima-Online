@@ -96,7 +96,7 @@ solves "a layer over the base files" for its own patches: `mapdifN` /
 ### Applying it
 
 `WorldProject.Apply(maps, facet)` writes every block of the facet to
-`.cache/overlay_map<facet>_<n>.bin` in the client's layout (header and 64
+`.cache/overlay_map<facet>_<session>_<n>.bin` in the client's layout (header and 64
 cells, then 7-byte statics), opens it with `UOFileMul`, saves each touched
 entry's original the first time, and repoints the entry. Blocks the project
 no longer has get their original back. `WorldHost` then reloads the loaded
@@ -108,17 +108,36 @@ That full apply happens when a project is opened, the facet switches or the
 view's Reload is pressed. An edit (undo, redo, a live neighbour's block) calls
 `Apply(maps, facet, blocks)` instead: it appends only those blocks' new bytes
 to the facet's scratch file (which has headroom, and is replaced when full),
-puts back the original of a block the project dropped, and reloads the changed
-blocks plus the project's blocks beside them when a height their land shades
-against changed. A block file changed by another program is read at the next
-full apply.
+puts back the original of a block the project dropped, and reloads changed
+chunks. Before updating the table the editor compares every appended byte
+through the mapped reader. A mismatch rebuilds the scratch file with a fresh
+reader. A separate session name prevents scratch collisions.
+
+For every height transition, including full apply and restore, the editor
+also reloads loaded neighbours whose land corners or normals sample a changed
+height. This includes neighbours from the install. They contribute no block
+file or extra applied block to the project. Unloaded chunks read the final
+table when they load.
 
 ### Editing and undo (phase 3)
 
-- Every edit reads the block (from the project, or captured from the map
-  when the project does not have it yet), changes it, writes the file, and
-  lays the changed blocks over the map. The file is the save; there is no
-  unsaved state.
+- The World tab prepares the edit tools and block codecs once on a worker,
+  using synthetic blocks without accessing project files or the map.
+- An edit, undo or redo validates the expected text and appends a checksummed
+  record to the project's exclusive edit log. The editor flushes once before
+  acknowledging the edit. Pending text, including a deletion, is immediately
+  visible to the map and the next edit.
+- One writer publishes the block files in order. It stages a flushed file in
+  the destination directory, checks the previous content and atomically
+  renames the replacement. It truncates the log only after the queue empties.
+  Close, project and facet changes, full reload, live publication and file
+  readers wait for the writer. Export and pack hold a read lock while taking
+  their snapshot. A second writer cannot recover or modify an active log.
+- Open and Reload apply complete records in order and ignore a short final
+  append. Recovery validates each block against its recorded states before
+  publishing any remaining changes. An unexpected file stops publication
+  and leaves the log for recovery. Keep both versions, resolve the conflict
+  and reload. See section 9 of `docs/data_formats.md` for the layout and legacy rollback path.
 - Undo is the block ring buffer the plan proposed: each entry holds the
   block file's text before and after, with null meaning "the install's
   block". Undo writes the before text (or removes the file), redo writes the
@@ -206,8 +225,9 @@ all readers consistent. Rejected.
 
 ## Performance Implications
 
-Applying one block and reloading its chunk is immediate. Project files are
-read in full on each apply.
+An edit waits for one durable log append regardless of the number of blocks.
+Only a full apply reads all the facet's block files. File publication and
+checkpointing can continue after the first frame showing an edit.
 
 ## Migration Plan
 

@@ -253,6 +253,7 @@ install as whole replaced blocks. ADR-0011 has the reasoning.
 <UO_WORLD_PROJECT>/
   project.json                  name, format, the base install it was made on
   blocks/<facet>/<bx>_<by>.json one file per replaced 8x8 block
+  .block-edits.log              saved edits awaiting publication, empty when drained
   pins.json                     the editor's map bookmarks (ADR-0027), see below
   regions/**/*.json             pack regions drawn by the Regions layer (section 12, kind `region`)
   .cache/                       scratch; safe to delete; never committed
@@ -282,13 +283,34 @@ and every static. A block not in the project is the install's.
 The block file mirrors the client's own block layout (`MapBlock`: a header
 and 64 cells of id and z; `StaticsBlock`: id, x, y, z, hue), so a project
 converts to `mapdif`/`stadif` or patched `map`/`statics` files without loss.
-**`.block-transaction.json`** is a temporary rollback journal. Each entry
-holds a facet, block coordinates and the prior file text (null if the block
-came from the install). Before a stroke replaces more than one block, World
-saves the journal, and removes it after every replacement succeeds (one block
-is a single atomic write and needs none). Reloading or reopening the project
-restores the prior files if a journal remains. Keep this scratch file with the
-project until recovery completes.
+
+**`.block-edits.log`** holds one record per saved edit, undo or redo.
+Keep it with the project until it is empty. All integers are little-endian
+signed 32-bit values. Each record contains the following fields in order.
+
+| Field | Meaning |
+|---|---|
+| Size | Byte count including this integer, excluding the checksum |
+| Count | Number of changed blocks |
+| Blocks | For each block, facet, bx, by, previous text and replacement text. Each text uses a .NET BinaryWriter 7-bit encoded byte length followed by UTF-8. Zero bytes means the install's block |
+| Checksum | 32 raw SHA-256 bytes over the size, count and blocks |
+
+The editor holds an exclusive handle from validation through publication.
+A flush makes the whole edit durable before the editor returns. One worker
+writes the block files in order and truncates the log when all are current.
+The map can read pending text immediately. Export and pack wait for a file
+snapshot and refuse a nonempty log left by a stopped writer.
+
+Open or Reload skips a short final record. A checksum mismatch in a complete
+record stops recovery. For repeated edits to one block, its disk text may
+match the initial state or any intermediate or final state. The editor
+checks the whole chain and publishes only the missing final values. On a
+conflict, preserve the log and the foreign file, restore the expected version
+of that file and reload before merging the foreign change.
+
+**`.block-transaction.json`** is the older rollback journal. Open or Reload
+restores the previous text of each listed block (null removes the file), then
+removes the journal. New edits use only the append log.
 
 World's Undo and Redo keep up to 200 edit batches in the current editor
 session. History replays only if every affected block still matches the
