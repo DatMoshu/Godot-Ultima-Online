@@ -61,5 +61,7 @@ internal sealed class BenchRoute
 
 internal sealed record BenchJump(int X, int Y, int Pass, double FirstFrameMs, double CompleteMs, int Land, int Statics);
 
-internal sealed record BenchEdit(string Name, string Op, double Ms, bool Changed, int LandBefore, int LandAfter, int StaticsBefore, int StaticsAfter);
+/// <summary>Ms is clock time to the present that shows the edit; CpuMs and CommandCpuMs are main-thread time (0 where unreadable).</summary>
+internal sealed record BenchEdit(string Name, string Op, double Ms, double CpuMs, double CommandCpuMs, bool Changed, int LandBefore, int LandAfter,
+    int StaticsBefore, int StaticsFirstFrame, int StaticsAfter);
 #endif

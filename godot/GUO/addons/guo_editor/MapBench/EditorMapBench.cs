@@ -79,6 +79,9 @@ public partial class EditorMapBench : Node
     // Edits and jumps.
     private bool _awaitShow;
     private long _shownAt;
+    private ulong _shownCycles;
+    private int _shownStatics;
+    private bool _countShown;
     private List<(long At, int Land, int Statics)> _jumpFrames;
     private readonly List<BenchJump> _jumps = new();
     private readonly List<BenchEdit> _edits = new();
@@ -182,6 +185,8 @@ public partial class EditorMapBench : Node
         if (_awaitShow)
         {
             _shownAt = now;
+            _shownCycles = _cyclesEnd;
+            _countShown = true;
             _awaitShow = false;
         }
 
@@ -192,6 +197,13 @@ public partial class EditorMapBench : Node
         if (scene != null)
         {
             scene.MapBenchCount(out _land, out _statics);
+        }
+
+        // What the first frame after an edit drew: an edit that shows only later leaves the old count here.
+        if (_countShown)
+        {
+            _shownStatics = _statics;
+            _countShown = false;
         }
 
         double countMs = Ms(Stopwatch.GetTimestamp() - countFrom);
@@ -792,19 +804,24 @@ public partial class EditorMapBench : Node
             {
                 int landBefore = _land, staticsBefore = _statics;
                 long issued = 0;
+                ulong cycles = 0, commandCycles = 0;
                 bool changed = false;
                 _removed = -1;
                 await Once(() =>
                 {
                     issued = Stopwatch.GetTimestamp();
+                    cycles = BenchThreadTime.Cycles();
                     changed = op switch { "undo" => editor.Undo(), "redo" => editor.Redo(), _ => Apply(editor, edit) };
+                    commandCycles = BenchThreadTime.Cycles() - cycles;
                     _awaitShow = true;
                 });
                 await Ticks(() => _awaitShow);
                 double ms = Ms(_shownAt - issued);
+                // Main-thread time of the command alone, and from the command to the end of the frame that shows it.
+                double commandCpu = CpuMs(commandCycles), cpu = CpuMs(_shownCycles - cycles);
                 await Seconds(0.5);
-                _edits.Add(new BenchEdit(edit.Name, op, ms, changed, landBefore, _land, staticsBefore, _statics));
-                GD.Print($"[GUO bench] edit {edit.Name} {op}: {ms:0.0} ms, changed {changed}, statics {staticsBefore} -> {_statics}");
+                _edits.Add(new BenchEdit(edit.Name, op, ms, cpu, commandCpu, changed, landBefore, _land, staticsBefore, _shownStatics, _statics));
+                GD.Print($"[GUO bench] edit {edit.Name} {op}: {ms:0.0} ms, cpu {cpu:0.0} ms (command {commandCpu:0.0}), changed {changed}, statics {staticsBefore} -> {_statics}");
                 if (!changed && op == "do" && _removed == 0)
                 {
                     // Undo would take back the edit before this one, so there is nothing to time.
@@ -816,6 +833,8 @@ public partial class EditorMapBench : Node
             }
         }
     }
+
+    private double CpuMs(ulong cycles) => _baseMHz > 0 ? cycles / (_baseMHz * 1000) : 0;
 
     private bool Apply(WorldEditor editor, BenchCourse.Edit edit)
     {

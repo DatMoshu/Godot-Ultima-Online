@@ -74,11 +74,18 @@ public partial class EditorMapBench
             w.WriteString("name", e.Name);
             w.WriteString("op", e.Op);
             w.WriteNumber("ms", Math.Round(e.Ms, 3));
+            if (_baseMHz > 0)
+            {
+                w.WriteNumber("cpu_ms", Math.Round(e.CpuMs, 3));
+                w.WriteNumber("command_cpu_ms", Math.Round(e.CommandCpuMs, 3));
+            }
+
             w.WriteBoolean("changed", e.Changed);
             if (!e.Changed && e.Op == "do") w.WriteBoolean("noop", true);
             w.WriteNumber("land_before", e.LandBefore);
             w.WriteNumber("land_after", e.LandAfter);
             w.WriteNumber("statics_before", e.StaticsBefore);
+            w.WriteNumber("statics_first_frame", e.StaticsFirstFrame);
             w.WriteNumber("statics_after", e.StaticsAfter);
             w.WriteEndObject();
         }

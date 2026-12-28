@@ -98,8 +98,8 @@ def route_tables(runs: list[tuple[str, dict]]) -> list[str]:
 
 def jump_edit_tables(runs: list[tuple[str, dict]]) -> list[str]:
     lines = ["", "## Jumps and edits", "",
-             "| run | jumps pass 1 first / complete (median) | pass 2 first / complete | edit: do / undo / redo ms |",
-             "|---|---|---|---|"]
+             "| run | jumps pass 1 first / complete (median) | pass 2 first / complete | edit: do / undo / redo ms | edit: do / undo / redo cpu ms |",
+             "|---|---|---|---|---|"]
     for name, run in runs:
         if not run.get("jumps") and not run.get("edits"):
             continue
@@ -107,13 +107,15 @@ def jump_edit_tables(runs: list[tuple[str, dict]]) -> list[str]:
         for number in (1, 2):
             js = [j for j in run.get("jumps", []) if j["pass"] == number]
             passes.append(f"{fmt(pct([j['first_frame'] for j in js], 50))} / {fmt(pct([j['complete'] for j in js], 50))}")
-        edits = defaultdict(dict)
         noops = {e["name"] for e in run.get("edits", []) if e.get("noop")}
-        for e in run.get("edits", []):
-            edits[e["name"]][e["op"]] = e["ms"]
-        text = "; ".join(f"{k}{' (no-op)' if k in noops else ''}: {' / '.join(fmt(v.get(op)) for op in ('do', 'undo', 'redo'))}"
-                         for k, v in edits.items())
-        lines.append(f"| {label(run)} r{run.get('round')} | {passes[0]} | {passes[1]} | {text or '-'} |")
+        texts = []
+        for field in ("ms", "cpu_ms"):
+            edits = defaultdict(dict)
+            for e in run.get("edits", []):
+                edits[e["name"]][e["op"]] = e.get(field)
+            texts.append("; ".join(f"{k}{' (no-op)' if k in noops else ''}: {' / '.join(fmt(v.get(op)) for op in ('do', 'undo', 'redo'))}"
+                                   for k, v in edits.items()))
+        lines.append(f"| {label(run)} r{run.get('round')} | {passes[0]} | {passes[1]} | {texts[0] or '-'} | {texts[1] or '-'} |")
     return lines
 
 
@@ -127,6 +129,7 @@ def measures(run: dict) -> dict:
         out[place, "latency median"] = pct(r["latency"], 50)
     for e in run.get("edits", []):
         out[f"edit {e['name']}", e["op"]] = e["ms"]
+        out[f"edit {e['name']} cpu", e["op"]] = e.get("cpu_ms")
     for number in sorted({j["pass"] for j in run.get("jumps", [])}):
         out[f"jumps pass {number}", "complete median"] = pct([j["complete"] for j in run["jumps"] if j["pass"] == number], 50)
     return {k: v for k, v in out.items() if v is not None}
