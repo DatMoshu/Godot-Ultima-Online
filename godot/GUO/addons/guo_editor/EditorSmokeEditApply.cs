@@ -206,37 +206,50 @@ public partial class EditorSmoke
         File.AppendAllText(project.BlockPath(0, ax, free), "\n");
         check("foreign_change_refuses_one_block_undo", !editor.Undo() && Text(ax, free).EndsWith("\n\n"));
 
-        // Hold the writer before its first replace. The map and undo must use the log's state.
         string journal = Path.Combine(project.Root, ".block-transaction.json");
         string log = Path.Combine(root, ".block-edits.log");
-        string delayed = project.BlockPath(0, ax, free + 1);
-        using var paused = new System.Threading.ManualResetEventSlim();
-        using var resume = new System.Threading.ManualResetEventSlim();
-        project.SaveCheckpoint = step =>
+        check("one_block_needs_no_journal", Stamp(ax, free + 1, EditTree) && !File.Exists(journal));
+        project.Drain();
+
+        // Pause publication in a project without UI or live readers. Those readers
+        // may legitimately drain before a callback returns to this test.
+        string pendingRoot = Path.Combine(root, "pending");
+        using (var delayed = WorldProject.OpenOrCreate(pendingRoot, _data.ClientData, _data.ClientVersion))
         {
-            if (step != "logged") return;
-            paused.Set();
-            if (!resume.Wait(10000)) throw new IOException("Timed out waiting for the save check.");
-        };
-        try
-        {
-            check("one_block_needs_no_journal", Stamp(ax, free + 1, EditTree) && !File.Exists(journal));
-            check("logged_before_return", paused.Wait(5000) && new FileInfo(log).Length > 0 && !File.Exists(delayed)
-                && Text(ax, free + 1) == Shown(ax, free + 1));
-            bool refused = false;
-            try { using var competing = WorldProject.OpenOrCreate(root, "", ""); }
-            catch (IOException) { refused = true; }
-            check("second_editor_refused_while_writing", refused);
-            check("pending_undo_redo", editor.Undo() && Text(ax, free + 1) == null && editor.Redo()
-                && Text(ax, free + 1) == Shown(ax, free + 1));
+            var isolated = WorldHost.ScratchEditor(delayed);
+            string path = delayed.WriteBlock(new WorldBlock());
+            string initial = File.ReadAllText(path);
+            string pendingLog = Path.Combine(pendingRoot, ".block-edits.log");
+            using var paused = new System.Threading.ManualResetEventSlim();
+            using var resume = new System.Threading.ManualResetEventSlim();
+            delayed.SaveCheckpoint = step =>
+            {
+                if (step != "logged") return;
+                paused.Set();
+                resume.Wait(30000);
+            };
+            try
+            {
+                bool stamped = isolated.Stamp(0, 0, 0, 0, EditTree, 0);
+                string savedText = delayed.BlockText(0, 0, 0);
+                check("logged_before_return", stamped && paused.Wait(5000) && new FileInfo(pendingLog).Length > 0
+                    && File.ReadAllText(path) == initial && savedText != initial);
+                bool refused = false;
+                try { using var competing = WorldProject.OpenOrCreate(pendingRoot, "", ""); }
+                catch (IOException) { refused = true; }
+                check("second_editor_refused_while_writing", refused);
+                check("pending_undo_redo", isolated.Undo() && delayed.BlockText(0, 0, 0) == initial
+                    && isolated.Redo() && delayed.BlockText(0, 0, 0) == savedText);
+            }
+            finally
+            {
+                resume.Set();
+                delayed.Drain();
+                delayed.SaveCheckpoint = null;
+            }
+            check("drain_publishes_latest", File.ReadAllText(path) == delayed.BlockText(0, 0, 0)
+                && new FileInfo(pendingLog).Length == 0);
         }
-        finally
-        {
-            resume.Set();
-            project.Drain();
-            project.SaveCheckpoint = null;
-        }
-        check("drain_publishes_latest", File.ReadAllText(delayed) == Text(ax, free + 1) && new FileInfo(log).Length == 0);
         using (new FileStream(log, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             string two = Text(ax, free + 2);
