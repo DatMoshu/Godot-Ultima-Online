@@ -30,6 +30,18 @@ def test_a_changed_or_missing_text_is_noticed():
     assert tool.problems(text().replace(tool.godot_version(), "4.0-stable")) != []
 
 
+def test_a_new_godot_version_is_noticed(tmp_path, monkeypatch):
+    for part in ("launchers/_shared/config.bat", "godot/GUO/GUO.csproj"):
+        (tmp_path / part).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / part).write_bytes((ROOT / part).read_bytes())
+    old = text()
+    config = tmp_path / "launchers" / "_shared" / "config.bat"
+    config.write_text(config.read_text(encoding="utf-8").replace(f"GODOT_VERSION={tool.godot_version()}", "GODOT_VERSION=4.99-stable"),
+                      encoding="utf-8")
+    monkeypatch.setattr(tool, "ROOT", tmp_path)
+    assert any("Godot Engine 4.99-stable" in problem for problem in tool.problems(old))
+
+
 @pytest.mark.parametrize("platform", ["windows", "steamdeck", "android", "web"])
 def test_every_export_packs_it(platform):
     preset = (ROOT / "tools" / platform / "export_presets.template.cfg").read_text(encoding="utf-8")

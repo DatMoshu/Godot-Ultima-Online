@@ -46,8 +46,9 @@ def read(path: Path) -> str:
 
 
 def godot_version() -> str:
-    text = (ROOT / "tools" / "guo" / "config.py").read_text(encoding="utf-8") + (ROOT / "launchers" / "_shared" / "config.bat").read_text(encoding="utf-8")
-    return re.search(r"4\.\d+(?:\.\d+)?-stable", text)[0]
+    """The pinned engine: GODOT_VERSION in config.bat, the line a release build reads too."""
+    text = (ROOT / "launchers" / "_shared" / "config.bat").read_text(encoding="utf-8")
+    return re.search(r'set "GODOT_VERSION=([^"]+)"', text)[1]
 
 
 def heading(title: str, use: str) -> str:
