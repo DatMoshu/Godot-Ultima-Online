@@ -214,6 +214,13 @@ public sealed class WorldProject : IDisposable
         if (File.Exists(BlockJournal))
             throw new IOException("Reopen the world project to recover an unfinished block edit");
 
+        // One block is one atomic write (or delete): after a crash it is the old file or the new one, so no journal.
+        if (after.Length == 1)
+        {
+            RestoreBlocks(after);
+            return;
+        }
+
         Workspace.WriteAtomic(BlockJournal, JsonSerializer.Serialize(before));
         try
         {
