@@ -5,8 +5,9 @@
     python tools/map_editor_bench/run.py --arm optimised --pace open --zoom 0.4 --round 2 --out FOLDER
     python tools/map_editor_bench/run.py --arm shipped --stages --routes pan-britain --out FOLDER
 
-It builds the C# for the arm (``shipped`` is the normal Debug build, ``optimised``
-the same with the JIT optimiser on), records what other programs load the machine
+It builds the C# for the arm (``shipped`` is the project's own Debug build, ``optimised``
+the same with ``-p:Optimize=true``; the two differ only if the project is built to
+step through code), records what other programs load the machine
 with, starts the pinned Godot editor with the benchmark flag (the driver is
 godot/GUO/addons/guo_editor/MapBench), and writes one result file,
 ``guo-map-editor-bench/1``. Edits go to a throwaway world project in the run
@@ -299,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.no_build:
         try:
-            build_client(cfg, optimize=args.arm == "optimised")
+            build_client(cfg, optimize=None if args.arm == "shipped" else True)
         except subprocess.CalledProcessError:
             print("[bench] FAILED: the C# does not build")
             return 2
@@ -354,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
     pictures = sorted((run_dir / "pictures").glob("*.png"))
     problems = completeness(result, expected_counts(course, args), pictures)
     optimised = result.get("view", {}).get("assembly_optimized")
-    if optimised is not (args.arm == "optimised"):
+    if optimised is not True:
         problems.append(f"arm {args.arm} ran an assembly with JIT optimisation {optimised}")
 
     log_text = (run_dir / "editor.log").read_text(encoding="utf-8", errors="replace")
