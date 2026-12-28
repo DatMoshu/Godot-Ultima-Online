@@ -29,6 +29,10 @@ internal sealed partial class WorldHost
     private int _themesSeen;
     private ulong _nextCleanup;
     private uint _lastDrawTicks;
+    private bool _anyFiltered; // some block may still carry flags the switches gave it
+
+    /// <summary>Times the loaded blocks were gone through for the switches (for the checks).</summary>
+    internal long BlockSyncs { get; private set; }
 
     private bool SwitchesAtDefault => _showLand && _showStatics && _showMultis && !_ghostRoofs && _minVisibleZ == -128 && _maxVisibleZ == 127;
 
@@ -45,6 +49,15 @@ internal sealed partial class WorldHost
         }
 
         bool filter = !SwitchesAtDefault;
+        // Everything is shown and no block was ever told otherwise: there is nothing to do, however many blocks are loaded.
+        // Going through them all to find that out took a third of the frame after a long tour.
+        if (!filter && !_anyFiltered)
+        {
+            return;
+        }
+
+        BlockSyncs++;
+        _anyFiltered = filter;
         // Themes give objects other graphics without touching the blocks' contents: apply the switches again.
         if (_themesSeen != ThemeManager.Revision)
         {
@@ -86,7 +99,8 @@ internal sealed partial class WorldHost
     }
 
     /// <summary>
-    /// Frees the blocks no draw has used for a while, at the game's own pace (twice a second, at most its limit per pass).
+    /// Frees the blocks no draw has used for a while, as the game does: twice a second, at most its limit per pass. While
+    /// there are more than that, it goes on twenty times a second, because a fast tour loads hundreds of blocks a second.
     /// "A while" never reaches back past the last draw, so a view that rests keeps what it shows. Blocks holding anything but
     /// land and statics (the stand-in player, placed multis, shard objects, live mobiles) are kept, as the game keeps them;
     /// edits live in the world project, and a freed block reads them again from there when the view returns.
@@ -105,7 +119,12 @@ internal sealed partial class WorldHost
         GUO.Time.Ticks = (uint)Math.Min(now, (ulong)_lastDrawTicks + Constants.CLEAR_TEXTURES_DELAY);
         try
         {
+            long before = Map.CoverTableVersion; // one up for every block freed
             map.ClearUnusedBlocks();
+            if (Map.CoverTableVersion - before >= Constants.MAX_MAP_OBJECT_REMOVED_BY_GARBAGE_COLLECTOR)
+            {
+                _nextCleanup = now + 50;
+            }
         }
         finally
         {

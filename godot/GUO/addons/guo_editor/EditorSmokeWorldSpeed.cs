@@ -168,7 +168,33 @@ public partial class EditorSmoke
             SpeedExpect(probe?.AllowedToDraw == false, "switch_change_applies_again");
             _world.Host.ShowStatics = true;
         }));
-        _steps.Add((wait, () => SpeedExpect(probe?.AllowedToDraw == true, "switch_back_restores")));
+        long syncs = 0;
+        _steps.Add((wait, () =>
+        {
+            SpeedExpect(probe?.AllowedToDraw == true, "switch_back_restores");
+            syncs = _world.Host.BlockSyncs;
+        }));
+        _steps.Add((wait, () => SpeedExpect(_world.Host.BlockSyncs == syncs, "all_shown_looks_at_no_block")));
+
+        // More old blocks than one pass frees: the passes follow each other at once, not twice a second (three seconds here).
+        ulong firstFreed = 0, lastFreed = 0;
+        _steps.Add((1, () =>
+        {
+            var map = _world.Host.World.Map;
+            for (int i = 0; i < 300; i++) map.GetChunk2(20 + i % 20, 20 + i / 20, load: true);
+            SettleWithin("speed_backlog_freed", 20000, () =>
+            {
+                int there = map.GetUsedChunks().Count(c => c is { IsDestroyed: false, X: >= 20 and < 40, Y: >= 20 and < 35 });
+                if (there < 300 && firstFreed == 0) firstFreed = Time.GetTicksMsec();
+                if (there == 0) lastFreed = Time.GetTicksMsec();
+                return there == 0;
+            });
+        }));
+        _steps.Add((1, () =>
+        {
+            _speedReport["backlog_ms"] = (long)(lastFreed - firstFreed);
+            SpeedExpect(lastFreed > 0 && lastFreed - firstFreed < 1500, "old_blocks_freed_without_pause");
+        }));
 
         // A block the view leaves is freed; an undo made meanwhile and the switches reach it when it is loaded again.
         (int X, int Y) left = default;
