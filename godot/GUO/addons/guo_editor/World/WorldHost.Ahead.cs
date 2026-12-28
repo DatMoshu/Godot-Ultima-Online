@@ -25,7 +25,7 @@ internal sealed partial class WorldHost
 {
     // Processor time a frame may spend loading, in milliseconds: the first frame after a jump, each later frame while what
     // is on screen still loads, and the least and most while the view moves or rests.
-    private const double FirstFrameMs = 1.0, FillMs = 24.0, MoveMs = 1.5, RestMs = 4.0, MostMs = 8.0;
+    private const double FirstFrameMs = 1.0, FillMs = 48.0, MoveMs = 1.5, RestMs = 4.0, MostMs = 8.0;
     private const int RingBlocks = 2, LeadBlocks = 3;
     // This few blocks missing on screen load at once, so a slow pan never shows a hole.
     private const int AtOnce = 6;
@@ -144,7 +144,8 @@ internal sealed partial class WorldHost
         {
             LoadNext();
         }
-        while (AheadPending > 0 && Since(start) < budgetMs);
+        // While filling in, stop as soon as the screen is loaded, so the finished picture is shown at once.
+        while (AheadPending > 0 && !(_filling && _pendingOnScreen == 0) && Since(start) < budgetMs);
     }
 
     private static ulong Stamp() => UnitsPerMs > 0 ? BenchThreadTime.Stamp() : (ulong)Stopwatch.GetTimestamp();
