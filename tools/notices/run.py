@@ -48,6 +48,7 @@ PARTS = [
     ("FNA", "The values of a few small types. FNA derived them from Mono.Xna's.",
      [UPSTREAM / "LICENSE-FNA-MS-PL", UPSTREAM / "LICENSE-Mono.Xna-MIT"]),
     ("listsort by Simon Tatham", "The method for sorting the items in a container.", [UPSTREAM / "LICENSE-listsort-MIT"]),
+    ("LibHac by Alex Barney", "A string builder.", [UPSTREAM / "LICENSE-LibHac-MIT"]),
     ("SDL3-CS", "The shape of keyboard and mouse events.", [UPSTREAM / "LICENSE-SDL3-CS-zlib"]),
     ("puff by Mark Adler", "The method of GUO's own unpacker for compressed data, which the web build uses.", [UPSTREAM / "LICENSE-puff-zlib"]),
     ("Input Prompts Pixel by Kenney", "The button pictures.", [ASSETS / "glyphs" / "License.txt"]),
