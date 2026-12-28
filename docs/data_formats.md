@@ -5061,7 +5061,7 @@ on the worker that reads shapes from art (`WorldModels.Pack.cs`). Walking and co
 
 ### Optional files
 
-GUO ships none of these files and works without every one of them. The shared folder is
+GUO works without every one of these files and ships only the panel and sky images. The shared folder is
 `UOHD_ASSETS_DIRECTORY`, else `uohd` in the workspace (`UO_WORKSPACE_DIR`, ADR-0032). A blank setting means the
 default. The log lists what was found when a 3D view opens, and with the extras Options → 3D view → Files shows the same.
 `launchers/pipeline/06_uohd_assets` checks them all.
@@ -5073,7 +5073,7 @@ default. The log lists what was found when a 3D view opens, and with the extras 
 | Characters | `UOHD_MODELS_DIRECTORY`, else `<shared>/models3d`, else `<UO data>/models3d` | a body is first drawn | original sprites |
 | Footprints | `<shared>/shapes/shapes.jsonl`, with `shapes.overrides.jsonl` beside it or GUO's own | the first UOHD step, room check or roof fit | whole-tile collision |
 | Room data | `<UO data>/map_repair_enclosures/<facet>/topology.uoma`, else `<shared>/enclosures/<facet>/topology.uoma` | room-aware peeling | ClassicUO's roof cut |
-| Panel and sky images | `<shared>/ui/<name>.png` | the panel or sky is drawn | stock gumps, plain sky |
+| Panel and sky images | `<shared>/ui/<name>.png`: `camera_case`, `orbit_marker`, `helm`, `needle`, `moon_albedo`, `sky_clouds` | the panel or sky is drawn | the image built into GUO |
 
 Room data names the SHA-256 of every map, art and footprint file it was baked from and is refused when one differs.
 The world pack and its pages load on workers, and original art stands in until they arrive. Limits: pack 1 GB,

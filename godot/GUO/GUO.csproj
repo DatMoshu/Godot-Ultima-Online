@@ -33,8 +33,10 @@
     <EmbeddedResource Include="src/Render/shaders/uo_water.gdshaderinc" LogicalName="depthworld/uo_water.gdshaderinc" />
     <EmbeddedResource Include="src/Render/SpeedMode/Weather/speed_reflection.gdshaderinc" LogicalName="depthworld/speed_reflection.gdshaderinc" />
     <!-- Hand-written fixes to a shard's collision footprints (ADR-0062). The footprints themselves, the room
-         archives, models and panel images are made from UO data: UohdAssets reads them from the player's folder. -->
+         archives and models are made from UO data: UohdAssets reads them from the player's folder. -->
     <EmbeddedResource Include="src/Game/Shapes/shapes.overrides.jsonl" LogicalName="uohd/shapes.overrides.jsonl" />
+    <!-- Camera pad, ship helm and sky images by Alex Yankov, BSD-2-Clause (docs/upstream/UOHD_WORLD.md). -->
+    <EmbeddedResource Include="src/Resources/embedded/uohd/*.png" LogicalName="uohd/ui/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- Labs mirror TOOLS: explicit opt-in, Debug only, never an export. -->

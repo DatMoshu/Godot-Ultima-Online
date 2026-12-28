@@ -1,0 +1,7 @@
+Camera pad, ship helm and sky images for the 3D views.
+Copyright (c) 2026, Alex Yankov and the UltimateProtocol and UltimateAssets contributors.
+
+License: BSD 2-Clause. The full texts are in docs/upstream/LICENSE-UltimateProtocol-BSD-2 and
+docs/upstream/LICENSE-UltimateAssets-BSD-2. Origins of each file: docs/upstream/UOHD_WORLD.md.
+
+sky_clouds.png is made from two public domain photos by Kr-val and Kevinlyfellow.

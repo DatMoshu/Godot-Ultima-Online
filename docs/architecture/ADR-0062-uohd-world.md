@@ -25,7 +25,7 @@ jump key start off. The offline cases `ordinary` and `walk-*` check this.
 ## Optional files
 
 GUO ships no file made from UO client data and none whose owner has not licensed it. World models, characters,
-footprints, room data and panel images are read from folders the player owns (`Render/Uohd/UohdAssets.cs`). Each one
+footprints and room data are read from folders the player owns (`Render/Uohd/UohdAssets.cs`). Each one
 is optional, has a stated fallback, and is named in the log and on the options page when it is missing or unusable.
 `tools/uohd_assets` checks them.
 
@@ -253,8 +253,9 @@ independent of the local light budget.
 
 The perspective dome follows the camera outside the stretched scene.
 Its horizon uses the gathered land bounds. At shallow pitches the view
-loads up to 48 extra tiles ahead. Cloud and moon images are optional
-files. Without them the sky keeps the gradient, stars, sun and shaded moon discs.
+loads up to 48 extra tiles ahead. The cloud, moon, camera pad and helm images
+are built in since their author licensed them on 2026-12-27
+(docs/upstream/UOHD_WORLD.md). A player's own file of the same name wins.
 
 The world shader applies ambient light to display colours. The nearest
 24 local lights use the original light.mul shapes and colour ramps.
