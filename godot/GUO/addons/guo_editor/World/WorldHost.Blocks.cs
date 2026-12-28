@@ -2,11 +2,13 @@
 namespace GUO.Editor;
 
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using GUO.Game;
 using GUO.Game.GameObjects;
 using GUO.Game.Managers;
 using GUO.Game.Map;
+using GUO.Renderer.Water;
 
 /// <summary>
 /// The loaded map blocks. The layer switches and heights are applied to a block once, when it is loaded or rebuilt and when a
@@ -22,9 +24,14 @@ internal sealed partial class WorldHost
         public int Version;        // Chunk.ObjectsVersion at the last look
         public int Switches;       // _switches when its flags were last applied
         public bool Filtered;      // the switches, away from their defaults, were applied to it
+        public ushort[] Animated;  // graphics of its animated art, or null
+        public bool Water;         // holds wet land or water statics
     }
 
-    private readonly ConditionalWeakTable<Chunk, BlockRecord> _blocks = new();
+    private ConditionalWeakTable<Chunk, BlockRecord> _blocks = new();
+    private readonly HashSet<ushort> _animatedArt = new();
+    private int _blocksSeen;
+    private bool _waterInView;
     private int _switches;
     private int _themesSeen;
     private ulong _nextCleanup;
@@ -34,24 +41,27 @@ internal sealed partial class WorldHost
 
     /// <summary>
     /// Brings every block that was loaded or rebuilt since the last call in line with the switches, and every loaded block once
-    /// after a switch changed. Only writes, and marks a mesh dirty, where a flag differs.
+    /// after a switch changed. Only writes, and marks a mesh dirty, where a flag differs. True when the picture may differ.
     /// </summary>
-    private void SyncBlocks()
+    private bool SyncBlocks()
     {
         World world = World;
         if (world?.Map == null)
         {
-            return;
+            return false;
         }
 
         bool filter = !SwitchesAtDefault;
-        // Themes give objects other graphics without touching the blocks' contents: apply the switches again.
+        bool changed = false;
+        // Themes change art and graphics without touching the blocks' contents: draw again, the switches again.
         if (_themesSeen != ThemeManager.Revision)
         {
             _themesSeen = ThemeManager.Revision;
             _switches++;
+            changed = true;
         }
 
+        int count = 0;
         foreach (Chunk chunk in world.Map.GetUsedChunks())
         {
             if (chunk == null || chunk.IsDestroyed)
@@ -59,14 +69,19 @@ internal sealed partial class WorldHost
                 continue;
             }
 
-            if (!_blocks.TryGetValue(chunk, out BlockRecord record))
-            {
-                _blocks.Add(chunk, record = new BlockRecord());
-            }
-            else if (record.Version == chunk.ObjectsVersion && record.Switches == _switches)
+            count++;
+            bool known = _blocks.TryGetValue(chunk, out BlockRecord record);
+            if (known && record.Version == chunk.ObjectsVersion && record.Switches == _switches)
             {
                 continue;
             }
+
+            if (!known)
+            {
+                _blocks.Add(chunk, record = new BlockRecord());
+            }
+
+            bool content = !known || record.Version != chunk.ObjectsVersion;
 
             // At their defaults the switches leave the game's own flags alone (splats hide art with them), except to bring
             // back a block they were applied to before.
@@ -75,13 +90,88 @@ internal sealed partial class WorldHost
                 if (Filter(world, chunk))
                 {
                     chunk.Mesh.IsDirty = true;
+                    changed = true;
                 }
 
                 record.Filtered = filter;
             }
 
+            if (content)
+            {
+                Survey(chunk, record);
+                changed = true;
+            }
+
             record.Version = chunk.ObjectsVersion;
             record.Switches = _switches;
+        }
+
+        if (changed || count != _blocksSeen)
+        {
+            _blocksSeen = count;
+            CollectAnimated(world);
+        }
+
+        return changed;
+    }
+
+    // What in a block can move on its own: animated art, and water (a water style or the water wobble draws it anew each frame).
+    private static void Survey(Chunk chunk, BlockRecord record)
+    {
+        List<ushort> animated = null;
+        record.Water = false;
+        for (int x = 0; x < 8; x++)
+        {
+            for (int y = 0; y < 8; y++)
+            {
+                for (GameObject o = chunk.GetHeadObject(x, y); o != null; o = o.TNext)
+                {
+                    bool moves = false;
+                    switch (o)
+                    {
+                        case Land land:
+                            record.Water |= land.TileData.IsWet;
+                            continue;
+                        case Static s:
+                            moves = s.ItemData.IsAnimated;
+                            record.Water |= WaterRender.IsWaterStatic(s.Graphic);
+                            break;
+                        case Multi m:
+                            moves = m.ItemData.IsAnimated;
+                            break;
+                        case Item item when !item.IsMulti:
+                            moves = item.ItemData.IsAnimated;
+                            break;
+                    }
+
+                    if (moves)
+                    {
+                        animated ??= new List<ushort>();
+                        if (!animated.Contains(o.Graphic)) animated.Add(o.Graphic);
+                    }
+                }
+            }
+        }
+
+        record.Animated = animated?.ToArray();
+    }
+
+    private void CollectAnimated(World world)
+    {
+        _animatedArt.Clear();
+        _waterInView = false;
+        foreach (Chunk chunk in world.Map.GetUsedChunks())
+        {
+            if (chunk == null || chunk.IsDestroyed || !_blocks.TryGetValue(chunk, out BlockRecord record))
+            {
+                continue;
+            }
+
+            _waterInView |= record.Water;
+            if (record.Animated != null)
+            {
+                _animatedArt.UnionWith(record.Animated);
+            }
         }
     }
 

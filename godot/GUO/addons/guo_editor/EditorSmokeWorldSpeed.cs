@@ -12,8 +12,8 @@ using GUO.Game.GameObjects;
 
 /// <summary>
 /// The World view's work per frame stays bounded: the editor loads an optimised build, the layer switches are applied to a
-/// block once, not every frame, blocks the view has left are freed, and work that can wait runs after the draw, before a
-/// pause that lets the input be read late. At map0 Britain, 1496,1628. Part of the whole walk, and alone with
+/// block once, not every frame, blocks the view has left are freed, work that can wait runs after the draw, before a pause
+/// that lets the input be read late, and a picture that would not change is not drawn again. At map0 Britain, 1496,1628. Part of the whole walk, and alone with
 /// <c>--world-speed</c> (a scratch world project).
 /// </summary>
 public partial class EditorSmoke
@@ -89,6 +89,26 @@ public partial class EditorSmoke
     // Read without loading: a look would otherwise keep the block.
     private bool SpeedLoaded(int bx, int by) =>
         _world.Host.World.Map.GetUsedChunks().Any(c => c != null && !c.IsDestroyed && c.X == bx && c.Y == by);
+
+    // The first animated static in the loaded blocks.
+    private GameObject SpeedAnimated()
+    {
+        foreach (var chunk in _world.Host.World.Map.GetUsedChunks())
+        {
+            for (int x = 0; x < 8; x++)
+            {
+                for (int y = 0; y < 8; y++)
+                {
+                    for (var o = chunk?.GetHeadObject(x, y); o != null; o = o.TNext)
+                    {
+                        if (o is Static s && s.ItemData.IsAnimated) return o;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
 
     // Only these checks: boot the World tab on a scratch project, run the steps, report.
     private void StepWorldSpeedOnly()
@@ -185,6 +205,87 @@ public partial class EditorSmoke
         }));
     }
 
+    // Drawn only when the picture changes: with animation off and the pointer still, not at all.
+    private void AddRedrawSteps(int wait)
+    {
+        long draws = 0, stillAt = -1;
+        double drawMs = 0;
+        ulong since = 0, stillSince = 0;
+        bool Rested(ulong ms)
+        {
+            if (_world.Host.DrawCount != stillAt)
+            {
+                stillAt = _world.Host.DrawCount;
+                stillSince = Time.GetTicksMsec();
+            }
+
+            return Time.GetTicksMsec() - stillSince >= ms;
+        }
+
+        _steps.Add((1, () =>
+        {
+            _world.SetToggle("Animation", false);
+            _world.GoTo(0, SpeedX, SpeedY);
+            _world.ForcedMouse = _world.CanvasSize / 2;
+        }));
+        _steps.Add((wait, () => SettleWithin("speed_rest", 8000, () => Rested(500))));
+        _steps.Add((1, () =>
+        {
+            draws = _world.Host.DrawCount;
+            drawMs = _world.Host.DrawMilliseconds;
+            since = Time.GetTicksMsec();
+            SettleWithin("speed_rest_window", 3000, () => Time.GetTicksMsec() - since >= 2000);
+        }));
+        _steps.Add((1, () =>
+        {
+            double perSecond = (_world.Host.DrawMilliseconds - drawMs) * 1000 / Math.Max(1, Time.GetTicksMsec() - since);
+            _speedReport["rest_draws"] = _world.Host.DrawCount - draws;
+            _speedReport["rest_draw_ms_per_s"] = Math.Round(perSecond, 3);
+            SpeedExpect(_world.Host.DrawCount == draws && perSecond < 1, "rest_draws_nothing");
+        }));
+
+        // What changes the picture is drawn.
+        _steps.Add((1, () => { draws = _world.Host.DrawCount; _world.ForcedMouse = _world.CanvasSize / 2 + new Vector2I(90, 40); }));
+        _steps.Add((wait, () => SpeedExpect(_world.Host.DrawCount > draws, "pointer_move_redraws")));
+        _steps.Add((1, () => { draws = _world.Host.DrawCount; _world.Editor.Stamp(0, SpeedX + 1, SpeedY + 1, 20, Tree, 0); }));
+        _steps.Add((wait, () => SpeedExpect(_world.Host.DrawCount > draws, "edit_redraws")));
+        _steps.Add((1, () => { draws = _world.Host.DrawCount; _world.Editor.Undo(); }));
+        _steps.Add((wait, () =>
+        {
+            SpeedExpect(_world.Host.DrawCount > draws, "undo_redraws");
+            SettleWithin("speed_rest_again", 8000, () => Rested(500));
+        }));
+        _steps.Add((1, () => SpeedExpect(Rested(500), "rests_again")));
+
+        // Animation on: art that moves is drawn again as it changes.
+        GameObject moving = null;
+        _steps.Add((1, () =>
+        {
+            moving = SpeedAnimated();
+            SpeedExpect(moving != null, "animated_art_found");
+            if (moving != null) _world.GoTo(0, moving.X, moving.Y);
+            _world.SetToggle("Animation", true);
+            since = Time.GetTicksMsec();
+            SettleWithin("speed_settle_animation", 3000, () => Time.GetTicksMsec() - since >= 1500);
+        }));
+        _steps.Add((1, () =>
+        {
+            draws = _world.Host.DrawCount;
+            SettleWithin("speed_animation", 8000, () => _world.Host.DrawCount >= draws + 2);
+        }));
+        _steps.Add((1, () =>
+        {
+            SpeedExpect(_world.Host.DrawCount >= draws + 2, "animation_redraws");
+            _world.SetToggle("Animation", false);
+        }));
+        _steps.Add((wait, () =>
+        {
+            int art = moving == null ? -1 : moving.Graphic + 0x4000;
+            SpeedExpect(art >= 0 && GUO.Client.Game.UO.FileManager.Arts.File.Entries[art].AnimOffset == 0, "animation_off_stills_art");
+            _world.SetToggle("Animation", true);
+        }));
+    }
+
     private void AddWorldSpeedSteps(int wait)
     {
         _editReport["speed"] = _speedReport;
@@ -258,6 +359,7 @@ public partial class EditorSmoke
         _steps.Add((wait, () => SpeedExpect(SpeedStatics(left.X, left.Y, true) == statics, "reloaded_block_shown_again")));
 
         AddAfterDrawSteps(wait);
+        AddRedrawSteps(wait);
     }
 }
 #endif

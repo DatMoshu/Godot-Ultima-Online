@@ -227,6 +227,7 @@ public partial class WorldView : VBoxContainer
         };
         RegisterLiveToggles();
         _editor = new WorldEditor(_host);
+        _host.OverlayChanged += (_, _) => _minimapStale = true;   // the radar took the change
         _editor.Changed += what =>
         {
             _modeNode?.Invalidate();
@@ -341,6 +342,8 @@ public partial class WorldView : VBoxContainer
         MenuToggle(_layers, "Roofs", true, v => _host.ShowRoofs = v);
         // ADR-0037: the realtime water style, as the client's Options offer it.
         MenuToggle(_layers, "Realtime water", false, v => _host.WaterStyle = v ? "uo" : GUO.Renderer.Water.WaterRender.Classic);
+        // Water, fire and other animated art move at the game's pace; off, they stand still and the view rests.
+        MenuToggle(_layers, "Animation", true, v => _host.Animate = v);
         MenuToggle(_layers, "Objects", true, v => _objects.Visible = v);
         // Live, Live players and Live mobiles are in Map layers (RegisterLiveToggles).
         tools.AddChild(new Label { Text = "spawns" });
@@ -365,7 +368,7 @@ public partial class WorldView : VBoxContainer
         MenuToggle(_guideMenu, "Grid", false, v => _guides.Grid = v);
         MenuToggle(_guideMenu, "Altitude", false, v => _guides.Altitude = v);
         MenuToggle(_guideMenu, "Blocks", false, v => _guides.Blocks = v);
-        MenuToggle(_guideMenu, "Minimap", true, v => _minimap.Visible = v);
+        MenuToggle(_guideMenu, "Minimap", true, v => { _minimap.Visible = v; _minimapStale = true; });
 
         BuildModeRow();
 
@@ -544,6 +547,7 @@ public partial class WorldView : VBoxContainer
         {
             TakeBack();
             EnsureBooted();
+            _host.Invalidate();
         }
     }
 
@@ -594,6 +598,7 @@ public partial class WorldView : VBoxContainer
         // roofs on: put the tick back.
         _host.ShowRoofs = GetToggle("Roofs") ?? true;
         _host.WaterStyle = GetToggle("Realtime water") == true ? "uo" : GUO.Renderer.Water.WaterRender.Classic;
+        _host.Animate = GetToggle("Animation") ?? true;
         ApplyViewState();
         if (!_host.DepthPinAvailable)
         {
@@ -741,8 +746,20 @@ public partial class WorldView : VBoxContainer
 
     public override void _Process(double delta)
     {
-        if (!Visible || Lent || !_host.IsBooted || _viewport == null)
+        if (Lent)
         {
+            _wasLent = true;
+            return;
+        }
+
+        if (!_host.IsBooted || _viewport == null)
+        {
+            return;
+        }
+
+        if (!Visible)
+        {
+            _host.Rest();
             return;
         }
 
@@ -754,10 +771,12 @@ public partial class WorldView : VBoxContainer
             _seenStatusAt = Godot.Time.GetTicksMsec();
         }
 
+        NoticeHandBack();
         // Another view mode is in front: it draws and picks for itself.
         if (_activeMode != null)
         {
             _readout?.Show("");
+            _host.Rest();
             return;
         }
 
@@ -775,11 +794,6 @@ public partial class WorldView : VBoxContainer
             }
         }
 
-        if (_minimap != null && _minimap.Visible)
-        {
-            _minimap.Update(_host, RadarSource, size, _host.Scene.Camera.Zoom);
-        }
-
         _guides.Hover = _host.Picked is GameObject hover ? (hover.X, hover.Y) : null;
         UpdateWorkspace(delta);
         UpdateModeUi();
@@ -794,8 +808,8 @@ public partial class WorldView : VBoxContainer
 
         try
         {
-            _host.Draw(_canvas, size, mouse);
-            _lastDrawMouse = mouse;
+            long drawn = _host.DrawCount;
+            DrawIfChanged(size, mouse);
             _readout?.Show(ReadoutText(mouse));
             if (_painting && mouse != null) ExtendStroke();
             _guides.MoveSource = _moving is Guid source ? _objects.Objects?.Find(source) switch
@@ -807,6 +821,7 @@ public partial class WorldView : VBoxContainer
             if (BoundaryTool) UpdateBoundaryPointer(mouse);
             if (_pointerDragged && _selectionStart is { } start && _host.Picked is GameObject end && mouse != null)
                 PreviewArea(start, (end.X, end.Y));
+            RefreshGuides(_host.DrawCount != drawn);
         }
         catch (Exception ex)
         {
@@ -910,7 +925,7 @@ public partial class WorldView : VBoxContainer
     {
         var mouse = ForcedMouse ?? new Vector2I((int)position.X, (int)position.Y);
         bool loaded = _host.FinishLoading(); // a pick needs every block of the view
-        if (!loaded && _lastDrawMouse == mouse) return;
+        if (!loaded && _lastDrawMouse == mouse && !_host.PickStale(_viewport.Size, mouse)) return;
         _host.Draw(_canvas, _viewport.Size, mouse);
         _lastDrawMouse = mouse;
     }

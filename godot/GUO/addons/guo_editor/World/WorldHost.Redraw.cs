@@ -1,0 +1,284 @@
+#if TOOLS
+namespace GUO.Editor;
+
+using System.Collections.Generic;
+using System.Diagnostics;
+using Godot;
+using GUO.Configuration;
+using GUO.Game;
+using GUO.Game.GameObjects;
+using GUO.Game.Managers;
+using GUO.Renderer.Water;
+
+/// <summary>
+/// The World view draws only when its picture would differ: the camera, the pointer, the map, a switch, an overlay or a frame
+/// of animated art. At rest the game's render targets stop rendering and keep their last picture. Animated art (water, fire)
+/// moves at the game's own pace, the same <c>AnimatedStaticsManager</c> step the game runs, unless switched off.
+/// </summary>
+internal sealed partial class WorldHost
+{
+    // Draws made after a change to the view or the world: what one draw brings in (a mesh, a render target) shows in the next.
+    // The view does not fade objects (Profile.UseObjectsFading is off), so there is no fade to wait out.
+    private const int SettleDraws = 2;
+
+    // Everything the picture is made from that can change without the view being told. The pointer only picks, so a move of
+    // it alone needs one draw and no settling.
+    private readonly record struct Look(Vector2I Size, Vector2I Pointer, int Facet, int X, int Y, int Z, Vector3 Offset,
+        float Zoom, bool Roofs, bool Cutaway, string Water, int Season, int Light);
+
+    private Look _drawn;
+    private bool _changed = true;
+    private int _settle;
+    private int _drawnOnFrame;
+    private bool _resting;
+    private readonly List<(SubViewport View, SubViewport.UpdateMode Mode)> _paused = new();
+
+    private AnimatedStaticsManager _artClock;
+    private readonly Dictionary<ushort, sbyte> _drawnFrames = new();
+    private bool _animate = true;
+
+    /// <summary>Draws made since the view was built, and the main thread's time in them (the smoke check).</summary>
+    internal long DrawCount { get; private set; }
+    internal double DrawMilliseconds { get; private set; }
+
+    /// <summary>Water, fire and other animated art move as they do in the game; off, they stand still.</summary>
+    public bool Animate
+    {
+        get => _animate;
+        set
+        {
+            if (_animate == value)
+            {
+                return;
+            }
+
+            _animate = value;
+            if (!value)
+            {
+                StillArt();
+            }
+
+            Invalidate();
+        }
+    }
+
+    /// <summary>The world changed in a way the view cannot see by itself: draw it again.</summary>
+    public void Invalidate() => _changed = true;
+
+    /// <summary>
+    /// Once a frame, before it is known whether to draw: the loaded blocks brought in line and the game's animation step.
+    /// </summary>
+    public void Tick()
+    {
+        if (_scene == null)
+        {
+            return;
+        }
+
+        GUO.Time.Ticks = CaptureTicks ?? (uint)Godot.Time.GetTicksMsec();
+        if (SyncBlocks())
+        {
+            _changed = true;
+        }
+
+        StepAnimation();
+    }
+
+    /// <summary>True when a draw now would give another picture than the last one.</summary>
+    public bool NeedsDraw(Vector2I size, Vector2I? mouse) =>
+        _scene != null && size.X > 0 && size.Y > 0 &&
+        (_changed || _settle > 0 || _drawnPartly || CaptureTicks != null || MovesEveryFrame || !LookNow(size, mouse).Equals(_drawn) || ArtMoved());
+
+    /// <summary>True when what the last draw picked may be out of date: the view or the world moved since.</summary>
+    public bool PickStale(Vector2I size, Vector2I? mouse) => _scene != null && (_changed || !LookNow(size, mouse).Equals(_drawn));
+
+    /// <summary>
+    /// Stops the game's render targets rendering while nothing is drawn into them; their textures keep the last picture.
+    /// <see cref="Draw"/> starts them again. Only after the engine has rendered the last draw.
+    /// </summary>
+    public void Rest()
+    {
+        if (_resting || _canvas == null || !GodotObject.IsInstanceValid(_canvas) || Engine.GetFramesDrawn() <= _drawnOnFrame)
+        {
+            return;
+        }
+
+        _resting = true;
+        Pause(_canvas);
+    }
+
+    private void Pause(Node under)
+    {
+        foreach (Node child in under.GetChildren())
+        {
+            // A target set to render once, or not at all, stays as the renderer set it.
+            if (child is SubViewport { RenderTargetUpdateMode: SubViewport.UpdateMode.Always or SubViewport.UpdateMode.WhenVisible
+                    or SubViewport.UpdateMode.WhenParentVisible } view)
+            {
+                _paused.Add((view, view.RenderTargetUpdateMode));
+                view.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+            }
+
+            Pause(child);
+        }
+    }
+
+    private void Resume()
+    {
+        _resting = false;
+        foreach ((SubViewport view, SubViewport.UpdateMode mode) in _paused)
+        {
+            if (GodotObject.IsInstanceValid(view) && view.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled)
+            {
+                view.RenderTargetUpdateMode = mode;
+            }
+        }
+
+        _paused.Clear();
+    }
+
+    private Look LookNow(Vector2I size, Vector2I? mouse)
+    {
+        World world = World;
+        PlayerMobile player = world?.Player;
+        return new Look(
+            size,
+            mouse ?? new Vector2I(int.MinValue, int.MinValue),
+            Facet,
+            X,
+            Y,
+            Z,
+            player?.Offset ?? Vector3.Zero,
+            _scene.Camera.Zoom,
+            ShowRoofs,
+            CutawayAtCentre,
+            WaterStyle,
+            (int)Season,
+            world == null ? 0 : (world.Light.Overall << 8) | (world.Light.Personal & 0xFF));
+    }
+
+    // Counted after a draw, so the next NeedsDraw compares with what is on screen.
+    private void Drawn(Vector2I size, Vector2I? mouse)
+    {
+        Look now = LookNow(size, mouse);
+        if (_changed || !(now with { Pointer = default }).Equals(_drawn with { Pointer = default }))
+        {
+            _settle = SettleDraws;
+        }
+        else if (_settle > 0)
+        {
+            _settle--;
+        }
+
+        _changed = false;
+        _drawn = now;
+        _drawnFrames.Clear();
+        var entries = _game.UO.FileManager.Arts.File.Entries;
+        foreach (ushort graphic in _animatedArt)
+        {
+            int i = graphic + 0x4000;
+            if (i < entries.Length)
+            {
+                _drawnFrames[graphic] = entries[i].AnimOffset;
+            }
+        }
+
+        _lastDrawTicks = GUO.Time.Ticks;
+        _drawnOnFrame = Engine.GetFramesDrawn();
+        DrawCount++;
+    }
+
+    // Art the game draws differently every frame: a water style and the water wobble (their clock), the wide-zoom overview
+    // (still building, and glowing), realtime lights (they flicker), and the Water panel's preview.
+    private bool MovesEveryFrame
+    {
+        get
+        {
+            Profile profile = ProfileManager.CurrentProfile;
+            if (profile == null)
+            {
+                return false;
+            }
+
+            if (_scene.OverviewActive || profile.LightingSpeedMode || WaterRender.EditorWorld == World)
+            {
+                return true;
+            }
+
+            return _animate && _waterInView && (WaterRender.IsStyled(profile) || profile.AnimatedWaterEffect);
+        }
+    }
+
+    // The game's own animation step (GameScene.Update), which only the game scene runs.
+    private void StepAnimation()
+    {
+        if (!_animate || _game == null)
+        {
+            return;
+        }
+
+        if (_artClock == null)
+        {
+            _artClock = new AnimatedStaticsManager();
+            _artClock.Initialize();
+        }
+
+        _artClock.Process();
+    }
+
+    private bool ArtMoved()
+    {
+        if (!_animate || _animatedArt.Count == 0)
+        {
+            return false;
+        }
+
+        var entries = _game.UO.FileManager.Arts.File.Entries;
+        foreach (ushort graphic in _animatedArt)
+        {
+            int i = graphic + 0x4000;
+            if (i < entries.Length && entries[i].AnimOffset != (_drawnFrames.TryGetValue(graphic, out sbyte drawn) ? drawn : 0))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Every animated graphic back on its first frame, as the view showed it before it animated.
+    private void StillArt()
+    {
+        _artClock = null;
+        if (_game == null)
+        {
+            return;
+        }
+
+        var entries = _game.UO.FileManager.Arts.File.Entries;
+        var tiles = _game.UO.FileManager.TileData.StaticData;
+        for (int i = 0; i < tiles.Length && i + 0x4000 < entries.Length; i++)
+        {
+            if (tiles[i].IsAnimated)
+            {
+                entries[i + 0x4000].AnimOffset = 0;
+            }
+        }
+    }
+
+    private void ForgetDrawing()
+    {
+        Resume();
+        _blocks = new();
+        _animatedArt.Clear();
+        _drawnFrames.Clear();
+        _blocksSeen = 0;
+        _waterInView = false;
+        _lastDrawTicks = 0;
+        _artClock = null;
+        _drawn = default;
+        _changed = true;
+        _settle = 0;
+    }
+}
+#endif

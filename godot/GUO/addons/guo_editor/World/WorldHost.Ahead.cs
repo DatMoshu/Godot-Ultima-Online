@@ -44,6 +44,7 @@ internal sealed partial class WorldHost
     private ulong _movedXAt, _movedYAt, _touchedAt;
     private double _blockMs = 0.3;
     private double _laterMs; // what AfterDraw may spend on blocks that are not on screen
+    private long _drawsSeen;  // DrawCount at the last AfterDraw
 
     /// <summary>On by default; off, the draw loads every block it needs at once, as the game does.</summary>
     internal bool LoadAhead { get; set; } = Environment.GetEnvironmentVariable("GUO_EDITOR_LOAD_AHEAD") != "0";
@@ -139,7 +140,10 @@ internal sealed partial class WorldHost
     internal void AfterDraw()
     {
         if (_scene == null) return;
-        if (_laterMs > 0 && Loads && ReferenceEquals(_planned.Map, World.Map))
+        // A view at rest draws nothing, so no draw plans a budget: the last plan still holds, and loading goes on.
+        if (DrawCount == _drawsSeen) _laterMs = RestMs;
+        _drawsSeen = DrawCount;
+        if (_laterMs > 0 && AheadPending > 0 && Loads && ReferenceEquals(_planned.Map, World.Map))
         {
             Spend(_laterMs, onScreenOnly: false);
         }

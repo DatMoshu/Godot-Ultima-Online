@@ -71,6 +71,12 @@ internal sealed partial class WorldHost : IDisposable
         }
     }
 
+    public WorldHost()
+    {
+        // An edit, undo, a neighbour's block, a project opened or closed: draw the change.
+        OverlayChanged += (_, _) => Invalidate();
+    }
+
     private readonly DepthPin _depthPin = new DepthPin();
     private bool _cutawayAtCentre;
     private bool _pointerOnView;
@@ -172,6 +178,7 @@ internal sealed partial class WorldHost : IDisposable
 
             // Seasonal graphics come with the game's own flags: apply the switches again.
             _switches++;
+            Invalidate();
         }
     }
 
@@ -356,6 +363,8 @@ internal sealed partial class WorldHost : IDisposable
             return;
         }
 
+        long at = System.Diagnostics.Stopwatch.GetTimestamp();
+        Resume();   // render targets stopped while the view rested
         // Keep bounds current before camera update and picking consume them.
         _game.SetEmbeddedClientBounds(new Rectangle(0, 0, size.X, size.Y));
         GUO.Time.Ticks = CaptureTicks ?? (uint)Godot.Time.GetTicksMsec();
@@ -374,10 +383,16 @@ internal sealed partial class WorldHost : IDisposable
         }
 
         LoadAheadStep(); // blocks load ahead within a budget (WorldHost.Ahead.cs)
-        SyncBlocks();
+        if (SyncBlocks())
+        {
+            _changed = true;
+        }
+
+        StepAnimation();
         _scene.EditorFadeStepNow();
         _game.DrawEmbedded(host, new Rectangle(0, 0, size.X, size.Y));
-        _lastDrawTicks = GUO.Time.Ticks;
+        Drawn(size, mouse);
+        DrawMilliseconds += System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds;
     }
 
     /// <summary>
@@ -410,6 +425,7 @@ internal sealed partial class WorldHost : IDisposable
             item.SetInWorldTile(item.X, item.Y, item.Z);
         }
 
+        Invalidate();
         return item;
     }
 
@@ -440,6 +456,7 @@ internal sealed partial class WorldHost : IDisposable
             item.SetInWorldTile(item.X, item.Y, item.Z);
         }
 
+        Invalidate();
         return item;
     }
 
@@ -461,6 +478,7 @@ internal sealed partial class WorldHost : IDisposable
             world.HouseManager.Remove(serial);
         }
 
+        Invalidate();
         return world.RemoveItem(serial, forceRemove: true);
     }
 
@@ -662,7 +680,9 @@ internal sealed partial class WorldHost : IDisposable
             ReloadBlocks(facet, blocks);
         }
 
-        _switches++;   // new art or tiledata: apply the switches again
+        // New art, gumps or tiledata: the switches again, and another draw.
+        _switches++;
+        Invalidate();
         return art.Count + gumps.Count;
     }
 
@@ -745,6 +765,7 @@ internal sealed partial class WorldHost : IDisposable
 
     public void Dispose()
     {
+        ForgetDrawing();
         CloseGenerated();
         _assets?.Dispose();
         _assets = null;

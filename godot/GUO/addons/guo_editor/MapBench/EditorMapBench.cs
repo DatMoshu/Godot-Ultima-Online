@@ -923,6 +923,8 @@ public partial class EditorMapBench : Node
     {
         string dir = Path.Combine(_out, "pictures");
         Directory.CreateDirectory(dir);
+        // Animated art still, so that runs compare pixel for pixel.
+        await Once(() => _world.SetToggle("Animation", false));
         foreach ((int x, int y) in new[] { (1496, 1628), (1240, 1040), (5400, 600) })
         {
             await Once(() =>
