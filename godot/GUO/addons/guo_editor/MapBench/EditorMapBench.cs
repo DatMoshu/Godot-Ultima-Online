@@ -786,8 +786,12 @@ public partial class EditorMapBench : Node
                 (long At, ulong Cpu, int Land, int Statics) last = frames[^1];
                 int complete = frames.Count - 1;
                 while (complete > 0 && frames[complete - 1].Land == last.Land && frames[complete - 1].Statics == last.Statics) complete--;
+                // A normal frame at that place: the middle one of the hold's last frames after completion.
+                var settled = new List<double>();
+                for (int i = Math.Max(complete + 1, frames.Count - 30); i < frames.Count; i++) settled.Add(CpuMs(frames[i].Cpu, frames[i - 1].Cpu));
+                settled.Sort();
                 _jumps.Add(new BenchJump(x, y, pass, Ms(frames[0].At - issued), Ms(frames[complete].At - issued), last.Land, last.Statics,
-                    CpuMs(frames[complete].Cpu, issuedCpu)));
+                    CpuMs(frames[complete].Cpu, issuedCpu), CpuMs(frames[0].Cpu, issuedCpu), settled.Count > 0 ? settled[settled.Count / 2] : double.NaN));
             }
         }
     }
