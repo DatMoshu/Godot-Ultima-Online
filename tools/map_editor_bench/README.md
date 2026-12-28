@@ -22,8 +22,9 @@ it there and fetch the result in one command, see [DECK.md](DECK.md).
 
 ## What one run does
 
-It builds the C# for the arm (`shipped`: the normal Debug build the editor always
-loads; `optimised`: the same with the JIT optimiser on, `-p:Optimize=true`), then
+It builds the C# for the arm (`shipped`: the project's own Debug build, which the
+editor loads; `optimised`: the same with `-p:Optimize=true`, which differs only if
+the project is built to step through code, `GuoStepThrough`), then
 opens the pinned Godot editor on the project with `--guo-editor-map-bench`. The
 window is put on the primary screen, maximized and on top, without taking the
 keyboard; the map is the course's view size (1920x1080 in `course.json`) at 100 %

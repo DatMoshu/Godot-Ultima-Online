@@ -3,14 +3,16 @@ namespace GUO.Editor;
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using Godot;
 using GUO.Game.GameObjects;
 
 /// <summary>
-/// The World view's work per frame stays bounded: the layer switches are applied to a block once, not every frame, and
-/// blocks the view has left are freed. At map0 Britain, 1496,1628. Part of the whole walk, and alone with
+/// The World view's work per frame stays bounded: the editor loads an optimised build, the layer switches are applied to a
+/// block once, not every frame, and blocks the view has left are freed. At map0 Britain, 1496,1628. Part of the whole walk, and alone with
 /// <c>--world-speed</c> (a scratch world project).
 /// </summary>
 public partial class EditorSmoke
@@ -132,6 +134,13 @@ public partial class EditorSmoke
     {
         _editReport["speed"] = _speedReport;
         GameObject probe = null;
+
+#if !GUO_STEP_THROUGH
+        // The editor loads an optimised build (GUO.csproj), unless GuoStepThrough asked for one for a debugger.
+        _steps.Add((1, () => SpeedExpect(
+            typeof(WorldHost).Assembly.GetCustomAttribute<DebuggableAttribute>()?.IsJITOptimizerDisabled != true,
+            "build_optimised")));
+#endif
 
         // A flag changed behind the view's back stays until its block or a switch changes: an unchanged block is not
         // walked again.
