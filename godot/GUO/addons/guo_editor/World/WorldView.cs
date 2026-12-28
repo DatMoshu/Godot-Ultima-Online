@@ -119,6 +119,11 @@ public partial class WorldView : VBoxContainer
     private Node2D _canvas;
 
     private Vector2 _drag;
+    // Where the pointer is over the map, in the map's own coordinates, from its mouse events; null when it is elsewhere.
+    // Asking for it (GetLocalMousePosition) asks the display server and waits for the answer, in every frame.
+    private Vector2? _pointerAt;
+    private string _containerTip = "";
+    private ulong _statusReadAt;
     private MouseButton _pointerButton;
     private bool _pointerPan, _pointerDragged;
     private Vector2 _pointerTravel;
@@ -388,6 +393,8 @@ public partial class WorldView : VBoxContainer
         };
         _container.GuiInput += OnInput;
         _container.FocusExited += CancelPointer;
+        _container.MouseEntered += ReadPointer;
+        _container.MouseExited += ForgetPointer;
         _stage.AddChild(_container);
         _container.SetAnchorsPreset(LayoutPreset.FullRect);
 
@@ -543,6 +550,7 @@ public partial class WorldView : VBoxContainer
     private void OnVisibilityChanged()
     {
         if (!IsVisibleInTree()) CancelPointer();
+        ForgetPointer(); // the next event says where it is
         if (Visible)
         {
             TakeBack();
@@ -765,10 +773,17 @@ public partial class WorldView : VBoxContainer
 
         PostAfterFrame(); // loading ahead, freeing blocks and the pause, after this frame's draw (WorldView.Pace.cs)
 
-        if (_status.Text != _seenStatus)
+        // Reading a label's text copies it out of the engine: ten times a second is enough for a four second hold.
+        ulong now = Godot.Time.GetTicksMsec();
+        if (now - _statusReadAt >= 100)
         {
-            _seenStatus = _status.Text;
-            _seenStatusAt = Godot.Time.GetTicksMsec();
+            _statusReadAt = now;
+            string status = _status.Text;
+            if (status != _seenStatus)
+            {
+                _seenStatus = status;
+                _seenStatusAt = now;
+            }
         }
 
         NoticeHandBack();
@@ -797,14 +812,12 @@ public partial class WorldView : VBoxContainer
         _guides.Hover = _host.Picked is GameObject hover ? (hover.X, hover.Y) : null;
         UpdateWorkspace(delta);
         UpdateModeUi();
-        Vector2 local = _container.GetLocalMousePosition();
-        Vector2I? mouse = ForcedMouse ?? (new Rect2(Vector2.Zero, _container.Size).HasPoint(local) && !OverOverlay()
+        Vector2I? mouse = ForcedMouse ?? (_pointerAt is { } local && new Rect2(Vector2.Zero, _container.Size).HasPoint(local) && !OverOverlay(local)
             ? new Vector2I((int)local.X, (int)local.Y)
             : null);
         CellGeometry liveGeo = _mapLayers.Live.On && mouse != null ? CellGeometry.From(_host) : null;
-        _container.TooltipText = liveGeo != null
-            ? _mapLayers.Live.Hover(liveGeo.Facet, mouse.Value, liveGeo.Project)
-            : "";
+        string tip = liveGeo != null ? _mapLayers.Live.Hover(liveGeo.Facet, mouse.Value, liveGeo.Project) : "";
+        if (tip != _containerTip) _container.TooltipText = _containerTip = tip;
 
         try
         {
@@ -834,14 +847,23 @@ public partial class WorldView : VBoxContainer
     }
 
     // The overlay sits on the map; the pointer over it is not over the map.
-    private bool OverOverlay()
+    private bool OverOverlay(Vector2 local)
     {
         if (_overlay == null || !_overlay.Visible) return false;
-        return _overlay.GetGlobalRect().HasPoint(_overlay.GetGlobalMousePosition());
+        return _overlay.GetGlobalRect().HasPoint(_container.GetGlobalTransform() * local);
     }
+
+    /// <summary>The pointer's place over the map as the view knows it (the checks).</summary>
+    internal Vector2? PointerAt => _pointerAt;
+
+    // The pointer came over the map, perhaps without moving (a tab or a popup changed under it): ask once.
+    private void ReadPointer() => _pointerAt = _container.GetLocalMousePosition();
+
+    private void ForgetPointer() => _pointerAt = null;
 
     private void OnInput(InputEvent e)
     {
+        if (e is InputEventMouse at) _pointerAt = at.Position;
         if (!_host.IsBooted)
         {
             return;
@@ -1594,6 +1616,8 @@ public partial class WorldView : VBoxContainer
         {
             _container.GuiInput -= OnInput;
             _container.FocusExited -= CancelPointer;
+            _container.MouseEntered -= ReadPointer;
+            _container.MouseExited -= ForgetPointer;
         }
 
         if (_data != null)

@@ -321,6 +321,24 @@ public partial class EditorSmoke
         }));
     }
 
+    // The pointer comes from the map's mouse events, not from asking the display server in every frame.
+    private void AddPointerSteps(int wait)
+    {
+        Vector2 at = default;
+        _steps.Add((1, () =>
+        {
+            _world.ForcedMouse = null;
+            at = _world.CanvasSize / 3;
+            _world.BenchContainer.EmitSignal(Control.SignalName.GuiInput, new InputEventMouseMotion { Position = at });
+        }));
+        _steps.Add((wait, () =>
+        {
+            SpeedExpect(_world.PointerAt == at && _world.Host.Picked != null, "pointer_from_events_picks");
+            _world.BenchContainer.EmitSignal(Control.SignalName.MouseExited);
+        }));
+        _steps.Add((wait, () => SpeedExpect(_world.PointerAt == null && _world.Host.Picked == null, "pointer_gone_picks_nothing")));
+    }
+
     private void AddWorldSpeedSteps(int wait)
     {
         _editReport["speed"] = _speedReport;
@@ -396,6 +414,7 @@ public partial class EditorSmoke
         AddAfterDrawSteps(wait);
         AddRedrawSteps(wait);
         AddDragSteps(wait);
+        AddPointerSteps(wait);
     }
 }
 #endif
