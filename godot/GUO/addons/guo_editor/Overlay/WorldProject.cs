@@ -448,7 +448,9 @@ public sealed partial class WorldProject : IDisposable
     /// numbers changed, so the caller can reload those chunks. Blocks the
     /// project no longer has go back to the install's.
     /// </summary>
-    public List<int> Apply(MapLoader maps, int facet)
+    public List<int> Apply(MapLoader maps, int facet) => Apply(maps, facet, out _);
+
+    internal List<int> Apply(MapLoader maps, int facet, out int applied)
     {
         if (maps.BlockData[facet] == null)
         {
@@ -467,11 +469,13 @@ public sealed partial class WorldProject : IDisposable
         Scratch next = NewScratch(facet, blocks);
         var changed = new List<int>();
 
+        var beside = new HashSet<int>();
         // Restore blocks the project dropped, before the old reader goes.
         foreach (var ((f, number), original) in _originals.ToList())
         {
             if (f == facet && !blocks.ContainsKey(number))
             {
+                AddBeside(beside, maps, facet, number, Heights(maps.BlockData[facet][number]), Heights(original));
                 maps.BlockData[facet][number] = original;
                 _originals.Remove((f, number));
                 changed.Add(number);
@@ -480,7 +484,9 @@ public sealed partial class WorldProject : IDisposable
 
         foreach (int number in blocks.Keys)
         {
+            sbyte[] before = Heights(maps.BlockData[facet][number]);
             Point(maps, facet, number, next);
+            AddBeside(beside, maps, facet, number, before, Heights(maps.BlockData[facet][number]));
             changed.Add(number);
         }
 
@@ -490,6 +496,9 @@ public sealed partial class WorldProject : IDisposable
         }
 
         _overlays[facet] = next;
+        applied = changed.Count;
+        beside.ExceptWith(changed);
+        changed.AddRange(beside);
         return changed;
     }
 
@@ -497,14 +506,17 @@ public sealed partial class WorldProject : IDisposable
     /// Lays only the blocks an edit changed over the map, where
     /// <see cref="Apply(MapLoader, int)"/> reads the whole project again (as
     /// this does too while the facet is not applied). Returns the block numbers
-    /// to reload: the changed ones, and the project's blocks beside them whose
+    /// to reload: the changed ones, and any blocks beside them whose
     /// land shades against a height that changed.
     /// </summary>
-    public List<int> Apply(MapLoader maps, int facet, IEnumerable<(int Bx, int By)> edited)
+    public List<int> Apply(MapLoader maps, int facet, IEnumerable<(int Bx, int By)> edited) =>
+        Apply(maps, facet, edited, out _);
+
+    internal List<int> Apply(MapLoader maps, int facet, IEnumerable<(int Bx, int By)> edited, out int applied)
     {
         if (!_overlays.TryGetValue(facet, out Scratch s) || !s.Applied || maps.BlockData[facet] == null)
         {
-            return Apply(maps, facet);
+            return Apply(maps, facet, out applied);
         }
 
         int height = maps.MapBlocksSize[facet, 1];
@@ -540,10 +552,11 @@ public sealed partial class WorldProject : IDisposable
             }
 
             changed.Add(number);
-            AddBeside(beside, s, height, bx, by, before, Heights(maps.BlockData[facet][number]));
+            AddBeside(beside, maps, facet, number, before, Heights(maps.BlockData[facet][number]));
         }
 
         beside.ExceptWith(changed);
+        applied = changed.Count + beside.Count(s.Blocks.ContainsKey);
         changed.AddRange(beside);
         return changed;
     }
@@ -658,10 +671,12 @@ public sealed partial class WorldProject : IDisposable
     private static readonly (int X, int Y)[] StretchReads =
         { (1, 0), (0, 1), (1, 1), (0, -1), (1, -1), (-1, 0), (2, 0), (-1, 1), (2, 1), (0, 2), (1, 2) };
 
-    // The project's blocks beside (bx, by) with a tile that reads a height which changed. The install's blocks are left as
-    // they are, as they were when every edit reloaded the whole project.
-    private static void AddBeside(HashSet<int> beside, Scratch s, int height, int bx, int by, sbyte[] before, sbyte[] after)
+    // Land reads the same neighbouring heights whether its own block comes
+    // from the project or the install. Only ReloadBlocks looks up loaded chunks.
+    private static void AddBeside(HashSet<int> beside, MapLoader maps, int facet, int number, sbyte[] before, sbyte[] after)
     {
+        int width = maps.MapBlocksSize[facet, 0], height = maps.MapBlocksSize[facet, 1];
+        int bx = number / height, by = number % height;
         for (int i = 0; i < 64; i++)
         {
             if (before[i] == after[i])
@@ -672,7 +687,7 @@ public sealed partial class WorldProject : IDisposable
             foreach (var (dx, dy) in StretchReads)
             {
                 int nx = bx + ((i % 8 - dx) >> 3), ny = by + ((i / 8 - dy) >> 3);
-                if ((nx != bx || ny != by) && nx >= 0 && ny >= 0 && ny < height && s.Blocks.ContainsKey(nx * height + ny))
+                if ((nx != bx || ny != by) && nx >= 0 && nx < width && ny >= 0 && ny < height)
                 {
                     beside.Add(nx * height + ny);
                 }
@@ -726,10 +741,12 @@ public sealed partial class WorldProject : IDisposable
     {
         Drain();
         var restored = new List<int>();
+        var beside = new HashSet<int>();
         foreach (var ((f, number), original) in _originals.ToList())
         {
             if (f == facet && maps.BlockData[facet] != null)
             {
+                AddBeside(beside, maps, facet, number, Heights(maps.BlockData[facet][number]), Heights(original));
                 maps.BlockData[facet][number] = original;
                 _originals.Remove((f, number));
                 restored.Add(number);
@@ -742,6 +759,8 @@ public sealed partial class WorldProject : IDisposable
             s.Applied = false;
         }
 
+        beside.ExceptWith(restored);
+        restored.AddRange(beside);
         return restored;
     }
 }

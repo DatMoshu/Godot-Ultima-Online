@@ -497,11 +497,11 @@ internal sealed partial class WorldHost : IDisposable
 
         var maps = _game.UO.FileManager.Maps;
         int facet = World.MapIndex;
-        List<int> changed = _project.Apply(maps, facet);
+        List<int> changed = _project.Apply(maps, facet, out int applied);
         _ = WorldEditor.PrepareEdits();
         ReloadBlocks(facet, changed);
         OverlayChanged?.Invoke(facet, changed);
-        return changed.Count;
+        return applied;
     }
 
     /// <summary>
@@ -514,10 +514,10 @@ internal sealed partial class WorldHost : IDisposable
             return 0;
         }
 
-        List<int> changed = _project.Apply(_game.UO.FileManager.Maps, facet, blocks);
+        List<int> changed = _project.Apply(_game.UO.FileManager.Maps, facet, blocks, out int applied);
         ReloadBlocks(facet, changed);
         OverlayChanged?.Invoke(facet, changed);
-        return changed.Count;
+        return applied;
     }
 
     /// <summary>Takes the overlay off and puts the install's blocks back.</summary>

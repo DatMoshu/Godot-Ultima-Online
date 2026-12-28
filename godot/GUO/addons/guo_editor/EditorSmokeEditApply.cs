@@ -86,6 +86,34 @@ public partial class EditorSmoke
 
         check("edit_path_prepared", WorldEditor.EditsPrepared);
 
+        // The NW install tile takes its bottom corner from the first cell of
+        // the next block. Compare all its normals and corners through each transition.
+        const int edgeX = 1240, edgeY = 1040;
+        const int west = (edgeX >> 3) - 1, north = (edgeY >> 3) - 1;
+        var neighbours = new List<(int, int)> { (west, north), (west, north + 1), (west + 1, north) };
+        string Border() => SnapshotChunks(neighbours, Loaded);
+        string original = Border();
+        int z = host.World.Map.GetTileZ(edgeX, edgeY);
+        bool Corner(int expected) => Land(Loaded(west, north), 7, 7).YOffsets.Bottom == 4 * expected;
+        check("install_corner_edit", editor.Altitude(0, edgeX, edgeY, 5) && Corner(z + 5));
+        string raised = Border();
+        check("install_corner_undo", editor.Undo() && Corner(z) && Border() == original);
+        check("install_corner_redo", editor.Redo() && Border() == raised);
+        check("install_neighbours_unowned", host.ApplyOverlay() == 1 && project.BlockCount(0) == 1
+            && project.BlockKeys(0).Single() == (west + 1, north + 1));
+        host.CloseProject();
+        check("install_corner_close", Border() == original);
+        project = _world.OpenProject(root);
+        check("install_corner_open", Border() == raised);
+        _world.GoTo(1, edgeX, edgeY);
+        _world.GoTo(0, edgeX, edgeY);
+        check("install_corner_facet", Corner(z + 5) && Border() == raised);
+        host.CloseProject();
+        _world.GoTo(0, ax * 8, ay * 8);
+        root += "_edits";
+        if (Directory.Exists(root)) Directory.Delete(root, true);
+        project = _world.OpenProject(root);
+
         // --- an edit applies and reloads only what it changed -------------------------------------------------------
         List<int> reloaded = null;
         void Overlay(int facet, List<int> blocks) => reloaded = blocks;
