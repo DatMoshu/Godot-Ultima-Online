@@ -1794,7 +1794,11 @@ namespace GUO
             public bool AllowUserResizing
             {
                 get => !DisplayServer.WindowGetFlag(DisplayServer.WindowFlags.ResizeDisabled);
-                set => DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.ResizeDisabled, !value);
+                set
+                {
+                    DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.ResizeDisabled, !value);
+                    GUO.Platform.WindowPlacement.KeepShown(); // PORT DEVIATION (GUO): Godot hides an unfocusable window here.
+                }
             }
 
             public string Title
