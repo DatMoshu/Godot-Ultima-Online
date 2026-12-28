@@ -189,6 +189,14 @@ def deck_load(gate: dict, during: dict, after: dict) -> dict:
     }
 
 
+def disturbance(deck: dict) -> list[str]:
+    """A run beside a build or another measurement does not count."""
+    most = deck.get("cpu_during_max")
+    if most is None or most <= linux_load.DISTURBED_CPU:
+        return []
+    return [f"disturbed: other programs used up to {most}% of the processor during the run"]
+
+
 def load_before() -> dict:
     out: dict = {"cpu_before": None, "gpu_before": None, "other_engines_before": other_engines(set())}
     try:
@@ -398,6 +406,7 @@ def main(argv: list[str] | None = None) -> int:
     load = {**before, **(sampler.summary() if sampler else {}), "top_other_processes": top}
     if gate:
         load["deck"] = deck_load(gate, sampler.summary() if sampler else {}, linux_load.state())
+        problems += disturbance(load["deck"])
         if gate["started_without"]:
             result.setdefault("notes", []).append(f"started after {gate['waited_s']} s without: {', '.join(gate['started_without'])}")
     if args.instrument:
