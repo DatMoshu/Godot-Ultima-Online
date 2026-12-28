@@ -50,17 +50,26 @@ internal sealed partial class WorldHost : IDisposable
     // Layer switches. Land, statics and multis go through the game's own
     // AllowedToDraw (which the chunk mesh build honours), set to what the
     // game would set when shown; roofs are the profile's own DrawRoofs.
+    // Each loaded block is brought in line when _switches moves on (WorldHost.Blocks.cs).
     private bool _showLand = true, _showStatics = true, _showMultis = true;
-    private bool _layersTouched;
     private int _minVisibleZ = -128, _maxVisibleZ = 127;
     private bool _ghostRoofs;
-    public bool GhostRoofs { get => _ghostRoofs; set { _ghostRoofs = value; _layersTouched = true; } }
-    public int MinVisibleZ { get => _minVisibleZ; set { _minVisibleZ = Math.Clamp(value, -128, 127); _layersTouched = true; } }
-    public int MaxVisibleZ { get => _maxVisibleZ; set { _maxVisibleZ = Math.Clamp(value, -128, 127); _layersTouched = true; } }
+    public bool GhostRoofs { get => _ghostRoofs; set => Switch(ref _ghostRoofs, value); }
+    public int MinVisibleZ { get => _minVisibleZ; set => Switch(ref _minVisibleZ, Math.Clamp(value, -128, 127)); }
+    public int MaxVisibleZ { get => _maxVisibleZ; set => Switch(ref _maxVisibleZ, Math.Clamp(value, -128, 127)); }
 
-    public bool ShowLand { get => _showLand; set { _showLand = value; _layersTouched = true; } }
-    public bool ShowStatics { get => _showStatics; set { _showStatics = value; _layersTouched = true; } }
-    public bool ShowMultis { get => _showMultis; set { _showMultis = value; _layersTouched = true; } }
+    public bool ShowLand { get => _showLand; set => Switch(ref _showLand, value); }
+    public bool ShowStatics { get => _showStatics; set => Switch(ref _showStatics, value); }
+    public bool ShowMultis { get => _showMultis; set => Switch(ref _showMultis, value); }
+
+    private void Switch<T>(ref T field, T value) where T : IEquatable<T>
+    {
+        if (!field.Equals(value))
+        {
+            field = value;
+            _switches++;
+        }
+    }
 
     private readonly DepthPin _depthPin = new DepthPin();
     private bool _cutawayAtCentre;
@@ -160,6 +169,9 @@ internal sealed partial class WorldHost : IDisposable
             {
                 chunk.Mesh.IsDirty = true;
             }
+
+            // Seasonal graphics come with the game's own flags: apply the switches again.
+            _switches++;
         }
     }
 
@@ -360,66 +372,8 @@ internal sealed partial class WorldHost : IDisposable
             _depthPin.Pin(_scene, p.X, p.Y, p.Z, !ShowRoofs);
         }
 
-        EnforceLayers();
+        SyncBlocks();
         _game.DrawEmbedded(host, new Rectangle(0, 0, size.X, size.Y));
-    }
-
-    /// <summary>
-    /// Brings every loaded object's AllowedToDraw in line with the layer
-    /// switches. The value when shown is what the game itself assigns:
-    /// Land.cs (graphic &gt; 2), Static.cs and Multi.cs (CanBeDrawn). Chunks
-    /// load as the view moves, so this runs every frame while a switch has
-    /// ever been touched; it only writes, and marks a mesh dirty, on change.
-    /// </summary>
-    private void EnforceLayers()
-    {
-        if (!_layersTouched || World?.Map == null)
-        {
-            return;
-        }
-
-        World world = World;
-        foreach (Chunk chunk in world.Map.GetUsedChunks())
-        {
-            bool dirty = false;
-            for (int x = 0; x < 8; x++)
-            {
-                for (int y = 0; y < 8; y++)
-                {
-                    for (GameObject o = chunk.GetHeadObject(x, y); o != null; o = o.TNext)
-                    {
-                        bool want;
-                        switch (o)
-                        {
-                            case Land:
-                                want = _showLand && o.Graphic > 2;
-                                break;
-                            case Static:
-                                want = _showStatics && GameObject.CanBeDrawn(world, o.Graphic);
-                                break;
-                            case Multi:
-                                want = _showMultis && GameObject.CanBeDrawn(world, o.Graphic);
-                                break;
-                            default:
-                                continue;
-                        }
-
-                        want &= o.Z >= _minVisibleZ && o.Z <= _maxVisibleZ;
-                        if (_ghostRoofs && o is Static roof && roof.ItemData.IsRoof) want = false;
-                        if (o.AllowedToDraw != want)
-                        {
-                            o.AllowedToDraw = want;
-                            dirty = true;
-                        }
-                    }
-                }
-            }
-
-            if (dirty)
-            {
-                chunk.Mesh.IsDirty = true;
-            }
-        }
     }
 
     /// <summary>
@@ -685,6 +639,7 @@ internal sealed partial class WorldHost : IDisposable
             ReloadBlocks(facet, blocks);
         }
 
+        _switches++;   // new art or tiledata: apply the switches again
         return art.Count + gumps.Count;
     }
 

@@ -217,6 +217,9 @@ public partial class EditorSmoke : Node
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), ViewDepthFlag) >= 0 && _stage is not (4 or 5 or 10))
         { StepViewDepth(); return; }
 
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), SpeedFlag) >= 0 && _stage is not (4 or 5 or 10))
+        { StepWorldSpeedOnly(); return; }
+
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--guo-editor-manual-two-block") >= 0)
         { StepManualTwoBlock(); return; }
 
@@ -2014,6 +2017,9 @@ public partial class EditorSmoke : Node
 
         // ED7: the Layers menu's eight ticks.
         AddWorldLayerSteps(wait);
+
+        // The work the World view does per frame.
+        AddWorldSpeedSteps(wait);
     }
 
     /// <summary>
