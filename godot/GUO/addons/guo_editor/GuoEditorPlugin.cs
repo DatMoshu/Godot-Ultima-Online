@@ -34,6 +34,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
     private EditorSmoke _smoke;
     private EditorTour _tour;
     private EditorScreens _screens;
+    private EditorMapBench _mapBench;
     private WorldView _world;
     private ShardDock _shard;
     private RunBar _run;
@@ -377,15 +378,27 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         string smokeOut = EditorSmoke.OutDirFromArgs();
         string tourOut = EditorTour.OutDirFromArgs();
         string screensOut = EditorSmoke.ArgValue(EditorScreens.Flag);
+        // tools/map_editor_bench: the World tab's speed measurement, and nothing else of the scripted runs.
+        string benchOut = EditorSmoke.ArgValue(EditorMapBench.Flag);
+        if (benchOut != null)
+        {
+            smokeOut = tourOut = screensOut = null;
+        }
 
         // A tool started this editor (the smoke flag): its window must not
         // take the keyboard or the foreground from whoever is working, as a
         // scripted game run's does not (Bootstrap/Main.cs NoFocus).
-        if ((smokeOut != null || tourOut != null || screensOut != null || System.Environment.GetEnvironmentVariable("GUO_EDITOR_SCRIPTED") == "1") && DisplayServer.GetName() != "headless")
+        if ((smokeOut != null || tourOut != null || screensOut != null || benchOut != null || System.Environment.GetEnvironmentVariable("GUO_EDITOR_SCRIPTED") == "1") && DisplayServer.GetName() != "headless")
         {
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.NoFocus, true);
             DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.AlwaysOnTop, false);
             GD.Print("[GUO editor] window: no focus (started by a tool)");
+        }
+
+        if (benchOut != null && DisplayServer.GetName() != "headless")
+        {
+            _mapBench = new EditorMapBench(benchOut, _data, _world);
+            AddChild(_mapBench);
         }
 
         if (screensOut != null)
@@ -432,7 +445,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
             _tour.Store = _store;
             AddChild(_tour);
         }
-        else if (screensOut == null && !string.IsNullOrWhiteSpace(EditorData.Setting("GUO_EDITOR_MCP_PORT", "")) && System.Environment.GetEnvironmentVariable("GUO_EDITOR_SCRIPTED") == "1")
+        else if (screensOut == null && benchOut == null && !string.IsNullOrWhiteSpace(EditorData.Setting("GUO_EDITOR_MCP_PORT", "")) && System.Environment.GetEnvironmentVariable("GUO_EDITOR_SCRIPTED") == "1")
         {
             // An editor a runner started (GUO_EDITOR_SCRIPTED=1) and drives over the editor MCP can run one tour segment at a time
             // (tour_segment); it runs nothing by itself. An editor that merely has the MCP on never resizes or moves its window.
@@ -446,7 +459,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         // The headless editor is used to import and to build solutions
         // (launchers\dev\smoke.bat, build.bat); opening the install there is
         // time spent for nobody. The smoke check asks for it explicitly.
-        if (smokeOut != null || tourOut != null || screensOut != null || DisplayServer.GetName() != "headless")
+        if (smokeOut != null || tourOut != null || screensOut != null || benchOut != null || DisplayServer.GetName() != "headless")
         {
             _data.LoadAsync();
         }
@@ -923,6 +936,13 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
             RemoveChild(_smoke);
             _smoke.QueueFree();
             _smoke = null;
+        }
+
+        if (_mapBench != null)
+        {
+            RemoveChild(_mapBench);
+            _mapBench.QueueFree();
+            _mapBench = null;
         }
 
         // The loaders map the install's files: close them rather than leave

@@ -1,0 +1,398 @@
+#!/usr/bin/env python3
+"""Measure the World tab on the shared map-editor course: one arm, one pace, one zoom per run.
+
+    python tools/map_editor_bench/run.py --arm shipped --pace shipped --zoom 1.0 --out FOLDER
+    python tools/map_editor_bench/run.py --arm optimised --pace open --zoom 0.4 --round 2 --out FOLDER
+    python tools/map_editor_bench/run.py --arm shipped --stages --routes pan-britain --out FOLDER
+
+It builds the C# for the arm (``shipped`` is the normal Debug build, ``optimised``
+the same with the JIT optimiser on), records what other programs load the machine
+with, starts the pinned Godot editor with the benchmark flag (the driver is
+godot/GUO/addons/guo_editor/MapBench), and writes one result file,
+``guo-map-editor-bench/1``. Edits go to a throwaway world project in the run
+folder; its export is checked against the install (``--judge``), then deleted.
+The window is shown on the primary screen, on top, without taking the keyboard.
+
+Exit codes: 0 the result file is complete (and the judge, if given, found no
+wrong tile); 1 incomplete or a check failed; 2 the editor could not run.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+
+from guo import load_config  # noqa: E402
+from guo.build import build_client  # noqa: E402
+from guo.process import build_child_env, no_activate  # noqa: E402
+from guo.uomap import facet_files  # noqa: E402
+
+SCHEMA = "guo-map-editor-bench/1"
+TIMEOUT_S = 1200
+PHASES = ("routes", "latency-check", "jumps", "edits", "pictures")
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def git(root: Path, *args: str) -> str:
+    r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def revision(root: Path) -> str:
+    head = git(root, "rev-parse", "HEAD")
+    dirty = git(root, "status", "--porcelain", "--untracked-files=normal", "--", "godot", "tools")
+    return f"{head}{'-dirty' if dirty else ''}" if head else "unknown"
+
+
+def gpu_now() -> dict | None:
+    """The first NVIDIA card's load and memory in use, or None where nvidia-smi is not there."""
+    try:
+        r = subprocess.run(["nvidia-smi", "-i", "0", "--query-gpu=utilization.gpu,memory.used",
+                            "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5)
+        util, used = (float(v) for v in r.stdout.strip().split(","))
+        return {"util_percent": util, "memory_used_mb": used}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def other_engines(own: set[int]) -> list[str]:
+    """Other game or editor programs running now (their names only)."""
+    try:
+        import psutil
+    except ImportError:
+        return []
+    names = []
+    for p in psutil.process_iter(["name"]):
+        name = (p.info["name"] or "").lower()
+        if p.pid not in own and name.startswith(("godot", "guo", "uoeras", "centred", "client.exe", "orionuo")):
+            names.append(name)
+    return sorted(names)
+
+
+def cpu_seconds() -> dict[int, tuple[str, float]]:
+    """pid -> (name, processor seconds so far) for every process we may look at."""
+    try:
+        import psutil
+    except ImportError:
+        return {}
+    out = {}
+    for p in psutil.process_iter(["name", "cpu_times"]):
+        times = p.info["cpu_times"]
+        if times:
+            out[p.pid] = (p.info["name"] or "?", times.user + times.system)
+    return out
+
+
+def top_others(before: dict, after: dict, own: set[int], seconds: float, count: int = 5) -> list[str]:
+    """The programs that used the most processor time over the run, other than this run's: "name share%"."""
+    try:
+        import psutil
+        cores = psutil.cpu_count() or 1
+    except ImportError:
+        return []
+    used: dict[str, float] = {}
+    for pid, (name, total) in after.items():
+        if pid in own or pid == 0:
+            continue
+        start = before.get(pid, (name, 0.0))[1]
+        used[name] = used.get(name, 0.0) + max(0.0, total - start)
+    ranked = sorted(used.items(), key=lambda kv: kv[1], reverse=True)[:count]
+    return [f"{n} {100 * s / max(seconds, 1) / cores:.1f}%" for n, s in ranked if s > 0.5]
+
+
+class LoadSampler(threading.Thread):
+    """Once a second: the machine's processor use that is not this run's, and the graphics card's."""
+
+    def __init__(self, pid: int):
+        super().__init__(daemon=True)
+        self.pid = pid
+        self.stop = threading.Event()
+        self.other_cpu: list[float] = []
+        self.gpu: list[float] = []
+        self.engines: set[str] = set()
+        self.own: set[int] = {pid}
+
+    def run(self) -> None:
+        try:
+            import psutil
+        except ImportError:
+            return
+        cores = psutil.cpu_count() or 1
+        seen: dict[int, object] = {}
+        psutil.cpu_percent(interval=None)
+        while not self.stop.wait(1.0):
+            try:
+                root = psutil.Process(self.pid)
+                tree = [root, *root.children(recursive=True)]
+            except psutil.Error:
+                continue
+            ours = 0.0
+            for proc in tree:
+                p = seen.setdefault(proc.pid, proc)
+                try:
+                    ours += p.cpu_percent(interval=None)
+                except psutil.Error:
+                    pass
+            self.other_cpu.append(max(0.0, psutil.cpu_percent(interval=None) - ours / cores))
+            g = gpu_now()
+            if g:
+                self.gpu.append(g["util_percent"])
+            self.own.update(p.pid for p in tree)
+            self.engines.update(other_engines(self.own))
+
+    def summary(self) -> dict:
+        mean = lambda v: round(sum(v) / len(v), 1) if v else None  # noqa: E731
+        return {
+            "cpu_during": mean(self.other_cpu),
+            "cpu_during_max": round(max(self.other_cpu), 1) if self.other_cpu else None,
+            "gpu_during_total": mean(self.gpu),
+            "other_engines_seen": sorted(self.engines),
+        }
+
+
+def load_before() -> dict:
+    out: dict = {"cpu_before": None, "gpu_before": None, "other_engines_before": other_engines(set())}
+    try:
+        import psutil
+        out["cpu_before"] = psutil.cpu_percent(interval=3)
+    except ImportError:
+        pass
+    g = gpu_now()
+    if g:
+        out["gpu_before"] = g["util_percent"]
+        out["gpu_memory_used_mb_before"] = g["memory_used_mb"]
+    return out
+
+
+def expected_counts(course: dict, args: argparse.Namespace) -> dict:
+    """What a complete result holds, from the course and the phases asked for."""
+    phases = set(args.phases.split(","))
+    names = [r["name"] for r in course["routes"] if not args.routes or r["name"] in args.routes.split(",")]
+    return {
+        "routes": len(names) * args.passes if "routes" in phases else 0,
+        "latency": course["latency_samples_per_route"],
+        "jumps": len(course["jumps"]["cells"]) * course["jumps"]["passes"] if "jumps" in phases else 0,
+        "edits": [e["name"] for e in course["edits"]] if "edits" in phases else [],
+        "pictures": 3 if "pictures" in phases else 0,
+    }
+
+
+def completeness(result: dict, want: dict, pictures: list[Path]) -> list[str]:
+    """Why a result is not complete; empty when it is."""
+    problems = []
+    if result.get("schema") != SCHEMA:
+        problems.append(f"schema {result.get('schema')!r}")
+    if not result.get("complete"):
+        problems.append("the driver did not finish: " + "; ".join(n for n in result.get("notes", []) if n.startswith(("failed", "stopped"))))
+    routes = result.get("routes", [])
+    if len(routes) != want["routes"]:
+        problems.append(f"{len(routes)} routes, expected {want['routes']}")
+    for r in routes:
+        tag = f"{r['name']} {'warm' if r['warm'] else 'cold'}"
+        frames = len(r["t"])
+        if frames == 0 or any(len(r[k]) != frames for k in ("work", "interval", "land", "statics", "x", "y")):
+            problems.append(f"{tag}: frame lists empty or uneven")
+        if len(r["latency"]) < want["latency"]:
+            problems.append(f"{tag}: {len(r['latency'])} latency samples, at least {want['latency']} wanted")
+    if len(result.get("jumps", [])) != want["jumps"]:
+        problems.append(f"{len(result.get('jumps', []))} jumps, expected {want['jumps']}")
+    edits = result.get("edits", [])
+    for name in want["edits"]:
+        ops = {e["op"]: e for e in edits if e["name"] == name}
+        if ops.get("do", {}).get("noop"):
+            continue  # nothing to change on this map (a note says so), so no undo or redo to time
+        missing = [op for op in ("do", "undo", "redo") if not ops.get(op, {}).get("changed")]
+        if missing:
+            problems.append(f"edit {name}: {', '.join(missing)} missing or changed nothing")
+    if len(pictures) < want["pictures"]:
+        problems.append(f"{len(pictures)} pictures, expected {want['pictures']}")
+    for c in result.get("latency_check", []):
+        if not c.get("same_frame"):
+            problems.append(f"latency check: {c['kind']} timed {c['measured_ms']} ms, the pixels changed at {c['pixels_changed_ms']} ms")
+    return problems
+
+
+def judge(cfg, run_dir: Path, judge_script: Path, keep_export: bool) -> dict:
+    """Export the edited world project as map files and have the judge compare every tile."""
+    export = run_dir / "export"
+    tool = HERE.parent / "world" / "run.py"
+    r = subprocess.run([sys.executable, str(tool), "export", "--project", str(run_dir / "world"), "--out", str(export)],
+                       capture_output=True, text=True, env={**os.environ, "UO_CLIENT_DATA": str(cfg.client_data)})
+    (run_dir / "export.log").write_text(r.stdout + r.stderr, encoding="utf-8")
+    if r.returncode != 0:
+        return {"ok": False, "why": f"world export failed (exit {r.returncode}); see export.log"}
+    report = run_dir / "judge.json"
+    r = subprocess.run([sys.executable, str(judge_script), str(cfg.client_data), str(export), "--out", str(report)],
+                       capture_output=True, text=True, env={**os.environ, "GUO_TOOLS": str(HERE.parent)})
+    (run_dir / "judge.log").write_text(r.stdout + r.stderr, encoding="utf-8")
+    if not keep_export:
+        shutil.rmtree(export, ignore_errors=True)
+    wrong = json.loads(report.read_text(encoding="utf-8")).get("wrong") if report.is_file() else None
+    return {"ok": r.returncode == 0 and wrong == 0, "wrong_tiles": wrong, "judge_sha256": sha256(judge_script)}
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--arm", choices=("shipped", "optimised"), required=True)
+    ap.add_argument("--pace", choices=("shipped", "open"), default="shipped")
+    ap.add_argument("--zoom", type=float, default=1.0, help="screen pixels per art pixel: 1.0, 0.5 or 0.4")
+    ap.add_argument("--out", type=Path, required=True, help="evidence folder, outside the checkout")
+    ap.add_argument("--course", type=Path, default=HERE / "course.json")
+    ap.add_argument("--passes", type=int, default=2, help="route passes: the first is cold, later ones warm")
+    ap.add_argument("--routes", default="", help="only these routes (comma list)")
+    ap.add_argument("--phases", default=",".join(PHASES), help=f"of {','.join(PHASES)}")
+    ap.add_argument("--stages", action="store_true", help="also record where each frame's time goes (timers add cost)")
+    ap.add_argument("--round", type=int, default=1)
+    ap.add_argument("--order", default="", help="this run's place in the comparison order, for example ABBA-2")
+    ap.add_argument("--seed", type=int, default=20261228)
+    ap.add_argument("--no-build", action="store_true", help="the assembly already matches the arm")
+    ap.add_argument("--judge", type=Path, help="the correctness script (judge_map.py): ORIGINAL RESULT [--out]")
+    ap.add_argument("--keep-export", action="store_true", help="keep the exported map files (about 200 MB)")
+    args = ap.parse_args(argv)
+
+    cfg = load_config()
+    project = cfg.godot_project
+    course = json.loads(args.course.read_text(encoding="utf-8"))
+    if args.zoom not in course["zooms"]:
+        ap.error(f"--zoom is one of {course['zooms']}")
+    unknown = set(args.phases.split(",")) - set(PHASES)
+    if unknown:
+        ap.error(f"unknown phase {', '.join(sorted(unknown))}")
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    name = f"{args.arm}-{args.pace}-z{args.zoom:.1f}-r{args.round}" + ("-stages" if args.stages else "")
+    out = args.out.resolve()
+    if out.is_relative_to(cfg.root):
+        ap.error(f"--out {out} is inside the checkout; give an evidence folder outside it")
+    run_dir = out / f"{name}_{stamp}"
+    run_dir.mkdir(parents=True, exist_ok=False)
+
+    facet = int(course["facet"])
+    files = [p for p in facet_files(cfg.client_data, facet) if p.is_file()]
+    if len(files) != 3:
+        print(f"[bench] FAILED: facet {facet} files missing in the client data")
+        return 2
+    hashes = {p.name: sha256(p) for p in files}
+
+    if not args.no_build:
+        try:
+            build_client(cfg, optimize=args.arm == "optimised")
+        except subprocess.CalledProcessError:
+            print("[bench] FAILED: the C# does not build")
+            return 2
+
+    cmd = [str(cfg.godot_console_exe), "--editor", "--path", str(project), "--audio-driver", "Dummy", "--",
+           "--guo-editor-map-bench", str(run_dir), "--guo-bench-course", str(args.course.resolve()),
+           "--guo-bench-arm", args.arm, "--guo-bench-pace", args.pace, "--guo-bench-zoom", f"{args.zoom}",
+           "--guo-bench-passes", str(args.passes), "--guo-bench-seed", str(args.seed),
+           "--guo-bench-phases", args.phases + (",stages" if args.stages else "")]
+    if args.routes:
+        cmd += ["--guo-bench-routes", args.routes]
+
+    env = build_child_env()
+    env["MSBUILDDISABLENODEREUSE"] = "1"
+    env["UO_WORLD_PROJECT"] = str(run_dir / "world")
+    project_godot = project / "project.godot"
+    before_text = project_godot.read_bytes()
+    before = load_before()
+    usage_before, clock_before = cpu_seconds(), time.monotonic()
+    print(f"[bench] {name}: starting the editor")
+    started = datetime.now(timezone.utc)
+    sampler = None
+    code: int | None = None
+    try:
+        with (run_dir / "editor.log").open("w", encoding="utf-8", errors="replace") as log:
+            proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, **no_activate())
+            sampler = LoadSampler(proc.pid)
+            sampler.start()
+            try:
+                code = proc.wait(timeout=TIMEOUT_S)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                print(f"[bench] FAILED: the editor still ran after {TIMEOUT_S} s; stopped it")
+                return 2
+    except OSError as ex:
+        print(f"[bench] FAILED: could not start {cmd[0]}: {ex}")
+        return 2
+    finally:
+        if sampler:
+            sampler.stop.set()
+            sampler.join(timeout=10)
+        if project_godot.read_bytes() != before_text:
+            project_godot.write_bytes(before_text)
+
+    top = top_others(usage_before, cpu_seconds(), (sampler.own if sampler else set()) | {os.getpid()},
+                     time.monotonic() - clock_before)
+    result_path = run_dir / "result.json"
+    if not result_path.is_file():
+        print(f"[bench] FAILED: no result (editor exit {code}); see {run_dir / 'editor.log'}")
+        return 1
+    result = json.loads(result_path.read_text(encoding="utf-8"))
+    pictures = sorted((run_dir / "pictures").glob("*.png"))
+    problems = completeness(result, expected_counts(course, args), pictures)
+    optimised = result.get("view", {}).get("assembly_optimized")
+    if optimised is not (args.arm == "optimised"):
+        problems.append(f"arm {args.arm} ran an assembly with JIT optimisation {optimised}")
+
+    log_text = (run_dir / "editor.log").read_text(encoding="utf-8", errors="replace")
+    errors = [ln for ln in log_text.splitlines() if ln.startswith(("ERROR:", "SCRIPT ERROR:", "USER ERROR:"))]
+
+    result.update({
+        "revision": revision(cfg.root),
+        "round": args.round,
+        "order": args.order,
+        "started_utc": started.isoformat(timespec="seconds"),
+        "other_load": {**before, **(sampler.summary() if sampler else {}), "top_other_processes": top},
+        "map": hashes,
+        "course_sha256": sha256(args.course),
+        "editor_exit": code,
+        "editor_errors": errors[:20],
+        "editor_error_count": len(errors),
+    })
+    if args.judge and "edits" in args.phases.split(","):
+        result["correctness"] = judge(cfg, run_dir, args.judge.resolve(), args.keep_export)
+        if not result["correctness"]["ok"]:
+            problems.append(f"correctness: {result['correctness']}")
+
+    result["problems"] = problems
+    final = out / f"guo_map-editor-bench_{name}_result_{stamp}.json"
+    final.write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
+    result_path.unlink()
+    for p in pictures:
+        shutil.copyfile(p, out / f"guo_map-editor-bench_{name}_{p.stem.replace('_', '-')}_{stamp}.png")
+    shutil.rmtree(run_dir / "pictures", ignore_errors=True)
+
+    load = result["other_load"]
+    print(f"[bench] result   : {final}")
+    print(f"[bench] other load: cpu {load.get('cpu_before')}% before, {load.get('cpu_during')}% during; gpu {load.get('gpu_before')}% before")
+    if args.judge and "correctness" in result:
+        print(f"[bench] judge    : {result['correctness']}")
+    if errors:
+        print(f"[bench] editor log: {len(errors)} error line(s), first: {errors[0]}")
+    for p in problems:
+        print(f"[bench] PROBLEM  : {p}")
+    print(f"[bench] {'complete' if not problems else 'NOT complete'}")
+    return 0 if not problems else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
