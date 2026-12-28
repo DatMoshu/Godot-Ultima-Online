@@ -10,6 +10,7 @@ Run it after changing a licence text, adding a package or asset by someone else,
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import sys
 import urllib.request
@@ -20,6 +21,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from guo.notices import NAME  # noqa: E402
 
 OUT = ROOT / "godot" / "GUO" / NAME
+SUMS = Path(__file__).with_name("engine.sha256")  # written with OUT: the fetched texts, so a cut or edited one shows
 UPSTREAM = ROOT / "docs" / "upstream"
 ASSETS = ROOT / "godot" / "GUO" / "src" / "Resources" / "embedded"
 RULE = "=" * 78
@@ -65,6 +67,19 @@ def engine_headings() -> tuple[str, str]:
             heading(f".NET {DOTNET}", "The runtime for GUO's code, and the libraries inside it."))
 
 
+def engine_sections(text: str) -> list[str | None]:
+    """Each fetched section, from its heading to the next one or the end; None where the heading is missing."""
+    starts = [text.find(head) for head in engine_headings()]
+    return [None if start < 0 else text[start:min([s for s in starts if s > start], default=len(text))].rstrip("\n")
+            for start in starts]
+
+
+def digests(text: str) -> dict[str, str]:
+    """Title -> SHA-256 of each fetched section in the text."""
+    return {head.splitlines()[1]: hashlib.sha256(section.encode("utf-8")).hexdigest()
+            for head, section in zip(engine_headings(), engine_sections(text)) if section is not None}
+
+
 def build() -> str:
     def get(url: str) -> str:
         with urllib.request.urlopen(url, timeout=30) as answer:
@@ -88,9 +103,14 @@ def problems(text: str) -> list[str]:
     for (head, body), (title, _, _) in zip(own_parts(), PARTS):
         if head not in text or body not in text:
             found.append(f"{title}: its licence text is missing or has changed")
-    for head, proof in zip(engine_headings(), ("Copyright (c) 2014-present Godot Engine contributors", "Copyright (c) .NET Foundation")):
-        if head not in text or proof not in text:
-            found.append(f"{head.splitlines()[1]}: not in the file")
+    recorded = dict(line.split("  ", 1)[::-1] for line in SUMS.read_text(encoding="utf-8").splitlines()) if SUMS.exists() else {}
+    present = digests(text)
+    for head in engine_headings():
+        title = head.splitlines()[1]
+        if title not in present:
+            found.append(f"{title}: not in the file")
+        elif present[title] != recorded.get(title):
+            found.append(f"{title}: its text is not the one fetched with this file")
     project = (ROOT / "godot" / "GUO" / "GUO.csproj").read_text(encoding="utf-8")
     for package in re.findall(r'PackageReference Include="([^"]+)"', project):
         if package.split(".")[0].lower() not in text.lower():
@@ -102,7 +122,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true", help="only say what is missing; exit 1 if anything is")
     if not ap.parse_args().check:
-        OUT.write_text(build(), encoding="utf-8", newline="\n")
+        text = build()
+        OUT.write_text(text, encoding="utf-8", newline="\n")
+        SUMS.write_text("".join(f"{digest}  {title}\n" for title, digest in digests(text).items()), encoding="utf-8", newline="\n")
         print(f"[notices] wrote {OUT.relative_to(ROOT).as_posix()} ({OUT.stat().st_size // 1024} KB)")
     found = problems(read(OUT) + "\n") if OUT.exists() else [f"{NAME} does not exist"]
     for line in found:

@@ -30,6 +30,15 @@ def test_a_changed_or_missing_text_is_noticed():
     assert tool.problems(text().replace(tool.godot_version(), "4.0-stable")) != []
 
 
+def test_a_cut_or_edited_engine_text_is_noticed():
+    godot, dotnet = tool.engine_headings()
+    full = text()
+    cut = full[:full.index(godot)] + godot + "\nCopyright (c) 2014-present Godot Engine contributors\n\n" + full[full.index(dotnet):]
+    assert any("Godot Engine" in problem for problem in tool.problems(cut))
+    edited = full[:full.index(dotnet)] + full[full.index(dotnet):].replace("Copyright (c) .NET Foundation", "Copyright (c) somebody")
+    assert any(".NET" in problem for problem in tool.problems(edited))
+
+
 def test_a_new_godot_version_is_noticed(tmp_path, monkeypatch):
     for part in ("launchers/_shared/config.bat", "godot/GUO/GUO.csproj"):
         (tmp_path / part).parent.mkdir(parents=True, exist_ok=True)
