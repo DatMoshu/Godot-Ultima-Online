@@ -7,7 +7,7 @@ python tools/map_editor_bench/deck.py --rev COMMIT --remote-dir FOLDER --out EVI
 ```
 
 It puts `COMMIT` on the Deck, builds it, runs one measurement (arm `shipped`, pace `shipped`, zoom 1.0, the
-Deck's course), fetches the run into `EVIDENCE/<commit>-<arm>-<pace>-z<zoom>-r<round>-<time>/` and, with
+second Deck course, `course-deck-2.json`), fetches the run into `EVIDENCE/<commit>-<arm>-<pace>-z<zoom>-r<round>-<time>/` and, with
 `--judge`, checks the edited map tile by tile on the PC. Exit code 0 means a complete result and no wrong tile.
 
 The comparison's other runs:
@@ -15,7 +15,16 @@ The comparison's other runs:
 ```
 ... --pace open --round 2
 ... --zoom 0.5 --pace shipped
-... --zoom 0.4 --pace open --order GUO-second
+... --zoom 0.4 --pace open --order B
+... --rev OLD_COMMIT --arm old
+```
+
+The whole final series, CentrED#'s runs included, one command, resumable with the same command:
+
+```
+python tools/map_editor_bench/series.py --out EVIDENCE --rev COMMIT --old-rev OLD_COMMIT --remote-dir FOLDER \
+    --judge judge_map.py --centred-script deck_centred.py --centred-rev REV --before-run "<take the lock>" --after-run "<give it back>"
+python tools/map_editor_bench/judge/score.py EVIDENCE --out EVIDENCE/table.md
 ```
 
 ## Once, before the first run
@@ -57,4 +66,4 @@ before and during, the graphics card's busy percent, mains power, battery, gover
 temperature before and after. On the Deck the processor's sensors are the graphics chip's and ACPI's.
 `cpu` is the main thread's processor time (`clock_gettime(CLOCK_THREAD_CPUTIME_ID)`): per frame over the same span
 as `work`, and for jumps and edits from the request to the end of the frame that completes them.
-A note says how much of the 1280 x 720 map is on the 1280 x 800 screen; it is drawn in full.
+The 1216 x 624 map area must be all on the screen: `view.visible_share` says so, and below 1 is a problem.

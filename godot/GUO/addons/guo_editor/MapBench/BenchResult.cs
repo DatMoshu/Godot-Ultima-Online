@@ -9,40 +9,38 @@ using System.Text.Json;
 using Godot;
 using GUO.Renderer;
 
-/// <summary>result.json, schema guo-map-editor-bench/1. tools/map_editor_bench adds what only it knows.</summary>
+/// <summary>result.json, schema guo-map-editor-bench/2. tools/map_editor_bench adds what only it knows.</summary>
 public partial class EditorMapBench
 {
     private void WriteResult()
     {
-        _notes.Add("frame: SceneTree process_frame to C#'s end-of-frame callback (swap done); work is that span, interval is between two such callbacks");
-        _notes.Add("process is the part before frame_pre_draw (scripts, including the view's draw), render the rest (engine draw, swap and any wait)");
+        _notes.Add("frame: ends in C#'s end-of-frame callback of a presented frame; interval is between two ends, cpu the main thread's time between two ends less the instrument's own (observer), cpu_inside from process_frame to the end");
+        _notes.Add("x, y: the camera position the driver set before the frame drew; drawn: whether the map was drawn into that frame");
+        _notes.Add("latency: Down and Up in turn, one cell each, sent from a thread into Godot's input queue, one at a time; a sample ends with the first presented frame whose map was drawn with that key's step; late: only after the route's end; missed: not within 2 s");
+        _notes.Add("jumps: visible is the first presented frame in which every cell of the view (ground point at its own height inside the view) is loaded and drawn without fading; edits: the changed cells inside the view hold the right ids, heights, hues and number of statics");
         _notes.Add("gpu sums Godot's measured GPU time of the editor's root viewport, the view's viewport and the game's render targets; it lags a few frames");
-        _notes.Add("the camera moves in whole cells, as a drag or key press does; t is from the route start after 1 s at its first cell");
-        _notes.Add("statics are not animated: the World tab never runs GameScene.Update, which animates them");
-        _notes.Add("latency: a key press or a one-cell middle drag, alternating, sent from a thread into Godot's input queue; the pointer is held at the map centre for picking");
         _notes.Add(_cpuPerMs <= 0 ? "cpu is null: the main thread's processor time cannot be read here"
             : OperatingSystem.IsWindows() ? $"cpu is the main thread's cycles over the base clock, {_baseMHz} MHz; drawing is on the main thread"
             : "cpu is the main thread's processor time, clock_gettime(CLOCK_THREAD_CPUTIME_ID); drawing is on the main thread");
-        _notes.Add("jumps and edits: cpu is the main thread's time from the request to the end of the completing frame, less the benchmark's own counting after each frame; first_cpu to the end of a jump's first frame, settled_cpu the middle one of its last frames");
         if (_paceFights > 0) _notes.Add($"the editor changed the pace settings {_paceFights} time(s); they were put back");
-        if (_routes.Any(r => r.Overflow)) _notes.Add("a route had more frames than its arrays hold: its last frames are missing");
-        double counted = _routes.Sum(r => r.CountMsTotal), frames = _routes.Sum(r => r.Count);
-        if (frames > 0) _notes.Add($"counting land and statics cost {counted / frames:0.000} ms a frame, after the frame's end");
 
         string path = Path.Combine(_out, "result.json");
         using var stream = File.Create(path);
         using var w = new Utf8JsonWriter(stream);
         w.WriteStartObject();
-        w.WriteString("schema", "guo-map-editor-bench/1");
+        w.WriteString("schema", "guo-map-editor-bench/2");
         w.WriteString("program", "guo");
         w.WriteString("arm", _arm);
         w.WriteString("build", $"Debug configuration, JIT optimised: {(_view.TryGetValue("assembly_optimized", out object o) ? o : "unknown")}");
         w.WriteString("started_utc", DateTime.UtcNow.AddSeconds(-_clock.Elapsed.TotalSeconds).ToString("o"));
         w.WriteString("pace", _pace);
+        w.WriteBoolean("draws_every_frame", _newer != null && (!_newer.SkipsDrawing || (_pace == "open" && _newer.CanDrawEveryFrame)));
         w.WriteString("vsync", _vsyncUsed);
         w.WriteNumber("frame_limit", _maxFpsUsed);
         w.WriteNumber("zoom", _zoom);
         w.WriteNumber("seed", _seed);
+        w.WriteNumber("processes", 1);
+        w.WriteBoolean("animated", _animated);
         WriteMap(w, "machine", _machine);
         WriteMap(w, "view", _view);
         WriteMap(w, "pace_settings", _paceSettings);
@@ -60,11 +58,10 @@ public partial class EditorMapBench
             w.WriteNumberValue(j.Y);
             w.WriteEndArray();
             w.WriteNumber("pass", j.Pass);
-            w.WriteNumber("first_frame", Math.Round(j.FirstFrameMs, 3));
-            w.WriteNumber("complete", Math.Round(j.CompleteMs, 3));
-            WriteCpu(w, j.CpuMs);
-            WriteCpu(w, j.FirstCpuMs, "first_cpu");
-            WriteCpu(w, j.SettledCpuMs, "settled_cpu");
+            WriteNumber(w, "first", j.First);
+            WriteNumber(w, "visible", j.Visible);
+            WriteNumber(w, "complete", j.Complete);
+            WriteNumber(w, "cpu", j.Cpu);
             w.WriteNumber("land", j.Land);
             w.WriteNumber("statics", j.Statics);
             w.WriteEndObject();
@@ -78,14 +75,11 @@ public partial class EditorMapBench
             w.WriteStartObject();
             w.WriteString("name", e.Name);
             w.WriteString("op", e.Op);
-            w.WriteNumber("ms", Math.Round(e.Ms, 3));
-            WriteCpu(w, e.CpuMs);
+            WriteNumber(w, "visible", e.Visible);
+            WriteNumber(w, "done", e.Done);
+            WriteNumber(w, "saved", e.Saved);
+            WriteNumber(w, "cpu", e.Cpu);
             w.WriteBoolean("changed", e.Changed);
-            if (!e.Changed && e.Op == "do") w.WriteBoolean("noop", true);
-            w.WriteNumber("land_before", e.LandBefore);
-            w.WriteNumber("land_after", e.LandAfter);
-            w.WriteNumber("statics_before", e.StaticsBefore);
-            w.WriteNumber("statics_after", e.StaticsAfter);
             w.WriteEndObject();
         }
 
@@ -99,10 +93,13 @@ public partial class EditorMapBench
 
         w.WriteEndArray();
 
+        w.WriteStartArray("problems");
+        foreach (string n in _problems) w.WriteStringValue(n);
+        w.WriteEndArray();
         w.WriteStartArray("notes");
         foreach (string n in _notes) w.WriteStringValue(n);
         w.WriteEndArray();
-        w.WriteBoolean("complete", _complete);
+        w.WriteBoolean("complete", _complete && _problems.Count == 0);
         w.WriteEndObject();
     }
 
@@ -116,35 +113,31 @@ public partial class EditorMapBench
     {
         w.WriteStartObject();
         w.WriteString("name", r.Name);
-        w.WriteBoolean("warm", r.Warm);
+        w.WriteNumber("pass", r.Pass);
+        w.WriteNumber("wall_s", Math.Round(r.Count == 0 ? 0 : Ms(r.LastPresent - r.Origin) / 1000, 3));
         WriteDoubles(w, "t", r.T, r.Count);
-        WriteDoubles(w, "work", r.Work, r.Count);
+        WriteDoubles(w, "x", r.X, r.Count);
+        WriteDoubles(w, "y", r.Y, r.Count);
+        w.WriteStartArray("drawn");
+        for (int i = 0; i < r.Count; i++) w.WriteBooleanValue(r.Drawn[i]);
+        w.WriteEndArray();
+        WriteCpu(w, "cpu", r.Cpu, r.Count);
+        WriteCpu(w, "cpu_inside", r.CpuInside, r.Count);
+        WriteCpu(w, "observer", r.Observer, r.Count);
         WriteDoubles(w, "interval", r.Interval, r.Count);
+        WriteDoubles(w, "work", r.Work, r.Count);
         WriteDoubles(w, "process", r.Process, r.Count);
         WriteDoubles(w, "render", r.Render, r.Count);
         WriteDoubles(w, "gpu", r.Gpu, r.Count);
-        // Main-thread processor time per frame, over the same span as work (the contract).
-        w.WriteStartArray("cpu");
-        for (int i = 0; i < r.Count; i++)
-        {
-            if (_cpuPerMs > 0) w.WriteNumberValue(Math.Round(r.Cpu[i] / _cpuPerMs, 3));
-            else w.WriteNullValue();
-        }
-
-        w.WriteEndArray();
-        w.WriteNumber("main_cpu_ms", Math.Round(r.MainCpuMs, 1));
-        w.WriteNumber("process_cpu_ms", Math.Round(r.ProcessCpuMs, 1));
         WriteInts(w, "land", r.Land, r.Count);
         WriteInts(w, "statics", r.Statics, r.Count);
-        WriteInts(w, "x", r.X, r.Count);
-        WriteInts(w, "y", r.Y, r.Count);
-        w.WriteStartArray("latency");
-        foreach (double l in r.Latency) w.WriteNumberValue(Math.Round(l, 3));
-        w.WriteEndArray();
-        w.WriteStartArray("latency_kind");
-        foreach (string k in r.LatencyKind) w.WriteStringValue(k);
-        w.WriteEndArray();
-        w.WriteNumber("latency_missed", r.LatencyMissed);
+        WriteList(w, "latency", r.Latency);
+        WriteList(w, "latency_drag", r.LatencyDrag);
+        w.WriteNumber("latency_sent", r.Sent);
+        w.WriteNumber("late", r.Late);
+        w.WriteNumber("missed", r.Missed);
+        w.WriteNumber("proc_cpu_s", Math.Round(r.ProcessCpuS, 3));
+        w.WriteNull("server_cpu_s");
         w.WriteStartArray("gc");
         foreach (int g in r.Gc) w.WriteNumberValue(g);
         w.WriteEndArray();
@@ -163,10 +156,29 @@ public partial class EditorMapBench
         w.WriteEndObject();
     }
 
-    private static void WriteCpu(Utf8JsonWriter w, double ms, string name = "cpu")
+    private void WriteCpu(Utf8JsonWriter w, string name, long[] units, int count)
     {
-        if (double.IsFinite(ms)) w.WriteNumber(name, Math.Round(ms, 3));
+        w.WriteStartArray(name);
+        for (int i = 0; i < count; i++)
+        {
+            if (_cpuPerMs > 0) w.WriteNumberValue(Math.Round(units[i] / _cpuPerMs, 3));
+            else w.WriteNullValue();
+        }
+
+        w.WriteEndArray();
+    }
+
+    private static void WriteNumber(Utf8JsonWriter w, string name, double value)
+    {
+        if (double.IsFinite(value)) w.WriteNumber(name, Math.Round(value, 3));
         else w.WriteNull(name);
+    }
+
+    private static void WriteList(Utf8JsonWriter w, string name, List<double> values)
+    {
+        w.WriteStartArray(name);
+        foreach (double v in values) w.WriteNumberValue(Math.Round(v, 3));
+        w.WriteEndArray();
     }
 
     private static void WriteDoubles(Utf8JsonWriter w, string name, double[] values, int count)

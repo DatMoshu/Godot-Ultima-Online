@@ -14,13 +14,13 @@ internal sealed class BenchCourse
 {
     internal sealed record Route(string Name, int FromX, int FromY, int ToX, int ToY, double CellsPerSecond, double Seconds)
     {
-        /// <summary>Where the camera is t seconds into the route: speed counts along the longer axis.</summary>
-        public (int X, int Y) At(double t)
+        /// <summary>Where the camera is t seconds into the route, between cells too: speed counts along the longer axis.</summary>
+        public (double X, double Y) At(double t)
         {
             int dx = ToX - FromX, dy = ToY - FromY;
             int length = Math.Max(Math.Abs(dx), Math.Abs(dy));
             double s = length == 0 || Seconds <= 0 ? 0 : Math.Min(1.0, Math.Max(0, t) * CellsPerSecond / length);
-            return ((int)Math.Round(FromX + dx * s), (int)Math.Round(FromY + dy * s));
+            return (FromX + dx * s, FromY + dy * s);
         }
     }
 
@@ -38,6 +38,8 @@ internal sealed class BenchCourse
     public double JumpHoldSeconds { get; private set; }
     public int JumpPasses { get; private set; }
     public int LatencySamples { get; private set; }
+    /// <summary>Where moving statics are in plain sight, for the proof that they move; a course without one uses its first route.</summary>
+    public (int X, int Y)? AnimationProof { get; private set; }
 
     public static BenchCourse Load(string path)
     {
@@ -62,6 +64,12 @@ internal sealed class BenchCourse
             int length = Math.Max(Math.Abs(to[0] - from[0]), Math.Abs(to[1] - from[1]));
             double seconds = r.TryGetProperty("seconds", out JsonElement s) ? s.GetDouble() : length / speed;
             c.Routes.Add(new Route(r.GetProperty("name").GetString(), from[0], from[1], to[0], to[1], speed, seconds));
+        }
+
+        if (root.TryGetProperty("animation_proof", out JsonElement proof))
+        {
+            int[] p = Pair(proof);
+            c.AnimationProof = (p[0], p[1]);
         }
 
         JsonElement jumps = root.GetProperty("jumps");

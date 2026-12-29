@@ -11,8 +11,10 @@ step through code), records what other programs load the machine
 with (on Linux it first waits for mains power, little other load and a cool
 processor; see linux_load), starts the pinned Godot editor with the benchmark flag (the driver is
 godot/GUO/addons/guo_editor/MapBench), and writes one result file,
-``guo-map-editor-bench/1``. Edits go to a throwaway world project in the run
-folder; its export is checked against the install (``--judge``), then deleted.
+``guo-map-editor-bench/2``. Edits go to a world project this run makes: a new folder
+holding one marker file with a random token, which the driver checks before it
+changes a window or a cell (it refuses any other project). Its export is checked
+against the install (``--judge``), then deleted.
 The window covers the primary screen and stays on top for several minutes, without
 taking the keyboard, so Windows needs ``--cover-screen``: say that nobody is working
 there.
@@ -27,6 +29,7 @@ import argparse
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -45,7 +48,10 @@ from guo.build import build_client  # noqa: E402
 from guo.process import build_child_env, no_activate  # noqa: E402
 from guo.uomap import facet_files  # noqa: E402
 
-SCHEMA = "guo-map-editor-bench/1"
+SCHEMA = "guo-map-editor-bench/2"
+# The names the driver knows them by (MapBench/BenchSafety.cs).
+MARKER = "guo-map-bench.token"
+FRAME_LISTS = ("x", "y", "drawn", "cpu", "cpu_inside", "observer", "interval", "land", "statics")
 LINUX = sys.platform.startswith("linux")
 TIMEOUT_S = 1200
 PHASES = ("routes", "latency-check", "jumps", "edits", "pictures")
@@ -226,38 +232,46 @@ def expected_counts(course: dict, args: argparse.Namespace) -> dict:
     }
 
 
+def fresh_project(run_dir: Path) -> tuple[Path, str]:
+    """A new, empty world project folder for one run, marked with a random token. Never an existing one."""
+    project = run_dir / "world"
+    project.mkdir(exist_ok=False)
+    token = secrets.token_hex(16)
+    (project / MARKER).write_text(token, encoding="utf-8")
+    return project, token
+
+
 def completeness(result: dict, want: dict, pictures: list[Path]) -> list[str]:
-    """Why a result is not complete; empty when it is."""
-    problems = []
+    """Why a result is not complete, the driver's own reasons first; empty when it is."""
+    problems = list(result.get("problems", []))
     if result.get("schema") != SCHEMA:
         problems.append(f"schema {result.get('schema')!r}")
-    if not result.get("complete"):
-        problems.append("the driver did not finish: " + "; ".join(n for n in result.get("notes", []) if n.startswith(("failed", "stopped"))))
+    if not result.get("complete") and not problems:
+        problems.append("the driver did not finish")
     routes = result.get("routes", [])
     if len(routes) != want["routes"]:
         problems.append(f"{len(routes)} routes, expected {want['routes']}")
     for r in routes:
-        tag = f"{r['name']} {'warm' if r['warm'] else 'cold'}"
+        tag = f"{r['name']} {r['pass']}"
         frames = len(r["t"])
-        if frames == 0 or any(len(r[k]) != frames for k in ("work", "interval", "land", "statics", "x", "y")):
+        if frames == 0 or any(len(r.get(k, ())) != frames for k in FRAME_LISTS):
             problems.append(f"{tag}: frame lists empty or uneven")
         if len(r["latency"]) < want["latency"]:
             problems.append(f"{tag}: {len(r['latency'])} latency samples, at least {want['latency']} wanted")
-    if len(result.get("jumps", [])) != want["jumps"]:
-        problems.append(f"{len(result.get('jumps', []))} jumps, expected {want['jumps']}")
+    jumps = result.get("jumps", [])
+    if len(jumps) != want["jumps"]:
+        problems.append(f"{len(jumps)} jumps, expected {want['jumps']}")
+    unseen = sum(1 for j in jumps if j.get("visible") is None)
+    if unseen:
+        problems.append(f"{unseen} jumps without a visible time")
     edits = result.get("edits", [])
     for name in want["edits"]:
         ops = {e["op"]: e for e in edits if e["name"] == name}
-        if ops.get("do", {}).get("noop"):
-            continue  # nothing to change on this map (a note says so), so no undo or redo to time
-        missing = [op for op in ("do", "undo", "redo") if not ops.get(op, {}).get("changed")]
+        missing = [op for op in ("do", "undo", "redo") if not ops.get(op, {}).get("changed") or ops[op].get("visible") is None]
         if missing:
-            problems.append(f"edit {name}: {', '.join(missing)} missing or changed nothing")
+            problems.append(f"edit {name}: {', '.join(missing)} missing, changed nothing or never visible")
     if len(pictures) < want["pictures"]:
         problems.append(f"{len(pictures)} pictures, expected {want['pictures']}")
-    for c in result.get("latency_check", []):
-        if not c.get("same_frame"):
-            problems.append(f"latency check: {c['kind']} timed {c['measured_ms']} ms, the pixels changed at {c['pixels_changed_ms']} ms")
     return problems
 
 
@@ -282,11 +296,12 @@ def judge(cfg, run_dir: Path, judge_script: Path, keep_export: bool) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--arm", choices=("shipped", "optimised"), required=True)
+    ap.add_argument("--arm", choices=("shipped", "optimised", "old"), required=True,
+                    help="old: an earlier commit, built as shipped; reported, not scored")
     ap.add_argument("--pace", choices=("shipped", "open"), default="shipped")
     ap.add_argument("--zoom", type=float, default=1.0, help="screen pixels per art pixel: 1.0, 0.5 or 0.4")
     ap.add_argument("--out", type=Path, required=True, help="evidence folder, outside the checkout")
-    ap.add_argument("--course", type=Path, default=HERE / "course.json")
+    ap.add_argument("--course", type=Path, default=HERE / "course-deck-2.json")
     ap.add_argument("--passes", type=int, default=2, help="route passes: the first is cold, later ones warm")
     ap.add_argument("--routes", default="", help="only these routes (comma list)")
     ap.add_argument("--phases", default=",".join(PHASES), help=f"of {','.join(PHASES)}")
@@ -337,22 +352,26 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.no_build:
         try:
-            build_client(cfg, optimize=None if args.arm == "shipped" else True)
+            build_client(cfg, optimize=True if args.arm == "optimised" else None)
         except subprocess.CalledProcessError:
             print("[bench] FAILED: the C# does not build")
             return 2
 
+    world, token = fresh_project(run_dir)
     cmd = [str(cfg.godot_console_exe), "--editor", "--path", str(project), "--audio-driver", "Dummy", "--",
            "--guo-editor-map-bench", str(run_dir), "--guo-bench-course", str(course_copy),
            "--guo-bench-arm", args.arm, "--guo-bench-pace", args.pace, "--guo-bench-zoom", f"{args.zoom}",
            "--guo-bench-passes", str(args.passes), "--guo-bench-seed", str(args.seed),
-           "--guo-bench-phases", args.phases + (",stages" if args.stages else "")]
+           "--guo-bench-phases", args.phases + (",stages" if args.stages else ""),
+           "--guo-bench-project", str(world), "--guo-bench-token", token]
+    if args.cover_screen:
+        cmd += ["--guo-bench-cover-screen", "1"]
     if args.routes:
         cmd += ["--guo-bench-routes", args.routes]
 
     env = build_child_env()
     env["MSBUILDDISABLENODEREUSE"] = "1"
-    env["UO_WORLD_PROJECT"] = str(run_dir / "world")
+    env["UO_WORLD_PROJECT"] = str(world)
     project_godot = project / "project.godot"
     before_text = project_godot.read_bytes()
     if LINUX:
@@ -433,6 +452,7 @@ def main(argv: list[str] | None = None) -> int:
             problems.append(f"correctness: {result['correctness']}")
 
     result["problems"] = problems
+    result["complete"] = not problems
     final = out / f"guo_map-editor-bench_{name}_result_{stamp}.json"
     final.write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
     result_path.unlink()

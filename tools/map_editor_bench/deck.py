@@ -202,6 +202,7 @@ def finish_result(cfg, args, out: Path) -> int:
             result["correctness"] = bench.judge(cfg, run_dirs[0], args.judge.resolve(), keep_export=False)
         if not result["correctness"]["ok"]:
             problems.append(f"correctness: {result['correctness']}")
+    result["complete"] = not problems
     results[0].write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
     load = result.get("other_load", {}).get("deck", {})
     print(f"[deck] result   : {results[0]}")
@@ -220,12 +221,12 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--remote-dir", default=os.environ.get("UO_DECK_BENCH_DIR", ""),
                     help="the benchmark folder on the Deck (or UO_DECK_BENCH_DIR)")
     ap.add_argument("--out", type=Path, help="evidence folder on this PC; a run gets its own folder in it")
-    ap.add_argument("--arm", choices=("shipped", "optimised"), default="shipped")
+    ap.add_argument("--arm", choices=("shipped", "optimised", "old"), default="shipped")
     ap.add_argument("--pace", choices=("shipped", "open"), default="shipped")
     ap.add_argument("--zoom", type=float, default=1.0)
     ap.add_argument("--round", type=int, default=1)
     ap.add_argument("--order", default="")
-    ap.add_argument("--course", type=Path, default=HERE / "course-deck.json")
+    ap.add_argument("--course", type=Path, default=HERE / "course-deck-2.json")
     ap.add_argument("--judge", type=Path, help="judge_map.py, run on this PC on the fetched world")
     ap.add_argument("--passes", type=int, default=2)
     ap.add_argument("--routes", default="")
