@@ -1,5 +1,7 @@
 """The judge's and the series' own checks. No Deck, no editor, no client data."""
+import contextlib
 import importlib.util
+import io
 import json
 import sys
 import tempfile
@@ -18,6 +20,7 @@ def load(name: str, path: Path):
 
 
 score = load("map_editor_bench_score", HERE / "judge" / "score.py")
+check = score.check
 series = load("map_editor_bench_series", HERE / "series.py")
 COURSE_FILE = HERE / "course-deck-2.json"
 COURSE = json.loads(COURSE_FILE.read_text(encoding="utf-8"))
@@ -54,14 +57,81 @@ class Judge(unittest.TestCase):
             "share on screen 0.9": {"view": {"width": 1216, "height": 624, "visible_share": 0.9}},
             "animated": {"animated": False},
             "every frame": {"draws_every_frame": False},
-            "route still-britain pass 1 missing": {"routes": good["routes"][1:]},
+            "routes 9 of 10": {"routes": good["routes"][1:]},
             "99 latency samples": {"routes": [dict(good["routes"][0], latency=[1.0] * 99)] + good["routes"][1:]},
-            "jumps pass 1: 1 missing": {"jumps": good["jumps"][1:]},
-            "edits missing: place-one do": {"edits": good["edits"][1:]},
+            "jumps 19 of 20": {"jumps": good["jumps"][1:]},
+            "edits 14 of 15": {"edits": good["edits"][1:]},
+            "rules None": {"rules": None},
+            "exit code 1": {"editor_exit": 1},
+            "error lines": {"editor_errors": ["ERROR: something broke"], "editor_error_count": 1},
         }
         self.assertEqual(score.refusals(good, COURSE, HASHES), [])
         for words, change in cases.items():
             self.assertIn(words, "; ".join(score.refusals({**good, **change}, COURSE, HASHES)), words)
+
+    def test_the_reviewer_s_tampered_runs_are_refused_each_with_a_reason(self):
+        # Top-level flags stay good: one CPU value, one long interval, nothing drawn, no frames, no keys counted.
+        for pace in ("open", "shipped"):
+            them = runs(pace=pace)
+            for name, run in them:
+                for route in run["routes"]:
+                    route.update(cpu=[0.01], interval=[1000], drawn=[False], late=120, missed=120, x=[], y=[], t=[],
+                                 latency=[0] * len(route["latency"]))
+            text = table(them)
+            self.assertIn("0 runs scored, 4 refused", text)
+            self.assertIn("frame lists missing, empty or of different lengths", text)
+
+    def test_each_tampered_number_is_refused_by_itself(self):
+        def changed(change) -> str:
+            run = score.sample_run(COURSE, HASHES, "guo", 1)
+            change(run["routes"][1])  # a moving route
+            return "; ".join(score.refusals(run, COURSE, HASHES))
+
+        def nothing_drawn(r):
+            r["drawn"] = [False] * len(r["drawn"])
+
+        def zero_latency(r):
+            r["latency"] = [0.0] * len(r["latency"])
+
+        def stands_still(r):
+            r["x"], r["y"] = [r["x"][0]] * len(r["x"]), [r["y"][0]] * len(r["y"])
+
+        def unmoved_frame(r):
+            # One key's movement held back: its frame shows the route's own position.
+            f = r["frames"][4]
+            r["x"][f], r["y"][f] = check.route_at(COURSE["routes"][1], r["t"][f] / 1000)
+
+        def twice(r):
+            r["sample_ids"][1] = r["sample_ids"][0]
+
+        def lost_keys(r):
+            for k in ("latency", "sample_ids", "frames", "displacement", "sent_ms"):
+                r[k] = r[k][:110]
+            r["missed"] = 10
+
+        def short_wall(r):
+            r["wall_s"] = 1.0
+
+        def nan(r):
+            r["cpu"][3] = float("nan")
+
+        for change, words in ((nothing_drawn, "0 frames drawn"), (zero_latency, "not above zero"), (stands_still, "off the course"),
+                              (unmoved_frame, "1 counted keys do not match"), (twice, "not each once"),
+                              (lost_keys, "10 of 120 planned keys"), (short_wall, "wall time"), (nan, "not a finite number")):
+            self.assertIn(words, changed(change), words)
+
+    def test_runs_that_judged_other_cells_are_not_compared(self):
+        them = runs()
+        them[0][1]["jumps"][0]["cells_sha256"] = "d" * 64
+        self.assertIn("judged different cells", table(them))
+
+    def test_the_cells_the_map_files_give_are_required(self):
+        run = score.sample_run(COURSE, HASHES, "guo", 1)
+        row = {"count": 700, "cells_sha256": "c" * 64}
+        expected = {"jumps": [row] * 10, "edits": [row] * 15}
+        self.assertEqual(check.problems(run, COURSE, expected), [])
+        expected["jumps"] = [{"count": 701, "cells_sha256": "c" * 64}] * 10
+        self.assertIn("are not the 701 the map files give", "; ".join(check.problems(run, COURSE, expected)))
 
     def test_two_revisions_in_one_arm_refuse_the_arm(self):
         them = runs()
@@ -80,7 +150,8 @@ class Judge(unittest.TestCase):
     def test_a_run_as_the_other_driver_writes_it_is_scored(self):
         them = runs(pace="shipped")
         for _, run in them[2:]:
-            run.update(vsync=True, processes=1, seed=20261228, saved_map={"wrong_tiles": 0}, latency_check=[], notes=[])
+            run.update(vsync=True, processes=1, seed=20261228, saved_map={"wrong_tiles": 0}, notes=[])
+            del run["suppression"]  # only the GUO driver must write it
             run["other_load"] = {"cpu_during_max": 3.0, "deck": {"cpu_during_max": 12.0}}
             for route in run["routes"]:
                 route.update(warm=route["pass"] == 2, latency_drag=[], late=0, missed=0, gpu=None)
@@ -102,8 +173,8 @@ class Judge(unittest.TestCase):
         for row in ("cpu per second, ms", "interval p99, ms", "gaps over 33 ms, total ms", "input latency median, ms"):
             self.assertIn(row, shipped_text)
         self.assertEqual(sum(1 for line in open_text.splitlines() if "| edit " in line), 15)
-        # 100 frames of 2 ms in 10 s
-        self.assertIn("| still-britain pass 1 | cpu per second, ms | 20.00 / 20.00 | 20.00 |", shipped_text)
+        # 400 frames of 2 ms in 10 s
+        self.assertIn("| still-britain pass 1 | cpu per second, ms | 80.00 / 80.00 | 80.00 |", shipped_text)
 
     def test_a_view_at_rest_owes_no_picture(self):
         them = runs(pace="shipped")
@@ -171,11 +242,41 @@ class Series(unittest.TestCase):
                 calls.append(cmd)
                 return 1 if len(calls) == 2 else 0
 
-            self.assertEqual(series.series(runs_, args, call), 1)
+            good = lambda *_: []  # noqa: E731
+            self.assertEqual(series.series(runs_, args, call, good), 1)
             self.assertEqual(len(calls), 3)
             calls.clear()
-            self.assertEqual(series.series(runs_, args, lambda cmd: calls.append(cmd) or 0), 0)
+            self.assertEqual(series.series(runs_, args, lambda cmd: calls.append(cmd) or 0, good), 0)
             self.assertEqual(len(calls), 1)
+
+    def write_pair(self, folder, **changes):
+        for run_ in series.plan()[:2]:
+            result = score.sample_run(COURSE, HASHES, run_.program, run_.round, pace=run_.pace)
+            result.update(changes.get(run_.program, {}))
+            out = Path(folder) / run_.program / "one"
+            out.mkdir(parents=True, exist_ok=True)
+            (out / f"x_{run_.program}_result_1.json").write_text(json.dumps(result), encoding="utf-8")
+
+    def test_an_unusable_first_pair_stops_it_and_runs_again(self):
+        for changes, words in (({"centred": {"map": {"map0": "other"}}}, "other map files"),
+                               ({"guo": {"view": {"width": 1216, "height": 624, "visible_share": 1.0}}}, "animation proof"),
+                               ({"guo": {"problems": ["late"], "complete": False}}, "problems: late"),
+                               (None, "no result file")):
+            with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
+                args, calls = self.args(folder), []
+                if changes is not None:
+                    self.write_pair(folder, **changes)
+                self.assertEqual(series.series(series.plan(), args, lambda cmd: calls.append(cmd) or 0), 1, words)
+                self.assertEqual(len(calls), 2, words)
+                self.assertIn(words, said.getvalue())
+                self.assertEqual([s["exit"] for s in series.load_state(args.out).values()], [1, 1])
+
+    def test_a_good_first_pair_lets_it_go_on(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            args, calls = self.args(folder), []
+            self.write_pair(folder)
+            self.assertEqual(series.series(series.plan()[:4], args, lambda cmd: calls.append(cmd) or 0), 0)
+            self.assertEqual(len(calls), 4)
 
     def test_a_deck_in_use_stops_the_series(self):
         with tempfile.TemporaryDirectory() as folder:

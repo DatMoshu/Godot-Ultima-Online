@@ -7,7 +7,9 @@
 
 Zoom 1.0 and 0.5 in both paces, two rounds in the order A B B A (GUO first, then CentrED# first), then zoom 0.4 once
 each, then the old GUO once per zoom and pace. --before-run and --after-run take and give back the device's lock around
-each GUO run (CentrED#'s script takes its own). A failed run is recorded and the series goes on; the same command again
+each GUO run (CentrED#'s script takes its own). After the first pair both result files are judged as score.py judges them
+(no problems, proof of moving statics, the same map files, the same cells in view): if either cannot be scored, the series
+stops there, and the same command runs the pair again. Later, a failed run is recorded and the series goes on; the same command again
 repeats only what is not done. A script that answers 3 (the Deck is in use) stops the series.
 """
 
@@ -22,6 +24,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "judge"))
+
+import score  # noqa: E402
+
 STATE = "series.json"
 IN_USE = 3
 
@@ -81,9 +87,43 @@ def save_state(out: Path, state: dict) -> None:
     part.replace(out / STATE)
 
 
-def series(runs: list[Run], args: argparse.Namespace, call=subprocess.call) -> int:
+def newest_result(out: Path, run: Run) -> tuple[str, dict] | None:
+    """The newest result file of a run of the series, or None."""
+    found = []
+    for path in (out / run.program).rglob("*_result_*.json"):
+        try:
+            result = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if (result.get("program"), result.get("pace"), result.get("zoom"), result.get("round")) == (run.program, run.pace, run.zoom, run.round):
+            found.append((path.stat().st_mtime, path.name, result))
+    return max(found)[1:] if found else None
+
+
+def pair_problems(args: argparse.Namespace, pair: list[Run]) -> list[str]:
+    """Why the first pair of runs cannot be scored together; empty when both can."""
+    files = [newest_result(args.out, run) for run in pair]
+    why = [f"{run.key}: no result file" for run, found in zip(pair, files) if found is None]
+    if why:
+        return why
+    course_file = args.course
+    course = json.loads(course_file.read_text(encoding="utf-8"))
+    _, refused = score.judge(files, course, score.course_hashes(course_file))
+    return [f"{name}: {reason}" for name, reason in refused]
+
+
+def series(runs: list[Run], args: argparse.Namespace, call=subprocess.call, judge_pair=pair_problems) -> int:
     state = load_state(args.out)
-    for run in runs:
+    pair = [r for r in runs[:2] if r.program not in args.skip]
+    for index, run in enumerate(runs):
+        if index == 2 and len(pair) == 2:
+            why = judge_pair(args, pair)
+            if why:
+                for first in pair:  # so that the same command runs them again
+                    state.setdefault(first.key, {"tries": 0})["exit"] = 1
+                save_state(args.out, state)
+                print("[series] STOPPED: the first pair cannot be scored, so no further run would help:", *why, sep="\n  ")
+                return 1
         if state.get(run.key, {}).get("exit") == 0 or run.program in args.skip:
             continue
         print(f"[series] {run.key} ({run.order})", flush=True)
@@ -111,6 +151,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--arm", choices=("shipped", "optimised"), default="shipped")
     ap.add_argument("--remote-dir", default="", help="the benchmark folder on the Deck")
     ap.add_argument("--judge", type=Path, help="judge_map.py")
+    ap.add_argument("--course", type=Path, default=score.COURSE, help="the course the first pair is judged against")
     ap.add_argument("--centred-script", type=Path, help="deck_centred.py")
     ap.add_argument("--centred-rev", default="bench")
     ap.add_argument("--centred-arg", action="append", default=[], help="one more argument for it (repeat)")

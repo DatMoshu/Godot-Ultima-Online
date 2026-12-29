@@ -37,34 +37,50 @@ It builds the C# for the arm (`shipped`: the project's own Debug build, which th
 and not scored), then opens the pinned Godot editor on the project with `--guo-editor-map-bench`.
 In one process, in this order, the driver (`godot/GUO/addons/guo_editor/MapBench/`, editor-only):
 
-- moves the camera along the course's routes as a continuous function of time, twice, and records
-  every presented frame; before each route it waits until the whole view is loaded;
-- on each route sends Down and Up in turn at seeded random moments, one at a time, through Godot's
-  input queue, and times each until the first presented frame whose map was drawn with that step;
-- checks that timing on a still view by reading the pixels back, and times some middle drags apart;
+- puts each camera target (x, y) in the middle of the view as a drag does (`WorldHost.PanBy`): the middle shows the map
+  point at height 0, the south corner of the cell's flat ground, as CentrED# does, so the ground's height never moves
+  the picture;
+- moves the camera along the course's routes as a continuous function of time, twice, and records every presented
+  frame; before each route it waits until the whole view is loaded;
+- on each route sends Down and Up in turn at seeded random moments, one at a time, through Godot's input queue. Down
+  holds the camera a cell below the route's position, Up a cell above. A key counts, and its time ends, with the first
+  presented frame drawn that far off the route the right way;
+- checks that timing on a still view by reading the pixels back, holds one key's movement back to show that such a key
+  is not counted, and times some middle drags apart;
 - jumps to ten far places, twice;
-- makes the course's five edits, each with undo and redo;
-- proves that animated statics move (two pictures 0.6 s apart at the course's `animation_proof` place)
-  and saves three pictures.
+- makes the course's five edits, each with undo and redo, waiting before each until the view is ready and 1.5 s more;
+- proves that animated statics move: two pictures 0.6 s apart at the course's `animation_proof` place, in which the
+  `animation_rects` rectangle over a waterfall differs and the one over bare ground does not; then saves three pictures.
 
 `--pace shipped` keeps vsync, the frame limit, the editor's sleep and skipped drawing as users get
 them. `--pace open` turns off the sleep, the limit and vsync and asks the view to draw every frame.
 
 The driver is also laid over older commits to measure them. What such a commit cannot do (move the
-camera between cells, animate, draw every frame) is looked up by name and listed in the result.
+camera between cells, pan it, animate, draw every frame) is looked up by name and listed in the result.
+Without the pan it cannot be judged by where the picture is, so its keys count when handled and drawn.
+
+## Which cells are in view
+
+`judge/cells.py` works it out from the map files alone: every cell whose ground point, at its own stored height, lies
+inside the view, edges included. A jump or an edit is visible with the first presented frame that submitted, at full
+strength, the land and every static the program shows of each of those cells. A cell that is not loaded is missing.
+Each jump and edit states the number of its cells and their checksum (`cells`, `cells_sha256`); the undone state of an
+edit is its own view, and an edit's result stays for the next.
 
 ## The result
 
-One `guo-map-editor-bench/2` JSON file per run, plus three pictures. Times are milliseconds.
+One `guo-map-editor-bench/2` JSON file per run (`rules` 2.1), plus the pictures. Times are milliseconds.
 
-- Routes, per presented frame: `t`, `x`, `y`, `drawn`, `interval`, `cpu` (the main thread's time from
-  one frame's end to the next, less the instrument's own, which is `observer`), `cpu_inside`, `land`,
-  `statics`; per route `wall_s`, `latency`, `latency_drag`, `late`, `missed`, `proc_cpu_s`, `gc`,
-  `ws_mb`.
-- `jumps`: `first` (any frame), `visible` (every cell of the view loaded and drawn without fading),
-  `complete` (counts no longer change), `cpu`.
-- `edits`: `visible` (the changed cells in view hold the right ids, heights, hues and number of
-  statics), `done`, `saved`, `cpu`.
+- Routes, per presented frame: `t`, `x`, `y` (read back from the camera the frame was drawn with), `drawn`,
+  `interval`, `cpu` (the main thread's time from one frame's end to the next, less the instrument's own, which is
+  `observer`), `cpu_inside`, `land`, `statics`.
+- Per route: `wall_s` and `proc_cpu_s`, both from the end of the frame before the first recorded one to the end of the
+  last; the keys `planned`, `sent`, `skipped`, `late`, `missed`, `pending` and, for each counted one, `sample_ids`,
+  `frames`, `latency`, `displacement` (screen pixels), `sent_ms`; `latency_drag`, `gc`, `ws_mb`.
+- `jumps`: `first` (any frame), `visible`, `complete` (counts no longer change), `cpu`, `cells`, `cells_sha256`.
+- `edits`: `visible` (also: the changed cells in view hold the right ids, heights, hues and number of statics),
+  `done`, `taken` (the edit handed to the operating system), `durable` (not proven: null), `cpu`, `cells`,
+  `cells_sha256`.
 - `problems`: why the run does not count; `complete` is true only when it is empty.
 
 `cpu` is on Windows the thread's cycles over the processor's base clock, on Linux
@@ -77,18 +93,23 @@ exit 0 when no tile is wrong). The export (about 200 MB) is deleted afterwards u
 
 ## Judging
 
-`judge/score.py` is the one judge of the comparison. It refuses, and lists with the reason, a run of
-another schema, not complete or with problems, with wrong or unjudged tiles, with other load above
-40 %, with a route, pass, jump, edit or enough latency samples missing, on another course, or from
-two revisions in one arm. A row is ahead or behind only with two rounds on each side, medians more
-than 5 % and 0.2 apart and rounds that don't overlap. `--self-test` needs no runs.
+`judge/check.py` checks the numbers of a result itself: lists of equal length, finite and in range, the drawn path on
+the course's path, frames really drawn, each key once and matching the frame said to show it, every route, jump and
+edit exactly once, the program's exit code and error lines. `run.py`, CentrED#'s runners and the scorer all use it.
 
-`series.py` runs the final series of both programs one run after another (A B B A), records each
-exit code in `series.json`, goes on after a failure and repeats only what is not done.
+`judge/score.py` is the one judge of the comparison. It refuses, and lists with the reason, a run that fails that check,
+is not complete or has problems, has wrong or unjudged tiles, other load above 40 % or another course; two revisions in
+one arm, two instruments for one program, different tile judges, other map files, or different cells in view at one
+zoom. A row is ahead or behind only with two rounds on each side, medians more than 5 % and 0.2 apart and rounds that
+don't overlap. `--self-test` needs no runs.
+
+`series.py` runs the final series of both programs one run after another (A B B A) and records each exit code in
+`series.json`. It judges the first pair as the scorer would and stops there if either run cannot be scored; after that
+it goes on after a failure and repeats only what is not done.
 
 `analyze.py` makes tables of GUO's own first-day result files (schema 1).
 
 ## Tests
 
-`python tools/map_editor_bench/test_run.py`, `test_deck.py` and `test_score.py` (no editor, client
-data or Deck needed).
+`python tools/map_editor_bench/test_run.py`, `test_deck.py`, `test_score.py` and `test_cells.py` (no editor,
+client data or Deck needed).

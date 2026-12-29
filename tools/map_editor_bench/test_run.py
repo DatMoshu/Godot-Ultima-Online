@@ -22,28 +22,13 @@ def load(name: str):
 
 
 run = load("run")
+sys.path.insert(0, str(HERE / "judge"))
+import score  # noqa: E402
 analyze = load("analyze")
 COURSE = json.loads((HERE / "course.json").read_text(encoding="utf-8"))
 
 
-def route(name="pan-britain", number=1, frames=4, samples=100):
-    lists = {key: [1.0] * frames for key in run.FRAME_LISTS}
-    return {"name": name, "pass": number, "t": list(range(frames)), "latency": [8.0] * samples, **lists}
-
-
-def result(args, **changes):
-    want = run.expected_counts(COURSE, args)
-    value = {
-        "schema": run.SCHEMA, "program": "guo", "arm": "shipped", "pace": "open", "zoom": 1.0, "round": 1,
-        "complete": True, "problems": [], "notes": [],
-        "routes": [route(r["name"], n) for n in (1, 2) for r in COURSE["routes"]][:want["routes"]],
-        "jumps": [{"to": [1, 1], "pass": 1 + i // 10, "first": 5.0, "visible": 9.0, "complete": 9.0, "cpu": 7.0}
-                  for i in range(want["jumps"])],
-        "edits": [{"name": name, "op": op, "visible": 3.0, "done": 2.0, "saved": 2.0, "cpu": 2.0, "changed": True}
-                  for name in want["edits"] for op in ("do", "undo", "redo")],
-    }
-    value.update(changes)
-    return value
+DECK = json.loads((HERE / "course-deck-2.json").read_text(encoding="utf-8"))
 
 
 def arguments(**changes):
@@ -56,32 +41,33 @@ def arguments(**changes):
 class Completeness(unittest.TestCase):
     def setUp(self):
         self.args = arguments()
-        self.want = run.expected_counts(COURSE, self.args)
-        self.pictures = [Path(f"{i}.png") for i in range(3)]
-
-    def test_course_copy_counts(self):
-        self.assertEqual((self.want["routes"], self.want["jumps"], len(self.want["edits"]), self.want["pictures"]), (10, 20, 5, 3))
+        self.pictures = [Path(f"{i}.png") for i in range(4)]
+        self.result = score.sample_run(DECK, score.course_hashes(HERE / "course-deck-2.json"), "guo", 1)
 
     def test_a_full_result_is_complete(self):
-        self.assertEqual(run.completeness(result(self.args), self.want, self.pictures), [])
+        self.assertEqual(run.completeness(self.result, DECK, None, self.args, self.pictures), [])
 
     def test_each_gap_is_named(self):
-        short = result(self.args, complete=False, problems=["failed: the map area is (10, 10)"])
+        short = self.result
+        short.update(complete=False, problems=["failed: the map area is (10, 10)"])
         short["routes"][0]["latency"] = [8.0] * 99
         short["routes"][1]["cpu"] = short["routes"][1]["cpu"][:-1]
-        short["jumps"] = short["jumps"][:-1]
         short["jumps"][0]["visible"] = None
         short["edits"][3]["changed"] = False
-        problems = "\n".join(run.completeness(short, self.want, self.pictures[:2]))
-        for expected in ("map area", "99 latency", "uneven", "19 jumps", "1 jumps without", "edit stroke-32: do", "2 pictures"):
+        problems = "\n".join(run.completeness(short, DECK, None, self.args, self.pictures[:2]))
+        for expected in ("map area", "99 latency", "different lengths", "visible None", "edit stroke-32 do", "2 pictures"):
             self.assertIn(expected, problems)
 
     def test_an_unfinished_driver_is_never_complete(self):
-        self.assertIn("did not finish", " ".join(run.completeness(result(self.args, complete=False), self.want, self.pictures)))
+        self.result["complete"] = False
+        self.assertIn("did not finish", " ".join(run.completeness(self.result, DECK, None, self.args, self.pictures)))
 
     def test_routes_and_phases_narrow_the_expectation(self):
-        want = run.expected_counts(COURSE, arguments(routes="pan-fast", passes=1, phases="routes"))
-        self.assertEqual((want["routes"], want["jumps"], want["edits"], want["pictures"]), (1, 0, [], 0))
+        args = arguments(routes="pan-fast", passes=1, phases="routes")
+        self.result["routes"] = [r for r in self.result["routes"] if r["name"] == "pan-fast" and r["pass"] == 1]
+        self.result.update(jumps=[], edits=[], latency_check=[])
+        del self.result["suppression"]
+        self.assertEqual(run.completeness(self.result, DECK, None, args, []), [])
 
 
 class Project(unittest.TestCase):

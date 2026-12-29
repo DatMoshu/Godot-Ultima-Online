@@ -11,7 +11,9 @@ step through code), records what other programs load the machine
 with (on Linux it first waits for mains power, little other load and a cool
 processor; see linux_load), starts the pinned Godot editor with the benchmark flag (the driver is
 godot/GUO/addons/guo_editor/MapBench), and writes one result file,
-``guo-map-editor-bench/2``. Edits go to a world project this run makes: a new folder
+``guo-map-editor-bench/2``. Which cells each jump and edit must show is worked out from the map files
+before the editor starts (judge/cells.py) and the result's numbers are checked by judge/check.py, as score.py
+checks them. Edits go to a world project this run makes: a new folder
 holding one marker file with a random token, which the driver checks before it
 changes a window or a cell (it refuses any other project). Its export is checked
 against the install (``--judge``), then deleted.
@@ -43,6 +45,8 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
 import linux_load  # noqa: E402
+from judge import cells as view_cells  # noqa: E402
+from judge import check  # noqa: E402
 from guo import load_config  # noqa: E402
 from guo.build import build_client  # noqa: E402
 from guo.process import build_child_env, no_activate  # noqa: E402
@@ -51,7 +55,6 @@ from guo.uomap import facet_files  # noqa: E402
 SCHEMA = "guo-map-editor-bench/2"
 # The names the driver knows them by (MapBench/BenchSafety.cs).
 MARKER = "guo-map-bench.token"
-FRAME_LISTS = ("x", "y", "drawn", "cpu", "cpu_inside", "observer", "interval", "land", "statics")
 LINUX = sys.platform.startswith("linux")
 TIMEOUT_S = 1200
 PHASES = ("routes", "latency-check", "jumps", "edits", "pictures")
@@ -219,17 +222,13 @@ def load_before() -> dict:
     return out
 
 
-def expected_counts(course: dict, args: argparse.Namespace) -> dict:
-    """What a complete result holds, from the course and the phases asked for."""
-    phases = set(args.phases.split(","))
-    names = [r["name"] for r in course["routes"] if not args.routes or r["name"] in args.routes.split(",")]
-    return {
-        "routes": len(names) * args.passes if "routes" in phases else 0,
-        "latency": course["latency_samples_per_route"],
-        "jumps": len(course["jumps"]["cells"]) * course["jumps"]["passes"] if "jumps" in phases else 0,
-        "edits": [e["name"] for e in course["edits"]] if "edits" in phases else [],
-        "pictures": 3 if "pictures" in phases else 0,
-    }
+def expected_cells(data: Path, course: dict, zoom: float) -> dict:
+    """The cells of every jump and edit at this zoom, from the map files alone."""
+    heights = view_cells.MapHeights(data, course["facet"])
+    try:
+        return view_cells.course_cells(heights, heights.size, course, zoom)
+    finally:
+        heights.close()
 
 
 def fresh_project(run_dir: Path) -> tuple[Path, str]:
@@ -241,37 +240,17 @@ def fresh_project(run_dir: Path) -> tuple[Path, str]:
     return project, token
 
 
-def completeness(result: dict, want: dict, pictures: list[Path]) -> list[str]:
-    """Why a result is not complete, the driver's own reasons first; empty when it is."""
+def completeness(result: dict, course: dict, cells: dict | None, args: argparse.Namespace, pictures: list[Path]) -> list[str]:
+    """Why a result is not complete, the driver's own reasons first; empty when it is. The numbers are checked by
+    judge/check.py, the flags are not believed."""
     problems = list(result.get("problems", []))
-    if result.get("schema") != SCHEMA:
-        problems.append(f"schema {result.get('schema')!r}")
     if not result.get("complete") and not problems:
         problems.append("the driver did not finish")
-    routes = result.get("routes", [])
-    if len(routes) != want["routes"]:
-        problems.append(f"{len(routes)} routes, expected {want['routes']}")
-    for r in routes:
-        tag = f"{r['name']} {r['pass']}"
-        frames = len(r["t"])
-        if frames == 0 or any(len(r.get(k, ())) != frames for k in FRAME_LISTS):
-            problems.append(f"{tag}: frame lists empty or uneven")
-        if len(r["latency"]) < want["latency"]:
-            problems.append(f"{tag}: {len(r['latency'])} latency samples, at least {want['latency']} wanted")
-    jumps = result.get("jumps", [])
-    if len(jumps) != want["jumps"]:
-        problems.append(f"{len(jumps)} jumps, expected {want['jumps']}")
-    unseen = sum(1 for j in jumps if j.get("visible") is None)
-    if unseen:
-        problems.append(f"{unseen} jumps without a visible time")
-    edits = result.get("edits", [])
-    for name in want["edits"]:
-        ops = {e["op"]: e for e in edits if e["name"] == name}
-        missing = [op for op in ("do", "undo", "redo") if not ops.get(op, {}).get("changed") or ops[op].get("visible") is None]
-        if missing:
-            problems.append(f"edit {name}: {', '.join(missing)} missing, changed nothing or never visible")
-    if len(pictures) < want["pictures"]:
-        problems.append(f"{len(pictures)} pictures, expected {want['pictures']}")
+    phases = args.phases.split(",")
+    problems += check.problems(result, course, cells, phases, args.routes.split(",") if args.routes else None, args.passes)
+    # Three views for the eye and the two-client comparison, and the animation proof's second picture.
+    if "pictures" in phases and len(pictures) < 4:
+        problems.append(f"{len(pictures)} pictures, expected 4")
     return problems
 
 
@@ -357,6 +336,10 @@ def main(argv: list[str] | None = None) -> int:
             print("[bench] FAILED: the C# does not build")
             return 2
 
+    cells = None
+    if {"jumps", "edits"} & set(args.phases.split(",")):
+        cells = expected_cells(cfg.client_data, course, args.zoom)
+        (run_dir / "cells.json").write_text(json.dumps(cells, separators=(",", ":")), encoding="utf-8")
     world, token = fresh_project(run_dir)
     cmd = [str(cfg.godot_console_exe), "--editor", "--path", str(project), "--audio-driver", "Dummy", "--",
            "--guo-editor-map-bench", str(run_dir), "--guo-bench-course", str(course_copy),
@@ -364,6 +347,8 @@ def main(argv: list[str] | None = None) -> int:
            "--guo-bench-passes", str(args.passes), "--guo-bench-seed", str(args.seed),
            "--guo-bench-phases", args.phases + (",stages" if args.stages else ""),
            "--guo-bench-project", str(world), "--guo-bench-token", token]
+    if cells:
+        cmd += ["--guo-bench-cells", str(run_dir / "cells.json")]
     if args.cover_screen:
         cmd += ["--guo-bench-cover-screen", "1"]
     if args.routes:
@@ -415,9 +400,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     result = json.loads(result_path.read_text(encoding="utf-8"))
     pictures = sorted((run_dir / "pictures").glob("*.png"))
-    problems = completeness(result, expected_counts(course, args), pictures)
     optimised = result.get("view", {}).get("assembly_optimized")
     # A commit from before the switch still builds Debug without the optimiser.
+    problems: list[str] = []
     if optimised is not (args.arm == "optimised" or "GuoStepThrough" in (project / "GUO.csproj").read_text(encoding="utf-8")):
         problems.append(f"arm {args.arm} ran an assembly with JIT optimisation {optimised}")
 
@@ -446,6 +431,7 @@ def main(argv: list[str] | None = None) -> int:
         "editor_errors": errors[:20],
         "editor_error_count": len(errors),
     })
+    problems = completeness(result, course, cells, args, pictures) + problems
     if args.judge and "edits" in args.phases.split(","):
         result["correctness"] = judge(cfg, run_dir, args.judge.resolve(), args.keep_export)
         if not result["correctness"]["ok"]:
@@ -454,7 +440,8 @@ def main(argv: list[str] | None = None) -> int:
     result["problems"] = problems
     result["complete"] = not problems
     final = out / f"guo_map-editor-bench_{name}_result_{stamp}.json"
-    final.write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
+    with final.open("x", encoding="utf-8") as sink:
+        sink.write(json.dumps(result, separators=(",", ":")))
     result_path.unlink()
     for p in pictures:
         shutil.copyfile(p, out / f"guo_map-editor-bench_{name}_{p.stem.replace('_', '-')}_{stamp}.png")
