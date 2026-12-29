@@ -886,7 +886,7 @@ public partial class WorldView
             }
             string invalid = BrushRefusal(recipe, art);
             if (invalid != null) { _status.Text = invalid; return; }
-            var plan = recipe.Plan(_modeNode.Data, _stroke, BrushId(art));
+            var plan = _editor.PlanStroke(_host.Facet, recipe, _modeNode.Data, _stroke, BrushId(art));
             if (plan.Cells.Count == 0) _status.Text = plan.Reason ?? "Nothing changed";
             else if (plan.Apply(_editor, _host.Facet, recipe.Operation) && _strokeCapped)
                 _status.Text += " · stroke limit reached";
@@ -990,7 +990,8 @@ public partial class WorldView
 
     private bool EditStackRow(StackEntry entry, string what, Func<WorldStatic, WorldStatic?> change)
     {
-        if (_stackVersion == _modeNode.Data.Version && _editor.EditStatic(_host.Facet, entry.X, entry.Y,
+        bool current = _stackVersion == _modeNode.Data.Version;
+        if (current && _editor.EditStatic(_host.Facet, entry.X, entry.Y,
                 entry.Z, entry.Id, entry.Hue, entry.Occurrence, _stackBlock, what, change))
         {
             _stackIndex = -1;
@@ -998,7 +999,8 @@ public partial class WorldView
             return true;
         }
 
-        _status.Text = "No static changed. Refresh Nearby tiles and choose the item again.";
+        _status.Text = current && _editor.LastFailure is { } failure ? failure
+            : "No static changed. Refresh Nearby tiles and choose the item again.";
         return false;
     }
 

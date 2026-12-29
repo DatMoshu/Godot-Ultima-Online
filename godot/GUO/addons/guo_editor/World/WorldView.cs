@@ -1330,6 +1330,7 @@ public partial class WorldView : VBoxContainer
 
         if (!done)
         {
+            if (_host.Project != null && _editor.LastFailure is { } failure) return _status.Text = failure;
             string why = _host.Project == null ? "no world project is open" : "nothing changed";
             _status.Text = $"{ToolName(Tool)}: {why}";
             return why;

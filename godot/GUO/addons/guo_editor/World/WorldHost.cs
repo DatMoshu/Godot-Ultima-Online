@@ -548,6 +548,22 @@ internal sealed partial class WorldHost : IDisposable
     // A failed edit could not be taken off the map again: the next one reads the project anew first.
     private bool _viewStale;
 
+    internal void CheckEdit(int facet, IEnumerable<(int, int)> reads)
+    {
+        if (World?.Map == null || facet != World.MapIndex) return;
+        var maps = _game.UO.FileManager.Maps;
+        if (_viewStale || !_project.CanApplyEdit(maps, facet))
+        {
+            ApplyOverlay();
+            _viewStale = false;
+        }
+        if (_project.StaleBlocks(maps, facet, reads) is not { } changed) return;
+        _viewStale = true;
+        ApplyOverlay(facet, changed);
+        _viewStale = false;
+        throw new IOException("This area changed in another window. Check the refreshed map and click again.");
+    }
+
     // The whole edit or nothing: the map takes it first, then the log. No events, drawing or game callbacks until both
     // have it, and the map goes back if either fails.
     internal void ApplyOverlay(WorldProject.BlockSnapshot[] before, WorldProject.BlockSnapshot[] after)
@@ -562,12 +578,6 @@ internal sealed partial class WorldHost : IDisposable
         var maps = _game.UO.FileManager.Maps;
         var keys = new (int Bx, int By)[after.Length];
         for (int i = 0; i < keys.Length; i++) keys[i] = (after[i].Bx, after[i].By);
-        if (_viewStale || !_project.CanApplyEdit(maps, facet))
-        {
-            ApplyOverlay();
-            _viewStale = false;
-        }
-
         List<int> Prepare(WorldProject.BlockSnapshot[] state)
         {
             List<int> changed = _project.Apply(maps, facet, keys, out _, state);

@@ -43,6 +43,61 @@ public sealed partial class WorldProject
         public BlockConflictException(string message) : base(message) { }
     }
 
+    // A fresh stamp is written under the log lock before each publication. It is only
+    // an invalidation hint, never the source of block data or a recovery record.
+    private string StampPath => Path.Combine(_root, ".block-version");
+    private string _stamp;
+    private bool _editing;
+
+    private void MarkPublication()
+    {
+        string stamp = Guid.NewGuid().ToString("N");
+        File.WriteAllText(StampPath, stamp);
+        _stamp = stamp;
+    }
+
+    // The editor thread pins the exclusive handle across the read set, derivation and append.
+    // A busy writer already owns it. No directory walk or per-neighbour IO in the common case.
+    internal void BeginEdit()
+    {
+        lock (_gate)
+        {
+            ThrowIfFailed();
+            if (_editing) throw new IOException("Finish the current edit first.");
+            if (_log == null)
+            {
+                _log = OpenLog();
+                try
+                {
+                    RequireEmpty(_log);
+                    _logLength = 0;
+                    string stamp = ReadDisk(StampPath);
+                    if (_stamp != stamp)
+                    {
+                        foreach (var scratch in _overlays.Values) scratch.Checked = new();
+                        _stamp = stamp;
+                    }
+                }
+                catch
+                {
+                    ReleaseLog();
+                    throw;
+                }
+            }
+            _editing = true;
+        }
+    }
+
+    internal void EndEdit()
+    {
+        lock (_gate)
+        {
+            _editing = false;
+            if (_logLength == 0) ReleaseLog();
+            Monitor.PulseAll(_gate);
+        }
+    }
+
     private string LogPath => Path.Combine(_root, ".block-edits.log");
 
     /// <summary>The log's length as written: the folder's entry can lag behind an open file.</summary>
@@ -157,18 +212,18 @@ public sealed partial class WorldProject
         lock (_gate)
         {
             ThrowIfFailed();
-            bool start = _log == null;
+            bool start = _log == null || _logLength == 0;
             try
             {
                 // An exclusive handle spans validation, all queued edits and the final cut.
                 // A second editor can neither append to nor recover a live writer's log.
-                if (start)
+                if (_log == null)
                 {
                     _log = OpenLog();
                     _logLength = 0;
                     RequireEmpty(_log);
                 }
-                if (File.Exists(BlockJournal)) throw new IOException("Reload to recover an unfinished block edit.");
+                if (start && File.Exists(BlockJournal)) throw new IOException("Reload to recover an unfinished block edit.");
                 foreach (var b in before)
                 {
                     var key = Key(b);
@@ -226,6 +281,11 @@ public sealed partial class WorldProject
                     if (_failure != null) break;
                     if (!_publishing && _queue.Count == 0)
                     {
+                        if (_editing)
+                        {
+                            Monitor.Wait(_gate);
+                            continue;
+                        }
                         RandomAccess.SetLength(_log, 0);
                         ReleaseLog();
                         break;
@@ -341,6 +401,7 @@ public sealed partial class WorldProject
                 files[i].Dispose();
             });
 
+            if (writes.Count != 0) MarkPublication();
             for (int i = 0; i < writes.Count; i++)
             {
                 SaveCheckpoint?.Invoke("replace");
@@ -532,6 +593,7 @@ public sealed partial class WorldProject
             foreach (var b in JsonSerializer.Deserialize<BlockSnapshot[]>(File.ReadAllText(BlockJournal))
                 ?? throw new IOException("Missing world block transaction data"))
                 WriteDisk(b.Facet, b.Bx, b.By, b.Text);
+            MarkPublication();
             File.Delete(BlockJournal);
         }
         byte[] log = ReadLog(handle);

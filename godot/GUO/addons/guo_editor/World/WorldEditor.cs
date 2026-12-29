@@ -122,6 +122,7 @@ internal sealed class WorldEditor
 
     public int UndoCount => _undo.Count;
     public int RedoCount => _redo.Count;
+    internal string LastFailure { get; private set; }
     public string LastWhat => _undo.Last?.Value.FirstOrDefault()?.What;
 
     /// <summary>Raised after any edit, undo or redo, with a line describing it.</summary>
@@ -203,6 +204,56 @@ internal sealed class WorldEditor
 
         var changes = new List<Change>();
         var keys = edits.Keys.ToArray();
+        if (!TryEdit(facet, keys, () => DeriveAndReplace(project, facet, keys, edits, what, changes))) return false;
+        _undo.AddLast(changes);
+        while (_undo.Count > Depth) _undo.RemoveFirst();
+        _redo.Clear();
+        Changed?.Invoke(what);
+        foreach (Change c in changes) Written(c.Facet, c.Bx, c.By);
+        return true;
+    }
+
+    // Include requested cells that the brush might reject or leave unchanged. The actual
+    // replacement checks its inputs again if another window publishes after planning.
+    internal WorldBrush.StrokePlan PlanStroke(int facet, WorldBrush brush, WorldData data,
+        IEnumerable<(int X, int Y)> cells, ushort art)
+    {
+        var project = _host.Project;
+        if (project == null) throw new IOException("Open a world project first.");
+        project.BeginEdit();
+        try
+        {
+            _host.CheckEdit(facet, cells.Select(c => (c.X >> 3, c.Y >> 3)).Distinct());
+            return brush.Plan(data, cells, art);
+        }
+        finally { project.EndEdit(); }
+    }
+
+    private bool TryEdit(int facet, IEnumerable<(int, int)> reads, Func<bool> apply, string failure = "Block write failed")
+    {
+        LastFailure = null;
+        WorldProject project = _host.Project;
+        try
+        {
+            project.BeginEdit();
+            try
+            {
+                _host.CheckEdit(facet, reads);
+                return apply();
+            }
+            finally { project.EndEdit(); }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LastFailure = $"{failure}: {ex.Message}";
+            Changed?.Invoke(LastFailure);
+            return false;
+        }
+    }
+
+    private bool DeriveAndReplace(WorldProject project, int facet, (int, int)[] keys,
+        IReadOnlyDictionary<(int, int), Action<WorldBlock>> edits, string what, List<Change> changes)
+    {
         string[] texts = project.BlockTexts(facet, keys);
         for (int k = 0; k < keys.Length; k++)
         {
@@ -210,7 +261,7 @@ internal sealed class WorldEditor
             string before = texts[k];
             WorldBlock block = before != null
                 ? WorldProject.ParseBlock(before)
-                : WorldProject.Capture(Maps, facet, bx, by);
+                : project.CaptureInstall(Maps, facet, bx, by);
             if (block == null) continue;
 
             ushort[] ids = block.LandId.ToArray();
@@ -220,38 +271,15 @@ internal sealed class WorldEditor
             if (ids.SequenceEqual(block.LandId) && heights.SequenceEqual(block.LandZ) && statics.SequenceEqual(block.Statics)) continue;
             changes.Add(new Change(facet, bx, by, before, WorldProject.BlockContents(block), what));
         }
-        if (changes.Count == 0 || !Replace(changes, undo: false)) return false;
-        _undo.AddLast(changes);
-        while (_undo.Count > Depth)
-        {
-            _undo.RemoveFirst();
-        }
-
-        _redo.Clear();
-        Changed?.Invoke(what);
-        foreach (Change c in changes) Written(c.Facet, c.Bx, c.By);
-        return true;
+        return changes.Count != 0 && Replace(changes, undo: false);
     }
 
     private bool Replace(List<Change> changes, bool undo)
     {
         var before = changes.Select(c => new WorldProject.BlockSnapshot(c.Facet, c.Bx, c.By, undo ? c.After : c.Before)).ToArray();
         var after = changes.Select(c => new WorldProject.BlockSnapshot(c.Facet, c.Bx, c.By, undo ? c.Before : c.After)).ToArray();
-        try
-        {
-            _host.ApplyOverlay(before, after);
-            return true;
-        }
-        catch (IOException ex)
-        {
-            Changed?.Invoke($"Block write failed: {ex.Message}");
-            return false;
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            Changed?.Invoke($"Block write failed: {ex.Message}");
-            return false;
-        }
+        _host.ApplyOverlay(before, after);
+        return true;
     }
 
     public bool Undo() => Replay(undo: true);
@@ -267,7 +295,8 @@ internal sealed class WorldEditor
         }
 
         var changes = undo ? _undo.Last?.Value : _redo.TryPeek(out var next) ? next : null;
-        if (changes == null || !Replace(changes, undo)) return false;
+        if (changes == null || !TryEdit(changes[0].Facet, changes.Select(c => (c.Bx, c.By)),
+            () => Replace(changes, undo))) return false;
         if (undo)
         {
             _undo.RemoveLast();
@@ -286,6 +315,7 @@ internal sealed class WorldEditor
     /// <summary>Forgets the history (a different project was opened).</summary>
     public void Clear()
     {
+        LastFailure = null;
         _undo.Clear();
         _redo.Clear();
     }
@@ -295,9 +325,9 @@ internal sealed class WorldEditor
     internal bool EditStatic(int facet, int x, int y, sbyte z, ushort id, ushort hue, int occurrence,
         string expected, string what, Func<WorldStatic, WorldStatic?> change)
     {
-        if (_host.Project == null || _host.Project.BlockText(facet, x >> 3, y >> 3) != expected) return false;
         return Edit(facet, x >> 3, y >> 3, b =>
         {
+            if (_host.Project.BlockText(facet, x >> 3, y >> 3) != expected) return;
             int match = 0;
             for (int i = 0; i < b.Statics.Count; i++)
             {
