@@ -144,6 +144,7 @@ class Screen(unittest.TestCase):
 
 
 class Load(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("psutil"), "psutil is not installed: top_others names nothing without it")
     def test_top_others_leaves_out_this_run(self):
         before = {1: ("busy.exe", 10.0), 2: ("own.exe", 1.0)}
         after = {1: ("busy.exe", 30.0), 2: ("own.exe", 90.0), 3: ("new.exe", 5.0)}
