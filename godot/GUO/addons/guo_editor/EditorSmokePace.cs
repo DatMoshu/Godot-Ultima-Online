@@ -68,6 +68,32 @@ public partial class EditorSmoke
         return (waited / counted, pace.SpareMs, missed);
     }
 
+    // As recorded on a hand-held: what a frame takes beside its work varies a little, and for 20 frames in 300 the graphics
+    // card is busy with something else and takes 3 ms more. What was learnt then must not stay. The first frame after a start
+    // on purpose too late may be the worst of all. Returns the average wait once each of these is 80 frames past.
+    private static double PlayBusyCard(double beat, double first)
+    {
+        var pace = new FramePace();
+        var chance = new Random(3);
+        double end = 0, pause = 0, shown = 0, before = 0, waited = 0;
+        int counted = 0, late = 0;
+        for (int i = 0; i < 6000; i++)
+        {
+            double start = end + pause + (pause > 0 ? 0.1 : 0), work = 3.1 + chance.NextDouble() * (i % 900 < 450 ? 0.5 : 2);
+            double other = 0.35 + chance.NextDouble() * 0.3 + (i % 300 >= 280 ? 3 : 0);
+            if (pause > 0 && late++ == 0) other = first;
+            double ready = start + work + other, got = Math.Max(ready, before + chance.NextDouble());
+            (before, end) = (shown, got);
+            shown = Math.Max(Math.Ceiling((got + 6) / beat) * beat, shown + beat);
+            pause = pace.Next(start, end, work, beat);
+            if (i % 300 is < 80 or >= 280 || i < 300) continue;
+            waited += got - ready;
+            counted++;
+        }
+
+        return waited / counted;
+    }
+
     private void CheckFramePace()
     {
         const double beat = 1000 / 60.0;
@@ -91,6 +117,8 @@ public partial class EditorSmoke
 
         var rests = PlayRests(beat);
         SpeedExpect(rests is { Waited: < 0.3, Spare: 0, Missed: 0 }, "pause_is_right_again_after_a_rest");
+
+        SpeedExpect(PlayBusyCard(beat, 0.5) < 0.4 && PlayBusyCard(beat, beat) < 0.4, "pause_comes_back_after_a_busy_graphics_card");
 
         PacePlay dearer = PlayPace(beat, beat, i => i < 300 ? 3 : 7);
         SpeedExpect(dearer is { Waited: < 1, Missed: 0 } && Math.Abs(dearer.Pause - (even.Pause - 4)) < 0.7, "pause_follows_dearer_frames");

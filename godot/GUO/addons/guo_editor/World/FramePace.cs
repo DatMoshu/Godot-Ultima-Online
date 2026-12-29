@@ -8,10 +8,10 @@ using System;
 /// screen takes a picture at every beat, and a frame that is ready too early waits for the beat with input it has already
 /// read. So the pause is made so long that the frame is ready when the beat comes.
 /// Only a frame that waited for the screen shows where the beat is: it ended with it. How long a frame takes beside its work
-/// when nobody waits for the screen is what most frames show. While many wait, every <see cref="LateEvery"/>th starts
-/// <see cref="LateMs"/> later on purpose and shows it. Whoever took longer has waited. The next frame starts as much before the
-/// next beat as a frame typically needs, and a little lead earlier. The lead grows while no frame waits and shrinks when one
-/// does, so that one frame in six waits, enough to keep sight of the beat. The beat may tremble and the work may vary.
+/// when nobody waits for the screen is seen in every <see cref="LateEvery"/>th frame, which starts <see cref="LateMs"/> later
+/// on purpose; that costs nothing. Whoever took longer has waited. The next frame starts as much before the next beat as a
+/// frame typically needs, and a little lead earlier. The lead grows while no frame waits and shrinks when one does, so that
+/// one frame in ten waits, enough to keep sight of the beat. The beat may tremble and the work may vary.
 /// When no frame waits for long, or every one does, the screen has another rhythm or none. Then there is no pause until frames
 /// have waited one after the other: they end one beat apart.
 /// A pause also uses up the time that hides a dear frame now and then. When the screen misses a picture, and soon another one,
@@ -21,11 +21,11 @@ using System;
 internal sealed class FramePace
 {
     internal const int Works = 16, Gaps = 8, LateEvery = 8, Lost = 96, Soon = 60, Calm = 300, MostCalm = 9600; // frames
-    internal const double LateMs = 1, WaitedMs = 0.3, EarlierMs = 0.02, LaterMs = 0.1, ManyWait = 0.4, LeastLeadMs = -1;
+    internal const double LateMs = 1, WaitedMs = 0.3, EarlierMs = 0.01, LaterMs = 0.09, LeastLeadMs = -1;
 
-    private readonly double[] _work = new double[Works], _rest = new double[Works], _gaps = new double[Gaps], _idle = new double[3], _sorted = new double[Works];
+    private readonly double[] _work = new double[Works], _gaps = new double[Gaps], _idle = new double[3], _sorted = new double[Works];
     private int _works, _gapsSeen, _idles, _turn, _alike, _sinceMiss = Soon, _calm, _calmNeeded = Calm;
-    private double _beat = double.NaN, _beatMs, _end = double.NaN, _otherMs = 0.5, _leadMs, _spareMs, _waiting = 1;
+    private double _beat = double.NaN, _beatMs, _end = double.NaN, _otherMs = 0.5, _leadMs, _spareMs;
     private bool _waited, _fits, _late, _gaveBack;
 
     public double PauseMs { get; private set; }
@@ -50,14 +50,11 @@ internal sealed class FramePace
         _works = Math.Min(Works, _works + 1);
         double idle = Math.Max(0, endMs - startMs - workMs), gap = endMs - _end;
         _end = endMs;
-        _rest[_turn % Works] = idle;
         if (_late) LearnOther(idle);
-        else if (_works == Works) _otherMs = Math.Min(_otherMs, Typical(_rest, Works));
         double waitedMs = idle - _otherMs;
         bool waited = waitedMs > WaitedMs;
         if (waited && _waited && PauseMs == 0) LearnBeat(gap, screenMs); // a pause makes a rhythm of its own
         _waited = waited;
-        _waiting += ((waited ? 1 : 0) - _waiting) / LateEvery;
         if (PauseMs > 0)
         {
             _alike = waited == _fits ? _alike + 1 : 0;
@@ -84,8 +81,10 @@ internal sealed class FramePace
         // Too late without its pause as well, or with a whole beat of work: not the pause's fault.
         KeepSpare(PauseMs > 0 && gap > 1.5 * _beatMs && workMs < _beatMs);
         if (double.IsNaN(_beat)) return PauseMs = Take(0, false);
-        bool late = _spareMs == 0 && (_idles == 0 || (_waiting > ManyWait && (_turn + 1) % LateEvery == 0));
-        return PauseMs = Take(_beat + _beatMs - Typical(_work, _works) - _otherMs - _leadMs - _spareMs + (late ? LateMs : 0) - endMs, late);
+        double pauseMs = Math.Max(0, _beat + _beatMs - Typical(_work, _works) - _otherMs - _leadMs - _spareMs - endMs);
+        // Without a pause too, while frames idle: what was learnt from a frame that was held up would never be put right.
+        bool late = _spareMs == 0 && (_idles == 0 || (_turn + 1) % LateEvery == 0) && (pauseMs > 0 || idle > 2 * LateMs);
+        return PauseMs = Take(pauseMs + (late ? LateMs : 0), late);
     }
 
     private double Take(double pauseMs, bool late)
@@ -146,7 +145,7 @@ internal sealed class FramePace
     public void Forget()
     {
         Reset();
-        (_beatMs, _otherMs, _leadMs, _spareMs, _waiting) = (0, 0.5, 0, 0, 1);
+        (_beatMs, _otherMs, _leadMs, _spareMs) = (0, 0.5, 0, 0);
         (_gapsSeen, _idles, _calm, _calmNeeded, _gaveBack) = (0, 0, 0, Calm, false);
     }
 
