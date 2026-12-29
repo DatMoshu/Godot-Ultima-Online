@@ -26,7 +26,7 @@ internal sealed partial class WorldHost
 
     private readonly ConditionalWeakTable<Chunk, BlockRecord> _blocks = new();
     private int _switches;
-    private int _themesSeen;
+    private (int Revision, int Reapplied) _themesSeen;
     private ulong _nextCleanup;
     private uint _lastDrawTicks;
     private bool _anyFiltered; // some block may still carry flags the switches gave it
@@ -58,10 +58,11 @@ internal sealed partial class WorldHost
 
         BlockSyncs++;
         _anyFiltered = filter;
-        // Themes give objects other graphics without touching the blocks' contents: apply the switches again.
-        if (_themesSeen != ThemeManager.Revision)
+        // Themes give objects other graphics and the game's own flags without touching the blocks' contents, also in the first
+        // world frame: apply the switches again.
+        if (_themesSeen != (ThemeManager.Revision, ThemeManager.Reapplied))
         {
-            _themesSeen = ThemeManager.Revision;
+            _themesSeen = (ThemeManager.Revision, ThemeManager.Reapplied);
             _switches++;
         }
 

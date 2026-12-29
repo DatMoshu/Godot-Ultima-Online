@@ -16,6 +16,9 @@ public partial class EditorSmoke
     public const string AheadFlag = "--guo-editor-world-ahead";
 
     private const int NearX = 1496, NearY = 1628, AheadAX = 2500, AheadAY = 560, AheadBX = 3650, AheadBY = 2650;
+    private const int LeavesX = 2500, LeavesY = 560;
+    // Open ground whose next cell down the screen lies in another block, under a roof.
+    private const int RoofX = 1505, RoofY = 1559;
     private readonly Dictionary<string, object> _aheadReport = new();
 
     private void AheadExpect(bool ok, string what)
@@ -185,6 +188,43 @@ public partial class EditorSmoke
             AheadExpect(!AheadAllLoaded(), "second_jump_draws_part");
             _world.FinishView();
             AheadExpect(AheadAllLoaded() && !_world.Host.Loading, "finish_loads_the_view");
+        }));
+
+        // The picture that completes the view has everything: leaves too, which the game leaves out of a block's first frame.
+        _steps.Add((wait, () =>
+        {
+            for (int i = 0; i < 200; i++) _world.Host.World.Map.ClearUnusedBlocks();
+            _world.GoTo(0, LeavesX, LeavesY);
+            int draws = 0;
+            do _world.DrawOnce(); while (_world.Host.Loading && ++draws < 500);
+            var first = AheadDrawn();
+            _world.DrawOnce();
+            var next = AheadDrawn();
+            _aheadReport["first_full_picture"] = $"{first.Statics} statics, one frame later {next.Statics}";
+            AheadExpect(first == next && first.Statics > 0, "first_full_picture_is_complete");
+        }));
+
+        // With the cutaway on, a roof over the centre counts whether its block was there at the jump or came later.
+        bool cutaway = false;
+        _steps.Add((wait, () =>
+        {
+            cutaway = _world.Host.CutawayAtCentre;
+            _world.Host.CutawayAtCentre = true;
+            for (int i = 0; i < 200; i++) _world.Host.World.Map.ClearUnusedBlocks();
+            _world.GoTo(0, RoofX, RoofY);
+            AheadSettle("ahead_roof");
+        }));
+        _steps.Add((wait, () =>
+        {
+            var cold = (_world.Host.Ceiling, _world.Host.RoofsHidden);
+            _world.GoTo(0, RoofX - 1, RoofY - 1);
+            _world.DrawOnce();
+            _world.GoTo(0, RoofX, RoofY);
+            _world.DrawOnce();
+            var warm = (_world.Host.Ceiling, _world.Host.RoofsHidden);
+            _aheadReport["roof"] = $"just loaded {cold}, seen before {warm}";
+            AheadExpect(cold == warm && warm.RoofsHidden, "cutaway_finds_a_roof_that_loads_later");
+            _world.Host.CutawayAtCentre = cutaway;
             _world.GoTo(home.Facet, home.X, home.Y); // back where the walk left the view
         }));
     }
