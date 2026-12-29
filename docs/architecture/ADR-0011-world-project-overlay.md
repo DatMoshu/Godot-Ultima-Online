@@ -124,36 +124,49 @@ table when they load.
 - The World tab prepares the edit tools and block codecs once on a worker,
   using synthetic blocks in a temporary project, away from the user's
   project and map. It exercises the tools, brush, undo and redo.
-- An edit, undo or redo validates the expected text, puts it on the map and
-  appends a checksummed record to the project's exclusive edit log. It returns
-  once the operating system has the record (`Write` and `Flush(false)`), and
-  no edit, undo or redo waits for the disk. A failure before that leaves
-  nothing: the map goes back, and the history, the pending text and the log are
-  unchanged. Pending text, including a deletion, is immediately visible to the
-  map and the next edit.
-- **What can be lost.** A crash or a kill of the editor loses nothing, because
-  the system has every record. A power cut or a system crash can lose the
-  edits of the last fraction of a second, those the disk did not have yet.
-- One writer works behind the edits. It flushes the log to the disk at once.
-  It starts on the block files 300 ms after the last edit, at the latest 2 s
-  after the first one waiting: it stages each block once in its destination
-  directory, flushes them together, checks the previous content, atomically
-  renames the replacements, and truncates the log only when none is left.
-  Close and project switch wait for it, as do the few callers that read block
-  files. Export and pack hold a read lock while taking their snapshot. A
-  second editor waits up to 2 s for the log, then is refused.
-- A block file another program holds is retried for a few seconds. When the
-  writer fails (the flush, a held file, a file changed by something else) the
-  status line says so at once, the edits stay in memory and in the log, and
-  further edits are refused until Reload project. Closing and switching still
-  work.
-- Open and Reload apply complete records in order. A short final append, or a
-  final record with a bad checksum, is torn and ignored; a bad record with a
-  good one after it is damage and refused. Recovery validates each block
-  against its recorded states before publishing any remaining changes. An
-  unexpected file stops publication, and the message names the block file, the
-  log and what to do. Open also deletes scratch files no editor holds. See
-  section 9 of `docs/data_formats.md` for the layout and legacy rollback path.
+- Each applied block keeps its exact source text. Absence means the install's
+  saved index entry. The editor takes the exclusive log handle before building
+  a replacement. On a new lease it checks the publication stamp. After a
+  change by another window it compares the affected blocks and their one-block
+  border with the project, refreshes differences and refuses that click. The
+  status line asks the user to check the map and click again. Undo and redo
+  also require their original expected text. Changes to unrelated blocks
+  are checked when those blocks enter the read set.
+- A local or incoming change goes on the map first. The editor validates the
+  previous text and appends one checksummed record with an unbuffered .NET
+  RandomAccess.Write to the operating system. If preparation or append fails,
+  it rolls the map back and leaves history unchanged. A failed rollback forces
+  a refresh before the next edit. Incoming blocks never echo to the shard or
+  enter local history.
+- The log worker requests a physical flush after an append. A completed flush
+  covers the records queued when it started. After 300 ms of quiet or 2 s
+  from the oldest waiting edit, whichever comes first, the worker offers the
+  flushed prefix to a single publisher before flushing more records. The
+  publisher stages the latest text for each block, flushes staged contents,
+  rechecks the destination and replaces or deletes each file. A slow publisher
+  does not stop later log flushes. The worker truncates the log only after the
+  queue is empty and publication has succeeded. Close and project switch
+  wait for the worker.
+- These times are scheduling targets. A lock, a slow device, thread scheduling,
+  validation and a previous flush or publication can all add time. The editor
+  retries an occupied log for about 2 s and a held block for about 5 s.
+  A background failure keeps pending edits and the log, reports the error
+  and blocks edits until Reload project. Closing and switching still work.
+- A successful append reaches the OS file cache. After an editor process
+  crash with the OS still running, Open or Reload can replay complete records,
+  including after partial publication. An interrupted edit may be absent or
+  already present. The editor checks the entire chain against disk before
+  replay and refuses ambiguous damage. See section 9 of `docs/data_formats.md`
+  for framing, recovery and the legacy rollback path.
+- There is no bounded power-loss guarantee. On Windows the log handle is
+  overlapped and sharing is enforced by the OS. On Unix the lock is advisory
+  and requires cooperating tools. Both use .NET file flushes. The editor
+  does not synchronize directory metadata or force log truncation to stable
+  storage. An OS crash or power cut can lose unflushed data or reorder
+  renames, deletes and truncation. Keep independent project backups.
+- Export and pack hold a shared lock on the manifest, including before the
+  first writer creates a log, and on an existing log. Both require an empty
+  log and no legacy journal. Generated read-only projects need no new files.
 - Undo is the block ring buffer the plan proposed: each entry holds the
   block file's text before and after, with null meaning "the install's
   block". Undo writes the before text (or removes the file), redo writes the
@@ -241,12 +254,11 @@ all readers consistent. Rejected.
 
 ## Performance Implications
 
-An edit waits for one log write to the operating system regardless of the number
-of blocks, and for no disk flush. Only a full apply reads all the facet's block
-files. The flush, file publication and the log cut happen on the writer's
-thread. The log is opened for overlapped I/O: on Windows an ordinary handle
-makes an append wait for a flush running on another thread (measured up to 29 ms
-against 0.15 ms).
+An edit waits for validation, map preparation and one log write. It does
+not request a physical flush on the editor thread. The Windows overlapped
+handle allows an append during a flush. Repeated edits under one lease
+reuse the applied text and pending state. A new lease checks one stamp
+before deciding whether the border needs to be read again.
 
 ## Migration Plan
 
