@@ -23,10 +23,12 @@ internal sealed partial class WorldHost
 
     // Everything the picture is made from that can change without the view being told. The pointer only picks, so a move of
     // it alone needs one draw and no settling.
-    private readonly record struct Look(Vector2I Size, Vector2I Pointer, int Facet, int X, int Y, int Z, Vector3 Offset,
+    private readonly record struct ViewLook(Vector2I Size, Vector2I Pointer, int Facet, int X, int Y, int Z, Vector3 Offset,
         float Zoom, bool Roofs, bool Cutaway, string Water, int Season, int Light);
 
-    private Look _drawn;
+    private ViewLook _drawn;
+    private long _drawnCover = -1;  // the map's block table, and the loader's count, at the last draw
+    private int _drawnLoaded;
     private bool _changed = true;
     private int _settle;
     private int _drawnOnFrame;
@@ -140,11 +142,11 @@ internal sealed partial class WorldHost
         _paused.Clear();
     }
 
-    private Look LookNow(Vector2I size, Vector2I? mouse)
+    private ViewLook LookNow(Vector2I size, Vector2I? mouse)
     {
         World world = World;
         PlayerMobile player = world?.Player;
-        return new Look(
+        return new ViewLook(
             size,
             mouse ?? new Vector2I(int.MinValue, int.MinValue),
             Facet,
@@ -163,8 +165,12 @@ internal sealed partial class WorldHost
     // Counted after a draw, so the next NeedsDraw compares with what is on screen.
     private void Drawn(Vector2I size, Vector2I? mouse)
     {
-        Look now = LookNow(size, mouse);
-        if (_changed || !(now with { Pointer = default }).Equals(_drawn with { Pointer = default }))
+        ViewLook now = LookNow(size, mouse);
+        // A draw that shows blocks for the first time counts as a change too: what is new in a block (leaves, a mesh, an
+        // alpha) shows fully only in a later draw, and a resting view would otherwise keep the first one.
+        bool broughtIn = AheadLoaded != _drawnLoaded || GUO.Game.Map.Map.CoverTableVersion != _drawnCover;
+        (_drawnLoaded, _drawnCover) = (AheadLoaded, GUO.Game.Map.Map.CoverTableVersion);
+        if (_changed || broughtIn || !(now with { Pointer = default }).Equals(_drawn with { Pointer = default }))
         {
             _settle = SettleDraws;
         }

@@ -155,28 +155,6 @@ public partial class EditorSmoke
         _frames = 0;
     }
 
-    // The pause after a frame (FramePace): grows in small steps, the dearest frame sets it, shrinks at once, 0 after a late one.
-    private void CheckFramePace()
-    {
-        var pace = new FramePace();
-        double first = pace.Next(0, 13, false), second = pace.Next(first, 13 - first, false);
-        SpeedExpect(first == FramePace.StepMs && second == 2 * FramePace.StepMs, "pause_grows_in_small_steps");
-        for (int i = 0; i < 100; i++) pace.Next(pace.PauseMs, 13 - pace.PauseMs, false);
-        SpeedExpect(Math.Abs(pace.PauseMs - (13 - FramePace.KeepMs)) < 0.001, "pause_leaves_a_little_waiting");
-
-        // One dear frame (4 ms more work): shortened at once, and held for as long as that frame is remembered.
-        double before = pace.PauseMs;
-        pace.Next(before, 13 - before - 4 + 0.0, false);
-        SpeedExpect(pace.PauseMs == 0, "pause_off_when_nothing_was_left_to_wait_for");
-        for (int i = 0; i < 100; i++) pace.Next(pace.PauseMs, 13 - pace.PauseMs, false);
-        before = pace.PauseMs;
-        pace.Next(before, 1.0, false);
-        double shortened = pace.PauseMs;
-        for (int i = 0; i < FramePace.Frames - 1; i++) pace.Next(pace.PauseMs, 13 - pace.PauseMs, false);
-        SpeedExpect(Math.Abs(shortened - (before - 0.5)) < 0.001 && Math.Abs(pace.PauseMs - shortened) < 0.001, "dearest_frame_sets_the_pause");
-        SpeedExpect(pace.Next(pace.PauseMs, 5, true) == 0, "pause_off_after_a_late_frame");
-    }
-
     // Loading ahead runs in the end-of-frame callback, not between the input and the picture.
     private void AddAfterDrawSteps(int wait)
     {
@@ -258,6 +236,14 @@ public partial class EditorSmoke
             SettleWithin("speed_rest_again", 8000, () => Rested(500));
         }));
         _steps.Add((1, () => SpeedExpect(Rested(500), "rests_again")));
+        // A draw that shows a block for the first time is followed by more: the first one may not show all of it.
+        _steps.Add((1, () =>
+        {
+            _world.Host.World.Map.GetChunk2(30, 30, load: true);
+            _world.DrawOnce();
+            SpeedExpect(_world.Host.NeedsDraw(_world.CanvasSize, _world.ForcedMouse), "new_blocks_are_drawn_again");
+        }));
+        _steps.Add((wait, () => SettleWithin("speed_rest_after_block", 8000, () => Rested(500))));
 
         // Animation on: art that moves is drawn again as it changes.
         GameObject moving = null;

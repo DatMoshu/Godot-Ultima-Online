@@ -428,10 +428,11 @@ The World tab draws only when its picture would change. Water, fire and other
 animated art move at the game's pace; Layers > Animation stills them, and a view
 at rest then draws nothing. After each drawn frame the tab waits before the
 editor reads the input again (not without vsync, and never changing an editor
-setting), so a pan or a click shows about a frame sooner; loading ahead and
-freeing old blocks run in the same place. `GUO_EDITOR_PACE=0` turns that wait
-off, `GUO_EDITOR_LOAD_AHEAD=0` loads every block in the frame that first shows
-it. While the map is dragged or painted the editor's low-processor sleep is
+setting), so a pan or a click shows about a frame sooner. The wait aims the end
+of a typical frame at the screen's beat and learns the rest
+(`World/FramePace.cs`). Loading ahead and freeing old blocks run in the same
+place. `GUO_EDITOR_PACE=0` turns that wait off, `GUO_EDITOR_LOAD_AHEAD=0` loads
+every block in the frame that first shows it. While the map is dragged or painted the editor's low-processor sleep is
 shortened, and the user's value is put back afterwards.
 
 ## AI hub (2026-10, ADR-0028)

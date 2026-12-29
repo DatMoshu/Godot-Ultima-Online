@@ -160,7 +160,9 @@ internal sealed partial class WorldHost
         _drawsSeen = DrawCount;
         if (_laterMs > 0 && AheadPending > 0 && Loads && ReferenceEquals(_planned.Map, World.Map))
         {
+            int loaded = AheadLoaded;
             Spend(_laterMs, onScreenOnly: false);
+            if (AheadLoaded != loaded) LookForRoofsAgain();
         }
 
         _laterMs = 0;
