@@ -94,6 +94,32 @@ public partial class EditorSmoke
         return waited / counted;
     }
 
+    // The first frames of an editor that is still starting, as recorded on a hand-held (when the frame started and ended, and its
+    // work): they end anyhow. After them comes an even movement; returns how long its frames wait.
+    private static double PlayStart(double beat)
+    {
+        (double Start, double End, double Work)[] first =
+        {
+            (0, 100, 80.7), (110, 133, 18.7), (134.2, 147.7, 11.3), (147.9, 167.6, 17.5), (560, 626, 58.9), (630.6, 641.1, 7), (642.5, 651.5, 6.8),
+            (651.7, 660.1, 6.3), (660.3, 664.3, 3.4), (699.6, 737, 31), (737.3, 741.4, 2.6), (741.6, 744.7, 2.6), (932.1, 941.6, 3.6), (3449, 3589.4, 126.3),
+            (3590, 3643.3, 48.9), (3647.2, 3653.1, 4.4), (3667.8, 3674.6, 4.2), (3683.1, 3690.6, 5.3), (3695, 3709.1, 12.4), (3713.9, 3719.8, 4.2),
+        };
+        var pace = new FramePace();
+        double end = 0, pause = 0, waited = 0;
+        foreach (var f in first) pause = pace.Next(f.Start, end = f.End, f.Work, beat);
+        double shown = end, before = end;
+        const int frames = 600, counted = 300;
+        for (int i = 0; i < frames; i++)
+        {
+            double ready = end + pause + 3.3 + 0.45, got = Math.Max(ready, before);
+            (before, shown, end) = (shown, Math.Max(Math.Ceiling((got + 6) / beat) * beat, shown + beat), got);
+            pause = pace.Next(ready - 3.75, end, 3.3, beat);
+            if (i >= frames - counted) waited += (got - ready) / counted;
+        }
+
+        return waited;
+    }
+
     private void CheckFramePace()
     {
         const double beat = 1000 / 60.0;
@@ -119,6 +145,8 @@ public partial class EditorSmoke
         SpeedExpect(rests is { Waited: < 0.3, Spare: 0, Missed: 0 }, "pause_is_right_again_after_a_rest");
 
         SpeedExpect(PlayBusyCard(beat, 0.5) < 0.4 && PlayBusyCard(beat, beat) < 0.4, "pause_comes_back_after_a_busy_graphics_card");
+
+        SpeedExpect(PlayStart(beat) < 0.4, "pause_learns_nothing_from_a_busy_start");
 
         PacePlay dearer = PlayPace(beat, beat, i => i < 300 ? 3 : 7);
         SpeedExpect(dearer is { Waited: < 1, Missed: 0 } && Math.Abs(dearer.Pause - (even.Pause - 4)) < 0.7, "pause_follows_dearer_frames");

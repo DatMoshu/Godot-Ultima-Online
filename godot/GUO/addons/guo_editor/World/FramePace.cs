@@ -12,19 +12,20 @@ using System;
 /// on purpose; that costs nothing. Whoever took longer has waited. The next frame starts as much before the next beat as a
 /// frame typically needs, and a little lead earlier. The lead grows while no frame waits and shrinks when one does, so that
 /// one frame in ten waits, enough to keep sight of the beat. The beat may tremble and the work may vary.
-/// When no frame waits for long, or every one does, the screen has another rhythm or none. Then there is no pause until frames
-/// have waited one after the other: they end one beat apart.
+/// When no frame waits for long, or every one does, or frames keep coming at another rate, the screen has another rhythm or
+/// none. Then there is no pause until frames have waited one after the other and ended equally far apart: that is the beat. While
+/// the editor is still starting they end anyhow.
 /// A pause also uses up the time that hides a dear frame now and then. When the screen misses a picture, and soon another one,
 /// the pause gets shorter at once, by twice as much each time. Calm frames give that back; where this turns out to be too
 /// early, the next try takes twice as long. One miss alone is a hiccup and changes nothing.
 /// </summary>
 internal sealed class FramePace
 {
-    internal const int Works = 16, Gaps = 8, LateEvery = 8, Lost = 96, Soon = 60, Calm = 300, MostCalm = 9600; // frames
+    internal const int Works = 16, Gaps = 8, Agree = 6, LateEvery = 8, Lost = 96, Soon = 60, Calm = 300, MostCalm = 9600; // frames
     internal const double LateMs = 1, WaitedMs = 0.3, EarlierMs = 0.01, LaterMs = 0.09, LeastLeadMs = -1;
 
-    private readonly double[] _work = new double[Works], _gaps = new double[Gaps], _idle = new double[3], _sorted = new double[Works];
-    private int _works, _gapsSeen, _idles, _turn, _alike, _sinceMiss = Soon, _calm, _calmNeeded = Calm;
+    private readonly double[] _work = new double[Works], _every = new double[Works], _gaps = new double[Gaps], _idle = new double[3], _sorted = new double[Works];
+    private int _works, _gapsSeen, _idles, _turn, _alike, _otherRate, _sinceMiss = Soon, _calm, _calmNeeded = Calm;
     private double _beat = double.NaN, _beatMs, _end = double.NaN, _otherMs = 0.5, _leadMs, _spareMs;
     private bool _waited, _fits, _late, _gaveBack;
 
@@ -50,6 +51,7 @@ internal sealed class FramePace
         _works = Math.Min(Works, _works + 1);
         double idle = Math.Max(0, endMs - startMs - workMs), gap = endMs - _end;
         _end = endMs;
+        _every[_turn % Works] = gap;
         if (_late) LearnOther(idle);
         double waitedMs = idle - _otherMs;
         bool waited = waitedMs > WaitedMs;
@@ -59,11 +61,12 @@ internal sealed class FramePace
         {
             _alike = waited == _fits ? _alike + 1 : 0;
             _fits = waited;
-            if (_alike > Lost && _spareMs == 0) (_beat, _gapsSeen, _alike, _leadMs) = (double.NaN, 0, 0, 0);
+            // A frame now and then may come late, but most come at the beat. A pause of its own rhythm would go on for ever.
+            _otherRate = _works == Works && Math.Abs(Typical(_every, Works) - _beatMs) > _beatMs / 16 ? _otherRate + 1 : 0;
+            if ((_alike > Lost && _spareMs == 0) || _otherRate > Lost) Unlearn();
         }
 
-
-        if (_gapsSeen < Gaps) return PauseMs = Take(0, false); // the screen's rhythm comes first
+        if (_beatMs <= 0) return PauseMs = Take(0, false); // the screen's rhythm comes first
         if (waited)
         {
             // The frame ended with the beat, give or take the screen's trembling.
@@ -102,15 +105,24 @@ internal sealed class FramePace
         _otherMs = Typical(_idle, 3);
     }
 
-    // Two frames in a row that waited ended one beat apart. What the system tells is more exact, when it fits.
+    // Two frames in a row that waited ended one beat apart, if it was the screen they waited for: then most gaps are alike.
+    // What the system tells is more exact, when it fits.
     private void LearnBeat(double gap, double screenMs)
     {
-        if (_gapsSeen >= Gaps) return;
-        _gaps[_gapsSeen] = gap;
-        if (++_gapsSeen < Gaps) return;
+        if (_beatMs > 0) return;
+        _gaps[_gapsSeen++ % Gaps] = gap;
+        if (_gapsSeen < Gaps) return;
         double seen = Typical(_gaps, Gaps);
-        _beatMs = Math.Abs(seen - screenMs) < 0.05 * screenMs ? screenMs : seen;
+        int alike = 0;
+        foreach (double g in _gaps)
+        {
+            if (Math.Abs(g - seen) < seen / 8) alike++;
+        }
+
+        if (alike >= Agree) _beatMs = Math.Abs(seen - screenMs) < 0.05 * screenMs ? screenMs : seen;
     }
+
+    private void Unlearn() => (_beat, _beatMs, _gapsSeen, _alike, _otherRate, _leadMs) = (double.NaN, 0, 0, 0, 0, 0);
 
     // missed: the screen went without a new picture.
     private void KeepSpare(bool missed)
@@ -138,15 +150,16 @@ internal sealed class FramePace
     public void Reset()
     {
         (PauseMs, _beat, _end) = (0, double.NaN, double.NaN);
-        (_works, _alike, _waited, _late) = (0, 0, false, false);
+        (_works, _alike, _otherRate, _waited, _late) = (0, 0, 0, false, false);
     }
 
     /// <summary>Another screen: nothing learnt so far holds.</summary>
     public void Forget()
     {
         Reset();
-        (_beatMs, _otherMs, _leadMs, _spareMs) = (0, 0.5, 0, 0);
-        (_gapsSeen, _idles, _calm, _calmNeeded, _gaveBack) = (0, 0, 0, Calm, false);
+        Unlearn();
+        (_otherMs, _spareMs) = (0.5, 0);
+        (_idles, _calm, _calmNeeded, _gaveBack) = (0, 0, Calm, false);
     }
 
     private double Typical(double[] values, int count)
