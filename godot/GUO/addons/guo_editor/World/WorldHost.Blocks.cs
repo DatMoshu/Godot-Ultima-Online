@@ -33,7 +33,7 @@ internal sealed partial class WorldHost
     private bool _freedSinceWalk;
     private bool _waterInView;
     private int _switches;
-    private int _themesSeen;
+    private (int Revision, int Reapplied) _themesSeen;
     private ulong _nextCleanup;
     private bool _freeingBehind;  // the last pass freed all it may: there is more
     internal const int FreeAtOnce = 8;
@@ -66,9 +66,10 @@ internal sealed partial class WorldHost
         bool filter = !SwitchesAtDefault;
         bool changed = false;
         // Themes change art and graphics without touching the blocks' contents: draw again, the switches again.
-        if (_themesSeen != ThemeManager.Revision)
+        // The game gives every object its own flags again when themes are applied, also in the first world frame.
+        if (_themesSeen != (ThemeManager.Revision, ThemeManager.Reapplied))
         {
-            _themesSeen = ThemeManager.Revision;
+            _themesSeen = (ThemeManager.Revision, ThemeManager.Reapplied);
             _switches++;
             changed = true;
         }
@@ -211,8 +212,14 @@ internal sealed partial class WorldHost
     }
 
     /// <summary>
-    /// Frees the blocks no draw has used for a while, a few at a time: a pass twice a second, and while a pass finds more than
-    /// it may free, one in every frame, so that a backlog after fast panning neither lasts nor makes a hitch.
+    /// How many blocks stay loaded, those the view has left included, so that going back to a place shows it at once: about
+    /// ten views at zoom 1.0. A block takes some 45 KB. Beyond that the blocks loaded first go first.
+    /// </summary>
+    internal int KeepBlocks { get; set; } = 2500;
+
+    /// <summary>
+    /// Above <see cref="KeepBlocks"/>, frees the blocks no draw has used for a while, as the game does: twice a second, at most its limit per pass. While
+    /// a pass finds more than it may free, one follows in every frame, so that a backlog neither lasts nor makes a hitch.
     /// "A while" never reaches back past the last draw, so a view that rests keeps what it shows. Blocks holding anything but
     /// land and statics (the stand-in player, placed multis, shard objects, live mobiles) are kept, as the game keeps them;
     /// edits live in the world project, and a freed block reads them again from there when the view returns.
@@ -227,6 +234,18 @@ internal sealed partial class WorldHost
         }
 
         _nextCleanup = now + 500;
+        int loaded = 0;
+        foreach (Chunk _ in map.GetUsedChunks())
+        {
+            loaded++;
+        }
+
+        if (loaded <= KeepBlocks)
+        {
+            _freeingBehind = false;
+            return;
+        }
+
         uint ticks = GUO.Time.Ticks;
         GUO.Time.Ticks = (uint)Math.Min(now, (ulong)_lastDrawTicks + Constants.CLEAR_TEXTURES_DELAY);
         try

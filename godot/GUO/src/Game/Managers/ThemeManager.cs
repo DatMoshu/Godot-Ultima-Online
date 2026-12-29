@@ -175,6 +175,9 @@ namespace GUO.Game.Managers
         /// </summary>
         public static int Revision { get; private set; }
 
+        /// <summary>Times every loaded object took its graphic, and with it its flags, anew (the editor's layer switches).</summary>
+        internal static int Reapplied { get; private set; }
+
         public static void Activate(Theme theme, List<ThemeZone> zones)
         {
             Deactivate(theme.Name);
@@ -209,6 +212,7 @@ namespace GUO.Game.Managers
         /// </summary>
         public static void Reapply(World world)
         {
+            Reapplied++;
             if (world?.Map == null)
             {
                 return;

@@ -55,6 +55,9 @@ internal sealed partial class WorldHost
     /// <summary>Blocks still to load or build, the ring around the view included. Loading goes on only while frames are drawn.</summary>
     internal int AheadPending => _pending.Count - _next;
 
+    /// <summary>Blocks still missing that can show on screen (for the checks).</summary>
+    internal int PendingOnScreen => _pendingOnScreen;
+
     /// <summary>Blocks the loader has loaded or built since the world started (for the checks).</summary>
     internal int AheadLoaded { get; private set; }
 
@@ -107,6 +110,7 @@ internal sealed partial class WorldHost
 
         Plan();
 
+        int loaded = AheadLoaded;
         if (_jumped || _pendingOnScreen == 0) _filling = false;
         double budget;
         if (_filling)
@@ -129,6 +133,7 @@ internal sealed partial class WorldHost
 
         _jumped = false;
         if (budget > 0) Spend(budget, onScreenOnly: true);
+        if (AheadLoaded != loaded) LookForRoofsAgain();
         _scene.DrawLoadedBlocksOnly = _drawnPartly = _pendingInView > 0;
         Touch();
     }
@@ -155,7 +160,9 @@ internal sealed partial class WorldHost
         _drawsSeen = DrawCount;
         if (_laterMs > 0 && AheadPending > 0 && Loads && ReferenceEquals(_planned.Map, World.Map))
         {
+            int loaded = AheadLoaded;
             Spend(_laterMs, onScreenOnly: false);
+            if (AheadLoaded != loaded) LookForRoofsAgain();
         }
 
         _laterMs = 0;
@@ -201,6 +208,7 @@ internal sealed partial class WorldHost
         if (!SwitchesAtDefault) Filter(world, chunk);
         else if (inStep && !_anyFiltered) Notice(chunk); // known now: no walk through every block for it
         if (chunk.Mesh.IsDirty && !GpuWorld.Enabled) chunk.Mesh.Build(chunk, world);
+        ShowAtOnce(chunk);
         Decode(chunk);
         AheadLoaded++;
         _blockMs += (Since(start) - _blockMs) / 16;
@@ -220,6 +228,29 @@ internal sealed partial class WorldHost
                 }
             }
         }
+    }
+
+    // A new object is transparent until the game has gone over it once. For leaves that happens after they were queued, so they
+    // would be missing from the first picture of their block.
+    private static void ShowAtOnce(Chunk chunk)
+    {
+        for (int x = 0; x < 8; x++)
+        {
+            for (int y = 0; y < 8; y++)
+            {
+                for (GameObject o = chunk.GetHeadObject(x, y); o != null; o = o.TNext)
+                {
+                    if (o is (Static or Multi) && o.AlphaHue == 0) o.AlphaHue = 0xFF;
+                }
+            }
+        }
+    }
+
+    // With the cutaway on, the game looks for a roof over the centre once per cell. One in a block that was not loaded then
+    // would stay in the way until the view moves.
+    private void LookForRoofsAgain()
+    {
+        if (_scene != null && World?.Player != null && (_cutawayAtCentre || !_depthPin.Bound)) _scene.UpdateMaxDrawZ(true);
     }
 
     private void Plan()

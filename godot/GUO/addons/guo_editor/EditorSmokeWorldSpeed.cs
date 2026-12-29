@@ -23,6 +23,7 @@ public partial class EditorSmoke
 
     private const int SpeedX = 1496, SpeedY = 1628;
     private const int SpeedFarX = 5400, SpeedFarY = 600;
+    private const int HillX = 1300, HillY = 1250;
     private readonly Dictionary<string, object> _speedReport = new();
 
     private void SpeedExpect(bool ok, string what)
@@ -375,13 +376,79 @@ public partial class EditorSmoke
             SpeedExpect(probe?.AllowedToDraw == false, "switch_change_applies_again");
             _world.Host.ShowStatics = true;
         }));
-        long syncs = 0;
+        // The game gives every object its own flags again when themes are applied, as in its first world frame.
         _steps.Add((wait, () =>
         {
             SpeedExpect(probe?.AllowedToDraw == true, "switch_back_restores");
+            _world.Host.ShowStatics = false;
+        }));
+        _steps.Add((wait, () => GUO.Game.Managers.ThemeManager.Reapply(_world.Host.World)));
+        _steps.Add((wait, () =>
+        {
+            SpeedExpect(probe?.AllowedToDraw == false, "switch_survives_themes");
+            _world.Host.ShowStatics = true;
+        }));
+        long syncs = 0;
+        _steps.Add((wait, () =>
+        {
             syncs = _world.Host.BlockSyncs;
         }));
         _steps.Add((wait, () => SpeedExpect(_world.Host.BlockSyncs == syncs, "all_shown_looks_at_no_block")));
+
+        // A drag moves the map with the pointer, pixel by pixel, over hills too. The cell in the centre follows, and the guides
+        // stay where the game draws the ground.
+        _steps.Add((1, () => _world.GoTo(0, HillX, HillY)));
+        _steps.Add((wait, () =>
+        {
+            WorldHost host = _world.Host;
+            Vector2 mark = CellGeometry.From(host).Corner(HillX + 2, HillY + 1);
+            bool exact = true, centred = true, same = true;
+            int low = 127, high = -128;
+            for (int i = 1; i <= 120; i++)
+            {
+                host.PanBy(-9, 5);
+                CellGeometry geo = CellGeometry.From(host);
+                exact &= (geo.Corner(HillX + 2, HillY + 1) - mark - new Vector2(9, -5) * i).Length() < 0.01f;
+                // A cell's top corner is drawn 22 pixels above its middle.
+                Vector2 ground = geo.Project((float)host.CameraX, (float)host.CameraY, (float)host.HeightAt(host.CameraX, host.CameraY));
+                centred &= (ground - new Vector2(geo.Width / 2, geo.Height / 2 - 22)).Length() <= 2.5f
+                    && Math.Abs(host.CameraX - host.X) <= 0.5 && Math.Abs(host.CameraY - host.Y) <= 0.5;
+                var view = host.Scene.ViewOffset;
+                int z = host.World.Map.GetTileZ(host.X, host.Y);
+                Vector2 drawn = new((host.X - host.Y) * 22 - view.X, (host.X + host.Y) * 22 - z * 4 - view.Y - 22);
+                same &= (geo.Corner(host.X, host.Y) - drawn).Length() < 0.01f;
+                (low, high) = (Math.Min(low, z), Math.Max(high, z));
+            }
+
+            _speedReport["drag"] = $"to {host.CameraX:0.00},{host.CameraY:0.00}, heights {low} to {high}";
+            SpeedExpect(exact && high - low >= 10, "drag_keeps_the_ground_under_the_pointer");
+            SpeedExpect(centred, "drag_moves_the_centre_cell_along");
+            SpeedExpect(same, "guides_follow_the_drag");
+
+            host.MoveCamera(SpeedX + 0.5, SpeedY);
+            bool half = host.World.Player.Offset.X == 11 && host.CameraX == SpeedX + 0.5;
+            host.MoveCamera(SpeedX, SpeedY);
+            SpeedExpect(half && host.World.Player.Offset.X == 0 && host.World.Player.Offset.Y == 0 && host.X == SpeedX && host.Y == SpeedY,
+                "camera_between_cells");
+        }));
+
+        // A place the view has left stays loaded (KeepBlocks), so going back to it loads nothing. A block counts as old three
+        // seconds after its last use, and old blocks are looked for twice a second.
+        (int X, int Y) seen = default;
+        int keep = _world.Host.KeepBlocks;
+        _steps.Add((1, () =>
+        {
+            seen = SpeedBlock();
+            _world.GoTo(0, SpeedFarX, SpeedFarY);
+            ulong leftAt = Time.GetTicksMsec();
+            SettleWithin("speed_place_left", 20000, () => Time.GetTicksMsec() - leftAt > 4500);
+        }));
+        _steps.Add((1, () =>
+        {
+            SpeedExpect(seen.X >= 0 && SpeedLoaded(seen.X, seen.Y), "left_place_stays_loaded");
+            _world.GoTo(0, SpeedX, SpeedY);
+            _world.Host.KeepBlocks = 0;   // the checks below look at the freeing itself
+        }));
 
         // More old blocks than one pass frees: the passes follow each other at once, not twice a second (three seconds here).
         ulong firstFreed = 0, lastFreed = 0;
@@ -438,7 +505,11 @@ public partial class EditorSmoke
             SpeedExpect(SpeedStatics(left.X, left.Y, true) == 0, "reloaded_block_follows_switches");
             _world.Host.ShowStatics = true;
         }));
-        _steps.Add((wait, () => SpeedExpect(SpeedStatics(left.X, left.Y, true) == statics, "reloaded_block_shown_again")));
+        _steps.Add((wait, () =>
+        {
+            SpeedExpect(SpeedStatics(left.X, left.Y, true) == statics, "reloaded_block_shown_again");
+            _world.Host.KeepBlocks = keep;
+        }));
 
         AddAfterDrawSteps(wait);
         AddRedrawSteps(wait);
