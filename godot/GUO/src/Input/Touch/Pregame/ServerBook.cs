@@ -122,7 +122,7 @@ internal static class ServerBook
 {
     public const int RecentKept = 5;
 
-    private sealed class File_
+    internal sealed class File_
     {
         [JsonPropertyName("servers")] public List<ServerEntry> Servers { get; set; } = new();
     }
@@ -187,7 +187,7 @@ internal static class ServerBook
         {
             if (File.Exists(FilePath))
             {
-                _servers = JsonSerializer.Deserialize<File_>(File.ReadAllText(FilePath))?.Servers ?? new List<ServerEntry>();
+                _servers = JsonSerializer.Deserialize(File.ReadAllText(FilePath), ServerBookJsonContext.Default.ServerBookFile_)?.Servers ?? new List<ServerEntry>();
                 MigrateFolders();
             }
         }
@@ -229,7 +229,7 @@ internal static class ServerBook
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath) ?? ".");
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(new File_ { Servers = Servers }, new JsonSerializerOptions { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull }));
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(new File_ { Servers = Servers }, ServerBookJsonContext.Default.ServerBookFile_));
         }
         catch (Exception ex)
         {
@@ -440,4 +440,13 @@ internal static class ServerBook
         Save();
         GD.Print($"[GUO] servers: played on \"{e.Name}\"");
     }
+}
+
+// Source-generated JSON metadata so ServerBook and ServerCatalogue work when reflection serialization is disabled (Web/AOT).
+[JsonSourceGenerationOptions(WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(ServerBook.File_), TypeInfoPropertyName = "ServerBookFile_")]
+[JsonSerializable(typeof(ServerCatalogue.File_), TypeInfoPropertyName = "ServerCatalogueFile_")]
+[JsonSerializable(typeof(ServerEntry))]
+internal sealed partial class ServerBookJsonContext : JsonSerializerContext
+{
 }

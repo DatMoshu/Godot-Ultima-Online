@@ -18,7 +18,7 @@ namespace GUO.Input.Touch.Pregame;
 /// </summary>
 internal static class ServerCatalogue
 {
-    private sealed class File_
+    internal sealed class File_
     {
         [JsonPropertyName("version")] public int Version { get; set; }
         [JsonPropertyName("servers")] public List<ServerEntry> Servers { get; set; } = new();
@@ -72,7 +72,7 @@ internal static class ServerCatalogue
                 json = reader.ReadToEnd();
             }
 
-            List<ServerEntry> all = JsonSerializer.Deserialize<File_>(json)?.Servers ?? new List<ServerEntry>();
+            List<ServerEntry> all = JsonSerializer.Deserialize(json, ServerBookJsonContext.Default.ServerCatalogueFile_)?.Servers ?? new List<ServerEntry>();
 
             foreach (ServerEntry e in all)
             {
@@ -105,7 +105,7 @@ internal static class ServerCatalogue
     /// <summary>A copy for the player's book: the manifest's fields, none of the player's.</summary>
     public static ServerEntry Copy(ServerEntry e)
     {
-        ServerEntry c = JsonSerializer.Deserialize<ServerEntry>(JsonSerializer.Serialize(e));
+        ServerEntry c = JsonSerializer.Deserialize(JsonSerializer.Serialize(e, ServerBookJsonContext.Default.ServerEntry), ServerBookJsonContext.Default.ServerEntry);
         c.Own = false;
         c.Favourite = false;
         c.LastPlayed = null;
