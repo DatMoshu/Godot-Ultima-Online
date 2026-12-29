@@ -55,3 +55,8 @@ def test_edges_and_corners_are_safe():
     changed = picture([(0, 0), (15, 9)])
     total, isolated, where = diff.count(diff.differing(picture(), changed))
     assert (total, isolated, where) == (2, 2, [(0, 0), (15, 9)])
+
+
+def test_nonzero_mask_values_at_a_row_boundary_stay_in_scan_order():
+    mask = Image.frombytes("L", (3, 2), bytes([0, 0, 1, 128, 0, 0]))
+    assert diff.count(mask) == (2, 2, [(2, 0), (0, 1)])
