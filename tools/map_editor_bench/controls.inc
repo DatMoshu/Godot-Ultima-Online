@@ -42,11 +42,14 @@ _steps.Add((8, (Action)(() =>
         host.FinishLoading();
         Draw();
         Check("visible", true);
+        // The cells-only walk is for the World view's own checks: it must see a hidden layer too.
+        SpeedExpect(scene.MapBenchCellsShown(view.Cells) == null, "cells_only_visible_as_expected");
         foreach (string layer in new[] { "Land", "Statics" })
         {
             _world.SetToggle(layer, false);
             Draw();
             Check("hidden_" + layer, false);
+            SpeedExpect(scene.MapBenchCellsShown(view.Cells) != null, "cells_only_hidden_" + layer + "_as_expected");
             _world.SetToggle(layer, true);
             Draw();
             Check("restored_" + layer, true);

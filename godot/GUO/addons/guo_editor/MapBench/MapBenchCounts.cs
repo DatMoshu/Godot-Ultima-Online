@@ -64,14 +64,35 @@ internal partial class GameScene
         return cells.Length == 0 ? "no cell is in view" : null;
     }
 
+    /// <summary>
+    /// The same walk for a caller that has cells and no view to compare with (the World view's own checks): null when each
+    /// cell has its land and drawable statics submitted. It checks neither the camera nor the map's void cells and static
+    /// counts, so a benchmark run passes a <see cref="BenchCells.Set"/>.
+    /// </summary>
+    internal string MapBenchCellsShown((int X, int Y)[] cells)
+    {
+        if (GUO.Renderer.GpuWorld.Enabled) return "the resident world path is on: what it submits cannot be read";
+        _mapBenchMeshed.Clear();
+        _mapBenchMeshed.UnionWith(_meshChunks);
+        int noDraw = 0;
+        bool queuedRead = false;
+        foreach ((int x, int y) in cells)
+        {
+            if (MapBenchNotSubmitted(x, y, null, 0, ref noDraw, ref queuedRead) is { } why) return why;
+        }
+
+        return cells.Length == 0 ? "no cell is in view" : null;
+    }
+
     private string MapBenchNotSubmitted(int x, int y, BenchCells.Set view, int remaining, ref int noDraw, ref bool queuedRead)
     {
         Chunk chunk = MapBenchChunk(x, y);
         if (chunk == null) return $"cell {x},{y}: its block is not loaded";
         var land = MapBenchLand(chunk, x, y);
         if (land == null) return $"cell {x},{y}: it holds no land";
-        bool excepted = view.Void.TryGetValue((x, y), out int id);
-        if (excepted != (land.OriginalGraphic <= 2) || (excepted && id != land.OriginalGraphic))
+        int id = 0;
+        bool excepted = view == null ? land.OriginalGraphic <= 2 : view.Void.TryGetValue((x, y), out id);
+        if (view != null && (excepted != (land.OriginalGraphic <= 2) || (excepted && id != land.OriginalGraphic)))
             return $"cell {x},{y}: unexpected land {land.OriginalGraphic}";
         if (excepted) noDraw++;
         for (GameObject o = chunk.GetHeadObject(x & 7, y & 7); o != null; o = o.TNext)
@@ -105,7 +126,7 @@ internal partial class GameScene
             if (!_mapBenchQueued.Contains(o)) return $"cell {x},{y}: {o.GetType().Name} {o.Graphic} at height {o.Z} was not submitted";
         }
 
-        return remaining == 0 ? null : $"cell {x},{y}: static count differs from the map by {remaining}";
+        return view == null || remaining == 0 ? null : $"cell {x},{y}: static count differs from the map by {remaining}";
     }
 
     /// <summary>Whether the ground point of cell (x, y) at height z lies inside the view, as last drawn.</summary>
