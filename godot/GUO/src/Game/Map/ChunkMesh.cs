@@ -813,11 +813,13 @@ namespace GUO.Game.Map
             ref var vertex = ref Land.Vertices[index];
             Land.Depths[index] = depth; // PORT DEVIATION (GUO): ADR-0044
 
+            Land.Measure(texture, out float width, out float height); // PORT DEVIATION (GUO)
+
             // Half-pixel inset to prevent texture bleeding at tile seams
-            float sourceX = (sourceRect.X + 0.5f) / (float)texture.GetWidth();
-            float sourceY = (sourceRect.Y + 0.5f) / (float)texture.GetHeight();
-            float sourceW = (sourceRect.Width - 1f) / (float)texture.GetWidth();
-            float sourceH = (sourceRect.Height - 1f) / (float)texture.GetHeight();
+            float sourceX = (sourceRect.X + 0.5f) / width;
+            float sourceY = (sourceRect.Y + 0.5f) / height;
+            float sourceW = (sourceRect.Width - 1f) / width;
+            float sourceH = (sourceRect.Height - 1f) / height;
 
             vertex.TextureCoordinate0.X = sourceX;
             vertex.TextureCoordinate0.Y = sourceY;

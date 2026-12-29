@@ -8,7 +8,7 @@ using GUO.Assets;
 
 namespace GUO.Game.Map
 {
-    internal sealed class Map : GUO.Game.Scenes.IChunkSource<Chunk>
+    internal sealed partial class Map : GUO.Game.Scenes.IChunkSource<Chunk>
     {
         private static Chunk[] _terrainChunks;
         // PORT DEVIATION (GUO): the table is shared across Map instances.
@@ -151,6 +151,12 @@ namespace GUO.Game.Map
             if (x < 0 || y < 0)
             {
                 return -125;
+            }
+
+            // PORT DEVIATION (GUO): Map.Heights.cs.
+            if (_heightsKept)
+            {
+                return KeptHeight(x, y);
             }
 
             ref var blockIndex = ref GetIndex(x >> 3, y >> 3);

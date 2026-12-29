@@ -270,6 +270,24 @@ namespace GUO.Renderer
             ContentStamp++;
         }
 
+        // PORT DEVIATION (GUO): upstream reads Texture2D.Width and Height four times per quad, from fields. On Godot each is a
+        // call into the engine. A chunk's quads lie on a few textures, so the one met last is kept until the next Reset.
+        private Texture2D _measured;
+        private float _measuredWidth, _measuredHeight;
+
+        internal void Measure(Texture2D texture, out float width, out float height)
+        {
+            if (!ReferenceEquals(texture, _measured))
+            {
+                _measured = texture;
+                _measuredWidth = texture.GetWidth();
+                _measuredHeight = texture.GetHeight();
+            }
+
+            width = _measuredWidth;
+            height = _measuredHeight;
+        }
+
         /// <summary>
         /// Writes a quad at a specific index from a texture atlas source rectangle.
         /// Does not modify Count — caller is responsible for setting Count after all writes.
@@ -291,10 +309,11 @@ namespace GUO.Renderer
             ref var vertex = ref Vertices[index];
             Depths[index] = depth;
 
-            float sourceX = (sourceRect.X + uvInset) / (float)texture.GetWidth();
-            float sourceY = (sourceRect.Y + uvInset) / (float)texture.GetHeight();
-            float sourceW = (sourceRect.Width - uvInset * 2f) / (float)texture.GetWidth();
-            float sourceH = (sourceRect.Height - uvInset * 2f) / (float)texture.GetHeight();
+            Measure(texture, out float width, out float height); // PORT DEVIATION (GUO)
+            float sourceX = (sourceRect.X + uvInset) / width;
+            float sourceY = (sourceRect.Y + uvInset) / height;
+            float sourceW = (sourceRect.Width - uvInset * 2f) / width;
+            float sourceH = (sourceRect.Height - uvInset * 2f) / height;
 
             vertex.Position0.X = posX;
             vertex.Position0.Y = posY;
@@ -598,6 +617,7 @@ namespace GUO.Renderer
         public void Reset()
         {
             RecordLayerReset();
+            _measured = null;
             Count = 0;
             VisibleSpriteCount = 0;
             VisibleRunCount = 0;
@@ -612,6 +632,7 @@ namespace GUO.Renderer
         public void SoftReset()
         {
             RecordLayerReset();
+            _measured = null;
             Count = 0;
             VisibleSpriteCount = 0;
             VisibleRunCount = 0;

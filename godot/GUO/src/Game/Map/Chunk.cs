@@ -215,6 +215,7 @@ namespace GUO.Game.Map
             int by = Y << 3;
             // PORT DEVIATION (GUO): land and statics of evicted chunks are reused; null when turned off.
             MapObjectRecycler recycler = _world.MapRecycler;
+            using Map.KeptHeights kept = map.KeepHeights(); // PORT DEVIATION (GUO): Map.Heights.cs
 
             for (int y = 0; y < 8; ++y)
             {

@@ -505,6 +505,7 @@ public partial class EditorSmoke
         AddDragSteps(wait);
         AddPointerSteps(wait);
         AddViewDrawSteps(wait); // EditorSmokeWorldDraw.cs
+        _steps.Add((wait, CheckLandLoad)); // EditorSmokeLandLoad.cs
     }
 }
 #endif
