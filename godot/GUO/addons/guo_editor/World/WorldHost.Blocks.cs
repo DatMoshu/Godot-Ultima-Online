@@ -26,6 +26,7 @@ internal sealed partial class WorldHost
         public bool Filtered;      // the switches, away from their defaults, were applied to it
         public ushort[] Animated;  // graphics of its animated art, or null
         public bool Water;         // holds wet land or water statics
+        public int Graphics;       // _graphics when Animated and Water were read
     }
 
     private ConditionalWeakTable<Chunk, BlockRecord> _blocks = new();
@@ -33,6 +34,7 @@ internal sealed partial class WorldHost
     private bool _freedSinceWalk;
     private bool _waterInView;
     private int _switches;
+    private int _graphics; // moves on when objects may show other art than they did (themes, seasons, replaced art)
     private (int Revision, int Reapplied) _themesSeen;
     private ulong _nextCleanup;
     private int _tooMany;         // loaded blocks above KeepBlocks, still to free
@@ -71,6 +73,7 @@ internal sealed partial class WorldHost
         {
             _themesSeen = (ThemeManager.Revision, ThemeManager.Reapplied);
             _switches++;
+            _graphics++; // another graphic may move, or be water
             changed = true;
         }
 
@@ -114,7 +117,7 @@ internal sealed partial class WorldHost
                 _blocks.Add(chunk, record = new BlockRecord());
             }
 
-            bool content = !known || record.Version != chunk.ObjectsVersion;
+            bool content = !known || record.Version != chunk.ObjectsVersion || record.Graphics != _graphics;
 
             // At their defaults the switches leave the game's own flags alone (splats hide art with them), except to bring
             // back a block they were applied to before.
@@ -179,7 +182,7 @@ internal sealed partial class WorldHost
         {
             _blocks.Add(chunk, record = new BlockRecord());
         }
-        else if (record.Version == chunk.ObjectsVersion)
+        else if (record.Version == chunk.ObjectsVersion && record.Graphics == _graphics)
         {
             Collect(record);
             return;
@@ -200,8 +203,9 @@ internal sealed partial class WorldHost
     }
 
     // What in a block can move on its own: animated art, and water (a water style or the water wobble draws it anew each frame).
-    private static void Survey(Chunk chunk, BlockRecord record)
+    private void Survey(Chunk chunk, BlockRecord record)
     {
+        record.Graphics = _graphics;
         List<ushort> animated = null;
         record.Water = false;
         for (int x = 0; x < 8; x++)
