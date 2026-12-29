@@ -15,8 +15,8 @@ public partial class EditorSmoke
     private const ushort EditTree = 0x0CCA, EditCrate = 0x0E3D;
 
     /// <summary>
-    /// An edit costs what it changes, not what the project holds, and keeps its promises: the log is on disk when the
-    /// edit returns, a crash loses nothing, a block changed on disk in between is noticed, one stroke is one undo step, blocks
+    /// An edit costs what it changes, not what the project holds, and keeps its promises: the log is with the operating
+    /// system when the edit returns, a crash loses nothing, a block changed on disk in between is noticed, one stroke is one undo step, blocks
     /// the project drops go back to the install's, the live tier sees the same blocks, and what the map shows is what the block
     /// files (and so the export) hold.
     /// </summary>
@@ -257,8 +257,8 @@ public partial class EditorSmoke
                 && Text(ax, free + 2) == two && Text(ax + 1, free + 2) == null);
         }
 
-        // Simulate a failed flush after preparation. No history, notification or
-        // changed map may escape, even if the writer was slower than Chunk.Load.
+        // Simulate a failed save after preparation. No history, notification or
+        // changed map may escape.
         string saved = Text(ax, ay);
         int history = editor.UndoCount, announced = 0;
         void Announced(int _, List<int> __) => announced++;
@@ -269,7 +269,7 @@ public partial class EditorSmoke
         };
         try
         {
-            check("failed_flush_rolls_back_preparation", !Stamp(ax, ay, EditTree) && Shown(ax, ay) == saved
+            check("failed_save_rolls_back_preparation", !Stamp(ax, ay, EditTree) && Shown(ax, ay) == saved
                 && editor.UndoCount == history && announced == 0 && Text(ax, ay) == saved && new FileInfo(log).Length == 0);
         }
         finally
@@ -415,6 +415,8 @@ public partial class EditorSmoke
         double many = PlaceOneCost(ax, ay, report, "2001_blocks");
         report["place_one_ratio_2001_to_1"] = Math.Round(many / one, 2);
         check("cost_does_not_grow_with_project", many <= one * 1.5 + 0.3);
+
+        VerifyEditSaves(root, check);
     }
 
     // tools/editor_smoke/save_crash.py launches a dedicated headless editor for each kill point.
@@ -446,6 +448,11 @@ public partial class EditorSmoke
         for (int i = 0; i < 2; i++)
             File.WriteAllText(Path.Combine(_out, $"expected{i}"), WorldProject.BlockContents(
                 WorldProject.Capture(Client.Game.UO.FileManager.Maps, 0, x + i, y)));
+        if (target == "returned") // the edit has just returned: the writer has not been waited for
+        {
+            File.WriteAllText(Path.Combine(_out, "reached"), target);
+            System.Diagnostics.Process.GetCurrentProcess().Kill();
+        }
         returned.Set();
         project.Drain();
         throw new IOException("Crash checkpoint was not reached.");

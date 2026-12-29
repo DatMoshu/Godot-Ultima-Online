@@ -13,7 +13,7 @@ def main():
     root = cfg.build / f"save-crash-{uuid4().hex[:12]}"
     root.mkdir()
     print(root, flush=True)
-    for step in ("logged", "block", "cut", "truncated"):
+    for step in ("returned", "logged", "block", "cut", "truncated"):
         out = root / step
         out.mkdir()
         env = build_child_env()
@@ -26,7 +26,7 @@ def main():
         assert (out / "reached").read_text() == step
         project = out / "crash-project"
         files = list((project / "blocks").glob("*/*.json"))
-        assert len(files) == {"logged": 0, "block": 1, "cut": 2, "truncated": 2}[step]
+        assert len(files) == {"returned": 0, "logged": 0, "block": 1, "cut": 2, "truncated": 2}[step]
         journal = project / ".block-edits.log"
         assert bool(journal.stat().st_size) == (step != "truncated")
         if step == "logged":  # a torn next append must not invalidate the previous record
