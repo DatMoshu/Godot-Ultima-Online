@@ -503,6 +503,7 @@ public partial class EditorSmoke
         AddRedrawSteps(wait);
         AddDragSteps(wait);
         AddPointerSteps(wait);
+        AddViewDrawSteps(wait); // EditorSmokeWorldDraw.cs
     }
 }
 #endif
