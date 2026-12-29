@@ -14,13 +14,13 @@ internal sealed class BenchCourse
 {
     internal sealed record Route(string Name, int FromX, int FromY, int ToX, int ToY, double CellsPerSecond, double Seconds)
     {
-        /// <summary>Where the camera is t seconds into the route: speed counts along the longer axis.</summary>
-        public (int X, int Y) At(double t)
+        /// <summary>Where the camera is t seconds into the route, between cells too: speed counts along the longer axis.</summary>
+        public (double X, double Y) At(double t)
         {
             int dx = ToX - FromX, dy = ToY - FromY;
             int length = Math.Max(Math.Abs(dx), Math.Abs(dy));
             double s = length == 0 || Seconds <= 0 ? 0 : Math.Min(1.0, Math.Max(0, t) * CellsPerSecond / length);
-            return ((int)Math.Round(FromX + dx * s), (int)Math.Round(FromY + dy * s));
+            return (FromX + dx * s, FromY + dy * s);
         }
     }
 
