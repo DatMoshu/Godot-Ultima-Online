@@ -24,7 +24,9 @@ internal sealed class ShardLink : IDisposable
     private TcpClient _client;
     private StreamWriter _writer;
     private Thread _reader;
-    private readonly ConcurrentQueue<JsonNode> _inbox = new();
+    // One queue per connection, so a reply or a close message cannot reach the connection that came after: a
+    // departing reader writes into a queue nobody reads any more.
+    private ConcurrentQueue<JsonNode> _inbox = new();
     private readonly object _sendLock = new();
 
     public string Host { get; private set; }
@@ -46,7 +48,9 @@ internal sealed class ShardLink : IDisposable
         _client = new TcpClient();
         _client.Connect(host, port);
         _writer = new StreamWriter(_client.GetStream(), new UTF8Encoding(false)) { NewLine = "\n" };
-        _reader = new Thread(Read) { IsBackground = true, Name = "GUO editor shard link" };
+        var stream = _client.GetStream();
+        ConcurrentQueue<JsonNode> inbox = _inbox;
+        _reader = new Thread(() => Read(stream, inbox)) { IsBackground = true, Name = "GUO editor shard link" };
         _reader.Start();
         var hello = new JsonObject { ["op"] = "hello", ["editor"] = name };
         if (!string.IsNullOrEmpty(adminToken))
@@ -57,23 +61,23 @@ internal sealed class ShardLink : IDisposable
         Send(hello);
     }
 
-    private void Read()
+    private void Read(NetworkStream stream, ConcurrentQueue<JsonNode> inbox)
     {
         try
         {
-            using var reader = new StreamReader(_client.GetStream(), Encoding.UTF8);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
             string line;
             while ((line = reader.ReadLine()) != null)
             {
                 try
                 {
                     JsonNode msg = JsonNode.Parse(line);
-                    if ((string)msg["op"] == "hello")
+                    if ((string)msg["op"] == "hello" && ReferenceEquals(inbox, _inbox))
                     {
                         Shard = (string)msg["shard"];
                     }
 
-                    _inbox.Enqueue(msg);
+                    inbox.Enqueue(msg);
                 }
                 catch (System.Text.Json.JsonException)
                 {
@@ -87,7 +91,7 @@ internal sealed class ShardLink : IDisposable
         {
         }
 
-        _inbox.Enqueue(new JsonObject { ["op"] = "closed" });
+        inbox.Enqueue(new JsonObject { ["op"] = "closed" });
     }
 
     public void Send(JsonObject msg)
@@ -99,8 +103,17 @@ internal sealed class ShardLink : IDisposable
                 return;
             }
 
-            _writer.WriteLine(msg.ToJsonString());
-            _writer.Flush();
+            try
+            {
+                _writer.WriteLine(msg.ToJsonString());
+                _writer.Flush();
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException)
+            {
+                // A link that cannot be written to has ended: the owner hears it as it hears the other end closing.
+                _writer = null;
+                _inbox.Enqueue(new JsonObject { ["op"] = "closed" });
+            }
         }
     }
 
@@ -244,6 +257,7 @@ internal sealed class ShardLink : IDisposable
         lock (_sendLock)
         {
             _writer = null;
+            _inbox = new ConcurrentQueue<JsonNode>(); // what the ended connection still had is not this one's
         }
 
         try

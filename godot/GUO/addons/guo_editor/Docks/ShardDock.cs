@@ -211,6 +211,7 @@ public partial class ShardDock : EditorDock
         {
             // The command box's "command" op is an admin op since AD3 (ADR-0035): this workspace's token goes in the hello.
             EditorWorkspace.Ensure();
+            EndLink("live: off"); // a reconnect starts from nothing
             _link.Connect(host, port, name, ShardSecrets.BridgeAdminToken());
             _status.Text = $"live: on, {host}:{port} as {name}";
             _live.SetPressedNoSignal(true);
@@ -228,13 +229,25 @@ public partial class ShardDock : EditorDock
 
     public void Disconnect()
     {
+        EndLink("live: off");
+        Log("disconnected");
+    }
+
+    // The one way a link ends, whoever ends it: the connection, what it last reported and the objects drawn from that.
+    private void EndLink(string status)
+    {
         _link.Disconnect();
         _liveMobiles = new List<LiveMobile>();
         _liveItems = new List<LiveItem>();
-        LiveObjects.Clear(_world?.Host?.World);
-        _status.Text = "live: off";
+        _pollAnswered = _pollReq; // nothing is in flight any more
+        // A lent view holds another feed's objects; it let go of this one's when it was lent.
+        if (_world != null && !_world.Lent)
+        {
+            LiveObjects.Clear(_world.Host?.World);
+        }
+
+        _status.Text = status;
         _live?.SetPressedNoSignal(false);
-        Log("disconnected");
     }
 
     private long _syncLogMs;
@@ -398,8 +411,7 @@ public partial class ShardDock : EditorDock
                     Log($"[color=orange]shard: {(string)msg["error"]}[/color]");
                     break;
                 case "closed":
-                    _status.Text = "live: off (connection closed)";
-                    _live.SetPressedNoSignal(false);
+                    EndLink("live: off (connection closed)");
                     Log("the shard closed the connection");
                     break;
             }
