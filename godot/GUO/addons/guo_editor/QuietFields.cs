@@ -9,7 +9,8 @@ using Godot;
 /// engine wakes each of them in every frame, the hidden ones too: about 1,400 with this plugin's panels, most of them Godot's
 /// own. Only the field with the keyboard has a cursor to show. This switches the blinking off in all others, gives it to a
 /// field when it gets the keyboard, and gives everything back when the plugin goes. Nothing is saved, no setting changes. A
-/// field whose cursor does not blink still shows it.
+/// field whose cursor does not blink still shows it. The fields of a scene that is open for editing are not touched: they
+/// belong to that scene, and a change would be saved with it. The engine leaves them alone too.
 /// </summary>
 internal sealed partial class QuietFields : Node
 {
@@ -48,15 +49,17 @@ internal sealed partial class QuietFields : Node
         }
 
         LineEdit focused = Window.GetFocusedWindow()?.GuiGetFocusOwner() as LineEdit;
+        if (focused != null && focused.IsPartOfEditedScene()) focused = null;
         if (ReferenceEquals(focused, _awake)) return;
         if (_awake != null && IsInstanceValid(_awake)) _awake.CaretBlink = false;
         _awake = focused;
         if (focused != null) focused.CaretBlink = Blinks;
     }
 
-    private static void PutToSleep(Node node)
+    // Not static: while one helper takes over from another, each has a signal connection of its own.
+    private void PutToSleep(Node node)
     {
-        if (node is LineEdit field) field.CaretBlink = false;
+        if (node is LineEdit field && !field.IsPartOfEditedScene()) field.CaretBlink = false;
     }
 
     private int SetAll(bool blinks)
@@ -64,7 +67,7 @@ internal sealed partial class QuietFields : Node
         int count = 0;
         foreach (Node node in _tree.Root.FindChildren("*", nameof(LineEdit), true, false))
         {
-            if (node is not LineEdit field) continue;
+            if (node is not LineEdit field || field.IsPartOfEditedScene()) continue;
             field.CaretBlink = blinks;
             count++;
         }

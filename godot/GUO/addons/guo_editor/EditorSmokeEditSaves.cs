@@ -390,6 +390,27 @@ public partial class EditorSmoke
                 Height = WorldProject.ParseBlock(mine).LandZ[0] }, new[] { (x * 8, y * 8) });
             check("brush_checks_border_before_noop_plan", label.Text.Contains("another window")
                 && label.Text.Contains("again") && Shown(x) == mine);
+
+            // Nobody can look at the map and click again for a block that comes from the shard.
+            border = WorldProject.Capture(maps, 0, x + 1, y);
+            border.LandZ[0] ^= 1;
+            other.WriteBlock(border);
+            var incoming = WorldProject.ParseBlock(mine);
+            incoming.LandZ[9] ^= 1;
+            check("remote_block_beside_another_windows_change", editor.ApplyRemote(incoming, "neighbour")
+                && Shown(x) == WorldProject.BlockContents(incoming) && project.BlockText(0, x, y) == Shown(x)
+                && Shown(x + 1) == WorldProject.BlockContents(border));
+            project.Drain();
+
+            // A block file changed by something that is no editor: the first click shows it, the second one edits it.
+            var outside = WorldProject.ParseBlock(project.BlockText(0, x, y));
+            outside.LandZ[3] ^= 1;
+            File.WriteAllText(project.BlockPath(0, x, y), WorldProject.BlockContents(outside));
+            check("a_file_changed_outside_shows_at_the_first_click", !Stamp(2) && message.Contains("again")
+                && Shown(x) == WorldProject.BlockContents(outside));
+            check("and_can_be_edited_at_the_second", Stamp(2) && Shown(x) == project.BlockText(0, x, y)
+                && WorldProject.ParseBlock(Shown(x)).LandZ[3] == outside.LandZ[3]);
+            project.Drain();
         }
         finally { editor.Changed -= Notice; }
     }
@@ -467,6 +488,15 @@ public partial class EditorSmoke
         finally { release.Set(); }
         project.Drain();
         check("slow_publication_drains_latest", WorldProject.ReadBlock(OneBlockFile(folder)).Statics.Count == 2);
+
+        // The first edit of a map, taken back before it was ever saved: there is no file to remove, and no folder either.
+        using var fresh = WorldProject.OpenOrCreate(Path.Combine(root, "first_edit_undone"), _data.ClientData, _data.ClientVersion);
+        var none = new WorldProject.BlockSnapshot(3, 1, 1, null);
+        var one = none with { Text = WorldProject.BlockContents(new WorldBlock { Facet = 3, Bx = 1, By = 1 }) };
+        fresh.ReplaceBlocks(new[] { none }, new[] { one });
+        fresh.ReplaceBlocks(new[] { one }, new[] { none });
+        fresh.Drain();
+        check("first_edit_undone_before_it_was_saved", fresh.SaveFailure == null && fresh.LogBytes == 0 && fresh.BlockText(3, 1, 1) == null);
     }
 
     private void SaveIoFailures(string root, Action<string, bool> check)

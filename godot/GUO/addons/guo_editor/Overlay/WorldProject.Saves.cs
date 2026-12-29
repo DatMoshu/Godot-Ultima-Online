@@ -38,7 +38,7 @@ public sealed partial class WorldProject
     private volatile Exception _failure;
     internal Action<string> SaveCheckpoint; // deterministic crash and concurrency probes
 
-    private sealed class BlockConflictException : IOException
+    internal sealed class BlockConflictException : IOException
     {
         public BlockConflictException(string message) : base(message) { }
     }
@@ -427,7 +427,10 @@ public sealed partial class WorldProject
             try
             {
                 if (ReadDisk(path) != expected) throw Conflict(b);
-                if (b.Text == null) File.Delete(path);
+                if (b.Text == null)
+                {
+                    if (expected != null) File.Delete(path); // else it was never there, and its folder may not be either
+                }
                 else File.Move(temp, path, overwrite: expected != null);
 
                 lock (_gate)

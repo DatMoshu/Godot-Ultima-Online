@@ -187,67 +187,18 @@ namespace GUO.Game.GameObjects
                 return false;
             }
 
-            Vector3 u = new Vector3();
-            Vector3 v = new Vector3();
-            Vector3 ret = new Vector3();
+            // PORT DEVIATION (GUO): upstream adds up the cross products of the four pairs of neighbours and normalizes the sum.
+            // That sum is these three whole numbers, which a float holds exactly, so the result is the same to the last bit
+            // (EditorSmokeLandLoad.cs keeps upstream's form and compares). In the Godot editor the vector type is a debug
+            // build, and this was most of the time a block took to load.
+            float x = 176 * (left + bottom - right - top);
+            float y = 176 * (left + top - right - bottom);
+            const float z = 3872;
+            float length = MathF.Sqrt(x * x + y * y + z * z);
 
-
-            // ==========================
-            u.X = -22;
-            u.Y = -22;
-            u.Z = (left - tile) * 4;
-
-            v.X = -22;
-            v.Y = 22;
-            v.Z = (bottom - tile) * 4;
-
-            ret = v.Cross(u);
-            // ==========================
-
-
-            // ==========================
-            u.X = -22;
-            u.Y = 22;
-            u.Z = (bottom - tile) * 4;
-
-            v.X = 22;
-            v.Y = 22;
-            v.Z = (right - tile) * 4;
-
-            normal = v.Cross(u);
-            ret += normal;
-            // ==========================
-
-
-            // ==========================
-            u.X = 22;
-            u.Y = 22;
-            u.Z = (right - tile) * 4;
-
-            v.X = 22;
-            v.Y = -22;
-            v.Z = (top - tile) * 4;
-
-            normal = v.Cross(u);
-            ret += normal;
-            // ==========================
-
-
-            // ==========================
-            u.X = 22;
-            u.Y = -22;
-            u.Z = (top - tile) * 4;
-
-            v.X = -22;
-            v.Y = -22;
-            v.Z = (left - tile) * 4;
-
-            normal = v.Cross(u);
-            ret += normal;
-            // ==========================
-
-
-            normal = ret.Normalized();
+            normal.X = x / length;
+            normal.Y = y / length;
+            normal.Z = z / length;
 
             return true;
         }
