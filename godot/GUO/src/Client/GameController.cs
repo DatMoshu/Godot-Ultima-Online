@@ -396,6 +396,9 @@ namespace GUO
                 }
 
                 var window_rectangle = Window.ClientBounds;
+                if (Area.Scale > 0)
+                    return new Rectangle(window_rectangle.X, window_rectangle.Y, Area.Width, Area.Height);
+
                 return new Rectangle(
                     window_rectangle.X,
                     window_rectangle.Y,
@@ -441,9 +444,40 @@ namespace GUO
 
         private void OnViewportSizeChanged()
         {
-            Vector2I size = DisplayServer.WindowGetSize();
-
+            InvalidateDisplayScale();
+            Vector2I size = DrawableSize();
             WindowOnClientSizeChanged(size.X, size.Y);
+        }
+
+        // PORT DEVIATION (GUO): Godot may deliver the size signal before the
+        // native window answers. Draw and pick in the root viewport's pixels.
+        internal bool DesktopLayout { get; private set; }
+        internal Platform.ClientArea Area { get; private set; }
+
+        private bool _useRootSize;
+        private Vector2I DrawableSize() => _useRootSize
+            ? (Vector2I)GetViewport().GetVisibleRect().Size
+            : DisplayServer.WindowGetSize();
+
+        internal void LayoutDesktop(Vector2I size)
+        {
+            if (!DesktopLayout || size.X <= 0 || size.Y <= 0) return;
+
+            bool login = Scene is LoginScene && !Pregame3D.Pregame3DSettings.Enabled;
+            var area = Platform.ClientArea.Measure(size.X, size.Y, RequestedScale, login,
+                login ? Platform.Android.DualScreen.DesktopDockWidth : 0);
+            if (area == Area) return;
+
+            Area = area;
+            if (login)
+            {
+                ((LoginScene)Scene).RecenterForDevice();
+            }
+            else if (Scene is GameScene && ProfileManager.CurrentProfile is { GameWindowFullSize: true }
+                && UIManager.GetGump<WorldViewportGump>() is { } viewport)
+            {
+                viewport.FitClient(area);
+            }
         }
 
         private void Initialize()
@@ -511,6 +545,11 @@ namespace GUO
             {
                 GUO.Input.Touch.TouchInput.ApplyScreenScale(GUO.Input.Touch.TouchInput.RequestedScale);
             }
+
+            // PORT DEVIATION (GUO): touch, web and gamescope have their own sizing.
+            DesktopLayout = !GUO.Input.Touch.TouchInput.Enabled && !OS.HasFeature("mobile")
+                && !OS.HasFeature("web") && !Pregame3D.NativeKeyboard.IsGameMode;
+            _useRootSize = DesktopLayout && DisplayServer.GetName() != "headless";
 
 #if DEBUG
             // PORT DEVIATION (GUO): explicitly requested, isolated offline world fixture.
@@ -693,8 +732,17 @@ namespace GUO
             {
                 GetViewport().Disable3D = scene is GameScene;
             }
+            // PORT DEVIATION (GUO): forget the painting's scale on entering
+            // the world. Reapply the measured size even without a resize event.
+            Area = default;
             Scene = scene;
             Scene?.Load();
+            if (DesktopLayout)
+            {
+                // A signal during Load may precede the new scene's controls.
+                Area = default;
+                LayoutDesktop(DrawableSize());
+            }
         }
 
 #if GUO_LABS
@@ -803,6 +851,13 @@ namespace GUO
 
                 SetWindowSize(usable.Size.X, usable.Size.Y);
                 SetWindowPositionBySettings();
+            }
+
+            // PORT DEVIATION (GUO): the monitor dimensions above are a request.
+            if (DesktopLayout)
+            {
+                LayoutDesktop(DrawableSize());
+                return;
             }
 
             WorldViewportGump viewport = UIManager.GetGump<WorldViewportGump>();
@@ -1076,6 +1131,8 @@ namespace GUO
         private void Update(double elapsedMilliseconds)
         {
             RefreshDisplayScale(); // PORT DEVIATION (GUO): ADR-0063.
+            // A late answer, a missed notification or a change of screen zoom.
+            if (DesktopLayout) LayoutDesktop(DrawableSize());
 
             long runtimeAt = RuntimeTimings.Now();
             if (Profiler.InContext(Profiler.ProfilerContext.OUT_OF_CONTEXT))
@@ -1215,7 +1272,7 @@ namespace GUO
             _renderTargets.ClearCloudFrame(); // PORT DEVIATION (GUO): EVERY frame, including early return.
             // PORT DEVIATION (GUO): upstream reads Window.ClientBounds; only its
             // size is used, and the position is a costly OS query every frame.
-            Vector2I windowSize = DisplayServer.WindowGetSize();
+            Vector2I windowSize = DrawableSize();
             Rectangle windowBounds = new Rectangle(0, 0, windowSize.X, windowSize.Y);
 
             if (windowBounds.Width <= 0 || windowBounds.Height <= 0)
@@ -1453,7 +1510,7 @@ namespace GUO
             set {
                 if (value != _screenScale) {
                     _screenScale = value;
-                    UO.GameCursor?.CreateGraphic(DpiScale);
+                    UO.GameCursor?.CreateGraphic(RequestedScale);
                 }
             }
         }
@@ -1465,7 +1522,9 @@ namespace GUO
         /// except on Windows; see Platform.DisplayScale and ADR-0063. A change
         /// is taken up in Update, never while a button is held.
         /// </summary>
-        public float DpiScale
+        public float DpiScale => Scene is LoginScene && Area.Scale > 0 ? Area.Scale : RequestedScale;
+
+        internal float RequestedScale
         {
             get
             {
@@ -1491,7 +1550,7 @@ namespace GUO
         }
 
         /// <summary>PORT DEVIATION (GUO): the monitor's share of DpiScale.</summary>
-        public float SystemScale => DpiScale / ScreenScale;
+        public float SystemScale => RequestedScale / ScreenScale;
 
         /// <summary>
         /// PORT DEVIATION (GUO): how much larger a client unit is than before
@@ -1535,7 +1594,7 @@ namespace GUO
                 return;
             }
 
-            float before = DpiScale;
+            float before = RequestedScale;
             _screenDpi = scale;
 
             if (GUO.Input.Touch.TouchInput.Enabled)
@@ -1543,7 +1602,7 @@ namespace GUO
                 GUO.Input.Touch.TouchInput.ApplyScreenScale(GUO.Input.Touch.TouchInput.RequestedScale);
             }
 
-            float after = DpiScale;
+            float after = RequestedScale;
 
             if (Math.Abs(after - before) < 0.001f)
             {
@@ -1551,7 +1610,18 @@ namespace GUO
             }
 
             GD.Print($"[GUO] display scale: {before:0.00} -> {after:0.00}");
+            // The hardware cursor follows the monitor, never every intermediate
+            // painting scale during a drag. Software cursors already scale with UI.
             UO.GameCursor?.CreateGraphic(after);
+            if (DesktopLayout && Scene is LoginScene desktopLogin)
+            {
+                // Resizing a tiled window or restoring a maximised one on
+                // every DPI notification fights the window manager.
+                desktopLogin.FitWindow(scaleChanged: true);
+                LayoutDesktop(DrawableSize());
+                return;
+            }
+
             GUO.Platform.DisplayScale.MoveOpenWindows(before / after);
 
             if (Scene is LoginScene login)
@@ -1562,7 +1632,11 @@ namespace GUO
             {
                 DisplayServer.WindowSetMinSize(new Vector2I(ScaleWithDpi(640), ScaleWithDpi(480)));
 
-                if (ProfileManager.CurrentProfile is { GameWindowFullSize: true }
+                if (DesktopLayout)
+                {
+                    LayoutDesktop(DrawableSize());
+                }
+                else if (ProfileManager.CurrentProfile is { GameWindowFullSize: true }
                     && UIManager.GetGump<WorldViewportGump>() is { } viewport)
                 {
                     Vector2I window = DisplayServer.WindowGetSize();
@@ -1589,10 +1663,7 @@ namespace GUO
                     break;
 
                 case NotificationWMSizeChanged:
-                    InvalidateDisplayScale(); // PORT DEVIATION (GUO): see DpiScale
-                    Vector2I size = DisplayServer.WindowGetSize();
-
-                    WindowOnClientSizeChanged(size.X, size.Y);
+                    OnViewportSizeChanged();
 
                     break;
 
@@ -1695,10 +1766,17 @@ namespace GUO
                 GUO.Input.Touch.TouchInput.ApplyScreenScale(GUO.Input.Touch.TouchInput.RequestedScale);
                 if (Scene is LoginScene login) login.RecenterForDevice();
             }
-            if (!IsWindowMaximized() && Window.AllowUserResizing)
+            if (width <= 0 || height <= 0) return;
+            if (Scene is GameScene && !IsWindowMaximized() && Window.AllowUserResizing)
             {
                 if (ProfileManager.CurrentProfile != null)
                     ProfileManager.CurrentProfile.WindowClientBounds = new Point(width, height);
+            }
+
+            if (DesktopLayout)
+            {
+                LayoutDesktop(new Vector2I(width, height));
+                return;
             }
 
             WorldViewportGump viewport = UIManager.GetGump<WorldViewportGump>();

@@ -17,10 +17,8 @@ namespace GUO.Renderer
     /// </para>
     /// <para>
     /// Project rule 7 is why this is a short list rather than a general
-    /// setting: <see cref="PointClamp"/> is the default everywhere, and the
-    /// single place that asks for anything else is compositing a render target
-    /// at a fractional DPI scale, where the target is not pixel art any more
-    /// but a whole already-rendered frame.
+    /// setting: <see cref="PointClamp"/> includes the final composition of
+    /// the world and UI, even at fractional DPI.
     /// </para>
     /// </remarks>
     public sealed class SamplerState

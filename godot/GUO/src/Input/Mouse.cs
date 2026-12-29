@@ -136,6 +136,12 @@ namespace GUO.Input
 
         internal static Point ToLogicalPosition(Vector2 position)
         {
+            // PORT DEVIATION (GUO): inverse of the final UI blit, including
+            // odd window dimensions at a fractional scale.
+            var area = Client.Game.Area;
+            if (area.Scale > 0)
+                return new Point(area.LogicalX(position.X), area.LogicalY(position.Y));
+
             float dpi = Client.Game.DpiScale;
             return new Point((int)((double)position.X / dpi), (int)((double)position.Y / dpi));
         }

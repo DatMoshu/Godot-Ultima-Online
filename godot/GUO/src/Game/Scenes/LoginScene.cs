@@ -67,7 +67,9 @@ namespace GUO.Game.Scenes
         {
             base.Load();
 
-            Client.Game.Window.AllowUserResizing = false;
+            // PORT DEVIATION (GUO): the classic desktop screen can now
+            // follow a drag, maximise or tile without rebuilding the form.
+            Client.Game.Window.AllowUserResizing = Client.Game.DesktopLayout && !GUO.Pregame3D.Pregame3DSettings.Enabled;
             // PORT DEVIATION (GUO): the engine re-titles the window at startup (GodotUO); the login screen sets the caption
             // once the scene tree is up, and logs what the OS window then carries for tools/native_probe.
             Client.Game.SetWindowTitle(string.Empty);
@@ -75,9 +77,8 @@ namespace GUO.Game.Scenes
 
             _autoLogin = Settings.GlobalSettings.AutoLogin;
 
-            // PORT DEVIATION (GUO): on a touch device the window cannot be
-            // shrunk to 640x480 (below), so the login gumps are centred in it
-            // instead. CentreLoginGump does nothing off the touch layer.
+            // PORT DEVIATION (GUO): keep the painting and every login step
+            // together when the desktop or device supplies a different size.
             LoginBackground background = new LoginBackground(_world);
             UIManager.Add(background);
             GUO.Input.Touch.MobileProfile.CentreLoginGump(background);
@@ -115,11 +116,29 @@ namespace GUO.Game.Scenes
         }
 
 
-        /// <summary>PORT DEVIATION (GUO): upstream's lines from Load, also run when the display scale changes.</summary>
-        internal void FitWindow()
+        private Godot.Vector2I _requested;
+
+        /// <summary>PORT DEVIATION (GUO): ask once at load and when following a display scale change.</summary>
+        internal void FitWindow(bool scaleChanged = false)
         {
             if (GUO.Pregame3D.Pregame3DSettings.Enabled)
             {
+                return;
+            }
+
+            if (Client.Game.DesktopLayout)
+            {
+                var game = Client.Game;
+                var area = game.Area;
+                bool windowed = Godot.DisplayServer.WindowGetMode() == Godot.DisplayServer.WindowMode.Windowed;
+                if (scaleChanged ? !area.FollowsRequest(_requested.X, _requested.Y, windowed) : !windowed)
+                    return;
+
+                int logicalWidth = 640 + GUO.Platform.Android.DualScreen.DesktopDockWidth;
+                _requested = new Godot.Vector2I((int)Math.Round(logicalWidth * game.RequestedScale),
+                    (int)Math.Round(480 * game.RequestedScale));
+                Godot.DisplayServer.WindowSetMinSize(new Godot.Vector2I(640, 480));
+                game.SetWindowSize(_requested.X, _requested.Y);
                 return;
             }
 
@@ -231,7 +250,14 @@ namespace GUO.Game.Scenes
         }
 
         // PORT DEVIATION (GUO): rotation must re-centre the existing step, not reset login.
-        internal void RecenterForDevice() => GUO.Input.Touch.MobileProfile.CentreLoginGump(_currentGump);
+        internal void RecenterForDevice()
+        {
+            GUO.Input.Touch.MobileProfile.CentreLoginGump(UIManager.GetGump<LoginBackground>());
+            GUO.Input.Touch.MobileProfile.CentreLoginGump(_currentGump);
+            GUO.Input.Touch.MobileProfile.CentreLoginGump(UIManager.GetGump<LoadingGump>());
+            if (Client.Game.DesktopLayout)
+                GUO.Input.Touch.MobileProfile.CentreLoginGump(UIManager.GetGump<CreditsGump>());
+        }
 
         private Gump GetGumpForStep()
         {

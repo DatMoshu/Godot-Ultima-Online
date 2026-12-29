@@ -7,6 +7,8 @@ namespace GUO.Game.UI.Gumps.Login
 {
     internal class LoginBackground : Gump
     {
+        private readonly GumpPicTiled _tile;
+
         public LoginBackground(World world) : base(world, 0, 0)
         {
             if (Client.Game.UO.Version >= ClientVersion.CV_706400)
@@ -14,7 +16,7 @@ namespace GUO.Game.UI.Gumps.Login
                 // Background
                 Add
                 (
-                    new GumpPicTiled
+                    _tile = new GumpPicTiled
                     (
                         0,
                         0,
@@ -32,7 +34,7 @@ namespace GUO.Game.UI.Gumps.Login
                 // Background
                 Add
                 (
-                    new GumpPicTiled
+                    _tile = new GumpPicTiled
                     (
                         0,
                         0,
@@ -68,6 +70,22 @@ namespace GUO.Game.UI.Gumps.Login
             LayerOrder = UILayer.Under;
         }
 
+
+        // PORT DEVIATION (GUO): carry the native tile into the margins of
+        // a wide/tall desktop. A chosen canvas background still shows there.
+        public override void Update()
+        {
+            var area = Client.Game.Area;
+            if (Client.Game.DesktopLayout && area.Scale > 0 && !GUO.Pregame3D.Pregame3DSettings.Enabled)
+            {
+                bool fill = Client.Game.CanvasBackground?.Active != true;
+                _tile.X = fill ? -X : 0;
+                _tile.Y = fill ? -Y : 0;
+                _tile.Width = fill ? area.Width : 640;
+                _tile.Height = fill ? area.Height : 480;
+            }
+            base.Update();
+        }
 
         public override void OnButtonClick(int buttonID)
         {

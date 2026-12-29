@@ -222,10 +222,20 @@ namespace GUO.Game.UI.Gumps.Login
                     _nextArrow0 = new Button((int) Buttons.NextArrow, 0x5CD, 0x5CC, 0x5CB)
                     {
                         X = 280,
-                        Y = 365,
+                        // PORT DEVIATION (GUO): clear the bottom of the
+                        // parchment field (363) even at fractional scales.
+                        Y = Client.Game.DesktopLayout ? 369 : 365,
                         ButtonAction = ButtonAction.Activate
                     }
                 );
+
+                // PORT DEVIATION (GUO): a dark backing separates the small
+                // pale font 9 labels from the grain and highlights on the chest.
+                if (Client.Game.DesktopLayout)
+                {
+                    Add(new AlphaBlendControl(0.55f) { X = 145, Y = 414, Width = 392, Height = 26 });
+                    Add(new AlphaBlendControl(0.55f) { X = 282, Y = 451, Width = 209, Height = 29 });
+                }
 
                 offsetX = 218;
                 offsetY = 283;
@@ -313,6 +323,14 @@ namespace GUO.Game.UI.Gumps.Login
                     Height = 30
                 }
             );
+
+            // PORT DEVIATION (GUO): hue 0 (idle) and 0x21 (focus) need
+            // light parchment. Keep the original art when it supplies it.
+            if (Client.Game.DesktopLayout && NeedsLightInset(Client.Game.UO.FileManager.Gumps.GetGump(0x0BBC).Pixels))
+            {
+                Add(new ColorBox(198, 24, 0x0481) { X = offsetX + 6, Y = offsetY + 3, AcceptMouseInput = false });
+                Add(new ColorBox(198, 24, 0x0481) { X = offsetX + 6, Y = offsetY + offtextY + 3, AcceptMouseInput = false });
+            }
 
             offsetX += 7;
 
@@ -484,6 +502,20 @@ namespace GUO.Game.UI.Gumps.Login
             }
         }
 
+        // PORT DEVIATION (GUO): inspect the repeating middle tile of
+        // ResizePic 0x0BB8 once when the login form opens. Transparent pixels
+        // may show the dark painting beneath the field.
+        internal static bool NeedsLightInset(System.ReadOnlySpan<uint> pixels)
+        {
+            long brightness = 0;
+            foreach (uint pixel in pixels)
+            {
+                if ((pixel >> 24) != 0)
+                    brightness += (pixel & 255) + 2 * ((pixel >> 8) & 255) + ((pixel >> 16) & 255);
+            }
+            return pixels.IsEmpty || brightness < 4L * 160 * pixels.Length;
+        }
+
         public override void OnKeyboardReturn(int textID, string text)
         {
             SaveCheckboxStatus();
@@ -562,7 +594,11 @@ namespace GUO.Game.UI.Gumps.Login
                     break;
 
                 case Buttons.Credits:
-                    UIManager.Add(new CreditsGump(World));
+                    // PORT DEVIATION (GUO): align the overlay with the painting.
+                    var credits = new CreditsGump(World);
+                    UIManager.Add(credits);
+                    if (Client.Game.DesktopLayout)
+                        GUO.Input.Touch.MobileProfile.CentreLoginGump(credits);
 
                     break;
             }

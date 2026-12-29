@@ -275,7 +275,19 @@ namespace GUO.Game.UI.Gumps
                 newSize.Y = targetHeight;
             }
 
-            //Resize();
+            return ApplySize(newSize);
+        }
+
+        // PORT DEVIATION (GUO): an imposed full-size viewport can be smaller
+        // than the minimum used for the player's manually sized game window.
+        internal void FitClient(GUO.Platform.ClientArea area)
+        {
+            ApplySize(new Point(area.Width, area.Height));
+            SetGameWindowPosition(new Point(-BORDER_WIDTH, -BORDER_WIDTH));
+        }
+
+        private Point ApplySize(Point newSize)
+        {
             _lastSize = _savedSize = newSize;
 
             if (
