@@ -236,8 +236,13 @@ internal sealed partial class WorldHost
             }
         }
 
-        _targets.Clear();
-        NoteTargets(_canvas);
+        // Asked for only while the view rests: a view that moves is drawn anyway, and must not pay for the walk.
+        if (_settle == 0)
+        {
+            _targets.Clear();
+            NoteTargets(_canvas);
+        }
+
         _lastDrawTicks = GUO.Time.Ticks;
         _drawnOnFrame = Engine.GetFramesDrawn();
         DrawCount++;
