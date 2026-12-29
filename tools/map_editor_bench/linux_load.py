@@ -148,6 +148,13 @@ def temperature(sys_root: Path = SYS) -> tuple[float | None, list[str]]:
     return None, []
 
 
+def cpu_mhz(sys_root: Path = SYS) -> float | None:
+    """The processor's clock now, the mean of its cores, in MHz: a handheld that warms up clocks itself down."""
+    cores = sorted((sys_root / "devices" / "system" / "cpu").glob("cpu[0-9]*/cpufreq/scaling_cur_freq"))
+    khz = [v for p in cores if (v := _number(p)) is not None]
+    return round(sum(khz) / len(khz) / 1000) if khz else None
+
+
 def state(sys_root: Path = SYS) -> dict:
     """Power, battery, governor, graphics card and temperature, now."""
     out: dict = {"mains": None, "battery_percent": None, "battery_status": None}
@@ -160,7 +167,7 @@ def state(sys_root: Path = SYS) -> dict:
             out["battery_status"] = _read(supply / "status")
     temp, sensors = temperature(sys_root)
     out.update(governor=_read(sys_root / "devices" / "system" / "cpu" / "cpu0" / "cpufreq" / "scaling_governor"),
-               gpu_busy_percent=gpu_busy(sys_root), cpu_temp_c=temp, temp_sensors=sensors)
+               gpu_busy_percent=gpu_busy(sys_root), cpu_temp_c=temp, temp_sensors=sensors, cpu_mhz=cpu_mhz(sys_root))
     return out
 
 
@@ -201,6 +208,7 @@ class Sampler(threading.Thread):
         self.stop = threading.Event()
         self.other_cpu: list[float] = []
         self.gpu: list[float] = []
+        self.mhz: list[float] = []
         self.engines: set[str] = set()
         self.own: set[int] = {own_root}
 
@@ -214,6 +222,9 @@ class Sampler(threading.Thread):
             busy = gpu_busy()
             if busy is not None:
                 self.gpu.append(busy)
+            clock = cpu_mhz()
+            if clock is not None:
+                self.mhz.append(clock)
             self.engines.update(after["engines"])
             self.own.update(after["pids"])
             before = after
@@ -221,4 +232,5 @@ class Sampler(threading.Thread):
     def summary(self) -> dict:
         mean = lambda v: round(sum(v) / len(v), 1) if v else None  # noqa: E731
         return {"cpu_during": mean(self.other_cpu), "cpu_during_max": max(self.other_cpu, default=None),
-                "gpu_during_total": mean(self.gpu), "other_engines_seen": sorted(self.engines)}
+                "gpu_during_total": mean(self.gpu), "cpu_mhz_during": mean(self.mhz), "cpu_mhz_during_min": min(self.mhz, default=None),
+                "other_engines_seen": sorted(self.engines)}

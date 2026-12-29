@@ -34,8 +34,6 @@ internal sealed partial class WorldHost
     // the draw walks, in front of the movement, the ring around.
     private enum Tier { OnScreen, MayShow, InView, Lead, Ring }
 
-    private static readonly double UnitsPerMs = BenchThreadTime.UnitsPerMs();
-
     private readonly record struct Pending(int X, int Y, Tier Tier, float Distance);
 
     private readonly List<Pending> _pending = new();
@@ -45,6 +43,8 @@ internal sealed partial class WorldHost
     private int _lastTileX, _lastTileY, _leadX, _leadY;
     private ulong _movedXAt, _movedYAt, _touchedAt;
     private double _blockMs = 0.3;
+    private double _laterMs; // what AfterDraw may spend on blocks that are not on screen
+    private long _drawsSeen;  // DrawCount at the last AfterDraw
 
     /// <summary>On by default; off, the draw loads every block it needs at once, as the game does.</summary>
     internal bool LoadAhead { get; set; } = Environment.GetEnvironmentVariable("GUO_EDITOR_LOAD_AHEAD") != "0";
@@ -93,11 +93,15 @@ internal sealed partial class WorldHost
         // The first world frame fills the game's object pools from what it loaded; it loads at once, as before.
         && _scene.HasDrawnWorld && !_scene.OverviewActive;
 
-    /// <summary>Before each draw: plans what is missing and loads as much of it as the frame's budget allows.</summary>
+    /// <summary>
+    /// Before each draw: plans what is missing and loads what the screen needs, within the frame's budget. The rest (the
+    /// square's edge, ahead of the movement, the ring) waits for <see cref="AfterDraw"/>.
+    /// </summary>
     private void LoadAheadStep()
     {
         _scene.DrawLoadedBlocksOnly = false;
         _drawnPartly = false;
+        _laterMs = 0;
         if (!Loads)
         {
             Forget();
@@ -123,14 +127,44 @@ internal sealed partial class WorldHost
             // A few blocks missing on screen are loaded now, whatever they cost.
             while (_pendingOnScreen > 0) LoadNext();
             bool moving = Godot.Time.GetTicksMsec() - Math.Max(_movedXAt, _movedYAt) < 500;
-            budget = Math.Clamp(AheadPending * _blockMs / 10, moving ? MoveMs : RestMs, MostMs);
+            _laterMs = Math.Clamp(AheadPending * _blockMs / 10, moving ? MoveMs : RestMs, MostMs);
+            budget = 0;
         }
 
         _jumped = false;
-        Spend(budget);
+        if (budget > 0) Spend(budget, onScreenOnly: true);
         if (AheadLoaded != loaded) LookForRoofsAgain();
         _scene.DrawLoadedBlocksOnly = _drawnPartly = _pendingInView > 0;
         Touch();
+    }
+
+    /// <summary>
+    /// After the draw, before the input is read again (WorldView.Pace.cs): the work that can wait, so that it does not stand
+    /// between the hand and the picture. Loads the blocks that are not on screen and frees old ones.
+    /// </summary>
+    internal void AfterDraw()
+    {
+        if (_scene == null) return;
+        // A view at rest draws nothing, so no draw plans a budget: the last plan still holds, and loading goes on.
+        if (DrawCount == _drawsSeen)
+        {
+            _laterMs = RestMs;
+            // What it shows and what was loaded around it stays; only the rest grows old while nothing is drawn.
+            if (Loads && ReferenceEquals(_planned.Map, World.Map))
+            {
+                Touch();
+                _lastDrawTicks = (uint)Godot.Time.GetTicksMsec();
+            }
+        }
+
+        _drawsSeen = DrawCount;
+        if (_laterMs > 0 && AheadPending > 0 && Loads && ReferenceEquals(_planned.Map, World.Map))
+        {
+            Spend(_laterMs, onScreenOnly: false);
+        }
+
+        _laterMs = 0;
+        FreeOldBlocks();
     }
 
     private void Forget()
@@ -141,22 +175,22 @@ internal sealed partial class WorldHost
         _filling = false;
     }
 
-    private void Spend(double budgetMs)
+    private void Spend(double budgetMs, bool onScreenOnly)
     {
-        if (AheadPending == 0) return;
+        if (AheadPending == 0 || (onScreenOnly && _pendingOnScreen == 0)) return;
         ulong start = Stamp();
         do
         {
             LoadNext();
         }
-        // While filling in, stop as soon as the screen is loaded, so the finished picture is shown at once.
-        while (AheadPending > 0 && !(_filling && _pendingOnScreen == 0) && Since(start) < budgetMs);
+        // While filling in (onScreenOnly), stop as soon as the screen is loaded, so the finished picture is shown at once.
+        while (AheadPending > 0 && (!onScreenOnly || _pendingOnScreen > 0) && Since(start) < budgetMs);
     }
 
-    private static ulong Stamp() => UnitsPerMs > 0 ? BenchThreadTime.Stamp() : (ulong)Stopwatch.GetTimestamp();
+    private static ulong Stamp() => ThreadTime.UnitsPerMs > 0 ? ThreadTime.Stamp() : (ulong)Stopwatch.GetTimestamp();
 
-    private static double Since(ulong start) => UnitsPerMs > 0
-        ? (BenchThreadTime.Stamp() - start) / UnitsPerMs
+    private static double Since(ulong start) => ThreadTime.UnitsPerMs > 0
+        ? (ThreadTime.Stamp() - start) / ThreadTime.UnitsPerMs
         : ((ulong)Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
 
     private void LoadNext()
@@ -166,9 +200,11 @@ internal sealed partial class WorldHost
         if (p.Tier <= Tier.MayShow) _pendingOnScreen--;
         ulong start = Stamp();
         World world = World;
+        bool inStep = Map.CoverTableVersion == _syncedMap;
         Chunk chunk = world.Map.GetChunk2(p.X, p.Y, load: true);
         if (chunk == null || chunk.IsDestroyed) return;
         if (!SwitchesAtDefault) Filter(world, chunk);
+        else if (inStep && !_anyFiltered) Notice(chunk); // known now: no walk through every block for it
         if (chunk.Mesh.IsDirty && !GpuWorld.Enabled) chunk.Mesh.Build(chunk, world);
         ShowAtOnce(chunk);
         Decode(chunk);

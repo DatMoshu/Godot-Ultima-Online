@@ -414,7 +414,7 @@ Inspector (preview on top, scrolling details below); Scene and FileSystem share
 the left dock; the UO Shard dock is in the bottom panel. The World toolbar folds
 the layer and guide toggles into Layers and Guides menus, and a minimap
 (Guides > Minimap) sits in the view. Layers holds Land, Statics, Multis, Roofs,
-Objects, Live, Live players and Live mobiles; all start on except Live, which
+Objects, Animation, Live, Live players and Live mobiles; all start on except Live, which
 needs a shard. Its ticks last for the editor session (kept on the editor, not
 on disk): a tab switch, a project reload or a rebuilt World tab keeps them.
 `EditorSmokeWorldLayers.cs` clicks each of the eight off and on and checks the
@@ -423,6 +423,16 @@ editor's project metadata) or by Project > Tools > Reset GUO layout
 (`GuoEditorPlugin.ResetLayout()`); a layout the user changed is not touched.
 The tour records at 3840x2160 with display scale 1.5 on a scratch settings
 folder, so the user's editor settings are never changed.
+
+The World tab draws only when its picture would change. Water, fire and other
+animated art move at the game's pace; Layers > Animation stills them, and a view
+at rest then draws nothing. After each drawn frame the tab waits before the
+editor reads the input again (not without vsync, and never changing an editor
+setting), so a pan or a click shows about a frame sooner; loading ahead and
+freeing old blocks run in the same place. `GUO_EDITOR_PACE=0` turns that wait
+off, `GUO_EDITOR_LOAD_AHEAD=0` loads every block in the frame that first shows
+it. While the map is dragged or painted the editor's low-processor sleep is
+shortened, and the user's value is put back afterwards.
 
 ## AI hub (2026-10, ADR-0028)
 

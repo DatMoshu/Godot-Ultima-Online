@@ -68,6 +68,7 @@ internal sealed partial class WorldHost
     {
         maps.BlockData[0] = blocks;
         maps.NotifyDataChanged();
+        Invalidate();
         if (Facet != 0) return;
         var all = new List<int>(blocks.Length);
         for (int i = 0; i < blocks.Length; i++) all.Add(i);
