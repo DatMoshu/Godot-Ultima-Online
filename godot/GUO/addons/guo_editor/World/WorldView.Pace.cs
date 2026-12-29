@@ -19,6 +19,7 @@ public partial class WorldView
     private ulong _paceEndCpu, _screenReadUsec;
     private bool _paceKnown;
     private int _framesDrawnSeen;
+    private long _worldDrawsSeen;
     private double _screenMs;
 
     /// <summary>The pause taken after the last frame, in milliseconds; 0 when none (the checks and the benchmark).</summary>
@@ -45,9 +46,10 @@ public partial class WorldView
         ulong cpu = ThreadTime.UnitsPerMs > 0 ? ThreadTime.Stamp() : 0;
         _host.AfterDraw(); // loading ahead and freeing blocks (WorldHost.Ahead.cs)
 
+        // Only after a frame that drew the world: at rest, or with another view in front, nobody waits for its picture.
         int drawn = Engine.GetFramesDrawn();
-        bool moved = drawn != _framesDrawnSeen;
-        _framesDrawnSeen = drawn;
+        bool moved = drawn != _framesDrawnSeen && _host.DrawCount != _worldDrawsSeen;
+        (_framesDrawnSeen, _worldDrawsSeen) = (drawn, _host.DrawCount);
         double pause = 0;
         if (moved && CanPause(start))
         {
@@ -72,12 +74,14 @@ public partial class WorldView
         int window = GetWindow().GetWindowId();
         if (DisplayServer.WindowGetVsyncMode(window) == DisplayServer.VSyncMode.Disabled || !DisplayServer.WindowCanDraw(window)) return false;
 
-        // The screen's rate is asked of the display server, so not in every frame.
-        if (now - _screenReadUsec > 2_000_000)
+        // The screen's rate is asked of the display server, so not in every frame. Another screen is learnt from the start.
+        if (now - _screenReadUsec > 500_000)
         {
             _screenReadUsec = now;
             float hz = DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen(window));
-            _screenMs = hz > 0 ? 1000.0 / hz : 0;
+            double screenMs = hz > 0 ? 1000.0 / hz : 0;
+            if (Math.Abs(screenMs - _screenMs) > 0.05) _pace.Forget();
+            _screenMs = screenMs;
         }
 
         return true;

@@ -59,6 +59,18 @@ public partial class EditorSmoke
         PacePlay dearer = PlayPace(beat, beat, i => i < 300 ? 3 : 7);
         SpeedExpect(dearer is { Waited: < 1, Missed: 0 } && Math.Abs(dearer.Pause - (even.Pause - 4)) < 0.7, "pause_follows_dearer_frames");
 
+        // A dear frame now and then on a screen that needs long to show it: the pause must learn it from a miss or two, on any
+        // screen, and not forget it. And waits longer than the lead can cover must not let the picture slip beat by beat.
+        int most = 0;
+        foreach (double hz in new[] { 40.0, 60, 120, 144 })
+        {
+            double t = 1000 / hz, dear = Math.Min(11, t * 0.85);
+            most = Math.Max(most, PlayPace(t, t, i => i % 20 == 0 ? dear : 3, show: t * 0.7, frames: 2000).Missed);
+            most = Math.Max(most, PlayPace(t, t, _ => 2, other: t * 0.4, show: t * 0.4, frames: 2000).Missed);
+        }
+
+        SpeedExpect(most <= 6, "pause_backs_off_when_pictures_are_missed");
+
         PacePlay slow = PlayPace(beat, beat, _ => 18);
         PacePlay again = PlayPace(beat, beat, i => i < 200 ? 28 : 3);
         SpeedExpect(slow.Pause < 0.01, "no_pause_when_frames_are_too_slow");
