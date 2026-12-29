@@ -110,7 +110,6 @@ internal sealed partial class WorldHost
 
         Plan();
 
-        int loaded = AheadLoaded;
         if (_jumped || _pendingOnScreen == 0) _filling = false;
         double budget;
         if (_filling)
@@ -133,7 +132,6 @@ internal sealed partial class WorldHost
 
         _jumped = false;
         if (budget > 0) Spend(budget, onScreenOnly: true);
-        if (AheadLoaded != loaded) LookForRoofsAgain();
         _scene.DrawLoadedBlocksOnly = _drawnPartly = _pendingInView > 0;
         Touch();
     }
@@ -160,9 +158,8 @@ internal sealed partial class WorldHost
         _drawsSeen = DrawCount;
         if (_laterMs > 0 && AheadPending > 0 && Loads && ReferenceEquals(_planned.Map, World.Map))
         {
-            int loaded = AheadLoaded;
             Spend(_laterMs, onScreenOnly: false);
-            if (AheadLoaded != loaded) LookForRoofsAgain();
+            LookForRoofsAfterArrivals();
         }
 
         _laterMs = 0;
@@ -203,12 +200,10 @@ internal sealed partial class WorldHost
         ulong start = Stamp();
         World world = World;
         bool inStep = Map.CoverTableVersion == _syncedMap;
-        Chunk chunk = world.Map.GetChunk2(p.X, p.Y, load: true);
+        Chunk chunk = world.Map.GetChunk2(p.X, p.Y, load: true); // Arrive prepares it
         if (chunk == null || chunk.IsDestroyed) return;
-        if (!SwitchesAtDefault) Filter(world, chunk);
-        else if (inStep && !_anyFiltered) Notice(chunk); // known now: no walk through every block for it
+        if (inStep && !_anyFiltered) Notice(chunk); // known now: no walk through every block for it
         if (chunk.Mesh.IsDirty && !GpuWorld.Enabled) chunk.Mesh.Build(chunk, world);
-        ShowAtOnce(chunk);
         Decode(chunk);
         AheadLoaded++;
         _blockMs += (Since(start) - _blockMs) / 16;
@@ -244,6 +239,32 @@ internal sealed partial class WorldHost
                 }
             }
         }
+    }
+
+    // Without loading ahead the draw's own walk loads what is missing, after the game has looked for a roof over the centre.
+    // With the cutaway on, the blocks that roof may be in have to be there first.
+    private void LoadAtOnce()
+    {
+        if (Loads || !(_cutawayAtCentre || !_depthPin.Bound) || _scene.OverviewActive || World?.Map == null) return;
+        var (x0, y0, x1, y1) = ViewRange();
+        for (int x = x0; x <= x1; x++)
+        {
+            for (int y = y0; y <= y1; y++)
+            {
+                World.Map.GetChunk2(x, y, load: true);
+            }
+        }
+    }
+
+    // A roof in a block that has only just arrived counts from now on.
+    private void LookForRoofsAfterArrivals()
+    {
+        if (!_arrived) return;
+        _arrived = false;
+        if (!_cutawayAtCentre && _depthPin.Bound) return;
+        var before = (Ceiling, RoofsHidden);
+        LookForRoofsAgain();
+        if (before != (Ceiling, RoofsHidden)) Invalidate();
     }
 
     // With the cutaway on, the game looks for a roof over the centre once per cell. One in a block that was not loaded then

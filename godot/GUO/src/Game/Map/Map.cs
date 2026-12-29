@@ -39,6 +39,13 @@ namespace GUO.Game.Map
         public readonly int BlocksCount;
         public readonly int Index;
 
+#if TOOLS
+        // PORT DEVIATION (GUO): EditorArrival. The editor's World view prepares every block as it arrives, whoever asked for
+        // it, before anything can draw or pick it. Not compiled into exports, and null in a game run from the editor.
+        internal static Action<Map, Chunk> Arrived;
+        // END PORT DEVIATION (GUO)
+#endif
+
 
         public Chunk GetChunk(int block)
         {
@@ -90,6 +97,9 @@ namespace GUO.Game.Map
                 CoverTableVersion++;
                 chunk.Load(Index);
                 chunk.Node = node;
+#if TOOLS
+                Arrived?.Invoke(this, chunk); // PORT DEVIATION (GUO): EditorArrival
+#endif
             }
             else if (chunk.IsDestroyed)
             {
@@ -104,6 +114,9 @@ namespace GUO.Game.Map
                 chunk.Y = chunkY;
                 chunk.Load(Index);
                 chunk.Node = node;
+#if TOOLS
+                Arrived?.Invoke(this, chunk); // PORT DEVIATION (GUO): EditorArrival
+#endif
             }
 
             chunk.LastAccessTime = Time.Ticks;

@@ -282,6 +282,7 @@ internal sealed partial class WorldHost : IDisposable
             }
 
             World world = _game.UO.World;
+            Map.Arrived = Arrive; // every block, from the first, is prepared as it arrives (WorldHost.Blocks.cs)
             world.MapIndex = facet;
             world.CreatePlayer(PlayerSerial);
             world.Player.Graphic = 0;
@@ -384,6 +385,8 @@ internal sealed partial class WorldHost : IDisposable
         }
 
         LoadAheadStep(); // blocks load ahead within a budget (WorldHost.Ahead.cs)
+        LoadAtOnce();
+        LookForRoofsAfterArrivals();
         if (SyncBlocks())
         {
             _changed = true;
@@ -878,6 +881,7 @@ internal sealed partial class WorldHost : IDisposable
             _game = null;
         }
 
+        if (Map.Arrived == Arrive) Map.Arrived = null;
         _scene = null;
         _canvas = null;
     }
