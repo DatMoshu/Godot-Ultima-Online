@@ -2,6 +2,7 @@
 namespace GUO.Editor;
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using Godot;
@@ -27,6 +28,8 @@ internal sealed class BenchInjector
     public readonly long[] SentAt;
 
     public int Count => _offsetMs.Length;
+    /// <summary>When each sample is meant to go, milliseconds from the origin.</summary>
+    public IReadOnlyList<double> DueMs => _offsetMs;
     public int Sent => _sent;
     public int Resolved => _resolved;
 

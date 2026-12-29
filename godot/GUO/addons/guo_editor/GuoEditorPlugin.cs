@@ -385,6 +385,12 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
             smokeOut = tourOut = screensOut = null;
         }
 
+        // Made before the window is touched: it keeps what the window was, to give it back.
+        if (benchOut != null && DisplayServer.GetName() != "headless")
+        {
+            _mapBench = new EditorMapBench(benchOut, _data, _world);
+        }
+
         // A tool started this editor (the smoke flag): its window must not
         // take the keyboard or the foreground from whoever is working, as a
         // scripted game run's does not (Bootstrap/Main.cs NoFocus).
@@ -395,9 +401,8 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
             GD.Print("[GUO editor] window: no focus (started by a tool)");
         }
 
-        if (benchOut != null && DisplayServer.GetName() != "headless")
+        if (_mapBench != null)
         {
-            _mapBench = new EditorMapBench(benchOut, _data, _world);
             AddChild(_mapBench);
         }
 

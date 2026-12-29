@@ -36,6 +36,15 @@ internal static class BenchSafety
     private static bool Same(string a, string b) =>
         string.Equals(a, b, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
+    /// <summary>A run writes only into its own new folder: the one that holds its project, with no result in it.</summary>
+    public static void Fresh(string outDir, string project)
+    {
+        if (string.IsNullOrWhiteSpace(project) || !Same(RealPath(Path.GetDirectoryName(RealPath(project))), RealPath(outDir)))
+            throw new InvalidOperationException("refused: the output folder is not the run's own, the one that holds its world project");
+        if (File.Exists(Path.Combine(outDir, "result.json")) || Directory.Exists(Path.Combine(outDir, "pictures")))
+            throw new InvalidOperationException("refused: the output folder already holds a run");
+    }
+
     /// <summary>Before anything: the project the editor will open is this run's own fresh folder. Takes it.</summary>
     public static void Claim(string configured, string project, string token)
     {
