@@ -342,6 +342,7 @@ internal sealed partial class WorldHost : IDisposable
         PlayerMobile player = world.Player;
         player.RemoveFromTile();
         player.SetInWorldTile((ushort)x, (ushort)y, z);
+        LookAtCell();
         return true;
     }
 
