@@ -258,6 +258,14 @@ public partial class EditorSmoke
             SettleWithin("speed_rest_again", 8000, () => Rested(500));
         }));
         _steps.Add((1, () => SpeedExpect(Rested(500), "rests_again")));
+        // A draw that shows a block for the first time is followed by more: the first one may not show all of it.
+        _steps.Add((1, () =>
+        {
+            _world.Host.World.Map.GetChunk2(30, 30, load: true);
+            _world.DrawOnce();
+            SpeedExpect(_world.Host.NeedsDraw(_world.CanvasSize, _world.ForcedMouse), "new_blocks_are_drawn_again");
+        }));
+        _steps.Add((wait, () => SettleWithin("speed_rest_after_block", 8000, () => Rested(500))));
 
         // Animation on: art that moves is drawn again as it changes.
         GameObject moving = null;

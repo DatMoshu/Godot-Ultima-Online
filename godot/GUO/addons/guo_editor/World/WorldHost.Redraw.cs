@@ -27,6 +27,8 @@ internal sealed partial class WorldHost
         float Zoom, bool Roofs, bool Cutaway, string Water, int Season, int Light);
 
     private ViewLook _drawn;
+    private long _drawnCover = -1;  // the map's block table, and the loader's count, at the last draw
+    private int _drawnLoaded;
     private bool _changed = true;
     private int _settle;
     private int _drawnOnFrame;
@@ -161,7 +163,11 @@ internal sealed partial class WorldHost
     private void Drawn(Vector2I size, Vector2I? mouse)
     {
         ViewLook now = LookNow(size, mouse);
-        if (_changed || !(now with { Pointer = default }).Equals(_drawn with { Pointer = default }))
+        // A draw that shows blocks for the first time counts as a change too: what is new in a block (leaves, a mesh, an
+        // alpha) shows fully only in a later draw, and a resting view would otherwise keep the first one.
+        bool broughtIn = AheadLoaded != _drawnLoaded || GUO.Game.Map.Map.CoverTableVersion != _drawnCover;
+        (_drawnLoaded, _drawnCover) = (AheadLoaded, GUO.Game.Map.Map.CoverTableVersion);
+        if (_changed || broughtIn || !(now with { Pointer = default }).Equals(_drawn with { Pointer = default }))
         {
             _settle = SettleDraws;
         }
