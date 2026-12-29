@@ -28,13 +28,22 @@ public partial class EditorSmoke
         _steps.Add((wait, () =>
         {
             // The headless editor has no focused window, so only an editor on a screen can show the waking.
-            own.WakeFocused();
+            own.Look();
             if (Window.GetFocusedWindow() != null) SpeedExpect(field.CaretBlink, "the_field_in_use_blinks");
             field.ReleaseFocus();
-            own.WakeFocused();
+            own.Look();
             SpeedExpect(!field.CaretBlink, "it_sleeps_again_afterwards");
+            EditorSettings settings = EditorInterface.Singleton.GetEditorSettings();
+            const string blink = "text_editor/appearance/caret/caret_blink";
+            bool blinks = settings.GetSetting(blink).AsBool();
+            settings.SetSetting(blink, !blinks);
+            settings.SetSetting(blink, blinks);
+            int woken = Awake();
+            own.Look();
+            GD.Print($"[GUO smoke] a changed setting woke {woken} text fields");
+            SpeedExpect(Awake() == 0, "they_sleep_again_after_a_changed_setting");
             own.Free();
-            SpeedExpect(field.CaretBlink && Awake() == own.Found + 1, "the_blinking_comes_back_without_the_helper");
+            SpeedExpect(field.CaretBlink && Awake() == own.Found, "the_blinking_comes_back_without_the_helper"); // its own is gone, this one is new
             field.Free();
             AddChild(new QuietFields()); // the plugin's own has lost its work to this check: this one stays instead
         }));
