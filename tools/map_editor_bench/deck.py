@@ -99,8 +99,15 @@ class Remote:
     def __init__(self, deck, sd):
         self.deck, self.sd = deck, sd
 
-    def sh(self, script: str, timeout: int = 60, check: bool = True) -> str:
-        return self.deck.ssh(script, timeout=timeout, check=check, quiet=True)
+    def sh(self, script: str, timeout: int = 60, check: bool = True, retries: int = 3) -> str:
+        for attempt in range(retries):
+            try:
+                return self.deck.ssh(script, timeout=timeout, check=check, quiet=True)
+            except subprocess.TimeoutExpired:
+                if attempt + 1 >= retries:
+                    raise
+                time.sleep(5)
+        return ""
 
     def put_tar(self, dest: str, files: dict[str, bytes], mode: int = 0o644) -> None:
         def add(tf: tarfile.TarFile) -> None:
@@ -116,9 +123,18 @@ class Remote:
         if archive.returncode or put.returncode:
             raise SystemExit(f"[deck] could not send {rev[:8]}: {put.stderr.decode('utf-8', 'replace')[-300:]}")
 
-    def fetch(self, remote_folder: str, local: Path) -> None:
-        r = subprocess.run(["ssh", *self.deck.opts(), self.deck.target, f"tar -C {shlex.quote(remote_folder)} -cf - ."],
-                           capture_output=True, timeout=600)
+    def fetch(self, remote_folder: str, local: Path, retries: int = 3) -> None:
+        r = None
+        for attempt in range(retries):
+            try:
+                r = subprocess.run(["ssh", *self.deck.opts(), self.deck.target, f"tar -C {shlex.quote(remote_folder)} -cf - ."],
+                                   capture_output=True, timeout=600)
+                break
+            except subprocess.TimeoutExpired:
+                if attempt + 1 >= retries:
+                    raise
+                time.sleep(5)
+        assert r is not None
         if r.returncode:
             raise SystemExit(f"[deck] could not fetch the result: {r.stderr.decode('utf-8', 'replace')[-300:]}")
         local.mkdir(parents=True, exist_ok=True)
@@ -322,7 +338,7 @@ def measure(args: argparse.Namespace, cfg, sd, remote: Remote, rev: str, overlay
         while time.monotonic() - began < RUN_TIMEOUT_S:
             time.sleep(10)
             try:
-                text = remote.sh(f"grep -E '^\\[bench\\]|^BENCH-EXIT' {q(log)} | tail -8", timeout=30, check=False)
+                text = remote.sh(f"grep -E '^\\[bench\\]|^BENCH-EXIT' {q(log)} | tail -8", timeout=30, check=False, retries=1)
             except subprocess.TimeoutExpired:
                 continue  # a slow connection; the run goes on
             fresh = [ln for ln in text.splitlines() if ln and ln not in shown]
