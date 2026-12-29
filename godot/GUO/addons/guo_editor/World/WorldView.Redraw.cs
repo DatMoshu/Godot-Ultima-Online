@@ -18,6 +18,7 @@ public partial class WorldView
     private int _guideStamp;
     private IWorldViewMode _seenViewMode;
     private bool _wasLent;
+    private bool _couldDraw = true;
 
     /// <summary>True while the low-processor sleep is lifted for a drag (the benchmark holds its own pace otherwise).</summary>
     internal bool DragPaceHeld => _sleepBeforeDrag >= 0;
@@ -40,6 +41,13 @@ public partial class WorldView
         }
 
         RefreshMinimap(draw, size);
+    }
+
+    /// <summary>A window back from being minimised may have lost what its targets held: the view draws once.</summary>
+    internal void NoticeWindow(bool canDraw)
+    {
+        if (canDraw && !_couldDraw) _host.Invalidate();
+        _couldDraw = canDraw;
     }
 
     // Another view mode was in front, or another tab had the view: what is on screen may be theirs.
