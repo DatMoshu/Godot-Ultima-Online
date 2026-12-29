@@ -25,7 +25,7 @@ internal sealed partial class WorldHost
     // Everything the picture is made from that can change without the view being told. The pointer only picks, so a move of
     // it alone needs one draw and no settling.
     private readonly record struct ViewLook(Vector2I Size, Vector2I Pointer, int Facet, int X, int Y, int Z, Vector3 Offset,
-        float Zoom, bool Roofs, bool Cutaway, string Water, int Season, int Light, long Live, bool Preview);
+        float Zoom, bool Roofs, bool Cutaway, string Water, int Season, int Light, long Live, int Switches, bool Preview);
 
     private ViewLook _drawn;
     private long _drawnCover = -1;  // the map's block table, and the loader's count, at the last draw
@@ -203,6 +203,7 @@ internal sealed partial class WorldHost
             (int)Season,
             world == null ? 0 : (world.Light.Overall << 8) | (world.Light.Personal & 0xFF),
             LiveObjects.Version,
+            _switches,
             world != null && WaterRender.EditorWorld == world); // the Water panel's preview is on
     }
 

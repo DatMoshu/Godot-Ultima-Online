@@ -176,8 +176,9 @@ internal sealed partial class WorldHost : IDisposable
                 chunk.Mesh.IsDirty = true;
             }
 
-            // Seasonal graphics come with the game's own flags: apply the switches again.
+            // Seasonal graphics come with the game's own flags: apply the switches again, and look what moves.
             _switches++;
+            _graphics++;
             Invalidate();
         }
     }
@@ -298,7 +299,7 @@ internal sealed partial class WorldHost : IDisposable
             world.CreatePlayer(PlayerSerial);
             world.Player.Graphic = 0;
 
-            _scene = new GameScene(world);
+            _scene = new GameScene(world) { FullCullMargin = true };
             if (!_depthPin.Bind())
             {
                 GD.PrintErr("[GUO editor] GameScene's draw-ceiling fields changed; stable view depth is off and the view cuts away at its centre");
@@ -786,10 +787,18 @@ internal sealed partial class WorldHost : IDisposable
             }
 
             ReloadBlocks(facet, blocks);
+
+            // A block the view has left stays built, with the old picture's size and place in its mesh: every one is
+            // built again when next drawn.
+            foreach (Chunk chunk in World.Map.GetUsedChunks())
+            {
+                if (chunk is { IsDestroyed: false }) chunk.Mesh.IsDirty = true;
+            }
         }
 
         // New art, gumps or tiledata: the switches again, and another draw.
         _switches++;
+        _graphics++;
         Invalidate();
         return art.Count + gumps.Count;
     }

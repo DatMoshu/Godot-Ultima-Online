@@ -11,6 +11,16 @@ internal partial class GameScene
     /// </summary>
     internal bool DrawLoadedBlocksOnly;
 
+    /// <summary>
+    /// Set by the editor's World view: the gather reaches all 44 pixels past the view's edges. Upstream rounds 44 / zoom
+    /// down to whole screen pixels, so at some zooms land on the top edge is never submitted. The game never sets it and
+    /// keeps upstream's number.
+    /// </summary>
+    internal bool FullCullMargin;
+
+    // The extra pixel is for the second rounding, of the world position to whole pixels.
+    private int CullMargin(float zoom) => FullCullMargin ? (int)System.MathF.Ceiling(45f / zoom) : (int)(44 / zoom);
+
     /// <summary>A world frame has been drawn.</summary>
     internal bool HasDrawnWorld => _worldDrawn;
 
@@ -50,5 +60,7 @@ internal partial class GameScene
     }
 #else
     private const bool DrawLoadedBlocksOnly = false;
+
+    private static int CullMargin(float zoom) => (int)(44 / zoom);
 #endif
 }
