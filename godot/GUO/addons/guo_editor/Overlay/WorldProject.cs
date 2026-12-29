@@ -84,6 +84,10 @@ public sealed partial class WorldProject : IDisposable
         public long Used;
         public bool Applied = true; // false once Restore has taken the facet's blocks off the map
         public readonly Dictionary<int, (long At, byte[] Bytes)> Blocks = new();
+        // Exact project text last shown. Missing means the original install entry.
+        public Dictionary<int, string> Text = new();
+        public int Height;
+        public HashSet<int> Checked; // null until another window publishes
 
         public void Dispose()
         {
@@ -191,6 +195,8 @@ public sealed partial class WorldProject : IDisposable
         Drain();
         using var lease = OpenLog();
         RequireEmpty(lease);
+        MarkPublication();
+        foreach (var scratch in _overlays.Values) scratch.Checked = new();
         WriteDisk(facet, bx, by, text);
     }
 
@@ -275,14 +281,23 @@ public sealed partial class WorldProject : IDisposable
     internal string[] BlockTexts(int facet, IReadOnlyList<(int Bx, int By)> blocks)
     {
         var texts = new string[blocks.Count];
-        ForBlocks(texts.Length, i => texts[i] = BlockText(facet, blocks[i].Bx, blocks[i].By));
+        // CheckEdit has reconciled this read set under the exclusive handle. Reuse the
+        // exact applied text. ReplaceBlocks still checks the write set against the files.
+        if (_overlays.TryGetValue(facet, out var scratch) && scratch.Applied)
+        {
+            for (int i = 0; i < blocks.Count; i++)
+                texts[i] = scratch.Text.GetValueOrDefault(blocks[i].Bx * scratch.Height + blocks[i].By);
+        }
+        else ForBlocks(texts.Length, i => texts[i] = BlockText(facet, blocks[i].Bx, blocks[i].By));
         return texts;
     }
 
     private string BlockJournal => Path.Combine(_root, ".block-transaction.json");
 
     /// <summary>Every block the project replaces on a facet.</summary>
-    public List<WorldBlock> Blocks(int facet)
+    public List<WorldBlock> Blocks(int facet) => Blocks(facet, null, 0);
+
+    private List<WorldBlock> Blocks(int facet, Dictionary<int, string> shown, int height)
     {
         var list = new List<WorldBlock>();
         Dictionary<string, string> waiting = Unpublished(facet, out var lease);
@@ -297,14 +312,11 @@ public sealed partial class WorldProject : IDisposable
 
             foreach (string f in files)
             {
-                if (!waiting.TryGetValue(f, out string text))
-                {
-                    list.Add(ReadBlock(f));
-                }
-                else if (text != null)
-                {
-                    list.Add(ParseBlock(text));
-                }
+                if (!waiting.TryGetValue(f, out string text)) text = File.ReadAllText(f);
+                if (text == null) continue;
+                var block = ParseBlock(text);
+                if (shown != null) shown[block.Bx * height + block.By] = text;
+                list.Add(block);
             }
         }
 
@@ -416,7 +428,15 @@ public sealed partial class WorldProject : IDisposable
             maps.LoadMap(facet);
         }
 
-        ref IndexMap im = ref maps.GetIndex(facet, bx, by);
+        return Capture(maps.GetIndex(facet, bx, by), facet, bx, by);
+    }
+
+    internal WorldBlock CaptureInstall(MapLoader maps, int facet, int bx, int by) =>
+        _originals.TryGetValue((facet, bx * maps.MapBlocksSize[facet, 1] + by), out var original)
+            ? Capture(original, facet, bx, by) : Capture(maps, facet, bx, by);
+
+    private static WorldBlock Capture(IndexMap im, int facet, int bx, int by)
+    {
         if (!im.IsValid() || im.MapFile == null)
         {
             return null;
@@ -497,7 +517,8 @@ public sealed partial class WorldProject : IDisposable
 
         int height = maps.MapBlocksSize[facet, 1];
         var blocks = new Dictionary<int, byte[]>();
-        foreach (WorldBlock b in Blocks(facet))
+        var shown = new Dictionary<int, string>();
+        foreach (WorldBlock b in Blocks(facet, shown, height))
         {
             blocks[b.Bx * height + b.By] = Encode(b);
         }
@@ -505,6 +526,8 @@ public sealed partial class WorldProject : IDisposable
         // A new file each time, as the old one stays mapped until its reader
         // is disposed below.
         Scratch next = NewScratch(facet, blocks);
+        next.Text = shown;
+        next.Height = height;
         var changed = new List<int>();
 
         var beside = new HashSet<int>();
@@ -550,6 +573,28 @@ public sealed partial class WorldProject : IDisposable
     public List<int> Apply(MapLoader maps, int facet, IEnumerable<(int Bx, int By)> edited) =>
         Apply(maps, facet, edited, out _);
 
+    // Called with the writer lease pinned. A brush can sample across any edge or corner.
+    // After a foreign publication compare a block once, including negative (install) entries.
+    internal List<(int, int)> StaleBlocks(MapLoader maps, int facet, IEnumerable<(int, int)> reads)
+    {
+        var scratch = _overlays[facet];
+        if (scratch.Checked == null) return null;
+        int height = maps.MapBlocksSize[facet, 1], width = maps.MapBlocksSize[facet, 0];
+        HashSet<(int, int)> stale = null;
+        foreach (var (bx, by) in reads)
+        for (int x = bx - 1; x <= bx + 1; x++)
+        for (int y = by - 1; y <= by + 1; y++)
+        {
+            if ((uint)x >= width || (uint)y >= height) continue;
+            int number = x * height + y;
+            if (scratch.Checked.Contains(number)) continue;
+            if (scratch.Text.GetValueOrDefault(number) != BlockText(facet, x, y))
+                (stale ??= new()).Add((x, y));
+            else scratch.Checked.Add(number);
+        }
+        return stale?.ToList();
+    }
+
     internal bool CanApplyEdit(MapLoader maps, int facet) =>
         _overlays.TryGetValue(facet, out Scratch s) && s.Applied && maps.BlockData[facet] != null;
 
@@ -565,10 +610,12 @@ public sealed partial class WorldProject : IDisposable
         var changed = new List<int>();
         var beside = new HashSet<int>();
         (int Bx, int By)[] blocks = edited as (int, int)[] ?? edited.ToArray();
+        var texts = new string[blocks.Length];
         var encoded = new byte[blocks.Length][]; // null: the project does not replace the block
         ForBlocks(blocks.Length, i =>
         {
             string text = prepared == null ? BlockText(facet, blocks[i].Bx, blocks[i].By) : prepared[i].Text;
+            texts[i] = text;
             encoded[i] = text == null ? null : Encode(ParseBlock(text));
         });
 
@@ -587,10 +634,12 @@ public sealed partial class WorldProject : IDisposable
                 maps.BlockData[facet][number] = _originals[(facet, number)];
                 _originals.Remove((facet, number));
                 s.Blocks.Remove(number);
+                s.Text.Remove(number);
             }
             else
             {
                 s = Put(maps, facet, s, number, encoded[i]);
+                s.Text[number] = texts[i];
             }
 
             changed.Add(number);
@@ -712,6 +761,9 @@ public sealed partial class WorldProject : IDisposable
         Dictionary<int, byte[]> blocks = s.Blocks.ToDictionary(p => p.Key, p => p.Value.Bytes);
         blocks[number] = bytes;
         Scratch next = NewScratch(facet, blocks);
+        next.Text = s.Text;
+        next.Height = s.Height;
+        next.Checked = s.Checked;
         foreach (int n in next.Blocks.Keys)
         {
             Point(maps, facet, n, next);

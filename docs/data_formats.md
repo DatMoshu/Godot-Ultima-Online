@@ -291,33 +291,55 @@ signed 32-bit values. Each record contains the following fields in order.
 | Field | Meaning |
 |---|---|
 | Size | Byte count including this integer, excluding the checksum |
+| Size tag | Size with bit 30 set, written by current editors. Records are smaller than 1 GiB. Older records omit this integer and start the count here |
 | Count | Number of changed blocks |
 | Blocks | For each block, facet, bx, by, previous text and replacement text. Each text uses a .NET BinaryWriter 7-bit encoded byte length followed by UTF-8. Zero bytes means the install's block |
-| Checksum | 32 raw SHA-256 bytes over the size, count and blocks |
+| Checksum | 32 raw SHA-256 bytes over all preceding fields of this record |
 
-The editor holds an exclusive handle from validation through publication. An
-edit counts as safe once its record is handed to the operating system
-(`Write` and `Flush(false)`): that survives a crash or a kill of the editor.
-The writer's thread flushes the log to the disk at once. A power cut or a
-system crash can therefore lose the edits of the last fraction of a second,
-and no more.
+Drain a project in the writing editor before opening it with an older build.
+The exclusive log handle covers validation, preparing the map, appending,
+flushing and publishing. A successful edit returns after `RandomAccess.Write`
+hands the record to the OS. A process kill can interrupt the current edit.
+With the OS still running, complete records remain available for replay or
+their changes are already in the block files.
 
-300 ms after the last edit, at the latest 2 s after the first one waiting, the
-writer writes each changed block once, flushes those files together, renames
-them into place and only then truncates the log. A block file never counts as
-written before the log has been flushed. The map reads pending text
-immediately. Export and pack wait for a file snapshot and refuse a nonempty
-log left by a stopped writer. A second editor waits up to 2 s for the handle.
+The log worker requests a physical flush and tracks the prefix it covers.
+After 300 ms of quiet or 2 s from the first waiting edit, whichever comes
+first, a due flushed prefix gets a turn even while edits continue. The
+publisher stages each block's last value, flushes file contents, checks old
+text and renames or deletes the files. Later appends can flush during this
+work. The log is cut when no work remains. These are scheduling targets.
+Locks, synchronous reads and writes, earlier work and storage latency can
+delay any step. Windows enforces sharing and uses an overlapped log handle.
+Unix locks are advisory. File flushes on either platform do not guarantee
+directory updates and truncation reach storage in order. An OS crash or
+power cut can lose edits or leave inconsistent files with no fixed time bound.
 
-Open or Reload skips a torn end: a short final record, or a final record of
-full length whose checksum does not match (a power cut can leave the length
-and not the data). A bad record followed by a good one is damage and stops
-recovery. For repeated edits to one block, its disk text may match the initial
-state or any intermediate or final state. The editor checks the whole chain
-and publishes only the missing final values. On a conflict it names the block
-file and the log: put the expected version of that file back and reload, or
-move the log out of the project folder to open the project without those
-edits, and merge the foreign change afterwards.
+`.block-version` contains a fresh opaque GUID before publication. The editor
+checks it on taking a new writer lease. When another window has published,
+the next edit checks the displayed source text for its blocks and border.
+A mismatch restores the current project or install entries and asks for a
+repeat click. The stamp contains no edit data. Manual file changes outside
+the locking protocol require Reload project.
+
+Export and pack hold a read lock on `project.json`, which the first writer
+locks exclusively to create the log. They also lock an existing log and
+refuse either a nonempty log or an outstanding legacy journal. Reopen the
+project in the World tab to recover before retrying.
+
+On recovery, a partial header or a single short or checksum-failed last
+record with matching size and tag can be discarded. A legacy record with
+a short checksum requires a matching checksum prefix. The reader searches
+independently for a later complete record. A damaged length, an ambiguous
+tail or a valid record after damage stops recovery before publication or
+truncation. Keep the original and the `.block-edits.log.damaged-*` copy for
+recovery. Moving the log aside opens the existing block files without replay,
+which can expose a partially published edit. Back up the whole project first.
+
+For repeated edits, disk text must match the initial state or an intermediate
+or final state of that block. Recovery checks the complete chain before
+publishing missing final values. On conflict, restore the named block file
+to an expected state and reload.
 
 **`.block-transaction.json`** is the older rollback journal. Open or Reload
 restores the previous text of each listed block (null removes the file), then

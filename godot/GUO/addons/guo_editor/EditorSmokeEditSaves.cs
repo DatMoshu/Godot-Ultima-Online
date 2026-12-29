@@ -38,6 +38,10 @@ public partial class EditorSmoke
         Part("saves_in_pauses", SavesInPauses);
         Part("saves_after_trouble", SavesAfterTrouble);
         Part("half_applied_edit", HalfAppliedEdit);
+        Part("other_window", OtherWindow);
+        Part("independent_saves", IndependentSaves);
+        Part("save_io_failures", SaveIoFailures);
+        Part("remote_failure", RemoteFailure);
         Part("failed_save_in_the_world", FailedSaveInTheWorld);
     }
 
@@ -166,6 +170,7 @@ public partial class EditorSmoke
             long first = -1;
             project.SaveCheckpoint = step =>
             {
+                if (step == "flush") Thread.Sleep(145); // more edits arrive during every flush
                 if (step == "block") Interlocked.CompareExchange(ref first, clock.ElapsedMilliseconds, -1);
             };
             clock.Start();
@@ -209,13 +214,43 @@ public partial class EditorSmoke
         byte[] Torn(int at)
         {
             var bytes = (byte[])whole.Clone();
-            Array.Clear(bytes, at + 4, BitConverter.ToInt32(whole, at) - 4);
+            Array.Clear(bytes, at + 8, BitConverter.ToInt32(whole, at) - 8);
             return bytes;
         }
+
+        foreach (int length in new[] { 0, second - 31, whole.Length, int.MaxValue })
+        {
+            byte[] damaged = (byte[])whole.Clone();
+            BitConverter.GetBytes(length).CopyTo(damaged, 0);
+            File.WriteAllBytes(log, damaged);
+            check($"damaged_length_{length}_preserves_both_records", !Opens(folder)
+                && File.ReadAllText(block) == initial && File.ReadAllBytes(log).SequenceEqual(damaged)
+                && Directory.GetFiles(folder, ".block-edits.log.damaged-*").Any(f => File.ReadAllBytes(f).SequenceEqual(damaged)));
+        }
+
+        // Rebuild a pre-tag record, including its old checksum.
+        byte[] legacy = whole[..(second - 4)];
+        Array.Copy(whole, 8, legacy, 4, second - 40);
+        BitConverter.GetBytes(legacy.Length - 32).CopyTo(legacy, 0);
+        System.Security.Cryptography.SHA256.HashData(legacy.AsSpan(0, legacy.Length - 32)).CopyTo(legacy, legacy.Length - 32);
+        File.WriteAllBytes(log, legacy.Concat(legacy[..^1]).ToArray());
+        check("legacy_record_and_short_checksum", Opens(folder) && File.ReadAllText(block) == first);
+        File.WriteAllText(block, initial);
+
+        byte[] hidden = (byte[])whole.Clone();
+        int falseSize = hidden.Length - 32;
+        BitConverter.GetBytes(falseSize).CopyTo(hidden, 0);
+        BitConverter.GetBytes(falseSize | 0x40000000).CopyTo(hidden, 4);
+        File.WriteAllBytes(log, hidden);
+        check("good_record_inside_false_frame", !Opens(folder) && File.ReadAllBytes(log).SequenceEqual(hidden)
+            && File.ReadAllText(block) == initial);
 
         File.WriteAllBytes(log, Torn(0));
         check("damaged_record_before_a_good_one_is_refused", !Opens(folder) && File.ReadAllText(block) == initial
             && new FileInfo(log).Length == whole.Length);
+        File.WriteAllBytes(log, whole[..^1]);
+        check("short_last_record_keeps_first", Opens(folder) && File.ReadAllText(block) == first);
+        File.WriteAllText(block, initial);
         File.WriteAllBytes(log, Torn(second));
         check("torn_last_record_of_full_length_is_ignored", Opens(folder) && File.ReadAllText(block) == first
             && new FileInfo(log).Length == 0);
@@ -270,6 +305,194 @@ public partial class EditorSmoke
             File.WriteAllText(left, "x");
             using var other = new FileStream(used, FileMode.Create, FileAccess.ReadWrite, FileShare.ReadWrite);
             check("leftover_scratch_files_are_deleted_on_open", Opens(folder) && !File.Exists(left) && File.Exists(used));
+        }
+    }
+
+    private void OtherWindow(string root, Action<string, bool> check)
+    {
+        const int x = OverlayBx, y = OverlayBy;
+        WorldEditor editor = _world.Editor;
+        var maps = Client.Game.UO.FileManager.Maps;
+        string folder = Path.Combine(root, "windows");
+        _world.Host.CloseProject();
+        _world.GoTo(0, x * 8, y * 8);
+        string Shown(int bx) => WorldProject.BlockContents(WorldProject.Capture(maps, 0, bx, y));
+        string install = Shown(x);
+        WorldProject project = _world.OpenProject(folder);
+        bool Stamp(int cell) => editor.Stamp(0, x * 8 + cell, y * 8, 5, EditTree, 0);
+        bool first = Stamp(0);
+        project.Drain();
+        using var other = WorldProject.OpenOrCreate(folder, "", "");
+        void Remove(int bx)
+        {
+            var before = new WorldProject.BlockSnapshot(0, bx, y, other.BlockText(0, bx, y));
+            other.ReplaceBlocks(new[] { before }, new[] { before with { Text = null } });
+            other.Drain();
+        }
+        Remove(x);
+        string message = "";
+        void Notice(string what) => message = what;
+        editor.Changed += Notice;
+        try
+        {
+            check("another_undo_refreshes_before_deriving", first && !Stamp(1) && editor.UndoCount == 1
+                && editor.RedoCount == 0 && Shown(x) == install && project.BlockText(0, x, y) == null
+                && message.Contains("another window") && message.Contains("again"));
+            check("retry_never_resurrects_removed_static", Stamp(1) && Shown(x) == project.BlockText(0, x, y)
+                && WorldProject.ParseBlock(Shown(x)).Statics.Count == WorldProject.ParseBlock(install).Statics.Count + 1);
+            project.Drain();
+            string mine = Shown(x);
+            var replacement = WorldProject.ParseBlock(mine);
+            replacement.LandZ[7] ^= 1;
+            other.WriteBlock(replacement);
+            int depth = editor.UndoCount;
+            check("undo_refreshes_replaced_block", !editor.Undo() && editor.UndoCount == depth
+                && Shown(x) == WorldProject.BlockContents(replacement) && !editor.Undo());
+            other.SetBlockText(0, x, y, mine);
+            check("undo_only_retries_on_matching_history", !editor.Undo() && editor.Undo() && Shown(x) == install);
+            project.Drain();
+            var border = WorldProject.Capture(maps, 0, x + 1, y);
+            border.LandZ[0] ^= 1;
+            other.WriteBlock(border);
+            check("redo_checks_border", !editor.Redo() && editor.RedoCount == 1 && Shown(x) == install
+                && Shown(x + 1) == WorldProject.BlockContents(border) && editor.Redo());
+            project.Drain();
+            Remove(x + 1);
+            bool derived = false;
+            check("changed_border_precedes_callback", !editor.Edit(0, x, y, b => { derived = true; b.LandZ[0]++; }, "border")
+                && !derived && Shown(x) == mine);
+
+            other.WriteBlock(border);
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var label = (Godot.Label)typeof(WorldView).GetField("_status", Hidden)!.GetValue(_world)!;
+            var pointer = typeof(WorldHost).GetField("_pointerOnView", Hidden)!;
+            object wasOnView = pointer.GetValue(_world.Host);
+            WorldTool tool = _world.Tool;
+            try
+            {
+                _world.Tool = WorldTool.Raise;
+                pointer.SetValue(_world.Host, true);
+                GUO.Game.SelectedObject.Object = Land(_world.Host.World.Map.GetChunk2(x, y, true), 2, 2);
+                label.Text = "";
+                string answer = _world.ApplyTool();
+                check("click_keeps_repeat_message", answer.Contains("another window") && label.Text.Contains("again")
+                    && Shown(x) == mine);
+            }
+            finally
+            {
+                GUO.Game.SelectedObject.Object = null;
+                pointer.SetValue(_world.Host, wasOnView);
+                _world.Tool = tool;
+            }
+            Remove(x + 1);
+            label.Text = "";
+            _world.ApplyBrushForSmoke(new WorldBrush { Operation = "Flatten", Land = true,
+                Height = WorldProject.ParseBlock(mine).LandZ[0] }, new[] { (x * 8, y * 8) });
+            check("brush_checks_border_before_noop_plan", label.Text.Contains("another window")
+                && label.Text.Contains("again") && Shown(x) == mine);
+        }
+        finally { editor.Changed -= Notice; }
+    }
+
+    private void RemoteFailure(string root, Action<string, bool> check)
+    {
+        const int x = OverlayBx, y = OverlayBy;
+        _world.Host.CloseProject();
+        _world.GoTo(0, x * 8, y * 8);
+        var maps = Client.Game.UO.FileManager.Maps;
+        var project = _world.OpenProject(Path.Combine(root, "remote"));
+        WorldEditor editor = _world.Editor;
+        var incoming = WorldProject.Capture(maps, 0, x, y);
+        string initial = WorldProject.BlockContents(incoming);
+        incoming.Statics.Add(new WorldStatic { Id = EditTree });
+        int echoes = 0;
+        string message = "";
+        void Echo(WorldBlock _) => echoes++;
+        void Notice(string what) => message = what;
+        var connected = editor.LiveConnected;
+        editor.LiveConnected = () => true;
+        editor.BlockWritten += Echo;
+        editor.Changed += Notice;
+        string obstruction = project.ScratchPath(0, 1);
+        Directory.CreateDirectory(obstruction);
+        project.ScratchRead = bytes => bytes[0] ^= 1;
+        string Shown() => WorldProject.BlockContents(WorldProject.Capture(maps, 0, x, y));
+        try
+        {
+            bool refused = !editor.ApplyRemote(incoming, "neighbour");
+            project.Drain();
+            check("remote_failure_keeps_map_and_files", refused && message.Contains("neighbour") && echoes == 0
+                && editor.UndoCount == 0 && Shown() == initial && project.BlockText(0, x, y) == null);
+            Directory.Delete(obstruction);
+            project.ScratchRead = null;
+            bool accepted = editor.ApplyRemote(incoming, "neighbour");
+            project.Drain();
+            check("remote_retry_without_echo_or_history", accepted && echoes == 0 && editor.UndoCount == 0
+                && Shown() == WorldProject.BlockContents(incoming) && Shown() == project.BlockText(0, x, y));
+            check("local_after_remote", editor.Altitude(0, x * 8 + 16, y * 8, 1) && echoes == 1 && editor.UndoCount == 1
+                && Shown() == project.BlockText(0, x, y));
+        }
+        finally
+        {
+            editor.LiveConnected = connected;
+            editor.BlockWritten -= Echo;
+            editor.Changed -= Notice;
+            project.ScratchRead = null;
+            if (Directory.Exists(obstruction)) Directory.Delete(obstruction);
+        }
+    }
+
+    private void IndependentSaves(string root, Action<string, bool> check)
+    {
+        string folder = Path.Combine(root, "slow_publish");
+        using var project = SaveProject(folder, out var editor);
+        using var started = new ManualResetEventSlim();
+        using var later = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        project.SaveCheckpoint = step =>
+        {
+            if (OperatingSystem.IsWindows() ? step == "retry" : step == "logged")
+            {
+                started.Set();
+                release.Wait(10000);
+            }
+            if (step == "flushed" && started.IsSet) later.Set();
+        };
+        try
+        {
+            using var held = new FileStream(OneBlockFile(folder), FileMode.Open, FileAccess.Read, FileShare.Read);
+            bool added = PlaceTree(editor) && started.Wait(5000) && PlaceTree(editor);
+            check("new_records_flush_during_slow_publication", added && later.Wait(2000) && project.LogBytes > 0);
+        }
+        finally { release.Set(); }
+        project.Drain();
+        check("slow_publication_drains_latest", WorldProject.ReadBlock(OneBlockFile(folder)).Statics.Count == 2);
+    }
+
+    private void SaveIoFailures(string root, Action<string, bool> check)
+    {
+        foreach (string point in new[] { "append", "stage", "replace" })
+        {
+            string folder = Path.Combine(root, "io_" + point);
+            using var project = SaveProject(folder, out var editor);
+            string initial = File.ReadAllText(OneBlockFile(folder));
+            project.SaveCheckpoint = step =>
+            {
+                if (step == point) throw new IOException("injected disk full");
+            };
+            bool accepted = PlaceTree(editor);
+            bool failed = false;
+            try { project.Drain(); }
+            catch (IOException) { failed = true; }
+            project.SaveCheckpoint = null;
+            string latest = project.BlockText(0, 0, 0);
+            bool intact = File.ReadAllText(OneBlockFile(folder)) == initial;
+            if (point == "append")
+                check("append_error_rolls_back", !accepted && !failed && intact && project.LogBytes == 0
+                    && latest == initial && editor.UndoCount == 0 && PlaceTree(editor));
+            else
+                check($"{point}_error_recovers", accepted && failed && intact && latest != initial && project.LogBytes > 0
+                    && project.RecoverBlockTransaction() && File.ReadAllText(OneBlockFile(folder)) == latest);
         }
     }
 

@@ -72,7 +72,7 @@ import shutil
 import struct
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -106,36 +106,47 @@ def read_block(path: Path) -> tuple[int, int, int, Block]:
 
 
 @contextmanager
-def saved_blocks(project: Path):
-    """Wait for the editor writer and keep it out while taking the export snapshot."""
-    path = project / ".block-edits.log"
-    if not path.exists():  # legacy or generated project
-        yield
-        return
+def shared_file(path: Path):
+    """Match FileShare.None on Windows and the .NET exclusive flock on Unix."""
     deadline = time.monotonic() + 60
     while True:
         try:
-            stream = path.open("rb")  # FileShare.None denies this on Windows
+            stream = path.open("rb")
             break
         except PermissionError:
             if time.monotonic() >= deadline:
-                raise OSError("Cannot read the world edit log. Check the editor and project permissions.")
+                raise OSError(f"Cannot read {path.name}. Check the editor and project permissions.")
             time.sleep(0.05)
     with stream:
         if sys.platform != "win32":
             import fcntl
             fcntl.flock(stream, fcntl.LOCK_SH)
-        if stream.read(1) or (project / ".block-transaction.json").is_file():
-            raise OSError("Unfinished world edit. Reopen the project in the World tab before exporting.")
-        yield
+        yield stream
+
+
+@contextmanager
+def saved_blocks(project: Path):
+    """Hold the manifest until the snapshot ends, even before the first writer creates a log."""
+    with shared_file(project / "project.json"):
+        journal = project / ".block-transaction.json"
+        unfinished = "Unfinished world edit. Reopen the project in the World tab before exporting."
+        log = project / ".block-edits.log"
+        with shared_file(log) if log.exists() else nullcontext() as stream:
+            if (stream and stream.read(1)) or journal.exists():
+                raise OSError(unfinished)
+            yield
 
 
 def project_blocks(project: Path) -> dict[int, dict[tuple[int, int], Block]]:
-    out: dict[int, dict[tuple[int, int], Block]] = {}
     with saved_blocks(project):
-        for f in sorted((project / "blocks").glob("*/*.json")):
-            facet, bx, by, b = read_block(f)
-            out.setdefault(facet, {})[(bx, by)] = b
+        return _read_blocks(project)
+
+
+def _read_blocks(project: Path) -> dict[int, dict[tuple[int, int], Block]]:
+    out: dict[int, dict[tuple[int, int], Block]] = {}
+    for f in sorted((project / "blocks").glob("*/*.json")):
+        facet, bx, by, b = read_block(f)
+        out.setdefault(facet, {})[(bx, by)] = b
     return out
 
 
@@ -216,14 +227,15 @@ def cmd_export(cfg, project: Path, out: Path, force: bool, ul_shard: str = "GUO-
         print(f"[world] REFUSED: {out} is inside UO_CLIENT_DATA ({data}). The install is never written.")
         return 1
 
-    meta = json.loads((project / "project.json").read_text(encoding="utf-8"))
-    base = meta.get("base", {}).get("fingerprint")
-    now = install_fingerprint(data)
-    if base != now and not force:
-        print(f"[world] REFUSED: the project was made on another install (fingerprint {base}, this one {now}). --force to export anyway.")
-        return 1
+    with saved_blocks(project):
+        meta = json.loads((project / "project.json").read_text(encoding="utf-8"))
+        base = meta.get("base", {}).get("fingerprint")
+        now = install_fingerprint(data)
+        if base != now and not force:
+            print(f"[world] REFUSED: the project was made on another install (fingerprint {base}, this one {now}). --force to export anyway.")
+            return 1
+        blocks = _read_blocks(project)
 
-    blocks = project_blocks(project)
     assets = uoart.project_assets(project)
     try:
         objects = worldobjects.load(project)
