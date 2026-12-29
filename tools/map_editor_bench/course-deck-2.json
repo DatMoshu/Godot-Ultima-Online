@@ -188,6 +188,8 @@
   ],
   "edit_rule": "Each edit runs as do, undo, redo. Its result stays for the next edit. z 'land' is the stored land height of that cell. Heights stay within -128 to 127. Save after the last redo.",
   "animation_proof": [1324, 532],
+  "animation_rects": {"moving": [-228, -132, 200, 200], "still": [232, 78, 160, 90]},
+  "animation_rects_note": "x, y, w, h in unzoomed pixels from the middle of the view: on the screen (608, 312) + zoom * them. moving holds the waterfall, still holds bare ground.",
   "latency_samples_per_route": 100,
   "machine": "Steam Deck; everything else equals course.json"
 }
