@@ -75,7 +75,7 @@ public partial class EditorSmoke
             return false;
         }
 
-        if (_artClock.Elapsed.TotalSeconds > 60)
+        if (_artClock.Elapsed.TotalSeconds > 60 * Patience)
         {
             ArtCheck("finished_in_time", false, "the stage did not finish within 60 s");
             ArtCleanup();

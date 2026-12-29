@@ -71,7 +71,7 @@ public partial class EditorSmoke
             _aiTask = RunAiAsync();
         }
 
-        if (!_aiDeadline.IsCancellationRequested && _aiClock.Elapsed.TotalSeconds > 120)
+        if (!_aiDeadline.IsCancellationRequested && _aiClock.Elapsed.TotalSeconds > 120 * Patience)
         {
             AiFail("the stage did not finish within 120 s");
             GD.Print($"[GUO editor] smoke AI deadline: {_aiFixture} active for {_aiClock.ElapsedMilliseconds - _aiFixtureStartedMs} ms");

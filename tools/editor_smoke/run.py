@@ -195,6 +195,8 @@ def main() -> int:
     ap.add_argument("--out", type=Path, help="output folder (default build/editor_smoke/<mode>)")
     ap.add_argument("--staging-root", type=Path, help="temporary map payload parent under _disposable/guo (default system temp/_disposable/guo/editor-smoke)")
     ap.add_argument("--no-build", action="store_true", help="skip the first C# build")
+    ap.add_argument("--patience", type=float, default=1.0, metavar="TIMES",
+                    help="allow the editor and its slow stages TIMES the usual time, on a busy PC (default 1)")
     ap.add_argument("--require-native", action="store_true",
                     help="fail when a check that needs a real external program was skipped")
     ap.add_argument("--header-only", action="store_true", help="check the toolbar at three window widths without running unrelated editor checks")
@@ -273,6 +275,9 @@ def main() -> int:
     if args.headless:
         cmd.insert(1, "--headless")
     cmd += ["--", "--guo-editor-smoke", str(out), "--guo-editor-smoke-art", args.art]
+    if args.patience > 1:
+        cmd.append(f"--guo-editor-smoke-patience={args.patience}")
+    limit = TIMEOUT_S * max(1.0, args.patience)
     if args.header_only:
         cmd.append("--guo-editor-header-only")
     if args.assets_workbench:
@@ -313,9 +318,9 @@ def main() -> int:
             proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
                                     env=env, **no_activate())
             while proc.poll() is None:
-                if time.monotonic() - started > TIMEOUT_S:
+                if time.monotonic() - started > limit:
                     proc.kill()
-                    print(f"[editor_smoke] FAILED: editor still running after {TIMEOUT_S} s; killed")
+                    print(f"[editor_smoke] FAILED: editor still running after {limit:.0f} s; killed (busy PC? --patience 3)")
                     return 2
                 if args.reload and rebuilt is None and (out / "reload.request").exists():
                     # Change the assembly on disk the way an edit would: touch a

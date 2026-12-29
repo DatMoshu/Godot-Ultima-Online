@@ -74,21 +74,46 @@ internal sealed class WorldEditor
     {
         const BindingFlags declared = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic
             | BindingFlags.Public | BindingFlags.DeclaredOnly;
-        static void Compile(Type type)
+        // A type's methods and what it keeps, or only the methods named, with the functions made out of their lambdas.
+        static void Compile(Type type, params string[] names)
         {
             foreach (MethodInfo method in type.GetMethods(declared))
-                if (!method.ContainsGenericParameters && !method.IsAbstract)
+                if (!method.ContainsGenericParameters && !method.IsAbstract
+                    && (names.Length == 0 || names.Any(n => method.Name == n || method.Name.StartsWith($"<{n}>", StringComparison.Ordinal))))
                     RuntimeHelpers.PrepareMethod(method.MethodHandle);
-            foreach (Type nested in type.GetNestedTypes(BindingFlags.NonPublic))
-                if (nested.IsDefined(typeof(CompilerGeneratedAttribute), false)) Compile(nested);
+            if (names.Length == 0)
+            {
+                if (type.TypeInitializer != null) RuntimeHelpers.PrepareMethod(type.TypeInitializer.MethodHandle);
+                foreach (FieldInfo field in type.GetFields(declared)) CompileCollection(field.FieldType);
+            }
+
+            foreach (Type nested in type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic))
+                if (!nested.ContainsGenericParameters && (names.Length == 0 || nested.IsDefined(typeof(CompilerGeneratedAttribute), false)))
+                    Compile(nested, names);
+        }
+
+        // A collection of values has code of its own, which no other collection has had compiled.
+        static void CompileCollection(Type kept)
+        {
+            if (!kept.IsConstructedGenericType || !kept.IsClass || !typeof(System.Collections.IEnumerable).IsAssignableFrom(kept)
+                || !kept.GetGenericArguments().Any(of => of.IsValueType)) return;
+            RuntimeTypeHandle[] values = Array.ConvertAll(kept.GetGenericArguments(), of => of.TypeHandle);
+            foreach (MethodInfo method in kept.GetMethods(declared))
+                if (!method.ContainsGenericParameters && !method.IsAbstract)
+                    RuntimeHelpers.PrepareMethod(method.MethodHandle, values);
         }
 
         Compile(typeof(WorldEditor));
         Compile(typeof(WorldBrush));
         Compile(typeof(WorldProject));
-        foreach (MethodInfo method in typeof(WorldHost).GetMethods(declared))
-            if (method.Name is nameof(WorldHost.ApplyOverlay) or "ReloadBlocks")
-                RuntimeHelpers.PrepareMethod(method.MethodHandle);
+        Compile(typeof(WorldHost), nameof(WorldHost.ApplyOverlay), "ReloadBlocks");
+        Compile(typeof(GUO.Game.Map.Chunk), nameof(GUO.Game.Map.Chunk.ClearForReload), nameof(GUO.Game.Map.Chunk.Load));
+        Compile(typeof(GUO.Game.Map.ChunkMesh), nameof(GUO.Game.Map.ChunkMesh.SoftClear));
+        Compile(typeof(GUO.Game.GameObjects.Land), nameof(GUO.Game.GameObjects.Land.Destroy));
+        Compile(typeof(GUO.Game.GameObjects.Static), nameof(GUO.Game.GameObjects.Static.Destroy));
+        Compile(typeof(Godot.Color), nameof(Godot.Color.Color8));
+        Compile(typeof(WorldView), ".ctor"); // who listens to an edit
+        Compile(typeof(ShardDock), "Attach");
         WorldProject.PrepareBlocks();
     }));
 

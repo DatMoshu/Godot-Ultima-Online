@@ -262,6 +262,9 @@ No private fleet CLI or service is needed. Capacity must cover four complete
 map exports plus 64 MiB headroom while leaving 20 GiB free; unavailable or
 insufficient capacity fails before exporting. This is a check, not a reservation.
 
+On a busy PC the editor's 600 seconds and the slow stages' own limits can run out.
+`--patience 3` allows three times as long; nothing else changes.
+
 Each `--out/ultimalive/cycle-*` retains the before/after map-overlay snapshots,
 export manifests, producer hashes, command log and receipt. Existing world inputs
 are not modified. The check regenerates the second export from the saved overlay,

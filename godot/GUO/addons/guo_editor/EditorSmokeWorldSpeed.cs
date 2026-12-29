@@ -338,6 +338,8 @@ public partial class EditorSmoke
             "build_optimised")));
 #endif
 
+        AddFirstEditSteps(wait); // before any other edit
+
         // A flag changed behind the view's back stays until its block or a switch changes: an unchanged block is not
         // walked again.
         _steps.Add((1, () =>

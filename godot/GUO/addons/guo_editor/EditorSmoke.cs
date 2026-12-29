@@ -3,6 +3,7 @@ namespace GUO.Editor;
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -122,6 +123,10 @@ public partial class EditorSmoke : Node
 
     /// <summary>The output directory from the command line, or null when this is not a smoke run.</summary>
     public static string OutDirFromArgs() => ArgValue(Flag);
+
+    /// <summary>How many times the usual time a stage may take: <c>--patience</c> of tools/editor_smoke, for a busy PC.</summary>
+    internal static double Patience { get; } =
+        double.TryParse(ArgValue("--guo-editor-smoke-patience"), NumberStyles.Float, CultureInfo.InvariantCulture, out double times) && times >= 1 ? times : 1;
 
     internal static string ArgValue(string flag)
     {

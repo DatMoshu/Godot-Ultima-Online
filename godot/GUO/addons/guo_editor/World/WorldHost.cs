@@ -560,7 +560,8 @@ internal sealed partial class WorldHost : IDisposable
         }
 
         var maps = _game.UO.FileManager.Maps;
-        var keys = Array.ConvertAll(after, b => (b.Bx, b.By));
+        var keys = new (int Bx, int By)[after.Length];
+        for (int i = 0; i < keys.Length; i++) keys[i] = (after[i].Bx, after[i].By);
         if (_viewStale || !_project.CanApplyEdit(maps, facet))
         {
             ApplyOverlay();

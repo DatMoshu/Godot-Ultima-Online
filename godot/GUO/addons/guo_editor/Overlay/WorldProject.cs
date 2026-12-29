@@ -235,7 +235,8 @@ public sealed partial class WorldProject : IDisposable
     internal static void PrepareBlocks()
     {
         // Exercise generic collection, JSON, UTF-8 and checksum paths with synthetic
-        // data. A static and a land change use both branches of the block codec.
+        // data. A static and a land change use both branches of the block codec;
+        // two statics at one height make its sorting compare.
         DirectoryInfo temp = Directory.CreateTempSubdirectory("guo-edit-");
         try
         {
@@ -243,6 +244,7 @@ public sealed partial class WorldProject : IDisposable
             var editor = WorldHost.ScratchEditor(sample);
             var block = new WorldBlock();
             block.Statics.Add(new WorldStatic { Id = 1 });
+            block.Statics.Add(new WorldStatic { Id = 2 });
             sample.WriteBlock(block);
             sample.WriteBlock(new WorldBlock { Bx = 1 });
             editor.Stamp(0, 1, 1, 0, 1, 0);
@@ -562,7 +564,7 @@ public sealed partial class WorldProject : IDisposable
         int height = maps.MapBlocksSize[facet, 1];
         var changed = new List<int>();
         var beside = new HashSet<int>();
-        var blocks = edited.ToArray();
+        (int Bx, int By)[] blocks = edited as (int, int)[] ?? edited.ToArray();
         var encoded = new byte[blocks.Length][]; // null: the project does not replace the block
         ForBlocks(blocks.Length, i =>
         {
@@ -596,8 +598,13 @@ public sealed partial class WorldProject : IDisposable
         }
 
         beside.ExceptWith(changed);
-        applied = changed.Count + beside.Count(s.Blocks.ContainsKey);
-        changed.AddRange(beside);
+        applied = changed.Count;
+        foreach (int number in beside)
+        {
+            if (s.Blocks.ContainsKey(number)) applied++;
+            changed.Add(number);
+        }
+
         return changed;
     }
 
