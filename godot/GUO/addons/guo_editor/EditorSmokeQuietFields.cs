@@ -12,6 +12,7 @@ public partial class EditorSmoke
         var field = new LineEdit { Name = "SmokeField" };
         int Awake() => GetTree().Root.FindChildren("*", nameof(LineEdit), true, false).Count(n => n.IsProcessingInternal());
         QuietFields own = null;
+        AddOpenSceneFieldSteps(wait);
 
         _steps.Add((wait, () =>
         {
@@ -47,6 +48,28 @@ public partial class EditorSmoke
             field.Free();
             AddChild(new QuietFields()); // the plugin's own has lost its work to this check: this one stays instead
         }));
+    }
+
+    // A field in a scene that is open for editing keeps its cursor: a change there would be saved with the scene.
+    private void AddOpenSceneFieldSteps(int wait)
+    {
+        const string scene = "res://.godot/smoke_open_fields.tscn";
+        string file = ProjectSettings.GlobalizePath(scene);
+        _steps.Add((wait, () =>
+        {
+            System.IO.File.WriteAllText(file, "[gd_scene format=3]\n\n[node name=\"Root\" type=\"Control\"]\n\n"
+                + "[node name=\"Field\" type=\"LineEdit\" parent=\".\"]\ncaret_blink = true\n");
+            EditorInterface.Singleton.OpenSceneFromPath(scene);
+        }));
+        _steps.Add((wait + 20, () =>
+        {
+            var field = EditorInterface.Singleton.GetEditedSceneRoot()?.GetNodeOrNull<LineEdit>("Field");
+            Error saved = EditorInterface.Singleton.SaveScene();
+            SpeedExpect(field is { CaretBlink: true } && saved == Error.Ok && System.IO.File.ReadAllText(file).Contains("caret_blink = true"),
+                "fields_of_an_open_scene_are_left_alone");
+            EditorInterface.Singleton.CloseScene();
+        }));
+        _steps.Add((wait, () => System.IO.File.Delete(file)));
     }
 }
 #endif

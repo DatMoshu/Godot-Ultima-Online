@@ -575,7 +575,23 @@ internal sealed partial class WorldHost : IDisposable
         _viewStale = true;
         ApplyOverlay(facet, changed);
         _viewStale = false;
-        throw new IOException("This area changed in another window. Check the refreshed map and click again.");
+        throw new AreaChangedException();
+    }
+
+    /// <summary>The map has just taken over what another window changed: the edit was made for the one before.</summary>
+    internal sealed class AreaChangedException : IOException
+    {
+        public AreaChangedException() : base("This area changed in another window. Check the refreshed map and click again.") { }
+    }
+
+    // A block file was changed past the editor, so the map, and what the next edit would start from, are out of date: read the
+    // whole project again.
+    internal void ReadProjectAgain()
+    {
+        _viewStale = true;
+        if (World?.Map == null) return;
+        ApplyOverlay();
+        _viewStale = false;
     }
 
     // The whole edit or nothing: the map takes it first, then the log. No events, drawing or game callbacks until both

@@ -172,7 +172,7 @@ internal sealed class WorldEditor
                 _host.Project.BlockText(block.Facet, block.Bx, block.By));
             _host.ApplyOverlay(new[] { before }, new[] { before with { Text = WorldProject.BlockContents(block) } });
             return true;
-        }, $"Could not save {from}'s block")) return false;
+        }, $"Could not save {from}'s block", again: true)) return false;
 
         Changed?.Invoke($"remote: {from} changed block {block.Bx},{block.By}");
         return true;
@@ -223,7 +223,8 @@ internal sealed class WorldEditor
         finally { project.EndEdit(); }
     }
 
-    private bool TryEdit(int facet, IEnumerable<(int, int)> reads, Func<bool> apply, string failure = "Block write failed")
+    // again: nobody has to look at what another window changed before this edit is made.
+    private bool TryEdit(int facet, IEnumerable<(int, int)> reads, Func<bool> apply, string failure = "Block write failed", bool again = false)
     {
         LastFailure = null;
         WorldProject project = _host.Project;
@@ -232,8 +233,14 @@ internal sealed class WorldEditor
             project.BeginEdit();
             try
             {
-                _host.CheckEdit(facet, reads);
-                return apply();
+                try { _host.CheckEdit(facet, reads); }
+                catch (WorldHost.AreaChangedException) when (again) { _host.CheckEdit(facet, reads); }
+                try { return apply(); }
+                catch (WorldProject.BlockConflictException)
+                {
+                    _host.ReadProjectAgain();
+                    throw new IOException("a block file was changed outside this editor. Check the refreshed map and click again.");
+                }
             }
             finally { project.EndEdit(); }
         }
