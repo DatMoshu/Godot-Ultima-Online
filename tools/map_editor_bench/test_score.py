@@ -69,6 +69,22 @@ class Judge(unittest.TestCase):
         self.assertIn("2 runs scored, 2 refused", text)
         self.assertIn("two revisions in arm guo:shipped", text)
 
+    def test_map_files_are_compared_one_by_one(self):
+        them = runs()
+        them[2][1]["map"] = {"map0": "abc", "more": "1"}
+        self.assertIn("4 runs scored, 0 refused", table(them))
+        them[3][1]["map"] = {"map0": "other"}
+        self.assertIn("other map files", table(them))
+
+    def test_a_run_as_the_other_driver_writes_it_is_scored(self):
+        them = runs(pace="shipped")
+        for _, run in them[2:]:
+            run.update(vsync=True, processes=1, seed=20261228, saved_map={"wrong_tiles": 0}, latency_check=[], notes=[])
+            run["other_load"] = {"cpu_during_max": 3.0, "deck": {"cpu_during_max": 12.0}}
+            for route in run["routes"]:
+                route.update(warm=route["pass"] == 2, latency_drag=[], late=0, missed=0, gpu=None)
+        self.assertIn("4 runs scored, 0 refused", table(them))
+
     def test_the_verdict_needs_rounds_margin_and_no_overlap(self):
         self.assertEqual(score.verdict([1.0, 1.1], [2.0, 2.1]), "ahead")
         self.assertEqual(score.verdict([2.0, 2.1], [1.0, 1.1]), "behind")

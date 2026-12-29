@@ -111,14 +111,18 @@ def judge(runs: list[tuple[str, dict]], course: dict, hashes: set[str]) -> tuple
     revisions = defaultdict(set)
     for _, run in accepted:
         revisions[who(run)].add(run.get("revision"))
-    maps = Counter(json.dumps(run.get("map"), sort_keys=True) for _, run in accepted)
-    usual = maps.most_common(1)[0][0] if maps else None
+    # File by file: the two programs may list different files of one facet, but a file both list must be the same.
+    files = defaultdict(Counter)
+    for _, run in accepted:
+        for file, digest in (run.get("map") or {}).items():
+            files[file][digest] += 1
+    usual = {file: seen.most_common(1)[0][0] for file, seen in files.items()}
     places = Counter((who(r), r.get("pace"), r.get("zoom"), r.get("round")) for _, r in accepted)
     kept = []
     for name, run in accepted:
         if len(revisions[who(run)]) > 1:
             refused.append((name, f"two revisions in arm {who(run)}: {', '.join(sorted(str(v)[:12] for v in revisions[who(run)]))}"))
-        elif json.dumps(run.get("map"), sort_keys=True) != usual:
+        elif not run.get("map") or any(usual[file] != digest for file, digest in run["map"].items()):
             refused.append((name, "other map files than the other runs"))
         elif places[who(run), run.get("pace"), run.get("zoom"), run.get("round")] > 1:
             refused.append((name, f"two runs claim round {run.get('round')} of the same pace and zoom"))
