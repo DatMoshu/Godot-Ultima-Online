@@ -15,7 +15,8 @@ using GUO.Game.Managers;
 
 /// <summary>
 /// What the World view shows late, or not at all: land on the top edge, objects a closed shard link left behind, a mesh
-/// built from replaced art, a capture right after a switch and art a theme made move. Part of <c>--world-speed</c>.
+/// built from replaced art, a replaced hue, a capture right after a switch and art a theme made move. Part of
+/// <c>--world-speed</c>.
 /// </summary>
 public partial class EditorSmoke
 {
@@ -37,6 +38,8 @@ public partial class EditorSmoke
         _steps.Add((wait, (Action)CheckClosedLinks));
         _steps.Add((1, (Action)Plain));
         _steps.Add((wait, (Action)CheckReplacedArt));
+        _steps.Add((1, (Action)Plain));
+        _steps.Add((wait, (Action)CheckReplacedHue));
         _steps.Add((1, (Action)Plain));
         _steps.Add((wait, (Action)CheckThemedMovement));
         _steps.Add((1, () =>
@@ -232,6 +235,40 @@ public partial class EditorSmoke
         _speedReport["art_sizes"] = $"{problem} before {before}, replaced {replaced}, back {back}";
         SpeedExpect(!chunk.IsDestroyed && replaced == new Vector2(17, 23), "retained_block_is_built_with_the_new_art");
         SpeedExpect(!chunk.IsDestroyed && back == before, "retained_block_is_built_again_after_undo");
+    }
+
+    // A replaced hue reaches the texture the hue shader reads, and the client's own comes back with the overlay off.
+    private void CheckReplacedHue()
+    {
+        const int hue = 33, shade = 16;
+        var host = _world.Host;
+        uint Shown()
+        {
+            using Image image = host.HueTexture.GetImage();
+            int at = (hue - 1) * 32 + shade;
+            return image.GetPixel(at % image.GetWidth(), at / image.GetWidth()).ToAbgr32();
+        }
+
+        uint before = Shown();
+        ushort colour = before == (GUO.Utility.HuesHelper.Color16To32(0x7C00) | 0xFF000000u) ? (ushort)0x03E0 : (ushort)0x7C00;
+        uint expected = GUO.Utility.HuesHelper.Color16To32(colour) | 0xFF000000u;
+        var colours = new ushort[32];
+        Array.Fill(colours, colour);
+        var overlay = new AssetOverlay(Path.Combine(_out, "speed_hue"));
+        overlay.WriteHue(hue, "speed check", colours, colour, colour);
+        int uploads = host.HueUploads;
+        host.ApplyAssets(overlay);
+        uint replaced = Shown();
+        host.ApplyAssets(null);
+        uint back = Shown();
+        _speedReport["hue_pixel"] = $"before {before:X8}, replaced {replaced:X8}, back {back:X8}";
+        SpeedExpect(host.HueUploads == uploads + 2, "replaced_hue_is_written_and_taken_off_again");
+        // The headless renderer keeps a texture's first pixels whatever is written to it: they are read with a window.
+        if (!Headless)
+        {
+            SpeedExpect(replaced == expected, "replaced_hue_reaches_the_shader_texture");
+            SpeedExpect(back == before, "replaced_hue_goes_with_the_overlay");
+        }
     }
 
     // A theme swaps a still static for a moving one without touching the block: it must be noticed, also when animation was off.

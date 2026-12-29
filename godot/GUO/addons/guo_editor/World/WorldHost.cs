@@ -11,6 +11,7 @@ using GUO.Game.Managers;
 using GUO.Game.Map;
 using GUO.Game.Scenes;
 using System.Collections.Generic;
+using System.Linq;
 using GUO.Input;
 using Rectangle = GUO.Compat.Rectangle;
 using CPoint = GUO.Compat.Point;
@@ -738,9 +739,8 @@ internal sealed partial class WorldHost : IDisposable
     /// The renderer's sprite caches (<c>Renderer.Arts.Art</c>,
     /// <c>Renderer.Gumps.Gump</c>) have no public way to forget a sprite, so
     /// the editor clears the entries through reflection rather than adding a
-    /// hook to ported code. Hues are not re-uploaded to the hue shader: a hue
-    /// edit shows in the Assets dock at once and in the World tab after it
-    /// restarts.
+    /// hook to ported code. Replaced and restored hues are written into the
+    /// hue shader's texture again (<c>UploadHues</c>).
     /// </remarks>
     public int ApplyAssets(AssetOverlay overlay)
     {
@@ -751,10 +751,12 @@ internal sealed partial class WorldHost : IDisposable
 
         var art = new HashSet<int>();
         var gumps = new HashSet<int>();
+        bool hues = false;
         if (_assets != null)
         {
             art.UnionWith(_assets.ArtIndices);
             gumps.UnionWith(_assets.GumpIds);
+            hues = _assets.HueIds.Any();
             _assets.Dispose();
             _assets = null;
         }
@@ -764,10 +766,15 @@ internal sealed partial class WorldHost : IDisposable
             _assets = overlay.Apply(_game.UO.FileManager, "world");
             art.UnionWith(_assets.ArtIndices);
             gumps.UnionWith(_assets.GumpIds);
+            hues |= _assets.HueIds.Any();
         }
 
         Forget(_game.UO.Arts, art);
         Forget(_game.UO.Gumps, gumps);
+        if (hues)
+        {
+            UploadHues();
+        }
 
         // Chunk meshes hold land and statics already sorted by texture;
         // reload the chunks in view so they pick the new sprites up.
@@ -801,6 +808,31 @@ internal sealed partial class WorldHost : IDisposable
         _graphics++;
         Invalidate();
         return art.Count + gumps.Count;
+    }
+
+    /// <summary>The texture the hue shader reads, and how often it has been written again (for the checks).</summary>
+    internal Texture2D HueTexture => _game?.WorldHueTexture;
+
+    internal int HueUploads { get; private set; }
+
+    // The client builds that texture once, while it loads (UltimaOnline.Load), before any overlay is on. It is written
+    // again in place, so every material that holds it shows the new colours.
+    private void UploadHues()
+    {
+        if (_game.WorldHueTexture is not ImageTexture texture)
+        {
+            GD.PrintErr("[GUO editor] the hue texture cannot be written; the World tab keeps the old hues");
+            return;
+        }
+
+        int width = texture.GetWidth(), height = texture.GetHeight();
+        var pixels = new uint[width * height];
+        _game.UO.FileManager.Hues.CreateShaderColors(pixels);
+        var bytes = new byte[pixels.Length * sizeof(uint)];
+        Buffer.BlockCopy(pixels, 0, bytes, 0, bytes.Length);
+        using Image image = Image.CreateFromData(width, height, false, Image.Format.Rgba8, bytes);
+        texture.Update(image);
+        HueUploads++;
     }
 
     private static void Forget(object cache, HashSet<int> indices)
