@@ -37,6 +37,37 @@ public partial class EditorSmoke
         return new PacePlay(pauses, waited, (end - since) / last, missed);
     }
 
+    // Movements of 100 frames with rests between them, on a screen with three picture buffers: after a rest the first frames
+    // find free ones and come faster than the screen. Its beat trembles, and a frame is held up now and then.
+    private static (double Waited, double Spare, int Missed) PlayRests(double beat)
+    {
+        var pace = new FramePace();
+        var chance = new Random(5);
+        double end = 0, pause = 0, shown = 0, before = 0, waited = 0;
+        int missed = 0, counted = 0;
+        for (int i = 0; i < 3000; i++)
+        {
+            int frame = i % 100;
+            if (frame == 0)
+            {
+                pace.Reset();
+                (end, pause) = (end + 700, 0);
+            }
+
+            double start = end + pause + (pause > 0 ? 0.1 : 0), work = 3.3 + chance.NextDouble();
+            double ready = start + work + 0.45 + (i % 500 == 250 ? 12 : 0), got = Math.Max(ready, before + chance.NextDouble());
+            double due = Math.Max(Math.Ceiling((got + 6) / beat) * beat, shown + beat);
+            if (frame > 0 && due - shown > beat * 1.5) missed++;
+            (before, shown, end) = (shown, due, got);
+            pause = pace.Next(start, end, work, beat);
+            if (frame < 20) continue;
+            waited += got - ready;
+            counted++;
+        }
+
+        return (waited / counted, pace.SpareMs, missed);
+    }
+
     private void CheckFramePace()
     {
         const double beat = 1000 / 60.0;
@@ -57,6 +88,9 @@ public partial class EditorSmoke
         }
 
         SpeedExpect(covered, "pause_covers_waits_that_are_not_the_screen");
+
+        var rests = PlayRests(beat);
+        SpeedExpect(rests is { Waited: < 0.3, Spare: 0, Missed: 0 }, "pause_is_right_again_after_a_rest");
 
         PacePlay dearer = PlayPace(beat, beat, i => i < 300 ? 3 : 7);
         SpeedExpect(dearer is { Waited: < 1, Missed: 0 } && Math.Abs(dearer.Pause - (even.Pause - 4)) < 0.7, "pause_follows_dearer_frames");
