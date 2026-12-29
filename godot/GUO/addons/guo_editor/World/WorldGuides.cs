@@ -50,9 +50,8 @@ public partial class WorldGuides : Node2D
     internal bool BoundaryHandles;
     internal (int X, int Y)? MoveSource;
 
+    // The World tab asks for a redraw when it drew the world or StateStamp changed.
     internal void Attach(WorldHost host) => _host = host;
-
-    public override void _Process(double delta) => QueueRedraw();
 
     // The brush's cells, the source of a move and the cell under the pointer, each once and in the order the full walk has.
     private System.Collections.Generic.List<(int X, int Y)> MarkedCells()

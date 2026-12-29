@@ -31,7 +31,7 @@ internal sealed partial class WorldHost
             return false;
         }
 
-        Look((x - y) * 22, (x + y) * 22 - HeightAt(x, y) * 4, x, y);
+        LookAt((x - y) * 22, (x + y) * 22 - HeightAt(x, y) * 4, x, y);
         return true;
     }
 
@@ -60,7 +60,7 @@ internal sealed partial class WorldHost
             (px, py) = ((x - y) * 22, (x + y) * 22 - HeightAt(x, y) * 4);
         }
 
-        Look(px, py, x, y);
+        LookAt(px, py, x, y);
         return true;
     }
 
@@ -108,7 +108,7 @@ internal sealed partial class WorldHost
         return (cx == X && cy == Y) || GoTo(Facet, cx, cy);
     }
 
-    private void Look(double px, double py, double x, double y)
+    private void LookAt(double px, double py, double x, double y)
     {
         PlayerMobile player = World.Player;
         (_lookX, _lookY, CameraX, CameraY) = (px, py, x, y);
@@ -121,7 +121,7 @@ internal sealed partial class WorldHost
     private void LookAtCell()
     {
         PlayerMobile player = World.Player;
-        Look((player.X - player.Y) * 22, (player.X + player.Y) * 22 - player.Z * 4, player.X, player.Y);
+        LookAt((player.X - player.Y) * 22, (player.X + player.Y) * 22 - player.Z * 4, player.X, player.Y);
     }
 
     /// <summary>The ground's height at a point, between the cells around it.</summary>

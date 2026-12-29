@@ -2,11 +2,13 @@
 namespace GUO.Editor;
 
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using GUO.Game;
 using GUO.Game.GameObjects;
 using GUO.Game.Managers;
 using GUO.Game.Map;
+using GUO.Renderer.Water;
 
 /// <summary>
 /// The loaded map blocks. The layer switches and heights are applied to a block once, when it is loaded or rebuilt and when a
@@ -22,12 +24,25 @@ internal sealed partial class WorldHost
         public int Version;        // Chunk.ObjectsVersion at the last look
         public int Switches;       // _switches when its flags were last applied
         public bool Filtered;      // the switches, away from their defaults, were applied to it
+        public ushort[] Animated;  // graphics of its animated art, or null
+        public bool Water;         // holds wet land or water statics
     }
 
-    private readonly ConditionalWeakTable<Chunk, BlockRecord> _blocks = new();
+    private ConditionalWeakTable<Chunk, BlockRecord> _blocks = new();
+    private readonly HashSet<ushort> _animatedArt = new();
+    private bool _freedSinceWalk;
+    private bool _waterInView;
     private int _switches;
     private (int Revision, int Reapplied) _themesSeen;
     private ulong _nextCleanup;
+    private int _tooMany;         // loaded blocks above KeepBlocks, still to free
+    internal const int FreeAtOnce = 8;
+    /// <summary>Blocks freed since the world started, and the most one pass freed (the checks).</summary>
+    internal long FreedBlocks { get; private set; }
+    internal long FreedMostAtOnce { get; private set; }
+    private long _syncedMap = -1;
+    private int _syncedSwitches;
+    private ulong _syncedAt;
     private uint _lastDrawTicks;
     private bool _anyFiltered; // some block may still carry flags the switches gave it
 
@@ -38,33 +53,47 @@ internal sealed partial class WorldHost
 
     /// <summary>
     /// Brings every block that was loaded or rebuilt since the last call in line with the switches, and every loaded block once
-    /// after a switch changed. Only writes, and marks a mesh dirty, where a flag differs.
+    /// after a switch changed. Only writes, and marks a mesh dirty, where a flag differs. True when the picture may differ.
     /// </summary>
-    private void SyncBlocks()
+    private bool SyncBlocks()
     {
         World world = World;
         if (world?.Map == null)
         {
-            return;
+            return false;
         }
 
         bool filter = !SwitchesAtDefault;
-        // Everything is shown and no block was ever told otherwise: there is nothing to do, however many blocks are loaded.
-        // Going through them all to find that out took a third of the frame after a long tour.
-        if (!filter && !_anyFiltered)
-        {
-            return;
-        }
-
-        BlockSyncs++;
-        _anyFiltered = filter;
-        // Themes give objects other graphics and the game's own flags without touching the blocks' contents, also in the first
-        // world frame: apply the switches again.
+        bool changed = false;
+        // Themes change art and graphics and bring the game's own flags back, without touching the blocks' contents, also in the
+        // first world frame: draw again, the switches again.
         if (_themesSeen != (ThemeManager.Revision, ThemeManager.Reapplied))
         {
             _themesSeen = (ThemeManager.Revision, ThemeManager.Reapplied);
             _switches++;
+            changed = true;
         }
+
+        // Going through every loaded block took a third of the frame after a long tour. It is for the switches, while one is
+        // away from its default or was, and for what moves by itself, while animation is on.
+        bool forSwitches = filter || _anyFiltered;
+        if (!forSwitches && !_animate) return changed;
+
+        // And then only when there may be something to find: a block came (not through the loader or the freeing, which keep
+        // the count in step), a switch changed, a redraw was asked for. Four times a second while filtering, for whatever
+        // else touches a block; every two seconds after freeing, to forget what moved there.
+        ulong now = Godot.Time.GetTicksMsec();
+        bool news = changed || _changed || _switches != _syncedSwitches || Map.CoverTableVersion != _syncedMap;
+        if (!news && !(forSwitches && now - _syncedAt >= 250) && !(_freedSinceWalk && now - _syncedAt >= 2000))
+        {
+            return false;
+        }
+
+        (_syncedMap, _syncedSwitches, _syncedAt, _freedSinceWalk) = (Map.CoverTableVersion, _switches, now, false);
+        if (forSwitches) BlockSyncs++;
+        _anyFiltered = filter;
+        _animatedArt.Clear();
+        _waterInView = false;
 
         foreach (Chunk chunk in world.Map.GetUsedChunks())
         {
@@ -73,14 +102,19 @@ internal sealed partial class WorldHost
                 continue;
             }
 
-            if (!_blocks.TryGetValue(chunk, out BlockRecord record))
+            bool known = _blocks.TryGetValue(chunk, out BlockRecord record);
+            if (known && record.Version == chunk.ObjectsVersion && record.Switches == _switches)
+            {
+                Collect(record);
+                continue;
+            }
+
+            if (!known)
             {
                 _blocks.Add(chunk, record = new BlockRecord());
             }
-            else if (record.Version == chunk.ObjectsVersion && record.Switches == _switches)
-            {
-                continue;
-            }
+
+            bool content = !known || record.Version != chunk.ObjectsVersion;
 
             // At their defaults the switches leave the game's own flags alone (splats hide art with them), except to bring
             // back a block they were applied to before.
@@ -89,14 +123,92 @@ internal sealed partial class WorldHost
                 if (Filter(world, chunk))
                 {
                     chunk.Mesh.IsDirty = true;
+                    changed = true;
                 }
 
                 record.Filtered = filter;
             }
 
+            if (content)
+            {
+                Survey(chunk, record);
+                changed = true;
+            }
+
             record.Version = chunk.ObjectsVersion;
             record.Switches = _switches;
+            Collect(record);
         }
+
+        return changed;
+    }
+
+    // A block the loader just brought in, with nothing filtered: looked at here, so it needs no walk.
+    private void Notice(Chunk chunk)
+    {
+        if (!_blocks.TryGetValue(chunk, out BlockRecord record))
+        {
+            _blocks.Add(chunk, record = new BlockRecord());
+        }
+        else if (record.Version == chunk.ObjectsVersion)
+        {
+            Collect(record);
+            return;
+        }
+
+        Survey(chunk, record);
+        record.Version = chunk.ObjectsVersion;
+        record.Switches = _switches;
+        record.Filtered = false;
+        Collect(record);
+        _syncedMap = Map.CoverTableVersion;
+    }
+
+    private void Collect(BlockRecord record)
+    {
+        _waterInView |= record.Water;
+        if (record.Animated != null) _animatedArt.UnionWith(record.Animated);
+    }
+
+    // What in a block can move on its own: animated art, and water (a water style or the water wobble draws it anew each frame).
+    private static void Survey(Chunk chunk, BlockRecord record)
+    {
+        List<ushort> animated = null;
+        record.Water = false;
+        for (int x = 0; x < 8; x++)
+        {
+            for (int y = 0; y < 8; y++)
+            {
+                for (GameObject o = chunk.GetHeadObject(x, y); o != null; o = o.TNext)
+                {
+                    bool moves = false;
+                    switch (o)
+                    {
+                        case Land land:
+                            record.Water |= land.TileData.IsWet;
+                            continue;
+                        case Static s:
+                            moves = s.ItemData.IsAnimated;
+                            record.Water |= WaterRender.IsWaterStatic(s.Graphic);
+                            break;
+                        case Multi m:
+                            moves = m.ItemData.IsAnimated;
+                            break;
+                        case Item item when !item.IsMulti:
+                            moves = item.ItemData.IsAnimated;
+                            break;
+                    }
+
+                    if (moves)
+                    {
+                        animated ??= new List<ushort>();
+                        if (!animated.Contains(o.Graphic)) animated.Add(o.Graphic);
+                    }
+                }
+            }
+        }
+
+        record.Animated = animated?.ToArray();
     }
 
     /// <summary>
@@ -106,8 +218,8 @@ internal sealed partial class WorldHost
     internal int KeepBlocks { get; set; } = 2500;
 
     /// <summary>
-    /// Above <see cref="KeepBlocks"/>, frees the blocks no draw has used for a while, as the game does: twice a second, at most its limit per pass. While
-    /// there are more than that, it goes on twenty times a second, because a fast tour loads hundreds of blocks a second.
+    /// Above <see cref="KeepBlocks"/>, frees the blocks no draw has used for a while. The loaded blocks are counted twice a
+    /// second; what is too many goes a few in every frame, so that a backlog after fast panning neither lasts nor makes a hitch.
     /// "A while" never reaches back past the last draw, so a view that rests keeps what it shows. Blocks holding anything but
     /// land and statics (the stand-in player, placed multis, shard objects, live mobiles) are kept, as the game keeps them;
     /// edits live in the world project, and a freed block reads them again from there when the view returns.
@@ -116,19 +228,23 @@ internal sealed partial class WorldHost
     {
         ulong now = Godot.Time.GetTicksMsec();
         Map map = World?.Map;
-        if (now < _nextCleanup || map == null || _lastDrawTicks == 0)
+        if (map == null || _lastDrawTicks == 0)
         {
             return;
         }
 
-        _nextCleanup = now + 500;
-        int loaded = 0;
-        foreach (Chunk _ in map.GetUsedChunks())
+        if (now >= _nextCleanup)
         {
-            loaded++;
+            _nextCleanup = now + 500;
+            _tooMany = -KeepBlocks;
+            foreach (Chunk _ in map.GetUsedChunks())
+            {
+                _tooMany++;
+            }
         }
 
-        if (loaded <= KeepBlocks)
+        int most = Math.Min(FreeAtOnce, _tooMany);
+        if (most <= 0)
         {
             return;
         }
@@ -138,11 +254,16 @@ internal sealed partial class WorldHost
         try
         {
             long before = Map.CoverTableVersion; // one up for every block freed
-            map.ClearUnusedBlocks();
-            if (Map.CoverTableVersion - before >= Constants.MAX_MAP_OBJECT_REMOVED_BY_GARBAGE_COLLECTOR)
-            {
-                _nextCleanup = now + 50;
-            }
+            bool inStep = before == _syncedMap;
+            map.ClearUnusedBlocks(most);
+            long freed = Map.CoverTableVersion - before;
+            FreedBlocks += freed;
+            FreedMostAtOnce = Math.Max(FreedMostAtOnce, freed);
+            // Fewer than it might: the others were used a moment ago. The next count looks again.
+            _tooMany = freed < most ? 0 : _tooMany - (int)freed;
+            // A freed block brings nothing to look at; what it moved is dropped at the next walk.
+            if (inStep) _syncedMap = Map.CoverTableVersion;
+            _freedSinceWalk |= freed > 0;
         }
         finally
         {
