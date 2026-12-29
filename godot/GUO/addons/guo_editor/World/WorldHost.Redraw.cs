@@ -1,6 +1,7 @@
 #if TOOLS
 namespace GUO.Editor;
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using Godot;
@@ -37,7 +38,8 @@ internal sealed partial class WorldHost
     private readonly List<ulong> _targets = new(); // the render targets the last draw drew into
     private long _liveSeen;
 
-    private AnimatedStaticsManager _artClock;
+    // A capture has its own art clock: the deadlines it sets lie in its own time, and the view would wait for them.
+    private AnimatedStaticsManager _artClock, _captureClock;
     private readonly Dictionary<ushort, sbyte> _drawnFrames = new();
     private bool _animate = true;
 
@@ -270,13 +272,34 @@ internal sealed partial class WorldHost
             return;
         }
 
-        if (_artClock == null)
+        ref AnimatedStaticsManager clock = ref _artClock;
+        if (CaptureTicks != null) clock = ref _captureClock;
+        if (clock == null)
         {
-            _artClock = new AnimatedStaticsManager();
-            _artClock.Initialize();
+            clock = new AnimatedStaticsManager();
+            clock.Initialize();
         }
 
-        _artClock.Process();
+        clock.Process();
+    }
+
+    // The capture's time was not the real one: nothing that it gave a deadline, or stamped as used, may wait for it.
+    private void ReleaseCaptureClock()
+    {
+        _captureClock = null;
+        uint now = (uint)Godot.Time.GetTicksMsec();
+        GUO.Time.Ticks = now;
+        _lastDrawTicks = Math.Min(_lastDrawTicks, now);
+        if (World?.Map is { } map)
+        {
+            long latest = (long)now + Constants.CLEAR_TEXTURES_DELAY;
+            foreach (GUO.Game.Map.Chunk chunk in map.GetUsedChunks())
+            {
+                if (chunk is { IsDestroyed: false }) chunk.LastAccessTime = Math.Min(chunk.LastAccessTime, latest);
+            }
+        }
+
+        Invalidate();
     }
 
     private bool ArtMoved()
@@ -302,7 +325,7 @@ internal sealed partial class WorldHost
     // Every animated graphic back on its first frame, as the view showed it before it animated.
     private void StillArt()
     {
-        _artClock = null;
+        _artClock = _captureClock = null;
         if (_game == null)
         {
             return;
@@ -329,7 +352,9 @@ internal sealed partial class WorldHost
         _anyFiltered = false;
         _waterInView = false;
         _lastDrawTicks = 0;
-        _artClock = null;
+        _artClock = _captureClock = null;
+        _targets.Clear();
+        _arrived = false;
         _drawn = default;
         _changed = true;
         _settle = 0;
