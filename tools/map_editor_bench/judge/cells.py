@@ -83,16 +83,15 @@ def edit_target(edit: dict) -> tuple[int, int]:
     return (min(xs) + max(xs)) // 2, (min(ys) + max(ys)) // 2
 
 
-def no_draw(land_id, cells, painted) -> int:
-    """How many of the cells hold void land: by the map file, then by the (x, y, w, h, id) rectangles painted since."""
-    count = 0
+def void_cells(land_id, cells, painted):
+    """The exact exceptions, including their ids after the preceding edits."""
     for x, y in cells:
         tile = land_id(x, y)
         for px, py, pw, ph, new in painted:
             if px <= x < px + pw and py <= y < py + ph:
                 tile = new
-        count += tile in NO_DRAW_LAND
-    return count
+        if tile in NO_DRAW_LAND:
+            yield [x, y, tile]
 
 
 def course_cells(height, size, course: dict, zoom: float, land_id=None) -> dict:
@@ -101,12 +100,19 @@ def course_cells(height, size, course: dict, zoom: float, land_id=None) -> dict:
     view = (course["view"]["width"], course["view"]["height"])
     land_id = land_id or height.land_id
 
-    def entry(extra: dict, target, raised, painted) -> dict:
+    # Counts include objects hidden by the renderer. A missing static cannot excuse its own absence.
+    stored = getattr(height, "static_count", lambda x, y: 0)
+    changed = {}
+
+    def entry(extra: dict, target, raised, painted, overrides=None) -> dict:
         cells = view_cells(height, size, target, zoom, view, raised)
         if not cells:
             raise ValueError(f"no cell in view at {target}")
+        void = list(void_cells(land_id, cells, painted))
+        counts = changed if overrides is None else overrides
+        statics = [counts[at] if at in counts else stored(*at) for at in cells]
         return {**extra, "target": list(target), "count": len(cells), "cells_sha256": digest(cells),
-                "no_draw_land": no_draw(land_id, cells, painted), "cells": [list(c) for c in cells]}
+                "no_draw_land": len(void), "void_cells": void, "static_counts": statics, "cells": [list(c) for c in cells]}
 
     jumps = [entry({}, tuple(to), (), ()) for to in course["jumps"]["cells"]]
     edits, raised, painted = [], [], []
@@ -122,10 +128,15 @@ def course_cells(height, size, course: dict, zoom: float, land_id=None) -> dict:
             if "rect" not in edit:
                 raise ValueError(f"{edit['name']}: only a rectangle can be painted")
             paint = [(*edit["rect"], edit["id"])]
+        after = changed.copy()
+        if edit["op"] in ("add_static", "delete_statics"):
+            for at in edit_cells(edit):
+                after[at] = 0 if edit["op"] == "delete_statics" else changed.get(at, stored(*at)) + 1
         for op in ("do", "undo", "redo"):
             undone = op == "undo"
             edits.append(entry({"name": edit["name"], "op": op}, target, raised + ([] if undone else own),
-                               painted + ([] if undone else paint)))
+                               painted + ([] if undone else paint), changed if undone else after))
+        changed = after
         raised += own
         painted += paint
     return {"schema": SCHEMA, "zoom": zoom, "view": list(view), "jumps": jumps, "edits": edits}
@@ -146,6 +157,17 @@ class MapHeights:
 
         self.facet = uomap.open_facet(Path(data), facet)
         self.size = (self.facet.width_blocks * 8, self.facet.height_blocks * 8)
+
+        self._counts = {}
+
+    def static_count(self, x, y):
+        block = x >> 3, y >> 3
+        if block not in self._counts:
+            counts = [0] * 64
+            for _, dx, dy, _, _ in self.facet.read(*block).statics:
+                counts[dy * 8 + dx] += 1
+            self._counts[block] = counts
+        return self._counts[block][(y & 7) * 8 + (x & 7)]
 
     def _cell(self, x: int, y: int) -> int:
         """Where a cell's three bytes (land id, height) start."""
@@ -183,7 +205,7 @@ def main(argv=None) -> int:
             result = course_cells(heights, heights.size, course, args.zoom)
             if args.hashes:
                 for e in result["jumps"] + result["edits"]:
-                    del e["cells"]
+                    del e["cells"], e["void_cells"], e["static_counts"]
         else:
             cells = view_cells(heights, heights.size, tuple(args.target), args.zoom, tuple(args.view))
             result = {"schema": SCHEMA, "zoom": args.zoom, "view": list(args.view), "target": args.target, "count": len(cells),

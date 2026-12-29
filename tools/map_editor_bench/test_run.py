@@ -41,7 +41,7 @@ def arguments(**changes):
 class Completeness(unittest.TestCase):
     def setUp(self):
         self.args = arguments()
-        self.pictures = [Path(f"{i}.png") for i in range(4)]
+        self.pictures = [Path(f"{i}.png") for i in range(3)] + [Path("animation-before.png"), Path("animation.png")]
         self.result = score.sample_run(DECK, score.course_hashes(HERE / "course-deck-2.json"), "guo", 1)
 
     def test_a_full_result_is_complete(self):
@@ -64,7 +64,7 @@ class Completeness(unittest.TestCase):
 
     def test_routes_and_phases_narrow_the_expectation(self):
         args = arguments(routes="pan-fast", passes=1, phases="routes")
-        self.result["routes"] = [r for r in self.result["routes"] if r["name"] == "pan-fast" and r["pass"] == 1]
+        self.result["routes"] = [score.sample_route(DECK["routes"][3], 1, 100, 1, "guo", score.check.random_slots(), 1)]
         self.result.update(jumps=[], edits=[], latency_check=[])
         del self.result["suppression"]
         self.assertEqual(run.completeness(self.result, DECK, None, args, []), [])

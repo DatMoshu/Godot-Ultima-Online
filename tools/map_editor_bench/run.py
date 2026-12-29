@@ -248,9 +248,8 @@ def completeness(result: dict, course: dict, cells: dict | None, args: argparse.
         problems.append("the driver did not finish")
     phases = args.phases.split(",")
     problems += check.problems(result, course, cells, phases, args.routes.split(",") if args.routes else None, args.passes)
-    # Three views for the eye and the two-client comparison, and the animation proof's second picture.
-    if "pictures" in phases and len(pictures) < 4:
-        problems.append(f"{len(pictures)} pictures, expected 4")
+    if "pictures" in phases and (len(pictures) != 5 or not {"animation-before.png", "animation.png"} <= {p.name for p in pictures}):
+        problems.append(f"{len(pictures)} pictures, expected 5 including both animation frames")
     return problems
 
 

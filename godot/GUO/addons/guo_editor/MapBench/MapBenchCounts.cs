@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using GUO.Editor;
 using GUO.Game.GameObjects;
 using GUO.Game.Map;
 using Point = GUO.Compat.Point;
@@ -32,12 +33,17 @@ internal partial class GameScene
     private int _mapBenchAt;
 
     /// <summary>
-    /// Null when every one of <paramref name="cells"/> has its land and each of its statics the game shows submitted for
+    /// Null when every cell of <paramref name="view"/> has its land and each of its statics the game shows submitted for
     /// drawing by the last drawn frame, at full strength; else the first that has not. The cells come from the map files
     /// alone, so a cell that is not loaded, or holds no land, is missing. Call after a draw.
     /// </summary>
-    internal string MapBenchCellsShown((int X, int Y)[] cells)
+    internal string MapBenchCellsShown(BenchCells.Set view)
     {
+        var (cx, cy) = MapBenchCamera();
+        if (Math.Abs(cx - view.X) > .001 || Math.Abs(cy - view.Y) > .001)
+            return $"camera {cx},{cy} instead of {view.X},{view.Y}";
+        var cells = view.Cells;
+        int noDraw = 0;
         if (GUO.Renderer.GpuWorld.Enabled) return "the resident world path is on: what it submits cannot be read";
         _mapBenchMeshed.Clear();
         _mapBenchMeshed.UnionWith(_meshChunks);
@@ -47,27 +53,40 @@ internal partial class GameScene
         {
             int at = (_mapBenchAt + n) % cells.Length;
             (int x, int y) = cells[at];
-            if (MapBenchNotSubmitted(x, y, ref queuedRead) is { } why)
+            if (MapBenchNotSubmitted(x, y, view, view.StaticCounts[at], ref noDraw, ref queuedRead) is { } why)
             {
                 _mapBenchAt = at;
                 return why;
             }
         }
 
+        if (noDraw != view.NoDrawLand) return $"{noDraw} void cells instead of {view.NoDrawLand}";
         return cells.Length == 0 ? "no cell is in view" : null;
     }
 
-    private string MapBenchNotSubmitted(int x, int y, ref bool queuedRead)
+    private string MapBenchNotSubmitted(int x, int y, BenchCells.Set view, int remaining, ref int noDraw, ref bool queuedRead)
     {
         Chunk chunk = MapBenchChunk(x, y);
         if (chunk == null) return $"cell {x},{y}: its block is not loaded";
-        if (MapBenchLand(chunk, x, y) == null) return $"cell {x},{y}: it holds no land";
+        var land = MapBenchLand(chunk, x, y);
+        if (land == null) return $"cell {x},{y}: it holds no land";
+        bool excepted = view.Void.TryGetValue((x, y), out int id);
+        if (excepted != (land.OriginalGraphic <= 2) || (excepted && id != land.OriginalGraphic))
+            return $"cell {x},{y}: unexpected land {land.OriginalGraphic}";
+        if (excepted) noDraw++;
         for (GameObject o = chunk.GetHeadObject(x & 7, y & 7); o != null; o = o.TNext)
         {
-            if (o is not (Land or Static) || !o.AllowedToDraw) continue;
+            // The layer switches also set AllowedToDraw. Only native omissions can excuse a missing submission.
+            if (o is not (Land or Static) || (o == land && excepted)) continue;
+            if (o is Static)
+            {
+                remaining--;
+                if (!GameObject.CanBeDrawn(_world, o.Graphic)) continue;
+            }
             // The gather leaves out a static whose 44 pixel box starts above or below the view's margin: not shown.
             int top = (x + y) * 22 - (o.Z << 2) - _offset.Y - 22;
             if (o is Static && (top < _minPixel.Y || top > _maxPixel.Y)) continue;
+            if (!o.AllowedToDraw) return $"cell {x},{y}: hidden {o.GetType().Name} {o.Graphic}";
             if (!MapBenchShown(o)) return $"cell {x},{y}: {o.GetType().Name} {o.Graphic} has strength {o.AlphaHue}";
             if (o.InChunkMesh && o.MeshSpriteIndex >= 0 && _mapBenchMeshed.Contains(chunk))
             {
@@ -86,7 +105,7 @@ internal partial class GameScene
             if (!_mapBenchQueued.Contains(o)) return $"cell {x},{y}: {o.GetType().Name} {o.Graphic} at height {o.Z} was not submitted";
         }
 
-        return null;
+        return remaining == 0 ? null : $"cell {x},{y}: static count differs from the map by {remaining}";
     }
 
     /// <summary>Whether the ground point of cell (x, y) at height z lies inside the view, as last drawn.</summary>
@@ -195,7 +214,7 @@ internal partial class GameScene
     /// cell the game holds there is shown); else the first difference.
     /// </summary>
     internal string MapBenchCellsPending(Dictionary<(int X, int Y), MapBenchCell> want, IReadOnlyList<(int X, int Y)> edited,
-        HashSet<(int X, int Y)> inView, (int X, int Y)[] view)
+        HashSet<(int X, int Y)> inView, BenchCells.Set view)
     {
         int seen = 0;
         foreach ((int X, int Y) at in edited)

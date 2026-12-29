@@ -120,6 +120,83 @@ class Judge(unittest.TestCase):
                               (lost_keys, "10 of 120 planned keys"), (short_wall, "wall time"), (nan, "not a finite number")):
             self.assertIn(words, changed(change), words)
 
+    def test_round_three_mutations_cannot_score(self):
+        def restore_path(r, spec):
+            for i, ms in enumerate(r["t"]):
+                r["x"][i], r["y"][i] = check.route_at(spec, ms / 1000)
+
+        def no_motion(r, spec):
+            restore_path(r, spec)
+            r["displacement"] = [1 if i % 2 == 0 else -1 for i in r["sample_ids"]]
+
+        def compressed(r, spec):
+            for key in ("t", "work", "due", "sent_ms", "latency", "interval"):
+                r[key] = [v / 10 for v in r[key]]
+            restore_path(r, spec)
+            for f, v in zip(r["frames"], r["displacement"]):
+                r["x"][f] += v / 44
+                r["y"][f] += v / 44
+
+        def same_residual(r, spec):
+            i = r["frames"][0] - 1
+            for k in ("x", "y"):
+                r[k][i] += r["displacement"][0] / 44
+
+        def fake_fast(r, spec):
+            no_motion(r, spec)
+            r.update(work=[.5] * len(r["t"]), latency=[1] * len(r["frames"]),
+                     sent_ms=[r["t"][f] - .5 for f in r["frames"]])
+
+        for pace in ("open", "shipped"):
+            for program in ("guo", "centred"):
+                for mutation in (no_motion, compressed, same_residual, fake_fast, "zero", "negative", "missing",
+                                 "interval", "wall", "schedule", "processes", "seed", "order", "vsync", "frame_limit",
+                                 "revision", "map", "timing", "durable", "deadline", "suppression", "animation"):
+                    with self.subTest(pace=pace, program=program, mutation=mutation):
+                        run = score.sample_run(COURSE, HASHES, program, 1, pace=pace)
+                        r = run["routes"][1]
+                        if callable(mutation):
+                            mutation(r, COURSE["routes"][1])
+                        elif mutation == "zero":
+                            r.update(interval=[0] * len(r["t"]), cpu=[.001] * len(r["t"]))
+                        elif mutation == "negative":
+                            r["work"][0] = -10000
+                        elif mutation == "missing":
+                            r.update(land=[], statics=[], cpu_inside=[])
+                        elif mutation == "interval":
+                            r["interval"][3] += 1
+                            r["interval"][4] -= 1
+                        elif mutation == "wall":
+                            r["wall_s"] -= .01
+                        elif mutation == "schedule":
+                            r["due"][0] -= 1
+                        elif mutation == "map":
+                            run["map"] = {"unrelated": "a" * 64}
+                        elif mutation == "timing":
+                            run["edits"][0].update(visible=.01, done=1000, taken=1000, durable=-1)
+                        elif mutation == "durable":
+                            run["edits"][0]["durable"] = -1
+                        elif mutation == "deadline":
+                            run["edits"][0]["visible"] = 3001
+                        elif mutation == "suppression":
+                            run["suppression"]["handled"] = False
+                        elif mutation == "animation":
+                            run["view"]["animation_ms"] = 651
+                        else:
+                            run[mutation] = {"processes": 3, "seed": 1, "order": "??", "vsync": "off",
+                                             "frame_limit": 1, "revision": None}[mutation]
+                        self.assertTrue(score.refusals(run, COURSE, HASHES))
+
+    def test_edit_acknowledgement_and_map_identity(self):
+        for program in ("guo", "centred"):
+            run = score.sample_run(COURSE, HASHES, program, 1)
+            run["edits"][0].update(visible=.001)
+            self.assertEqual(bool(score.refusals(run, COURSE, HASHES)), program == "guo")
+        them = runs()
+        files = them[0][1]["map"]
+        files["map0.mul"] = files.pop("map0LegacyMUL.uop")
+        self.assertIn("0 runs scored, 4 refused", table(them))
+
     def test_runs_that_judged_other_cells_are_not_compared(self):
         them = runs()
         them[0][1]["jumps"][0]["cells_sha256"] = "d" * 64
@@ -138,23 +215,22 @@ class Judge(unittest.TestCase):
 
     def test_two_revisions_in_one_arm_refuse_the_arm(self):
         them = runs()
-        them[1][1]["revision"] = "other"
+        them[1][1]["revision"] = "d" * 40
         text = table(them)
         self.assertIn("2 runs scored, 2 refused", text)
         self.assertIn("two revisions in arm guo:shipped", text)
 
     def test_map_files_are_compared_one_by_one(self):
         them = runs()
-        them[2][1]["map"] = {"map0": "abc", "more": "1"}
+        them[2][1]["map"]["more"] = "b" * 64
         self.assertIn("4 runs scored, 0 refused", table(them))
-        them[3][1]["map"] = {"map0": "other"}
+        them[3][1]["map"]["staidx0.mul"] = "b" * 64
         self.assertIn("other map files", table(them))
 
     def test_a_run_as_the_other_driver_writes_it_is_scored(self):
         them = runs(pace="shipped")
         for _, run in them[2:]:
             run.update(vsync=True, processes=1, seed=20261228, saved_map={"wrong_tiles": 0}, notes=[])
-            del run["suppression"]  # only the GUO driver must write it
             run["other_load"] = {"cpu_during_max": 3.0, "deck": {"cpu_during_max": 12.0}}
             for route in run["routes"]:
                 route.update(warm=route["pass"] == 2, latency_drag=[], late=0, missed=0, gpu=None)
@@ -183,8 +259,7 @@ class Judge(unittest.TestCase):
         them = runs(pace="shipped")
         for name, run in them:
             if name.startswith("guo"):
-                for route in run["routes"]:
-                    route["interval"] = [100.0 for _ in route["interval"]]
+                run.update(score.sample_run(COURSE, HASHES, "guo", run["round"], pace="shipped", uneven=True))
         lines = [line for line in table(them).splitlines() if "| interval p99" in line or "| gaps over" in line]
         still = [line for line in lines if "still-britain" in line]
         self.assertEqual((len(still), len(lines)), (4, 20))
@@ -192,7 +267,7 @@ class Judge(unittest.TestCase):
         self.assertTrue(all(line.endswith("| behind |") for line in lines if line not in still))
 
     def test_the_old_arm_is_shown_and_not_scored(self):
-        old = score.sample_run(COURSE, HASHES, "guo", 1, 9.0, arm="old", animated=False, draws_every_frame=False, revision="past")
+        old = score.sample_run(COURSE, HASHES, "guo", 1, 9.0, arm="old", animated=False, draws_every_frame=False, revision="f" * 40)
         text = table(runs() + [("old", old)])
         self.assertIn("5 runs scored, 0 refused", text)
         self.assertIn("| 18.00 | ahead |", text)  # cpu median: 2 ms times 9 in the baseline column

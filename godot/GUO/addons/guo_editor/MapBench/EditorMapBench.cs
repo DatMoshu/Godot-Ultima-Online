@@ -74,6 +74,9 @@ public partial class EditorMapBench : Node
     private bool _connected, _complete, _quitting, _restored, _animated;
 
     // Per frame.
+    private Action<long> _animationCapture;
+    private Func<string> _readiness;
+    private string _waiting;
     private long _frames, _frameStart, _preDraw, _lastPresent, _allocAtStart, _postDrawAt;
     private int _framesDrawn;
     private bool _endPosted;
@@ -83,6 +86,7 @@ public partial class EditorMapBench : Node
     // Thread time, in BenchThreadTime.Stamp units: at this frame's start and at the last presented frame's end, and the
     // instrument's own, all of it so far and as of that end.
     private long _cpuStart, _cpuPrevEnd, _obsTotal, _obsAtPrevEnd;
+    private double _previousProcess;
     private readonly double _baseMHz = BenchThreadTime.BaseClockMHz();
     private readonly double _cpuPerMs = BenchThreadTime.UnitsPerMs();
     private int _land, _statics;
@@ -98,14 +102,16 @@ public partial class EditorMapBench : Node
     private bool _recordFrames, _steering, _drags;
     private BenchInjector _injector;
     private int _handledSample = -1, _commandedSample = -1;
-    private int _keyOffset; // cells the arrow keys hold the camera off the route: Down 1, Up -1
+    // GoTo (the native arrow handler) moves the host by whole cells, snapping fractions and height.
+    // Preserve only the actual cell delta across the next placement of the continuous route.
+    private (int X, int Y) _placed;
+    private (int X, int Y) _movement;
     // Where the camera is steered without that offset, at this frame; and where the last drawn picture shows it.
     private Func<double, (double X, double Y)> _path;
     private double _baseX = double.NaN, _baseY = double.NaN, _drawnX = double.NaN, _drawnY = double.NaN;
     // The vertical screen pixels the last drawn frame was off the route by, what the key in flight must show, and what
     // was shown when it was handled.
     private double _residualV, _wantV, _beforeV;
-    private bool _suppressKey; // the suppression check: handle the key, move nothing
     private BenchCells _cells;
     private bool _claimed;
     private Dictionary<string, object> _suppression;
@@ -223,7 +229,6 @@ public partial class EditorMapBench : Node
 
         HoldPace();
         _commandedSample = _handledSample;
-        GiveUpLateSample();
 
         TaskCompletionSource<bool> done = _tickDone;
         try
@@ -234,12 +239,16 @@ public partial class EditorMapBench : Node
                 done.TrySetResult(true);
             }
 
-            // Every frame, after what the driver asked for: the route's own position, plus the keys' offset.
             if (_steering && _path != null)
             {
                 double t = _rec == null ? 0 : Math.Max(0, Ms(_frameStart - _rec.Origin) / 1000);
                 (_baseX, _baseY) = _path(t);
-                Steer(_baseX + _keyOffset, _baseY + _keyOffset);
+                var host = _world.Host;
+                _movement.X += host.X - _placed.X;
+                _movement.Y += host.Y - _placed.Y;
+                _obsTotal += Cpu() - _cpuStart;
+                Steer(_baseX + _movement.X, _baseY + _movement.Y);
+                _placed = (host.X, host.Y);
             }
         }
         catch (Exception ex)
@@ -255,6 +264,8 @@ public partial class EditorMapBench : Node
 
     private void OnFrameEnd()
     {
+        long now = Stopwatch.GetTimestamp();
+        long stamp = Cpu();
         _endPosted = false;
         if (!IsInstanceValid(this) || !_connected) return;
         int presented = Engine.GetFramesDrawn();
@@ -262,14 +273,13 @@ public partial class EditorMapBench : Node
         bool recording = rec != null && _recordFrames && _frameStart >= rec.Origin && Ms(_frameStart - rec.Origin) < rec.Duration * 1000;
         if (presented == _framesDrawn) // nothing was shown this round
         {
-            if (rec != null && _recordFrames && rec.Count == 0) Baseline(rec, Cpu(), _obsTotal);
+            _obsTotal += Cpu() - stamp;
             return;
         }
 
         _framesDrawn = presented;
+        _previousProcess = BenchThreadTime.ProcessSeconds();
 
-        long stamp = Cpu();
-        long now = Stopwatch.GetTimestamp();
         long observerNow = _obsTotal;
         // Whether the map itself was drawn into this frame, or the view showed its last picture again.
         long drawCount = _newer?.DrawCount ?? -1;
@@ -290,16 +300,27 @@ public partial class EditorMapBench : Node
                 Record(rec, Ms(_frameStart - rec.Origin), now, stamp, observerNow, drawn);
             }
         }
-        else if (rec != null && _recordFrames && rec.Count == 0)
-        {
-            Baseline(rec, stamp, observerNow);
-        }
 
-        if (drawn) ResolveLatency(now, frame);
+        if (drawn)
+        {
+            ResolveLatency(now, frame);
+            _movement = default;
+        }
+        GiveUpLateSample(now);
         if (_checkFrames != null) _checkFrames.Add((now, ChangedPixels()));
+        if (_readiness != null) _waiting = _readiness();
         if (_watch != null) Watch(_watch, now, stamp - observerNow, drawn);
 
         if (_stageRun) PerfStages.Take(_stageMs, _stageDrawn);
+        if (_animationCapture != null)
+        {
+            try { _animationCapture(now); }
+            catch (Exception ex)
+            {
+                _animationCapture = null;
+                _problems.Add($"animation proof failed: {ex.Message}");
+            }
+        }
         _lastPresent = now;
         _cpuPrevEnd = stamp;
         _obsAtPrevEnd = observerNow;
@@ -307,12 +328,12 @@ public partial class EditorMapBench : Node
     }
 
     // The end of the frame before a route's first recorded one: its wall time and processor times count from here.
-    private static void Baseline(BenchRoute rec, long cpu, long observer)
+    private void Baseline(BenchRoute rec)
     {
-        rec.Start = Stopwatch.GetTimestamp();
-        rec.CpuStartAt = cpu;
-        rec.ObserverStartAt = observer;
-        rec.ProcessStartS = BenchThreadTime.ProcessSeconds();
+        rec.Start = _lastPresent;
+        rec.CpuStartAt = _cpuPrevEnd;
+        rec.ObserverStartAt = _obsAtPrevEnd;
+        rec.ProcessStartS = _previousProcess;
     }
 
     private void ReadCamera()
@@ -326,18 +347,18 @@ public partial class EditorMapBench : Node
     private void Record(BenchRoute rec, double t, long now, long stamp, long observerNow, bool drawn)
     {
         int n = rec.Count++;
-        if (n == 0 && rec.Start == 0) Baseline(rec, _cpuPrevEnd, _obsAtPrevEnd);
+        if (n == 0 && rec.Start == 0) throw new InvalidOperationException("route has no preceding present");
         long observer = observerNow - (n == 0 ? rec.ObserverStartAt : _obsAtPrevEnd);
         rec.T[n] = t;
         rec.X[n] = _drawnX;
         rec.Y[n] = _drawnY;
         rec.Drawn[n] = drawn;
         rec.Cpu[n] = stamp - (n == 0 ? rec.CpuStartAt : _cpuPrevEnd) - observer;
-        rec.ProcessEndS = BenchThreadTime.ProcessSeconds();
+        rec.ProcessEndS = _previousProcess;
         rec.CpuInside[n] = stamp - _cpuStart;
         rec.Observer[n] = observer;
-        // The first frame counts from the route's start: a view that draws nothing at rest showed its last frame before it.
-        rec.Interval[n] = Ms(now - Math.Max(_lastPresent, rec.Start));
+        // The first interval starts at the last actual present, even if the resting view skipped updates.
+        rec.Interval[n] = Ms(now - _lastPresent);
         rec.LastPresent = now;
         rec.Work[n] = Ms(now - _frameStart);
         rec.Process[n] = _preDraw > _frameStart ? Ms(_preDraw - _frameStart) : 0;
@@ -365,11 +386,13 @@ public partial class EditorMapBench : Node
         if (injector == null || _rec == null) return;
         int i = injector.Resolved;
         if (i >= injector.Sent || _commandedSample < i) return;
-        if (!_drags && !Stepped && !(Math.Abs(_residualV - _wantV) <= 1 && Math.Abs(_beforeV - _wantV) > 1)) return;
+        if (!_drags && !Stepped && !(Math.Abs(_residualV - _wantV) <= 1 &&
+            (_residualV - _beforeV) * Math.Sign(_wantV) >= 1)) return;
         double latency = Ms(now - Volatile.Read(ref injector.SentAt[i]));
+        if (latency > MissedMs) return;
         if (_drags) _rec.LatencyDrag.Add(latency);
         else if (!_recordFrames) _rec.Latency.Add(latency);
-        else if (frame < 0) _rec.Late++;
+        else if (frame < 0 || Ms(now - _rec.Origin) > _rec.Duration * 1000) _rec.Late++;
         else
         {
             _rec.Latency.Add(latency);
@@ -381,12 +404,12 @@ public partial class EditorMapBench : Node
         injector.Resolve();
     }
 
-    private void GiveUpLateSample()
+    private void GiveUpLateSample(long now)
     {
         BenchInjector injector = _injector;
         if (injector == null || _rec == null) return;
         int i = injector.Resolved;
-        if (i >= injector.Sent || Ms(Stopwatch.GetTimestamp() - Volatile.Read(ref injector.SentAt[i])) <= MissedMs) return;
+        if (i >= injector.Sent || Ms(now - Volatile.Read(ref injector.SentAt[i])) <= MissedMs) return;
         _rec.Missed++;
         injector.Resolve();
     }
@@ -410,10 +433,10 @@ public partial class EditorMapBench : Node
         if (injector == null) return;
         int i = e.Device - BenchInjector.DeviceBase;
         if (i < 0 || i >= injector.Count) return;
+        long begin = Cpu();
         if (e is InputEventKey { Pressed: true } key)
         {
             int cells = key.Keycode == Key.Down ? 1 : -1;
-            if (!_suppressKey) _keyOffset = cells;
             _wantV = 44 * cells * _zoom;
             _beforeV = _residualV;
             _handledSample = i;
@@ -422,6 +445,7 @@ public partial class EditorMapBench : Node
         {
             _handledSample = i;
         }
+        _obsTotal += Cpu() - begin;
     }
 
     // --- the camera ------------------------------------------------------
@@ -429,10 +453,11 @@ public partial class EditorMapBench : Node
     /// <summary>A jump: the view's own go-to and, in the same step, the pan that puts the target in the middle.</summary>
     private void Place(double x, double y)
     {
-        _keyOffset = 0;
+        _movement = default;
         _world.GoTo(_course.Facet, (int)Math.Round(x), (int)Math.Round(y));
         (_baseX, _baseY) = (x, y);
         Steer(x, y);
+        _placed = (_world.Host.X, _world.Host.Y);
     }
 
     /// <summary>
@@ -460,15 +485,14 @@ public partial class EditorMapBench : Node
     /// <summary>
     /// Waits until every cell of the view is loaded and shown, at most 10 s: the cells given, else those the game holds.
     /// </summary>
-    private async Task ViewReady(string where, BenchCells.Set view = null)
+    private async Task ViewReady(string where, BenchCells.Set view = null, Func<string> state = null)
     {
-        int ticks = 0;
         long until = Stopwatch.GetTimestamp() + 10 * Stopwatch.Frequency;
-        string why = null;
-        await Ticks(() => ++ticks < 5
-            || ((why = view == null ? _world.Host.Scene.MapBenchViewPending() : _world.Host.Scene.MapBenchCellsShown(view.Cells)) != null
-                && Stopwatch.GetTimestamp() < until));
-        if (why != null) _problems.Add($"{where}: the view was not complete after 10 s: {why}");
+        _waiting = "no present";
+        _readiness = state ?? (() => view == null ? _world.Host.Scene.MapBenchViewPending() : _world.Host.Scene.MapBenchCellsShown(view));
+        await Ticks(() => _waiting != null && Stopwatch.GetTimestamp() < until);
+        _readiness = null;
+        if (_waiting != null) throw new TimeoutException($"{where}: the view was not complete after 10 s: {_waiting}");
     }
 
     // --- the driver ------------------------------------------------------
@@ -807,12 +831,14 @@ public partial class EditorMapBench : Node
 
         await Once(() =>
         {
-            _keyOffset = 0;
+            _movement = default;
             _handledSample = _commandedSample = -1;
             _residualV = _wantV = _beforeV = 0;
-            _path = route.At; // holds the end point after the route's time, until the last key has shown
+            _placed = (_world.Host.X, _world.Host.Y);
+            _path = route.At;
             _steering = _recordFrames = true;
-            rec.Origin = Stopwatch.GetTimestamp();
+            Baseline(rec);
+            rec.Origin = _frameStart;
             _injector = injector;
             _rec = rec;
             injector.Start(rec.Origin, route.Seconds * 1000);
@@ -820,10 +846,10 @@ public partial class EditorMapBench : Node
         await Ticks(() =>
         {
             double t = Math.Max(0, Ms(_frameStart - rec.Origin) / 1000);
-            return t < route.Seconds || (injector.Resolved < injector.Sent && t < route.Seconds + MissedMs / 1000);
+            return t < route.Seconds;
         });
         injector.Stop();
-        await Frames(10); // the last frames
+        while (injector.Resolved < injector.Sent) { rec.Missed++; injector.Resolve(); }
         process.Refresh();
         rec.Planned = injector.Count;
         rec.Sent = injector.Sent;
@@ -834,12 +860,13 @@ public partial class EditorMapBench : Node
         _injector = null;
         _steering = _recordFrames = false;
         _path = null;
-        _keyOffset = 0;
+        _movement = default;
 
         rec.WorkingSetMb[1] = process.WorkingSet64 / 1048576.0;
         for (int i = 0; i < 3; i++) rec.Gc[i] = GC.CollectionCount(i) - gc[i];
         _routes.Add(rec);
         CheckRoute(route, rec);
+        await Frames(2);
         GD.Print($"[GUO bench] {route.Name} pass {pass}: {rec.Count} frames, {rec.Latency.Count} latency samples, {rec.Late} late, {rec.Missed} missed");
     }
 
@@ -868,7 +895,7 @@ public partial class EditorMapBench : Node
         return offsets;
     }
 
-    // Down and Up in turn, one cell each: the camera is on the route or one cell below it.
+    // Down and Up in turn. Each native step lasts one drawn frame.
     private static InputEvent[][] KeySamples(int count) => Enumerable.Range(0, count).Select(i =>
     {
         Key key = i % 2 == 0 ? Key.Down : Key.Up;
@@ -954,8 +981,9 @@ public partial class EditorMapBench : Node
         await Seconds(1);
         await Once(() =>
         {
-            _keyOffset = 0;
+            _movement = default;
             _residualV = 0;
+            _placed = (_world.Host.X, _world.Host.Y);
             _path = _ => (still.FromX, still.FromY);
             _steering = true;
         });
@@ -1008,7 +1036,7 @@ public partial class EditorMapBench : Node
         if (!Stepped) await CheckSuppression(all);
         _steering = false;
         _path = null;
-        _keyOffset = 0;
+        _movement = default;
         _checkBefore = null;
     }
 
@@ -1022,7 +1050,7 @@ public partial class EditorMapBench : Node
         await Settle();
         await Once(() =>
         {
-            _suppressKey = true;
+            _world.BenchNativeKeys(false);
             _handledSample = _commandedSample = -1;
             rec.Origin = Stopwatch.GetTimestamp();
             _injector = injector;
@@ -1034,7 +1062,7 @@ public partial class EditorMapBench : Node
         bool handled = _handledSample == 0;
         _rec = null;
         _injector = null;
-        _suppressKey = false;
+        _world.BenchNativeKeys(true);
         _suppression = new Dictionary<string, object> { ["sent"] = injector.Sent, ["handled"] = handled, ["credited"] = rec.Latency.Count };
         if (injector.Sent != 1 || !handled) _problems.Add("suppression check: the key did not arrive");
         if (rec.Latency.Count != 0) _problems.Add("suppression check: a key whose movement was held back was counted");
@@ -1092,7 +1120,7 @@ public partial class EditorMapBench : Node
                 var watch = new BenchWatch
                 {
                     Pending = view == null ? null
-                        : () => judged == null ? _world.Host.Scene.MapBenchViewPending() : _world.Host.Scene.MapBenchCellsShown(judged.Cells),
+                        : () => judged == null ? _world.Host.Scene.MapBenchViewPending() : _world.Host.Scene.MapBenchCellsShown(judged),
                 };
                 await Once(() =>
                 {
@@ -1109,7 +1137,7 @@ public partial class EditorMapBench : Node
                 (long At, int Land, int Statics) last = watch.Frames[^1];
                 int complete = watch.Frames.Count - 1;
                 while (complete > 0 && watch.Frames[complete - 1].Land == last.Land && watch.Frames[complete - 1].Statics == last.Statics) complete--;
-                if (watch.Visible == 0) _problems.Add($"jump to {x},{y} pass {pass}: the view was not visible after {_course.JumpHoldSeconds} s: {watch.Why}");
+                if (watch.Visible == 0 || Since(watch, watch.Visible) > _course.JumpHoldSeconds * 1000) _problems.Add($"jump to {x},{y} pass {pass}: the view was not visible after {_course.JumpHoldSeconds} s: {watch.Why}");
                 CheckCentre($"jump to {x},{y} pass {pass}", x, y);
                 _jumps.Add(new BenchJump(x, y, pass, Ms(watch.First - watch.Issued), Since(watch, watch.Visible), Ms(watch.Frames[complete].At - watch.Issued),
                     watch.Visible == 0 ? double.NaN : CpuMs(watch.VisibleCpu - watch.IssuedCpu), last.Land, last.Statics,
@@ -1148,7 +1176,10 @@ public partial class EditorMapBench : Node
             {
                 BenchCells.Set view = _cells.Edits[(edit.Name, op)];
                 // Before each: the view as it is now is all there, then 1.5 s. Undo's view is the one before the edit.
-                await ViewReady($"edit {edit.Name} {op}", Stepped ? null : _cells.Edits[(edit.Name, op == "undo" ? "do" : "undo")]);
+                var prior = _cells.Edits[(edit.Name, op == "undo" ? "do" : "undo")];
+                var previous = op == "undo" ? after : before;
+                await ViewReady($"edit {edit.Name} {op}", Stepped ? null : prior, previous == null || Stepped ? null
+                    : () => _world.Host.Scene.MapBenchCellsPending(previous, edit.Cells, prior.Members, prior));
                 await Seconds(1.5);
 
                 var watch = new BenchWatch();
@@ -1166,7 +1197,7 @@ public partial class EditorMapBench : Node
                     }
 
                     Dictionary<(int X, int Y), MapBenchCell> want = op == "undo" ? before : after;
-                    watch.Pending = () => _world.Host.Scene.MapBenchCellsPending(want, edit.Cells, view.Members, Stepped ? null : view.Cells);
+                    watch.Pending = () => _world.Host.Scene.MapBenchCellsPending(want, edit.Cells, view.Members, Stepped ? null : view);
                     _obsTotal += Cpu() - observed;
                     watch.Issued = Stopwatch.GetTimestamp();
                     watch.IssuedCpu = Cpu() - _obsTotal;
@@ -1174,10 +1205,10 @@ public partial class EditorMapBench : Node
                     done = Stopwatch.GetTimestamp();
                     _watch = watch;
                 });
-                long until = Stopwatch.GetTimestamp() + 3 * Stopwatch.Frequency;
+                long until = watch.Issued + 3 * Stopwatch.Frequency;
                 await Ticks(() => watch.Visible == 0 && Stopwatch.GetTimestamp() < until);
                 _watch = null;
-                await Seconds(0.5);
+                await Ticks(() => Stopwatch.GetTimestamp() < Math.Max(done, watch.Visible) + Stopwatch.Frequency / 2);
                 if (!changed && op == "do" && _removed == 0)
                 {
                     // Undo would take back the edit before this one, so there is nothing to time.
@@ -1186,7 +1217,8 @@ public partial class EditorMapBench : Node
                 }
 
                 if (!changed) throw new InvalidOperationException($"{edit.Name} {op} changed nothing: {_world.Error}");
-                if (watch.Visible == 0) _problems.Add($"edit {edit.Name} {op}: not visible after 3 s: {watch.Why}");
+                if (watch.Visible == 0 || watch.Visible > until || done > until)
+                    throw new TimeoutException($"edit {edit.Name} {op}: not visible and acknowledged within 3 s: {watch.Why}");
                 CheckCentre($"edit {edit.Name} {op}", cx, cy);
                 _edits.Add(new BenchEdit(edit.Name, op, Since(watch, watch.Visible), Ms(done - watch.Issued),
                     watch.Visible == 0 ? double.NaN : CpuMs(watch.VisibleCpu - watch.IssuedCpu), changed, view.Cells.Length, view.Sha256, view.NoDrawLand));
@@ -1296,22 +1328,35 @@ public partial class EditorMapBench : Node
             Place(px, py);
         });
         await ViewReady("animation proof");
-        await Seconds(1);
-        await Once(() => (first, firstAt) = (ViewPixels(), Stopwatch.GetTimestamp()));
-        await Seconds(0.6);
-        await Once(() =>
+        await Seconds(1.5);
+        _animationCapture = now =>
         {
-            _view["animation_ms"] = Math.Round(Ms(Stopwatch.GetTimestamp() - firstAt), 1);
-            byte[] second = ViewPixels();
+            if (firstAt != 0 && Ms(now - firstAt) < 590) return;
+            using Image shot = _world.BenchViewport.GetTexture().GetImage();
+            shot.Convert(Image.Format.Rgb8);
+            bool before = firstAt == 0;
+            if (shot.SavePng(Path.Combine(dir, before ? "animation-before.png" : "animation.png")) != Error.Ok)
+                throw new IOException("could not keep the animation proof");
+            if (before)
+            {
+                first = shot.GetData();
+                firstAt = now;
+                return;
+            }
+            double elapsed = Ms(now - firstAt);
+            _view["animation_ms"] = elapsed;
+            byte[] second = shot.GetData();
             int moving = Differences(first, second, _course.MovingRect), still = Differences(first, second, _course.StillRect);
             _view["animation_pixels"] = moving;
             _view["still_pixels"] = still;
-            _animated = moving > 0 && still == 0;
+            _animated = moving > 0 && still == 0 && elapsed is >= 550 and <= 650;
             if (!_animated)
                 (_arm == "old" ? _notes : _problems).Add($"animation proof at {px},{py}: {moving} pixels of the moving rectangle and {still} of the still one differ after 0.6 s");
-            using Image shot = _world.BenchViewport.GetTexture().GetImage();
-            shot.SavePng(Path.Combine(dir, "animation.png"));
-        });
+            _animationCapture = null;
+        };
+        long until = Stopwatch.GetTimestamp() + 10 * Stopwatch.Frequency;
+        await Ticks(() => _animationCapture != null && Stopwatch.GetTimestamp() < until);
+        if (_animationCapture != null) throw new TimeoutException("no pair of animation presents");
 
         // Animated art still, so that runs compare pixel for pixel.
         await Once(() => _newer.Animate = false);
@@ -1342,12 +1387,6 @@ public partial class EditorMapBench : Node
         }
 
         return count;
-    }
-
-    private byte[] ViewPixels()
-    {
-        using Image shot = _world.BenchViewport.GetTexture().GetImage();
-        return shot.GetData();
     }
 
     // --- stage split -----------------------------------------------------
@@ -1415,7 +1454,11 @@ public partial class EditorMapBench : Node
             Try(() => _newer?.Restore());
             Try(() =>
             {
-                if (_world.BenchContainer != null) _world.BenchContainer.GuiInput -= OnViewInput;
+                if (_world.BenchContainer != null)
+                {
+                    _world.BenchContainer.GuiInput -= OnViewInput;
+                    _world.BenchNativeKeys(true);
+                }
                 _world.ForcedMouse = null;
                 _restoreChrome?.Invoke();
                 _world.SetFixedSize(null);
@@ -1477,5 +1520,19 @@ public partial class BenchMarker : Node
     internal Action OnTick;
 
     public override void _Process(double delta) => OnTick?.Invoke();
+}
+
+// The negative control leaves the benchmark listener connected to the real input queue.
+public partial class WorldView
+{
+    private bool _benchDetached;
+
+    internal void BenchNativeKeys(bool enabled)
+    {
+        if (enabled != _benchDetached) return;
+        if (enabled) _container.GuiInput += OnInput;
+        else _container.GuiInput -= OnInput;
+        _benchDetached = !enabled;
+    }
 }
 #endif

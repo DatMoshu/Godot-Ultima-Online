@@ -112,8 +112,15 @@ class CourseCells(unittest.TestCase):
 
         result = cells.course_cells(flat, SIZE, self.COURSE, 1.0, land)
         self.assertEqual([j["no_draw_land"] for j in result["jumps"]], [5, 0])
+        self.assertEqual(result["jumps"][0]["void_cells"], [[x, x, 2] for x in range(995, 1000)])
         paint_do, paint_undo, paint_redo = result["edits"][3:]
         self.assertEqual((paint_do["no_draw_land"], paint_undo["no_draw_land"], paint_redo["no_draw_land"]), (0, 5, 0))
+
+    def test_static_counts_follow_the_course(self):
+        edits = [{"name": name, "op": op, "cells": [[1000, 1000]]}
+                 for name, op in (("add", "add_static"), ("delete", "delete_statics"))]
+        rows = cells.course_cells(flat, SIZE, dict(self.COURSE, edits=edits), 1.0, grass)["edits"]
+        self.assertEqual([row["static_counts"][row["cells"].index([1000, 1000])] for row in rows], [1, 0, 1, 0, 1, 0])
 
     def test_edit_cells_of_a_line(self):
         line = {"line": {"from": [1500, 1650], "to": [1531, 1650]}}
