@@ -524,9 +524,11 @@ internal sealed partial class WorldHost : IDisposable
         return applied;
     }
 
-    // No events, drawing or game callbacks until the entire edit is durable.
-    // The main thread still owns the map. It can reload the chunks while the
-    // OS flushes the record, and undo that preparation if the flush fails.
+    // A failed edit could not be taken off the map again: the next one reads the project anew first.
+    private bool _viewStale;
+
+    // The whole edit or nothing: the map takes it first, then the log. No events, drawing or game callbacks until both
+    // have it, and the map goes back if either fails.
     internal void ApplyOverlay(WorldProject.BlockSnapshot[] before, WorldProject.BlockSnapshot[] after)
     {
         int facet = after[0].Facet;
@@ -538,11 +540,10 @@ internal sealed partial class WorldHost : IDisposable
 
         var maps = _game.UO.FileManager.Maps;
         var keys = Array.ConvertAll(after, b => (b.Bx, b.By));
-        if (!_project.CanApplyEdit(maps, facet))
+        if (_viewStale || !_project.CanApplyEdit(maps, facet))
         {
-            _project.ReplaceBlocks(before, after);
-            ApplyOverlay(facet, keys);
-            return;
+            ApplyOverlay();
+            _viewStale = false;
         }
 
         List<int> Prepare(WorldProject.BlockSnapshot[] state)
@@ -564,11 +565,35 @@ internal sealed partial class WorldHost : IDisposable
         }
         catch
         {
-            if (started) Prepare(before);
+            if (started)
+            {
+                try
+                {
+                    Prepare(before);
+                }
+                catch (Exception ex)
+                {
+                    _viewStale = true;
+                    GD.PushError($"[GUO editor] the World view is out of step with the project, press Reload project: {ex.Message}");
+                }
+            }
+
             throw;
         }
-        OverlayChanged?.Invoke(facet, ready);
+
+        try
+        {
+            OverlayChanged?.Invoke(facet, ready);
+        }
+        catch (Exception ex)
+        {
+            // The edit is saved and on the map: it belongs in the history whatever a listener does.
+            GD.PushError($"[GUO editor] after an edit: {ex.GetType().Name}: {ex.Message}");
+        }
     }
+
+    /// <summary>What the last closed project could not save, or null.</summary>
+    public string CloseWarning { get; private set; }
 
     /// <summary>Takes the overlay off and puts the install's blocks back.</summary>
     public void CloseProject()
@@ -592,6 +617,8 @@ internal sealed partial class WorldHost : IDisposable
         }
 
         _project.Dispose();
+        CloseWarning = _project.SaveFailure;
+        if (CloseWarning != null) GD.PushWarning($"[GUO editor] {CloseWarning}");
         _project = null;
     }
 

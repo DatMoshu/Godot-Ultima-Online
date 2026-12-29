@@ -94,7 +94,7 @@ public sealed partial class WorldProject : IDisposable
     }
 
     private readonly string _root;
-    public string Root { get { Drain(); return _root; } }
+    public string Root => _root;
     public string Name { get; private set; }
     public string BaseFingerprint { get; private set; }
 
@@ -118,6 +118,7 @@ public sealed partial class WorldProject : IDisposable
             p.Name = (string)j["name"];
             p.BaseFingerprint = (string)j["base"]?["fingerprint"];
             p.RecoverBlockTransaction();
+            p.RemoveLeftoverScratch();
             return p;
         }
 
@@ -162,7 +163,7 @@ public sealed partial class WorldProject : IDisposable
 
     private string BlockDir(int facet) => Path.Combine(_root, "blocks", facet.ToString(CultureInfo.InvariantCulture));
 
-    /// <summary>Where a block's file lives, whether or not it exists.</summary>
+    /// <summary>Where a block's file lives, whether or not it exists. Waits for the writer, so the file is current.</summary>
     public string BlockPath(int facet, int bx, int by)
     {
         Drain();
@@ -282,18 +283,27 @@ public sealed partial class WorldProject : IDisposable
     public List<WorldBlock> Blocks(int facet)
     {
         var list = new List<WorldBlock>();
-        Drain();
-        using var lease = OpenLog();
-        RequireEmpty(lease);
-        string dir = BlockDir(facet);
-        if (!Directory.Exists(dir))
+        Dictionary<string, string> waiting = Unpublished(facet, out var lease);
+        using (lease)
         {
-            return list;
-        }
+            string dir = BlockDir(facet);
+            var files = new SortedSet<string>(waiting.Keys, StringComparer.Ordinal);
+            if (Directory.Exists(dir))
+            {
+                files.UnionWith(Directory.GetFiles(dir, "*.json"));
+            }
 
-        foreach (string f in Directory.GetFiles(dir, "*.json").OrderBy(f => f, StringComparer.Ordinal))
-        {
-            list.Add(ReadBlock(f));
+            foreach (string f in files)
+            {
+                if (!waiting.TryGetValue(f, out string text))
+                {
+                    list.Add(ReadBlock(f));
+                }
+                else if (text != null)
+                {
+                    list.Add(ParseBlock(text));
+                }
+            }
         }
 
         return list;
@@ -444,16 +454,22 @@ public sealed partial class WorldProject : IDisposable
     /// <summary>The blocks of a facet the project replaces, from the file names alone.</summary>
     public IEnumerable<(int Bx, int By)> BlockKeys(int facet)
     {
-        Drain();
-        using var lease = OpenLog();
-        RequireEmpty(lease);
+        Dictionary<string, string> waiting = Unpublished(facet, out var handle);
+        using var lease = handle;
         string dir = BlockDir(facet);
-        if (!Directory.Exists(dir))
+        var files = new HashSet<string>(StringComparer.Ordinal);
+        if (Directory.Exists(dir))
         {
-            yield break;
+            files.UnionWith(Directory.EnumerateFiles(dir, "*.json"));
         }
 
-        foreach (string f in Directory.EnumerateFiles(dir, "*.json"))
+        foreach (var (path, text) in waiting)
+        {
+            if (text == null) files.Remove(path);
+            else files.Add(path);
+        }
+
+        foreach (string f in files)
         {
             string[] at = Path.GetFileNameWithoutExtension(f).Split('_');
             if (at.Length == 2 && int.TryParse(at[0], out int bx) && int.TryParse(at[1], out int by))
@@ -609,11 +625,30 @@ public sealed partial class WorldProject : IDisposable
         return bytes;
     }
 
+    // The scratch file this many allocations ahead; the smoke check puts something in its way.
+    internal string ScratchPath(int facet, int ahead) =>
+        Path.Combine(_root, ".cache", $"overlay_map{facet}_{_session}_{_generation + ahead}.bin");
+
     private Scratch NewScratch(int facet, IReadOnlyDictionary<int, byte[]> blocks)
     {
-        string cache = Path.Combine(_root, ".cache");
-        Directory.CreateDirectory(cache);
-        var s = new Scratch { File = Path.Combine(cache, $"overlay_map{facet}_{_session}_{++_generation}.bin") };
+        Directory.CreateDirectory(Path.Combine(_root, ".cache"));
+        var s = new Scratch { File = ScratchPath(facet, 1) };
+        _generation++;
+        try
+        {
+            Fill(s, blocks);
+        }
+        catch
+        {
+            s.Dispose();
+            throw;
+        }
+
+        return s;
+    }
+
+    private static void Fill(Scratch s, IReadOnlyDictionary<int, byte[]> blocks)
+    {
         s.Writer = new FileStream(s.File, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
         foreach (var (number, bytes) in blocks)
         {
@@ -626,7 +661,6 @@ public sealed partial class WorldProject : IDisposable
         s.Writer.SetLength(Math.Max(ScratchRoom, s.Used * 2));
         s.Writer.Flush();
         s.Reader = new UOFileMul(s.File);
-        return s;
     }
 
     internal Action<byte[]> ScratchRead; // let the smoke check simulate a stale mapped view
@@ -760,7 +794,8 @@ public sealed partial class WorldProject : IDisposable
     /// <summary>Puts the install's blocks back and closes the scratch files.</summary>
     public void Dispose()
     {
-        Drain();
+        // A failed writer must not keep the project or the tab open: its edits stay in the log.
+        WaitForWriter();
         foreach (Scratch s in _overlays.Values)
         {
             s.Dispose();
@@ -772,7 +807,7 @@ public sealed partial class WorldProject : IDisposable
     /// <summary>Restores every facet before any scratch reader is disposed.</summary>
     public Dictionary<int, List<int>> RestoreAll(MapLoader maps)
     {
-        Drain();
+        WaitForWriter();
         var restored = new Dictionary<int, List<int>>();
         foreach (int facet in _originals.Keys.Select(key => key.facet).Distinct().ToList())
         {
@@ -787,7 +822,6 @@ public sealed partial class WorldProject : IDisposable
     /// </summary>
     public List<int> Restore(MapLoader maps, int facet)
     {
-        Drain();
         var restored = new List<int>();
         var beside = new HashSet<int>();
         foreach (var ((f, number), original) in _originals.ToList())

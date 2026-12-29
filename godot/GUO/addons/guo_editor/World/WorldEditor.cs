@@ -44,7 +44,7 @@ public enum WorldTool
 /// Edits to the world project, block by block, with undo. Every edit reads
 /// the block (from the project, or from the map when the project does not
 /// have it yet), changes it, writes it, and lays the changed blocks over the
-/// map, so the view shows the edit at once. The flushed edit log is the save:
+/// map, so the view shows the edit at once. The edit log is the save:
 /// there is no unsaved state to lose.
 /// </summary>
 /// <remarks>
@@ -119,9 +119,8 @@ internal sealed class WorldEditor
             return;
         }
 
-        _host.Project.Drain();
-        WorldBlock now = _host.Project.BlockText(facet, bx, by) != null
-            ? WorldProject.ReadBlock(_host.Project.BlockPath(facet, bx, by))
+        WorldBlock now = _host.Project.BlockText(facet, bx, by) is string text
+            ? WorldProject.ParseBlock(text)
             : WorldProject.Capture(Maps, facet, bx, by);
         if (now != null)
         {
@@ -147,7 +146,6 @@ internal sealed class WorldEditor
             var before = new WorldProject.BlockSnapshot(block.Facet, block.Bx, block.By,
                 project.BlockText(block.Facet, block.Bx, block.By));
             project.ReplaceBlocks(new[] { before }, new[] { before with { Text = WorldProject.BlockContents(block) } });
-            project.Drain();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
