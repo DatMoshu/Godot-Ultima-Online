@@ -42,15 +42,16 @@ In one process, in this order, the driver (`godot/GUO/addons/guo_editor/MapBench
   the picture;
 - moves the camera along the course's routes as a continuous function of time, twice, and records every presented
   frame; before each route it waits until the whole view is loaded;
-- on each route sends Down and Up in turn at seeded random moments, one at a time, through Godot's input queue. Down
-  holds the camera a cell below the route's position, Up a cell above. A key counts, and its time ends, with the first
-  presented frame drawn that far off the route the right way;
-- checks that timing on a still view by reading the pixels back, holds one key's movement back to show that such a key
+- on each route sends Down and Up in turn at seeded random moments, one at a time, through Godot's input queue. The driver
+  carries the native camera's measured cell delta for one drawn frame and then resumes the base route.
+  A response counts only if that frame presents by the route deadline and within two seconds of dispatch.
+- checks that timing on a still view by reading the pixels back, disconnects the native handler for one key to show that such a key
   is not counted, and times some middle drags apart;
 - jumps to ten far places, twice;
 - makes the course's five edits, each with undo and redo, waiting before each until the view is ready and 1.5 s more;
 - proves that animated statics move: two pictures 0.6 s apart at the course's `animation_proof` place, in which the
-  `animation_rects` rectangle over a waterfall differs and the one over bare ground does not; then saves three pictures.
+  `animation_rects` rectangle over a waterfall differs in RGB while bare ground stays equal.
+  Both pictures are kept privately along with three comparison views. Their presents must be 550 to 650 ms apart.
 
 `--pace shipped` keeps vsync, the frame limit, the editor's sleep and skipped drawing as users get
 them. `--pace open` turns off the sleep, the limit and vsync and asks the view to draw every frame.
@@ -64,24 +65,31 @@ Without the pan it cannot be judged by where the picture is, so its keys count w
 `judge/cells.py` works it out from the map files alone: every cell whose ground point, at its own stored height, lies
 inside the view, edges included. A jump or an edit is visible with the first presented frame that submitted, at full
 strength, the land and every static the program shows of each of those cells. A cell that is not loaded is missing.
+Both clocks are sampled before checking the presented picture. GUO checks the camera, each void
+coordinate and id, the static count per cell after prior edits and the native drawing exclusions.
+A disabled layer cannot excuse a missing submission. An edit has three seconds for both visibility
+and acknowledgement. The next operation waits at least 500 ms after the later event.
 Each jump and edit states the number of its cells and their checksum (`cells`, `cells_sha256`), and how many of them hold
 void land, which neither program draws (`no_draw_land`, ids 0 to 2); the undone state of an edit is its own view, and an
 edit's result stays for the next.
 
 ## The result
 
-One `guo-map-editor-bench/2` JSON file per run (`rules` 2.1), plus the pictures. Times are milliseconds.
+One `guo-map-editor-bench/2` JSON file per run (`rules` 2.2), plus the pictures. Times are milliseconds.
 
 - Routes, per presented frame: `t`, `x`, `y` (read back from the camera the frame was drawn with), `drawn`,
   `interval`, `cpu` (the main thread's time from one frame's end to the next, less the instrument's own, which is
   `observer`), `cpu_inside`, `land`, `statics`.
+- The preceding present's `start_ms` is relative to the first route update. Subsequent presents
+  are `t + work`. Their differences must reproduce every interval and the whole wall span.
 - Per route: `wall_s` and `proc_cpu_s`, both from the end of the frame before the first recorded one to the end of the
   last; the keys `planned`, `sent`, `skipped`, `late`, `missed`, `pending` and, for each counted one, `sample_ids`,
   `frames`, `latency`, `displacement` (screen pixels), `sent_ms`; `latency_drag`, `gc`, `ws_mb`.
 - `jumps`: `first` (any frame), `visible`, `complete` (counts no longer change), `cpu`, `cells`, `cells_sha256`.
 - `edits`: `visible` (also: the changed cells in view hold the right ids, heights, hues and number of statics),
   `done`, `taken` (the edit handed to the operating system), `durable` (not proven: null), `cpu`, `cells`,
-  `cells_sha256`.
+  `cells_sha256`, `jit_methods` and `jit_ms` (what the main thread compiled during the call that makes the edit;
+  shown, not scored).
 - `problems`: why the run does not count; `complete` is true only when it is empty.
 
 `cpu` is on Windows the thread's cycles over the processor's base clock, on Linux
@@ -114,3 +122,17 @@ it goes on after a failure and repeats only what is not done.
 
 `python tools/map_editor_bench/test_run.py`, `test_deck.py`, `test_score.py` and `test_cells.py` (no editor,
 client data or Deck needed).
+
+### Headless controls for rules 2.2
+
+Use a new absolute scratch folder OUT outside the checkout. These commands build a temporary
+version of the speed smoke with the real driver. They test the visibility timestamp with a 100 ms
+delay, hidden land and statics, wrong camera, wrong void id, missing static and the native
+key handler both disconnected and connected. Run the final rebuild even if a check fails.
+
+```
+python tools/map_editor_bench/prepare_controls.py OUT
+dotnet build godot/GUO/GUO.csproj -p:CustomAfterMicrosoftCommonTargets=OUT/Controls.targets
+python tools/editor_smoke/run.py --world-speed --no-build --out OUT/report
+dotnet build godot/GUO/GUO.csproj -t:Rebuild
+```

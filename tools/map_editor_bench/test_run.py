@@ -41,7 +41,7 @@ def arguments(**changes):
 class Completeness(unittest.TestCase):
     def setUp(self):
         self.args = arguments()
-        self.pictures = [Path(f"{i}.png") for i in range(4)]
+        self.pictures = [Path(f"{i}.png") for i in range(3)] + [Path("animation-before.png"), Path("animation.png")]
         self.result = score.sample_run(DECK, score.course_hashes(HERE / "course-deck-2.json"), "guo", 1)
 
     def test_a_full_result_is_complete(self):
@@ -64,7 +64,7 @@ class Completeness(unittest.TestCase):
 
     def test_routes_and_phases_narrow_the_expectation(self):
         args = arguments(routes="pan-fast", passes=1, phases="routes")
-        self.result["routes"] = [r for r in self.result["routes"] if r["name"] == "pan-fast" and r["pass"] == 1]
+        self.result["routes"] = [score.sample_route(DECK["routes"][3], 1, 100, 1, "guo", score.check.random_slots(), 1)]
         self.result.update(jumps=[], edits=[], latency_check=[])
         del self.result["suppression"]
         self.assertEqual(run.completeness(self.result, DECK, None, args, []), [])
@@ -144,6 +144,7 @@ class Screen(unittest.TestCase):
 
 
 class Load(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("psutil"), "psutil is not installed: top_others names nothing without it")
     def test_top_others_leaves_out_this_run(self):
         before = {1: ("busy.exe", 10.0), 2: ("own.exe", 1.0)}
         after = {1: ("busy.exe", 30.0), 2: ("own.exe", 90.0), 3: ("new.exe", 5.0)}

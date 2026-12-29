@@ -16,8 +16,10 @@ using System.Text.Json;
 internal sealed class BenchCells
 {
     /// <summary>NoDrawLand: how many of the cells hold void land (ids 0 to 2), by the map file.</summary>
-    internal sealed record Set((int X, int Y)[] Cells, string Sha256, int NoDrawLand)
+    internal sealed record Set((int X, int Y)[] Cells, string Sha256, int X, int Y,
+        Dictionary<(int, int), int> Void, int[] StaticCounts)
     {
+        public int NoDrawLand => Void.Count;
         public HashSet<(int X, int Y)> Members { get; } = Cells.ToHashSet();
     }
 
@@ -44,7 +46,16 @@ internal sealed class BenchCells
         var cells = e.GetProperty("cells").EnumerateArray().Select(c => (X: c[0].GetInt32(), Y: c[1].GetInt32())).ToArray();
         string sha = Sha256(cells);
         if (cells.Length == 0 || sha != e.GetProperty("cells_sha256").GetString()) throw new InvalidDataException("a cell list does not match its checksum");
-        return new Set(cells, sha, e.GetProperty("no_draw_land").GetInt32());
+        var target = e.GetProperty("target");
+        var exceptions = e.GetProperty("void_cells").EnumerateArray()
+            .ToDictionary(c => (c[0].GetInt32(), c[1].GetInt32()), c => c[2].GetInt32());
+        var counts = e.GetProperty("static_counts").EnumerateArray().Select(v => v.GetInt32()).ToArray();
+        if (counts.Length != cells.Length) throw new InvalidDataException("missing static counts");
+        var set = new Set(cells, sha, target[0].GetInt32(), target[1].GetInt32(), exceptions, counts);
+        if (set.NoDrawLand != e.GetProperty("no_draw_land").GetInt32() || set.Members.Count != cells.Length ||
+            exceptions.Any(v => !set.Members.Contains(v.Key) || v.Value is < 0 or > 2))
+            throw new InvalidDataException("invalid void cells");
+        return set;
     }
 
     /// <summary>SHA-256 of the cells sorted by x, then y, written "x,y" and joined with "\n".</summary>

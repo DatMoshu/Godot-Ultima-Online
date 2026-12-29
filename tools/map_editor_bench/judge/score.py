@@ -17,6 +17,8 @@ The baseline arm is shown and never scored.
 from __future__ import annotations
 
 import argparse
+import bisect
+import re
 import hashlib
 import json
 import math
@@ -69,10 +71,14 @@ def refusals(run: dict, course: dict, hashes: set[str]) -> list[str]:
         why.append(f"wrong or unproven tiles ({correct.get('wrong_tiles', 'not judged')})")
     load = run.get("other_load") or {}
     most = (load.get("deck") or load).get("cpu_during_max")
-    if most is None or most > OTHER_LOAD_LIMIT:
+    if not check.number(most) or not 0 <= most <= OTHER_LOAD_LIMIT:
         why.append(f"other load {'not recorded' if most is None else f'up to {most} %'}")
     if run.get("course_sha256") not in hashes:
         why.append("another course")
+    if not re.fullmatch("[0-9a-f]{40}", str(run.get("instrument"))):
+        why.append("missing or invalid instrument revision")
+    if not re.fullmatch("[0-9a-f]{64}", str(correct.get("judge_sha256"))):
+        why.append("missing or invalid judge checksum")
     if run.get("arm") != "old":
         if run.get("animated") is not True:
             why.append("animated statics not shown to move")
@@ -92,6 +98,8 @@ def judge(runs: list[tuple[str, dict]], course: dict, hashes: set[str]) -> tuple
     for _, run in accepted:
         revisions[who(run)].add(run.get("revision"))
     # File by file: the two programs may list different files of one facet, but a file both list must be the same.
+    facet = set(check.facet_names(course["facet"]))
+    file_sets = {frozenset(run["map"]) & facet for _, run in accepted}
     files = defaultdict(Counter)
     for _, run in accepted:
         for file, digest in (run.get("map") or {}).items():
@@ -103,7 +111,7 @@ def judge(runs: list[tuple[str, dict]], course: dict, hashes: set[str]) -> tuple
     seen_cells = defaultdict(set)  # zoom -> the cell lists of jumps and edits, which every run at it must share
     for _, run in accepted:
         instruments[run.get("program")].add(run.get("instrument"))
-        seen_cells[run.get("zoom")].add(tuple((x.get("cells_sha256"), x.get("no_draw_land"))
+        seen_cells[run.get("zoom")].add(tuple((x.get("cells"), x.get("cells_sha256"), x.get("no_draw_land"))
                                               for x in run.get("jumps", []) + run.get("edits", [])))
     kept = []
     for name, run in accepted:
@@ -115,13 +123,19 @@ def judge(runs: list[tuple[str, dict]], course: dict, hashes: set[str]) -> tuple
             refused.append((name, f"the runs at zoom {run.get('zoom')} judged different cells"))
         elif len(revisions[who(run)]) > 1:
             refused.append((name, f"two revisions in arm {who(run)}: {', '.join(sorted(str(v)[:12] for v in revisions[who(run)]))}"))
-        elif not run.get("map") or any(usual[file] != digest for file, digest in run["map"].items()):
+        elif len(file_sets) != 1 or any(usual[file] != digest for file, digest in run["map"].items()):
             refused.append((name, "other map files than the other runs"))
         elif places[who(run), run.get("pace"), run.get("zoom"), run.get("round")] > 1:
             refused.append((name, f"two runs claim round {run.get('round')} of the same pace and zoom"))
         else:
             kept.append((name, run))
     return kept, refused
+
+
+def route_intervals(r: dict) -> list[float]:
+    """Rule 8c. The first interval counts from the route's origin when the present before it is older: a view at rest
+    before a route owes no picture."""
+    return [min(r["interval"][0], r["t"][0] + r["work"][0]), *r["interval"][1:]] if r["interval"] else []
 
 
 def measures(run: dict, course: dict) -> dict:
@@ -132,13 +146,14 @@ def measures(run: dict, course: dict) -> dict:
         for number in (1, 2):
             r = routes[route["name"], number]
             place = f"{route['name']} pass {number}"
+            intervals = route_intervals(r)
             if run["pace"] == "open":
                 out[place, "cpu median, ms"] = pct(r["cpu"], 50)
                 out[place, "cpu p99, ms"] = pct(r["cpu"], 99)
             else:
                 out[place, "cpu per second, ms"] = sum(r["cpu"]) / r["wall_s"]
-                out[place, "interval p99, ms"] = pct(r["interval"], 99)
-                out[place, "gaps over 33 ms, total ms"] = float(sum(g for g in r["interval"] if g > GAP_MS))
+                out[place, "interval p99, ms"] = pct(intervals, 99)
+                out[place, "gaps over 33 ms, total ms"] = float(sum(g for g in intervals if g > GAP_MS))
             out[place, "input latency median, ms"] = pct(r["latency"], 50)
     for number in range(1, course["jumps"]["passes"] + 1):
         out[f"jumps pass {number}", "visible median, ms"] = pct([j["visible"] for j in run["jumps"] if j["pass"] == number], 50)
@@ -218,29 +233,27 @@ def table(runs: list[tuple[str, dict]], course: dict, hashes: set[str], ours: st
     return "\n".join(out) + "\n"
 
 
-def sample_route(spec: dict, number: int, samples: int, scale: float, pace: str, program: str) -> dict:
-    """One route as a driver writes it: 20 frames a second on the course's path, a key in every third frame."""
+def sample_route(spec, number, samples, scale, program, stream, zoom, uneven=False):
+    """A synthetic 40 Hz route. Each key affects just its first eligible drawn frame."""
     seconds, keys = check.route_seconds(spec), samples + 20
-    frames = max(int(seconds * 40), keys * 3 + 6)
-    step = seconds * 1000 / (frames + 1)
+    frames = int(seconds * 40)
     ids = list(range(keys))
-    r = {"name": spec["name"], "pass": number, "wall_s": seconds, "t": [step * i for i in range(frames)], "drawn": [True] * frames,
-         "cpu": [2.0 * scale] * frames, "observer": [0.1] * frames, "interval": [16.0 * scale] * (frames - 1) + [40.0],
-         "work": [4.0 * scale] * frames, "proc_cpu_s": 3.0 * scale, "server_cpu_s": 0.5 if program == "centred" else None,
+    work = min(20, 4 * scale)
+    t = [25 * i + (10 if uneven and i % 2 else 0) for i in range(frames)]
+    due = check.schedule(stream, spec, keys)
+    responses = [bisect.bisect_left(t, moment) for moment in due]
+    r = {"name": spec["name"], "pass": number, "wall_s": seconds, "start_ms": t[-1] + work - seconds * 1000,
+         "t": t, "drawn": [True] * frames, "land": [900] * frames, "statics": [500] * frames,
+         "cpu": [2.0 * scale] * frames, "cpu_inside": [1.5 * scale] * frames, "observer": [0.1] * frames,
+         "interval": [seconds * 1000 - t[-1]] + [b - a for a, b in zip(t, t[1:])],
+         "work": [work] * frames, "proc_cpu_s": 3.0 * scale, "server_cpu_s": 0.5 if program == "centred" else None,
          "planned": keys, "sent": keys, "skipped": 0, "late": 0, "missed": 0, "pending": 0, "sample_ids": ids,
-         "frames": [3 * i + 3 for i in ids], "latency": [12.0 * scale] * keys}
-    r["sent_ms"] = [r["t"][f] + r["work"][f] - r["latency"][0] for f in r["frames"]]
-    r["due"] = [s - 0.5 for s in r["sent_ms"]]
-    # Down holds the camera a cell below the route, Up a cell above.
-    offset, cell, at = [], 0, {f: i for i, f in enumerate(r["frames"])}
-    for f in range(frames):
-        if f in at:
-            cell = 1 if at[f] % 2 == 0 else -1
-        offset.append(cell)
-    path = [check.route_at(spec, t / 1000) for t in r["t"]]
-    r["x"] = [x + k for (x, _), k in zip(path, offset)]
-    r["y"] = [y + k for (_, y), k in zip(path, offset)]
-    r["displacement"] = [44.0 if i % 2 == 0 else -44.0 for i in ids]
+         "frames": responses, "latency": [work] * keys, "due": due, "sent_ms": [t[f] for f in responses]}
+    step = check.native_step(program, zoom)
+    r["displacement"] = [step if i % 2 == 0 else -step for i in ids]
+    offset = dict(zip(responses, r["displacement"]))
+    for axis, k in enumerate(("x", "y")):
+        r[k] = [check.route_at(spec, at / 1000)[axis] + offset.get(i, 0) / (44 * zoom) for i, at in enumerate(t)]
     return r
 
 
@@ -248,21 +261,27 @@ def sample_run(course: dict, hashes: set[str], program: str, round_: int, scale:
     """A run as the drivers write it, every number `scale` times a base: for the self-test and the unit tests."""
     cells = {"cells": 700, "cells_sha256": "c" * 64, "no_draw_land": 0}
     samples = course["latency_samples_per_route"]
+    stream = check.random_slots()
+    zoom = changes.get("zoom", 1.0)
+    vsync = ("Disabled" if pace == "open" else "Enabled") if program == "guo" else pace == "shipped"
+    files = check.facet_names(course["facet"])
+    uneven = changes.pop("uneven", False)
     run = {
         "schema": SCHEMA, "rules": check.RULES, "program": program, "arm": "shipped" if program == "guo" else "release",
-        "revision": f"{program}-rev", "instrument": f"{program}-tool", "round": round_, "pace": pace, "zoom": 1.0,
+        "revision": "a" * 40, "instrument": "b" * 40, "round": round_, "pace": pace, "zoom": zoom, "order": "A",
+        "seed": check.SEED, "processes": 1, "vsync": vsync, "frame_limit": 60 if vsync is True else 0,
         "complete": True, "problems": [], "animated": True, "draws_every_frame": pace == "open", "editor_exit": 0,
         "editor_errors": [], "editor_error_count": 0,
-        "correctness": {"ok": True, "wrong_tiles": 0, "judge_sha256": "j"}, "other_load": {"deck": {"cpu_during_max": 12.0}},
-        "course_sha256": sorted(hashes)[0], "map": {"map0": "abc"},
+        "correctness": {"ok": True, "wrong_tiles": 0, "judge_sha256": "a" * 64}, "other_load": {"deck": {"cpu_during_max": 12.0}},
+        "course_sha256": sorted(hashes)[0], "map": {k: "a" * 64 for k in (files[0], *files[2:])},
         "view": {"width": course["view"]["width"], "height": course["view"]["height"], "visible_share": 1.0,
                  "animation_pixels": 900, "still_pixels": 0, "animation_ms": 600.0},
-        "latency_check": [{"same_frame": True}] * 12, "suppression": {"sent": 1, "credited": 0},
-        "routes": [sample_route(r, n, samples, scale, pace, program) for n in (1, 2) for r in course["routes"]],
+        "latency_check": [{"same_frame": True}] * 12, "suppression": {"sent": 1, "handled": True, "credited": 0},
+        "routes": [sample_route(r, n, samples, scale, program, stream, zoom, uneven) for n in (1, 2) for r in course["routes"]],
         "jumps": [{"to": list(cell), "pass": n, "first": 5.0, "visible": 30.0 * scale, **cells}
                   for n in range(1, course["jumps"]["passes"] + 1) for cell in course["jumps"]["cells"]],
         "edits": [{"name": e["name"], "op": op, "visible": 20.0 * scale, "done": 3.0, "taken": 3.0, "durable": None, "changed": True,
-                   **cells} for e in course["edits"] for op in OPS],
+                   **({"packets": 1, "echoes": 1} if program == "centred" else {}), **cells} for e in course["edits"] for op in OPS],
     }
     run.update(changes)
     return run
