@@ -1113,19 +1113,20 @@ public partial class EditorMapBench : Node
     {
         string dir = Path.Combine(_out, "pictures");
         Directory.CreateDirectory(dir);
-        // Proof that animated statics move: the still view twice, 0.6 s apart.
+        // Proof that animated statics move: two pictures 0.6 s apart where the course says they can be seen.
+        (int px, int py) = _course.AnimationProof ?? (_course.Routes[0].FromX, _course.Routes[0].FromY);
         byte[] first = null;
         await Once(() =>
         {
             _world.ForcedMouse = new Vector2I(-1, -1);
-            Place(_course.Routes[0].FromX, _course.Routes[0].FromY);
+            Place(px, py);
         });
         await ViewReady("animation proof");
         await Seconds(1);
         await Once(() => first = ViewPixels());
         await Seconds(0.6);
         await Once(() => _animated = !ViewPixels().AsSpan().SequenceEqual(first));
-        if (!_animated) (_arm == "old" ? _notes : _problems).Add("two pictures of the still view 0.6 s apart are alike: animated statics do not move");
+        if (!_animated) (_arm == "old" ? _notes : _problems).Add($"two pictures at {px},{py} 0.6 s apart are alike: animated statics do not move");
 
         // Animated art still, so that runs compare pixel for pixel.
         await Once(() => _newer.Animate = false);

@@ -39,6 +39,7 @@ class Judge(unittest.TestCase):
 
     def test_the_course_has_the_second_view_and_first_jump(self):
         self.assertEqual((COURSE["view"]["width"], COURSE["view"]["height"], COURSE["jumps"]["cells"][0]), (1216, 624, [540, 990]))
+        self.assertEqual(COURSE["animation_proof"], [1324, 532])
 
     def test_each_reason_refuses_the_run(self):
         good = score.sample_run(COURSE, HASHES, "guo", 1)

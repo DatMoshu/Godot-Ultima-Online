@@ -38,6 +38,8 @@ internal sealed class BenchCourse
     public double JumpHoldSeconds { get; private set; }
     public int JumpPasses { get; private set; }
     public int LatencySamples { get; private set; }
+    /// <summary>Where moving statics are in plain sight, for the proof that they move; a course without one uses its first route.</summary>
+    public (int X, int Y)? AnimationProof { get; private set; }
 
     public static BenchCourse Load(string path)
     {
@@ -62,6 +64,12 @@ internal sealed class BenchCourse
             int length = Math.Max(Math.Abs(to[0] - from[0]), Math.Abs(to[1] - from[1]));
             double seconds = r.TryGetProperty("seconds", out JsonElement s) ? s.GetDouble() : length / speed;
             c.Routes.Add(new Route(r.GetProperty("name").GetString(), from[0], from[1], to[0], to[1], speed, seconds));
+        }
+
+        if (root.TryGetProperty("animation_proof", out JsonElement proof))
+        {
+            int[] p = Pair(proof);
+            c.AnimationProof = (p[0], p[1]);
         }
 
         JsonElement jumps = root.GetProperty("jumps");

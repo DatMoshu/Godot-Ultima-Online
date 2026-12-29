@@ -44,7 +44,8 @@ In one process, in this order, the driver (`godot/GUO/addons/guo_editor/MapBench
 - checks that timing on a still view by reading the pixels back, and times some middle drags apart;
 - jumps to ten far places, twice;
 - makes the course's five edits, each with undo and redo;
-- proves that animated statics move (two pictures 0.6 s apart) and saves three pictures.
+- proves that animated statics move (two pictures 0.6 s apart at the course's `animation_proof` place)
+  and saves three pictures.
 
 `--pace shipped` keeps vsync, the frame limit, the editor's sleep and skipped drawing as users get
 them. `--pace open` turns off the sleep, the limit and vsync and asks the view to draw every frame.
