@@ -17,7 +17,7 @@ public partial class EditorMapBench
         _notes.Add("frame: ends in C#'s end-of-frame callback of a presented frame; interval is between two ends, cpu the main thread's time between two ends less the instrument's own (observer), cpu_inside from process_frame to the end");
         _notes.Add("x, y: read back from the offset the last drawn frame was drawn with: the map point shown in the middle at height 0, the south corner of the cell's flat ground; drawn: whether the map was drawn into that frame");
         _notes.Add("latency: Down and Up in turn, sent from a thread into Godot's input queue, one at a time; Down holds the camera one cell below the route's position, Up one cell above; a sample ends with the first presented frame drawn that far off the route that way; late: only after the route's end; missed: not within 2 s");
-        _notes.Add("jumps and edits: visible is the first presented frame that submitted, at full strength, the land and every shown static of each cell in view, the cells worked out from the map files (cells.py); not shown: what the client never draws (AllowedToDraw false) and statics whose 44 px box starts outside the view's margin; edits also: the changed cells in view hold the right ids, heights, hues and number of statics");
+        _notes.Add("jumps and edits: visible is the first presented frame that submitted, at full strength, the land and every shown static of each cell in view, the cells worked out from the map files (cells.py); not shown: what the client never draws (AllowedToDraw false: among them void land, ids 0 to 2, which counts as shown once its cell is loaded) and statics whose 44 px box starts outside the view's margin; edits also: the changed cells in view hold the right ids, heights, hues and number of statics");
         _notes.Add("gpu sums Godot's measured GPU time of the editor's root viewport, the view's viewport and the game's render targets; it lags a few frames");
         _notes.Add(_cpuPerMs <= 0 ? "cpu is null: the main thread's processor time cannot be read here"
             : OperatingSystem.IsWindows() ? $"cpu is the main thread's cycles over the base clock, {_baseMHz} MHz; drawing is on the main thread"
@@ -67,6 +67,7 @@ public partial class EditorMapBench
             w.WriteNumber("statics", j.Statics);
             w.WriteNumber("cells", j.Cells);
             w.WriteString("cells_sha256", j.CellsSha256);
+            w.WriteNumber("no_draw_land", j.NoDrawLand);
             w.WriteEndObject();
         }
 
@@ -86,6 +87,7 @@ public partial class EditorMapBench
             w.WriteBoolean("changed", e.Changed);
             w.WriteNumber("cells", e.Cells);
             w.WriteString("cells_sha256", e.CellsSha256);
+            w.WriteNumber("no_draw_land", e.NoDrawLand);
             w.WriteEndObject();
         }
 

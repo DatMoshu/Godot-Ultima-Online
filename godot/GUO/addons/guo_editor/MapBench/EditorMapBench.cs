@@ -1113,7 +1113,7 @@ public partial class EditorMapBench : Node
                 CheckCentre($"jump to {x},{y} pass {pass}", x, y);
                 _jumps.Add(new BenchJump(x, y, pass, Ms(watch.First - watch.Issued), Since(watch, watch.Visible), Ms(watch.Frames[complete].At - watch.Issued),
                     watch.Visible == 0 ? double.NaN : CpuMs(watch.VisibleCpu - watch.IssuedCpu), last.Land, last.Statics,
-                    view?.Cells.Length ?? 0, view?.Sha256));
+                    view?.Cells.Length ?? 0, view?.Sha256, view?.NoDrawLand ?? 0));
             }
         }
     }
@@ -1189,7 +1189,7 @@ public partial class EditorMapBench : Node
                 if (watch.Visible == 0) _problems.Add($"edit {edit.Name} {op}: not visible after 3 s: {watch.Why}");
                 CheckCentre($"edit {edit.Name} {op}", cx, cy);
                 _edits.Add(new BenchEdit(edit.Name, op, Since(watch, watch.Visible), Ms(done - watch.Issued),
-                    watch.Visible == 0 ? double.NaN : CpuMs(watch.VisibleCpu - watch.IssuedCpu), changed, view.Cells.Length, view.Sha256));
+                    watch.Visible == 0 ? double.NaN : CpuMs(watch.VisibleCpu - watch.IssuedCpu), changed, view.Cells.Length, view.Sha256, view.NoDrawLand));
                 GD.Print($"[GUO bench] edit {edit.Name} {op}: visible {Since(watch, watch.Visible):0.0} ms, done {Ms(done - watch.Issued):0.0} ms");
             }
         }

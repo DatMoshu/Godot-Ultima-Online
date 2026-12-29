@@ -124,6 +124,9 @@ class Judge(unittest.TestCase):
         them = runs()
         them[0][1]["jumps"][0]["cells_sha256"] = "d" * 64
         self.assertIn("judged different cells", table(them))
+        them = runs()
+        them[0][1]["edits"][0]["no_draw_land"] = 3
+        self.assertIn("judged different cells", table(them))
 
     def test_the_cells_the_map_files_give_are_required(self):
         run = score.sample_run(COURSE, HASHES, "guo", 1)

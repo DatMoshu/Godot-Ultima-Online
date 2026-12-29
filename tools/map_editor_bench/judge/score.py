@@ -103,7 +103,8 @@ def judge(runs: list[tuple[str, dict]], course: dict, hashes: set[str]) -> tuple
     seen_cells = defaultdict(set)  # zoom -> the cell lists of jumps and edits, which every run at it must share
     for _, run in accepted:
         instruments[run.get("program")].add(run.get("instrument"))
-        seen_cells[run.get("zoom")].add(tuple(x.get("cells_sha256") for x in run.get("jumps", []) + run.get("edits", [])))
+        seen_cells[run.get("zoom")].add(tuple((x.get("cells_sha256"), x.get("no_draw_land"))
+                                              for x in run.get("jumps", []) + run.get("edits", [])))
     kept = []
     for name, run in accepted:
         if len(judges) > 1 or None in judges:
@@ -245,7 +246,7 @@ def sample_route(spec: dict, number: int, samples: int, scale: float, pace: str,
 
 def sample_run(course: dict, hashes: set[str], program: str, round_: int, scale: float = 1.0, pace: str = "open", **changes) -> dict:
     """A run as the drivers write it, every number `scale` times a base: for the self-test and the unit tests."""
-    cells = {"cells": 700, "cells_sha256": "c" * 64}
+    cells = {"cells": 700, "cells_sha256": "c" * 64, "no_draw_land": 0}
     samples = course["latency_samples_per_route"]
     run = {
         "schema": SCHEMA, "rules": check.RULES, "program": program, "arm": "shipped" if program == "guo" else "release",

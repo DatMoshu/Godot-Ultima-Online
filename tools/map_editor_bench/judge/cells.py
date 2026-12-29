@@ -5,6 +5,8 @@ at the height of its own tile, lies inside the view, edges included: with dx = x
 22*(dx-dy)*zoom pixels across and (22*(dx+dy) - 4*z)*zoom pixels down from the middle. zoom is a scale: 0.5 shows twice as much.
 
 The hash is SHA-256 of the cells sorted by x, then y, written as "x,y" and joined with "\n" (none at the end).
+no_draw_land counts the cells in view whose land id is 0, 1 or 2 (void, drawn by neither program), in the map file with the
+course's earlier edits applied.
 
   python cells.py --data UO_DIR --course course-deck-2.json --zoom 1.0 --out cells-z10.json   every jump and edit of a course
   python cells.py --data UO_DIR --facet 0 --target 1324 532 --zoom 0.5                         one target, to the screen
@@ -25,6 +27,7 @@ import sys
 from pathlib import Path
 
 SCHEMA = "guo-map-editor-cells/1"
+NO_DRAW_LAND = (0, 1, 2)
 
 
 def zoom_tenths(zoom: float) -> int:
@@ -80,18 +83,33 @@ def edit_target(edit: dict) -> tuple[int, int]:
     return (min(xs) + max(xs)) // 2, (min(ys) + max(ys)) // 2
 
 
-def course_cells(height, size, course: dict, zoom: float) -> dict:
-    """Every jump and every do, undo and redo of a course. Edits run in order and each one's result stays."""
-    view = (course["view"]["width"], course["view"]["height"])
+def no_draw(land_id, cells, painted) -> int:
+    """How many of the cells hold void land: by the map file, then by the (x, y, w, h, id) rectangles painted since."""
+    count = 0
+    for x, y in cells:
+        tile = land_id(x, y)
+        for px, py, pw, ph, new in painted:
+            if px <= x < px + pw and py <= y < py + ph:
+                tile = new
+        count += tile in NO_DRAW_LAND
+    return count
 
-    def entry(extra: dict, target, raised) -> dict:
+
+def course_cells(height, size, course: dict, zoom: float, land_id=None) -> dict:
+    """Every jump and every do, undo and redo of a course. Edits run in order and each one's result stays. land_id(x, y)
+    is the stored land id; a height reader that has one (MapHeights) needs no other."""
+    view = (course["view"]["width"], course["view"]["height"])
+    land_id = land_id or height.land_id
+
+    def entry(extra: dict, target, raised, painted) -> dict:
         cells = view_cells(height, size, target, zoom, view, raised)
         if not cells:
             raise ValueError(f"no cell in view at {target}")
-        return {**extra, "target": list(target), "count": len(cells), "cells_sha256": digest(cells), "cells": [list(c) for c in cells]}
+        return {**extra, "target": list(target), "count": len(cells), "cells_sha256": digest(cells),
+                "no_draw_land": no_draw(land_id, cells, painted), "cells": [list(c) for c in cells]}
 
-    jumps = [entry({}, tuple(to), ()) for to in course["jumps"]["cells"]]
-    edits, raised = [], []
+    jumps = [entry({}, tuple(to), (), ()) for to in course["jumps"]["cells"]]
+    edits, raised, painted = [], [], []
     for edit in course["edits"]:
         target = edit_target(edit)
         own = []
@@ -99,9 +117,17 @@ def course_cells(height, size, course: dict, zoom: float) -> dict:
             if "rect" not in edit:
                 raise ValueError(f"{edit['name']}: only a rectangle can be raised")
             own = [(*edit["rect"], edit["delta"])]
+        paint = []
+        if edit["op"] == "land_id":
+            if "rect" not in edit:
+                raise ValueError(f"{edit['name']}: only a rectangle can be painted")
+            paint = [(*edit["rect"], edit["id"])]
         for op in ("do", "undo", "redo"):
-            edits.append(entry({"name": edit["name"], "op": op}, target, raised + ([] if op == "undo" else own)))
+            undone = op == "undo"
+            edits.append(entry({"name": edit["name"], "op": op}, target, raised + ([] if undone else own),
+                               painted + ([] if undone else paint)))
         raised += own
+        painted += paint
     return {"schema": SCHEMA, "zoom": zoom, "view": list(view), "jumps": jumps, "edits": edits}
 
 
@@ -121,10 +147,16 @@ class MapHeights:
         self.facet = uomap.open_facet(Path(data), facet)
         self.size = (self.facet.width_blocks * 8, self.facet.height_blocks * 8)
 
-    def __call__(self, x: int, y: int) -> int:
+    def _cell(self, x: int, y: int) -> int:
+        """Where a cell's three bytes (land id, height) start."""
         f = self.facet
-        at = f.map_offset(f.number(x >> 3, y >> 3)) + 4 + ((y & 7) * 8 + (x & 7)) * 3 + 2
-        return struct.unpack_from("<b", f.map, at)[0]
+        return f.map_offset(f.number(x >> 3, y >> 3)) + 4 + ((y & 7) * 8 + (x & 7)) * 3
+
+    def __call__(self, x: int, y: int) -> int:
+        return struct.unpack_from("<b", self.facet.map, self._cell(x, y) + 2)[0]
+
+    def land_id(self, x: int, y: int) -> int:
+        return struct.unpack_from("<H", self.facet.map, self._cell(x, y))[0]
 
     def close(self) -> None:
         self.facet.close()

@@ -234,6 +234,11 @@ def _cells(row: dict, expected: dict | None, tag: str, old: bool, why: list) -> 
         why.append(f"{tag}: the cells in view are not stated")
     elif expected is not None and (row["cells"] != expected["count"] or sha != expected["cells_sha256"]):
         why.append(f"{tag}: judged {row['cells']} cells that are not the {expected['count']} the map files give")
+    void = row.get("no_draw_land")
+    if not (isinstance(void, int) and 0 <= void <= row.get("cells", 0)):
+        why.append(f"{tag}: the cells with no-draw land are not counted")
+    elif expected is not None and void != expected.get("no_draw_land", void):
+        why.append(f"{tag}: {void} cells of no-draw land, the map files give {expected['no_draw_land']}")
 
 
 def _jumps(result, course, cells, old, why) -> None:

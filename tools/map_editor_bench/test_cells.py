@@ -17,6 +17,10 @@ def flat(x, y):
     return 0
 
 
+def grass(x, y):
+    return 3
+
+
 class ViewCells(unittest.TestCase):
     def test_flat_ground_is_the_diamond_the_view_cuts_out(self):
         got = cells.view_cells(flat, SIZE, (1000, 1000), 1.0)
@@ -79,12 +83,12 @@ class CourseCells(unittest.TestCase):
         "jumps": {"cells": [[1000, 1000], [1200, 1300]]},
         "edits": [
             {"name": "raise", "op": "land_z", "delta": 5, "rect": [990, 990, 32, 32]},
-            {"name": "paint", "op": "land_id", "rect": [990, 990, 64, 64]},
+            {"name": "paint", "op": "land_id", "id": 3, "rect": [990, 990, 64, 64]},
         ],
     }
 
     def test_every_jump_and_edit_and_each_edit_keeps_its_result(self):
-        result = cells.course_cells(flat, SIZE, self.COURSE, 1.0)
+        result = cells.course_cells(flat, SIZE, self.COURSE, 1.0, grass)
         self.assertEqual(len(result["jumps"]), 2)
         self.assertEqual([(e["name"], e["op"]) for e in result["edits"]],
                          [("raise", "do"), ("raise", "undo"), ("raise", "redo"),
@@ -100,6 +104,16 @@ class CourseCells(unittest.TestCase):
         for e in result["jumps"] + result["edits"]:
             self.assertEqual(e["count"], len(e["cells"]))
             self.assertEqual(e["cells_sha256"], cells.digest(e["cells"]))
+
+    def test_void_land_is_counted_in_the_state_of_the_moment(self):
+        def land(x, y):
+            # A patch in the first jump's view, and one the paint covers, outside every jump's.
+            return 2 if x == y and (995 <= x < 1000 or 1015 <= x < 1020) else 3
+
+        result = cells.course_cells(flat, SIZE, self.COURSE, 1.0, land)
+        self.assertEqual([j["no_draw_land"] for j in result["jumps"]], [5, 0])
+        paint_do, paint_undo, paint_redo = result["edits"][3:]
+        self.assertEqual((paint_do["no_draw_land"], paint_undo["no_draw_land"], paint_redo["no_draw_land"]), (0, 5, 0))
 
     def test_edit_cells_of_a_line(self):
         line = {"line": {"from": [1500, 1650], "to": [1531, 1650]}}

@@ -64,8 +64,9 @@ Without the pan it cannot be judged by where the picture is, so its keys count w
 `judge/cells.py` works it out from the map files alone: every cell whose ground point, at its own stored height, lies
 inside the view, edges included. A jump or an edit is visible with the first presented frame that submitted, at full
 strength, the land and every static the program shows of each of those cells. A cell that is not loaded is missing.
-Each jump and edit states the number of its cells and their checksum (`cells`, `cells_sha256`); the undone state of an
-edit is its own view, and an edit's result stays for the next.
+Each jump and edit states the number of its cells and their checksum (`cells`, `cells_sha256`), and how many of them hold
+void land, which neither program draws (`no_draw_land`, ids 0 to 2); the undone state of an edit is its own view, and an
+edit's result stays for the next.
 
 ## The result
 

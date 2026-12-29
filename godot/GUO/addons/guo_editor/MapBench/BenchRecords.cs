@@ -87,10 +87,10 @@ internal sealed class BenchRoute
 
 /// <summary>A jump; times in milliseconds from the command, NaN where the event never came.</summary>
 internal sealed record BenchJump(int X, int Y, int Pass, double First, double Visible, double Complete, double Cpu, int Land, int Statics,
-    int Cells, string CellsSha256);
+    int Cells, string CellsSha256, int NoDrawLand);
 
 internal sealed record BenchEdit(string Name, string Op, double Visible, double Done, double Cpu, bool Changed, int Cells,
-    string CellsSha256);
+    string CellsSha256, int NoDrawLand);
 
 /// <summary>What one jump or edit waits for: the frames after its command.</summary>
 internal sealed class BenchWatch
