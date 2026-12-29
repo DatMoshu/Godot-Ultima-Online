@@ -80,6 +80,11 @@ public sealed partial class WorldProject
         {
             try
             {
+                // Exporters can lock a read-only project even before it has a log.
+                // Serialize creation against their manifest handle. Later writers lock the log itself.
+                string manifest = Path.Combine(_root, "project.json");
+                using var first = !File.Exists(LogPath) && File.Exists(manifest)
+                    ? File.OpenHandle(manifest, FileMode.Open, FileAccess.Read, FileShare.None) : null;
                 return File.OpenHandle(LogPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None,
                     FileOptions.Asynchronous);
             }
