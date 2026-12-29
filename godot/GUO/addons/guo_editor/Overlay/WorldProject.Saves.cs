@@ -120,11 +120,15 @@ public sealed partial class WorldProject
 
     private static (int, int, int) Key(BlockSnapshot b) => (b.Facet, b.Bx, b.By);
 
+    // Positive so an old reader stops on unexpected EOF instead of silently skipping a negative count.
+    private static int LengthTag(int size) => (size & 0x3fffffff) | 0x40000000;
+
     private static byte[] Record(BlockSnapshot[] before, BlockSnapshot[] after)
     {
         using var buffer = new MemoryStream();
         using var w = new BinaryWriter(buffer, Encoding.UTF8);
         w.Write(0); // byte length, filled in below
+        w.Write(0); // redundant length, outside the range of possible block counts
         w.Write(after.Length);
         for (int i = 0; i < after.Length; i++)
         {
@@ -135,9 +139,11 @@ public sealed partial class WorldProject
             w.Write(before[i].Text ?? "");
             w.Write(b.Text ?? "");
         }
-        int length = checked((int)buffer.Length);
+        if (buffer.Length >= 0x40000000) throw new IOException("Split this edit into smaller strokes.");
+        int length = (int)buffer.Length;
         buffer.Position = 0;
         w.Write(length);
+        w.Write(LengthTag(length));
         buffer.Position = length;
         w.Write(SHA256.HashData(buffer.GetBuffer().AsSpan(0, length)));
         return buffer.ToArray();
@@ -462,6 +468,54 @@ public sealed partial class WorldProject
         return true;
     }
 
+    // A bad size must never hide another record. Search every possible start, independently
+    // of the suspect header. This slow path runs only for an incomplete or damaged log.
+    private void CheckTail(byte[] log, int at, int size)
+    {
+        int remaining = log.Length - at;
+        if (remaining < 4) return; // interrupted first integer
+        bool single = size >= 26 && size < 0x40000000 && size >= remaining - 32;
+        if (remaining >= 8)
+        {
+            int marker = BinaryPrimitives.ReadInt32LittleEndian(log.AsSpan(at + 4));
+            if (marker != LengthTag(size))
+            {
+                // A legacy short checksum can still be identified by its matching prefix.
+                int available = remaining - size;
+                single = size >= 22 && marker > 0 && marker <= (size - 8) / 14 && available is > 0 and < 32
+                    && SHA256.HashData(log.AsSpan(at, size)).AsSpan(0, available).SequenceEqual(log.AsSpan(at + size));
+            }
+        }
+        for (int next = at + 1; next <= log.Length - 40; next++)
+        {
+            int candidate = BinaryPrimitives.ReadInt32LittleEndian(log.AsSpan(next));
+            if (candidate < 22 || candidate > log.Length - next - 32) continue;
+            int count = BinaryPrimitives.ReadInt32LittleEndian(log.AsSpan(next + 4));
+            if (count != LengthTag(candidate) && (count <= 0 || count > (candidate - 8) / 14)) continue;
+            if (RecordAt(log, next, out _, out bool good) && good)
+            {
+                single = false;
+                break;
+            }
+        }
+        if (single) return;
+
+        string copy = LogPath + ".damaged-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            using var backup = new FileStream(copy, FileMode.CreateNew, FileAccess.Write);
+            backup.Write(log);
+            backup.Flush(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"Damaged edit log {LogPath}. Cannot save a copy. Keep the original and back up "
+                + "the project before attempting recovery.", ex);
+        }
+        throw new IOException($"Damaged edit log {LogPath}. No blocks were published. A copy is at {copy}. "
+            + "Keep both files for recovery. To open without these edits, move the original log out of the project and reload.");
+    }
+
     internal bool RecoverBlockTransaction()
     {
         WaitForWriter();
@@ -480,20 +534,17 @@ public sealed partial class WorldProject
         // The writer can have reached any intermediate value, including an undo
         // of a previous record. Validate the whole chain before publishing anything.
         var states = new Dictionary<(int, int, int), (string Disk, BlockSnapshot Last, bool Seen)>();
-        for (int at = 0; RecordAt(log, at, out int size, out bool whole); at += size + 32)
+        for (int at = 0, size; at < log.Length; at += size + 32)
         {
-            if (!whole)
+            if (!RecordAt(log, at, out size, out bool whole) || !whole)
             {
-                // After a power cut a record can have its full length and not its data. That is the torn end of the
-                // log, unless a good record follows: then something else damaged it.
-                for (int next = at + size + 32; RecordAt(log, next, out int more, out bool good); next += more + 32)
-                    if (good)
-                        throw new IOException($"The edit log {LogPath} is damaged before its end. Nothing was changed. "
-                            + "Move it out of the project folder to open the project as last saved, and keep it.");
+                CheckTail(log, at, size);
                 break;
             }
             using var body = new BinaryReader(new MemoryStream(log, at + 4, size - 4), Encoding.UTF8);
             int count = body.ReadInt32();
+            if (count == LengthTag(size)) count = body.ReadInt32();
+            if (count <= 0 || count > (size - 8) / 14) throw new IOException("Invalid block count in the world edit log.");
             for (int n = 0; n < count; n++)
             {
                 int facet = body.ReadInt32(), x = body.ReadInt32(), y = body.ReadInt32();
@@ -508,6 +559,7 @@ public sealed partial class WorldProject
                 else if (state.Last.Text != expected) throw RecoveryConflict(b);
                 states[Key(b)] = (state.Disk, b, state.Seen || state.Disk == b.Text);
             }
+            if (body.BaseStream.Position != body.BaseStream.Length) throw new IOException("Extra bytes in the world edit log.");
         }
         var writes = new List<(BlockSnapshot, string)>();
         foreach (var state in states.Values)

@@ -209,13 +209,43 @@ public partial class EditorSmoke
         byte[] Torn(int at)
         {
             var bytes = (byte[])whole.Clone();
-            Array.Clear(bytes, at + 4, BitConverter.ToInt32(whole, at) - 4);
+            Array.Clear(bytes, at + 8, BitConverter.ToInt32(whole, at) - 8);
             return bytes;
         }
+
+        foreach (int length in new[] { 0, second - 31, whole.Length, int.MaxValue })
+        {
+            byte[] damaged = (byte[])whole.Clone();
+            BitConverter.GetBytes(length).CopyTo(damaged, 0);
+            File.WriteAllBytes(log, damaged);
+            check($"damaged_length_{length}_preserves_both_records", !Opens(folder)
+                && File.ReadAllText(block) == initial && File.ReadAllBytes(log).SequenceEqual(damaged)
+                && Directory.GetFiles(folder, ".block-edits.log.damaged-*").Any(f => File.ReadAllBytes(f).SequenceEqual(damaged)));
+        }
+
+        // Rebuild a pre-tag record, including its old checksum.
+        byte[] legacy = whole[..(second - 4)];
+        Array.Copy(whole, 8, legacy, 4, second - 40);
+        BitConverter.GetBytes(legacy.Length - 32).CopyTo(legacy, 0);
+        System.Security.Cryptography.SHA256.HashData(legacy.AsSpan(0, legacy.Length - 32)).CopyTo(legacy, legacy.Length - 32);
+        File.WriteAllBytes(log, legacy.Concat(legacy[..^1]).ToArray());
+        check("legacy_record_and_short_checksum", Opens(folder) && File.ReadAllText(block) == first);
+        File.WriteAllText(block, initial);
+
+        byte[] hidden = (byte[])whole.Clone();
+        int falseSize = hidden.Length - 32;
+        BitConverter.GetBytes(falseSize).CopyTo(hidden, 0);
+        BitConverter.GetBytes(falseSize | 0x40000000).CopyTo(hidden, 4);
+        File.WriteAllBytes(log, hidden);
+        check("good_record_inside_false_frame", !Opens(folder) && File.ReadAllBytes(log).SequenceEqual(hidden)
+            && File.ReadAllText(block) == initial);
 
         File.WriteAllBytes(log, Torn(0));
         check("damaged_record_before_a_good_one_is_refused", !Opens(folder) && File.ReadAllText(block) == initial
             && new FileInfo(log).Length == whole.Length);
+        File.WriteAllBytes(log, whole[..^1]);
+        check("short_last_record_keeps_first", Opens(folder) && File.ReadAllText(block) == first);
+        File.WriteAllText(block, initial);
         File.WriteAllBytes(log, Torn(second));
         check("torn_last_record_of_full_length_is_ignored", Opens(folder) && File.ReadAllText(block) == first
             && new FileInfo(log).Length == 0);
