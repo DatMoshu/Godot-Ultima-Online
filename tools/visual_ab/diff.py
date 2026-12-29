@@ -27,24 +27,33 @@ def count(mask: Image.Image) -> tuple[int, int, list[tuple[int, int]]]:
     """(all differing pixels, the isolated ones among them, where the isolated ones are)."""
     w, h = mask.size
     data = mask.tobytes()
-    total = sum(1 for v in data if v)
+    total = len(data) - data.count(0)
     if not total:
         return 0, 0, []
+
+    # One flag per byte, with x=0 in the least significant byte. Shifting
+    # a row by eight bits moves its flags one column without wrapping.
+    flags = bytes([0] + [1] * 255)
+
+    def row_flags(y: int) -> int:
+        # The slice just past the last row is empty, giving a zero border.
+        return int.from_bytes(data[y * w:(y + 1) * w].translate(flags), "little")
+
+    above, row = 0, row_flags(0)
     isolated = []
-    for i, v in enumerate(data):
-        if not v:
-            continue
-        x, y = i % w, i // w
-        alone = True
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if (dx or dy) and 0 <= x + dx < w and 0 <= y + dy < h and data[(y + dy) * w + x + dx]:
-                    alone = False
-                    break
-            if not alone:
-                break
-        if alone:
-            isolated.append((x, y))
+    for y in range(h):
+        below = row_flags(y + 1)
+        if row:
+            vertical = above | below
+            band = vertical | row
+            alone = row & ~(vertical | (band << 8) | (band >> 8))
+            if alone:
+                hits = alone.to_bytes(w, "little")
+                x = hits.find(1)
+                while x != -1:
+                    isolated.append((x, y))
+                    x = hits.find(1, x + 1)
+        above, row = row, below
     return total, len(isolated), isolated
 
 
