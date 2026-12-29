@@ -118,7 +118,6 @@ public partial class WorldView : VBoxContainer
     private SubViewport _viewport;
     private Node2D _canvas;
 
-    private Vector2 _drag;
     private MouseButton _pointerButton;
     private bool _pointerPan, _pointerDragged;
     private Vector2 _pointerTravel;
@@ -922,7 +921,6 @@ public partial class WorldView : VBoxContainer
             _pointerButton = button.ButtonIndex;
             _pointerPan = button.ButtonIndex != MouseButton.Left || _spacePan;
             _pointerTravel = Vector2.Zero;
-            _drag = Vector2.Zero;
             if (_pointerPan) return;
 
             RefreshPointerPick(button.Position);
@@ -1033,23 +1031,20 @@ public partial class WorldView : VBoxContainer
     }
 
     /// <summary>
-    /// A drag moves the world with the pointer. UO's diamond: a cell is
-    /// 44 pixels wide and 44 high, x runs down-right and y down-left, so a
-    /// screen offset (sx, sy) is x = (sx + sy) / 44 and y = (sy - sx) / 44.
+    /// A drag moves the world with the pointer, pixel by pixel (WorldHost.Camera.cs).
     /// </summary>
     private void Pan(Vector2 relative)
     {
+        (int x, int y) = (_host.X, _host.Y);
         float zoom = _host.Scene.Camera.Zoom;
-        _drag -= relative * zoom;
-        int dx = (int)((_drag.X + _drag.Y) / 44f);
-        int dy = (int)((_drag.Y - _drag.X) / 44f);
-        if (dx == 0 && dy == 0)
+        _host.PanBy(-relative.X * zoom, -relative.Y * zoom);
+        _stackIndex = -1;
+        _lastDrawMouse = null;
+        _pending = (_host.Facet, _host.X, _host.Y);
+        if (_host.X != x || _host.Y != y)
         {
-            return;
+            UpdateStatus();
         }
-
-        _drag -= new Vector2((dx - dy) * 22f, (dx + dy) * 22f);
-        GoTo(_host.Facet, _host.X + dx, _host.Y + dy);
     }
 
     private static MenuButton Menu(HBoxContainer bar, string text, string tip)

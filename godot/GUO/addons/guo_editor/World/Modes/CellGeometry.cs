@@ -56,8 +56,9 @@ internal sealed class CellGeometry
         CentreY = world.Player.Y;
         CentreZ = world.Player.Z;
         Facet = world.MapIndex;
-        _offX = (CentreX - CentreY) * 22 - (Width >> 1);
-        _offY = (CentreX + CentreY) * 22 - ((Height >> 1) + (CentreZ << 2));
+        var offset = world.Player.Offset; // the view's centre between cells
+        _offX = (CentreX - CentreY) * 22 - (Width >> 1) + (int)offset.X;
+        _offY = (CentreX + CentreY) * 22 - ((Height >> 1) + (CentreZ << 2)) + (int)offset.Y;
 
         // Enough cells to cover the view at this zoom.
         Range = Math.Min(maxRange, (int)(Math.Max(Width, Height) / 44f * Zoom) + 2);

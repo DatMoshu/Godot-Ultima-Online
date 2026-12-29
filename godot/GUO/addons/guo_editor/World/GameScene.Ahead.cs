@@ -21,6 +21,16 @@ internal partial class GameScene
         return (_minTile.X >> 3, _minTile.Y >> 3, _maxTile.X >> 3, _maxTile.Y >> 3);
     }
 
+    /// <summary>Where the camera puts the world's origin, for the camera and the player as they stand (the checks).</summary>
+    internal GUO.Compat.Point ViewOffset
+    {
+        get
+        {
+            GetViewPort();
+            return _offset;
+        }
+    }
+
     /// <summary>Whether something in block (x, y) can be on screen, as the gather judges it. After GatherBlockRange.</summary>
     internal bool BlockMayShow(int x, int y) => !ChunkOffScreen(x, y);
 

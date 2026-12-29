@@ -342,6 +342,7 @@ internal sealed partial class WorldHost : IDisposable
         PlayerMobile player = world.Player;
         player.RemoveFromTile();
         player.SetInWorldTile((ushort)x, (ushort)y, z);
+        LookAtCell();
         return true;
     }
 
@@ -595,10 +596,13 @@ internal sealed partial class WorldHost : IDisposable
             {
                 chunk.AddGameObject(o, o.X % 8, o.Y % 8);
             }
+
+            ShowAtOnce(chunk);
         }
 
         // The reloaded objects are invisible until the fade steps: have the next frame step it.
         Scene?.EditorFadeStepNow();
+        LookForRoofsAgain();
     }
 
     private AssetOverlay.Applied _assets;
