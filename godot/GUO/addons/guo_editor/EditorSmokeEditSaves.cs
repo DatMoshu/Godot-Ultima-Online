@@ -20,11 +20,25 @@ public partial class EditorSmoke
     /// </summary>
     private void VerifyEditSaves(string root, Action<string, bool> check)
     {
-        SavesWithoutWaiting(root, check);
-        SavesInPauses(root, check);
-        SavesAfterTrouble(root, check);
-        FailedSaveInTheWorld(root, check);
-        HalfAppliedEdit(root, check);
+        // One part that throws is reported, and the parts after it still run.
+        void Part(string name, Action<string, Action<string, bool>> part)
+        {
+            try
+            {
+                part(root, check);
+            }
+            catch (Exception ex)
+            {
+                _failures.Add($"edit saves: {name} threw {ex.GetType().Name}: {ex.Message}");
+                check($"{name}_ran", false);
+            }
+        }
+
+        Part("saves_without_waiting", SavesWithoutWaiting);
+        Part("saves_in_pauses", SavesInPauses);
+        Part("saves_after_trouble", SavesAfterTrouble);
+        Part("half_applied_edit", HalfAppliedEdit);
+        Part("failed_save_in_the_world", FailedSaveInTheWorld);
     }
 
     // A project of its own with one block on disk, edited with no game or scene behind it.
@@ -174,8 +188,8 @@ public partial class EditorSmoke
         // Two edits logged, the writer stopped before the block files.
         string folder = Path.Combine(root, "torn");
         string block = OneBlockFile(folder), log = EditLog(folder), initial, first;
-        using (var project = SaveProject(folder, out var editor))
         {
+            var project = SaveProject(folder, out var editor);
             initial = File.ReadAllText(block);
             project.SaveCheckpoint = step =>
             {
@@ -185,6 +199,8 @@ public partial class EditorSmoke
             first = project.BlockText(0, 0, 0);
             editor.Stamp(0, 2, 2, 0, EditCrate, 0);
             SaveArrives(() => project.SaveFailure != null, 3000);
+            try { project.Dispose(); }
+            catch (IOException ex) { _failures.Add($"edit saves: closing a failed project threw: {ex.Message}"); }
         }
 
         byte[] whole = File.ReadAllBytes(log);

@@ -41,8 +41,15 @@ public partial class EditorSmoke
         }
         finally
         {
-            _world.Host.CloseProject();
-            _world.GoTo(0, OverlayBx * 8, OverlayBy * 8);
+            try
+            {
+                _world.Host.CloseProject();
+                _world.GoTo(0, OverlayBx * 8, OverlayBy * 8);
+            }
+            catch (System.IO.IOException ex)
+            {
+                _failures.Add($"edit apply: the project did not close: {ex.Message}");
+            }
         }
     }
 
