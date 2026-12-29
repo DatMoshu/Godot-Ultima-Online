@@ -10,22 +10,24 @@ public partial class EditorSmoke
     private readonly record struct PacePlay(double Pause, double Waited, double Every, int Missed);
 
     // Averages over the last 100 frames; Missed counts the beats without a new picture after the first 100 frames.
-    private static PacePlay PlayPace(double beat, double told, Func<int, double> work, double other = 0, double show = 6, Func<int, bool> limited = null, int frames = 500)
+    private static PacePlay PlayPace(double beat, double told, Func<int, double> work, double other = 0, double show = 6, Func<int, bool> limited = null, int frames = 500, double trembles = 0)
     {
         const int last = 100;
         var pace = new FramePace();
-        double end = 0, pause = 0, shown = 0, waited = 0, pauses = 0, since = 0;
+        var chance = new Random(11);
+        double start = 0, end = 0, pause = 0, shown = 0, waited = 0, pauses = 0, since = 0;
         int missed = 0;
         for (int i = 0; i < frames; i++)
         {
             bool screen = limited?.Invoke(i) ?? true;
-            double ready = end + pause + 0.1 + work(i) * 0.9 + other; // a sleep ends a little late
-            double got = screen ? Math.Max(ready, shown) : ready;
+            start = end + pause + (pause > 0 ? 0.1 : 0); // a sleep ends a little late
+            double ready = start + work(i) * 0.9 + other;
+            double got = screen ? Math.Max(ready, shown + trembles * chance.NextDouble()) : ready;
             end = got + work(i) * 0.1;
             double due = screen ? Math.Max(Math.Ceiling((end + show) / beat) * beat, shown + beat) : end;
             if (screen && i >= last && due - shown > beat * 1.5) missed++;
             shown = due;
-            pause = pace.Next(end, work(i), told);
+            pause = pace.Next(start, end, work(i), told);
             if (i == frames - last - 1) since = end;
             if (i < frames - last) continue;
             waited += (got - ready) / last;

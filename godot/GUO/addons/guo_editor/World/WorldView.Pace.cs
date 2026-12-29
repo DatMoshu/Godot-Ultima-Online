@@ -16,7 +16,7 @@ public partial class WorldView
     private readonly bool _paceOn = System.Environment.GetEnvironmentVariable("GUO_EDITOR_PACE") != "0";
     private readonly FramePace _pace = new();
     private bool _afterFramePosted;
-    private ulong _paceEndCpu, _screenReadUsec;
+    private ulong _paceEndCpu, _paceEndUsec, _screenReadUsec;
     private bool _paceKnown;
     private int _framesDrawnSeen;
     private long _worldDrawsSeen;
@@ -54,7 +54,7 @@ public partial class WorldView
         if (moved && CanPause(start))
         {
             // What this thread worked since the last pause; the rest of that time it waited.
-            if (_paceKnown) pause = _pace.Next(start / 1000.0, (cpu - _paceEndCpu) / ThreadTime.UnitsPerMs, _screenMs);
+            if (_paceKnown) pause = _pace.Next(_paceEndUsec / 1000.0, start / 1000.0, (cpu - _paceEndCpu) / ThreadTime.UnitsPerMs, _screenMs);
         }
         else
         {
@@ -64,6 +64,7 @@ public partial class WorldView
         // Windows sleeps whole milliseconds, and at least one: a shorter pause would end late.
         long left = (long)(start + pause * 1000) - (long)Time.GetTicksUsec();
         if (left > (OperatingSystem.IsWindows() ? 1000 : 0)) OS.DelayUsec((int)left);
+        _paceEndUsec = Time.GetTicksUsec();
         _paceEndCpu = ThreadTime.UnitsPerMs > 0 ? ThreadTime.Stamp() : 0;
         _paceKnown = true;
     }
