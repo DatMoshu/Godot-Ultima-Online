@@ -2,6 +2,7 @@
 // The perf probe's preflight rules (src/Bootstrap/LoginPreflight.cs), run
 // without the engine: the negative cases a measuring run must refuse.
 using GUO.Host;
+using GUO.Platform;
 
 int checks = 0;
 void Require(bool ok, string what)
@@ -13,6 +14,39 @@ void Require(bool ok, string what)
         Environment.Exit(1);
     }
 }
+
+// Actual drawable sizes in arrival order. Neither the window mode nor an
+// outstanding request is an input to layout.
+foreach (var (asked, got, dpi, maximised, expected, scale) in new[]
+{
+    ((640,480), (640,480), 1f, false, (640,480), 1f),
+    ((800,600), (800,600), 1.25f, false, (640,480), 1.25f),
+    ((960,720), (1280,720), 1.5f, false, (853,480), 1.5f),
+    ((960,720), (960,720), 1.5f, false, (640,480), 1.5f), // late reply
+    ((1280,960), (1280,960), 2f, false, (640,480), 2f),
+    ((1280,960), (800,600), 2f, false, (640,480), 1.25f),
+    ((640,480), (640,480), 1f, true, (640,480), 1f),
+    ((640,480), (1920,1080), 1f, true, (853,480), 2.25f),
+    ((640,480), (1280,800), 1f, true, (768,480), 800/480f),
+    ((960,720), (720,900), 1.5f, false, (640,800), 1.125f),
+    ((640,480), (480,360), 1f, false, (640,480), .75f),
+})
+{
+    var login = ClientArea.Measure(got.Item1, got.Item2, dpi, true);
+    Require((login.Width, login.Height) == expected && Math.Abs(login.Scale - scale) < .0001f,
+        $"login asked {asked}, got {got}, dpi {dpi}, maximised {maximised}: {login}");
+    Require(login.FollowsRequest(asked.Item1, asked.Item2, !maximised) == (!maximised && asked == got),
+        $"DPI resize policy {asked} -> {got}, maximised {maximised}");
+    var world = ClientArea.Measure(got.Item1, got.Item2, dpi, false);
+    Require(world.Scale == dpi && world.Width == (int)(got.Item1 / dpi) && world.Height == (int)(got.Item2 / dpi),
+        $"world after login {got} at {dpi}");
+    Require(ClientArea.Measure(got.Item1, got.Item2, dpi, true) == login, "logout restores login geometry");
+}
+Require(ClientArea.Measure(0, 0, 1, true) == default, "no layout while minimised");
+Require(ClientArea.Measure(976, 480, 1, true, 336).Width == 976, "dock and classic login fit together");
+var odd = ClientArea.Measure(1001, 751, 1.5f, false);
+Require(odd.LogicalX(1000) == 666 && odd.LogicalY(750) == 499, "last pixel hits inside the UI");
+Require(odd.LogicalX(1001) == 667 && odd.LogicalY(751) == 500, "outside the UI stays outside");
 
 // Credentials: the allocated account's configured secret, nothing else.
 {
