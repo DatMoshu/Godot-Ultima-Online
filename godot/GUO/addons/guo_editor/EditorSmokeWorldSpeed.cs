@@ -185,6 +185,23 @@ public partial class EditorSmoke
         }));
     }
 
+    // A little garbage is collected at the end of a frame, before .NET has much to do at once; without any, nothing is.
+    private void AddCollectSteps(int wait)
+    {
+        int before = 0, after = 0;
+        _steps.Add((wait, () =>
+        {
+            before = _world.Collected;
+            for (int i = 0; i < 40; i++) GC.KeepAlive(new byte[16 * 1024]);
+        }));
+        _steps.Add((3, () =>
+        {
+            after = _world.Collected;
+            SpeedExpect(after == before + 1, "a_little_garbage_is_collected_after_the_draw");
+        }));
+        _steps.Add((3, () => SpeedExpect(_world.Collected == after, "nothing_new_collects_nothing")));
+    }
+
     // Drawn only when the picture changes: with animation off and the pointer still, not at all.
     private void AddRedrawSteps(int wait)
     {
@@ -501,6 +518,7 @@ public partial class EditorSmoke
         }));
 
         AddAfterDrawSteps(wait);
+        AddCollectSteps(wait);
         AddRedrawSteps(wait);
         AddDragSteps(wait);
         AddPointerSteps(wait);

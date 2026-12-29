@@ -45,6 +45,7 @@ public partial class WorldView
         ulong start = Time.GetTicksUsec();
         ulong cpu = ThreadTime.UnitsPerMs > 0 ? ThreadTime.Stamp() : 0;
         _host.AfterDraw(); // loading ahead and freeing blocks (WorldHost.Ahead.cs)
+        CollectLittle();
 
         // Only after a frame that drew the world: at rest, or with another view in front, nobody waits for its picture.
         int drawn = Engine.GetFramesDrawn();
@@ -67,6 +68,29 @@ public partial class WorldView
         _paceEndUsec = Time.GetTicksUsec();
         _paceEndCpu = ThreadTime.UnitsPerMs > 0 ? ThreadTime.Stamp() : 0;
         _paceKnown = true;
+    }
+
+    // .NET collects garbage once some megabytes are new. While the map is dragged most of that is land that stays, and each time
+    // all of it is moved, 10 to 20 ms on a Steam Deck in the middle of whichever frame is under way. Asked for often, there is
+    // little to move, and here nobody waits for it.
+    private const long CollectAfter = 512 * 1024;
+    private long _allocatedSeen;
+    private int _collectionsSeen;
+
+    /// <summary>How often <see cref="AfterFrame"/> has collected (for the checks).</summary>
+    internal int Collected { get; private set; }
+
+    private void CollectLittle()
+    {
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        if (GC.CollectionCount(1) == _collectionsSeen)
+        {
+            if (allocated - _allocatedSeen < CollectAfter) return;
+            GC.Collect(1, GCCollectionMode.Forced, blocking: true, compacting: false);
+            Collected++;
+        }
+
+        (_allocatedSeen, _collectionsSeen) = (allocated, GC.CollectionCount(1));
     }
 
     private bool CanPause(ulong now)
