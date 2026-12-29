@@ -414,7 +414,7 @@ Inspector (preview on top, scrolling details below); Scene and FileSystem share
 the left dock; the UO Shard dock is in the bottom panel. The World toolbar folds
 the layer and guide toggles into Layers and Guides menus, and a minimap
 (Guides > Minimap) sits in the view. Layers holds Land, Statics, Multis, Roofs,
-Objects, Live, Live players and Live mobiles; all start on except Live, which
+Objects, Animation, Live, Live players and Live mobiles; all start on except Live, which
 needs a shard. Its ticks last for the editor session (kept on the editor, not
 on disk): a tab switch, a project reload or a rebuilt World tab keeps them.
 `EditorSmokeWorldLayers.cs` clicks each of the eight off and on and checks the
