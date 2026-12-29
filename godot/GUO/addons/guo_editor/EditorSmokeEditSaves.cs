@@ -38,6 +38,8 @@ public partial class EditorSmoke
         Part("saves_in_pauses", SavesInPauses);
         Part("saves_after_trouble", SavesAfterTrouble);
         Part("half_applied_edit", HalfAppliedEdit);
+        Part("independent_saves", IndependentSaves);
+        Part("save_io_failures", SaveIoFailures);
         Part("failed_save_in_the_world", FailedSaveInTheWorld);
     }
 
@@ -166,6 +168,7 @@ public partial class EditorSmoke
             long first = -1;
             project.SaveCheckpoint = step =>
             {
+                if (step == "flush") Thread.Sleep(145); // more edits arrive during every flush
                 if (step == "block") Interlocked.CompareExchange(ref first, clock.ElapsedMilliseconds, -1);
             };
             clock.Start();
@@ -300,6 +303,60 @@ public partial class EditorSmoke
             File.WriteAllText(left, "x");
             using var other = new FileStream(used, FileMode.Create, FileAccess.ReadWrite, FileShare.ReadWrite);
             check("leftover_scratch_files_are_deleted_on_open", Opens(folder) && !File.Exists(left) && File.Exists(used));
+        }
+    }
+
+    private void IndependentSaves(string root, Action<string, bool> check)
+    {
+        string folder = Path.Combine(root, "slow_publish");
+        using var project = SaveProject(folder, out var editor);
+        using var started = new ManualResetEventSlim();
+        using var later = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        project.SaveCheckpoint = step =>
+        {
+            if (OperatingSystem.IsWindows() ? step == "retry" : step == "logged")
+            {
+                started.Set();
+                release.Wait(10000);
+            }
+            if (step == "flushed" && started.IsSet) later.Set();
+        };
+        try
+        {
+            using var held = new FileStream(OneBlockFile(folder), FileMode.Open, FileAccess.Read, FileShare.Read);
+            bool added = PlaceTree(editor) && started.Wait(5000) && PlaceTree(editor);
+            check("new_records_flush_during_slow_publication", added && later.Wait(2000) && project.LogBytes > 0);
+        }
+        finally { release.Set(); }
+        project.Drain();
+        check("slow_publication_drains_latest", WorldProject.ReadBlock(OneBlockFile(folder)).Statics.Count == 2);
+    }
+
+    private void SaveIoFailures(string root, Action<string, bool> check)
+    {
+        foreach (string point in new[] { "append", "stage", "replace" })
+        {
+            string folder = Path.Combine(root, "io_" + point);
+            using var project = SaveProject(folder, out var editor);
+            string initial = File.ReadAllText(OneBlockFile(folder));
+            project.SaveCheckpoint = step =>
+            {
+                if (step == point) throw new IOException("injected disk full");
+            };
+            bool accepted = PlaceTree(editor);
+            bool failed = false;
+            try { project.Drain(); }
+            catch (IOException) { failed = true; }
+            project.SaveCheckpoint = null;
+            string latest = project.BlockText(0, 0, 0);
+            bool intact = File.ReadAllText(OneBlockFile(folder)) == initial;
+            if (point == "append")
+                check("append_error_rolls_back", !accepted && !failed && intact && project.LogBytes == 0
+                    && latest == initial && editor.UndoCount == 0 && PlaceTree(editor));
+            else
+                check($"{point}_error_recovers", accepted && failed && intact && latest != initial && project.LogBytes > 0
+                    && project.RecoverBlockTransaction() && File.ReadAllText(OneBlockFile(folder)) == latest);
         }
     }
 

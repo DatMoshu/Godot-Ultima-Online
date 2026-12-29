@@ -14,20 +14,18 @@ using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
 
 /// <summary>
-/// How an edit is saved (ADR-0011). The editor thread hands one checksummed record to the operating system
-/// (<c>.block-edits.log</c>) and returns: from there a crash or a kill of the editor loses nothing. The writer's thread
-/// flushes the log to the disk at once, and once the editing pauses replaces the block files, flushes them together and
-/// only then cuts the log. The editor thread never waits for the disk for an edit, an undo or a redo.
+/// An edit hands one checksummed record to the operating system. A log flush and publication
+/// of an already flushed prefix can proceed independently. See ADR-0011 for recovery limits.
 /// </summary>
 public sealed partial class WorldProject
 {
-    // The writer starts this long after the last edit, and at the latest this long after the first one that waits.
+    // Publication targets for a flushed prefix, measured from the last edit and the oldest waiting edit.
     private const int QuietMs = 300, LongestWaitMs = 2000;
     // How long another editor's lock on the log, and another program's lock on a block file, are waited for.
     private const int OtherEditorMs = 2000, LockedFileMs = 5000;
 
     // The editor thread owns the map. Only immutable text and file names cross to the writer.
-    private sealed record Edit(long At, BlockSnapshot[] After);
+    private sealed record Edit(long Sequence, long At, BlockSnapshot[] After);
     private readonly object _gate = new();
     private readonly Queue<Edit> _queue = new();
     private readonly Dictionary<(int, int, int), BlockSnapshot> _pending = new();
@@ -35,7 +33,7 @@ public sealed partial class WorldProject
     // Open exactly while the writer runs. Overlapped, or Windows would make an append wait for the writer's flush.
     private SafeFileHandle _log;
     private long _logLength, _written, _flushed, _lastEdit;
-    private bool _urgent, _failureTaken;
+    private bool _urgent, _failureTaken, _publishing;
     private Task _writer = Task.CompletedTask;
     private volatile Exception _failure;
     internal Action<string> SaveCheckpoint; // deterministic crash and concurrency probes
@@ -174,16 +172,12 @@ public sealed partial class WorldProject
                 foreach (var b in before)
                 {
                     var key = Key(b);
-                    string path = DiskPath(b.Facet, b.Bx, b.By);
                     if (!_pending.TryGetValue(key, out var latest))
                     {
-                        if (ReadDisk(path) != b.Text) throw Conflict(b);
+                        if (ReadDisk(DiskPath(b.Facet, b.Bx, b.By)) != b.Text) throw Conflict(b);
                     }
-                    else if (latest.Text != b.Text || (TryReadDisk(path, out string disk) && disk != _onDisk[key]))
-                    {
-                        // A file another program holds for a moment is checked again when the writer replaces it.
-                        throw Conflict(b);
-                    }
+                    else if (latest.Text != b.Text) throw Conflict(b);
+                    // A pending block is still owned by this writer. Recheck the actual file at replacement.
                 }
 
                 prepare?.Invoke();
@@ -192,6 +186,7 @@ public sealed partial class WorldProject
                 {
                     // To the operating system, not to the disk: the writer's thread does that.
                     RandomAccess.Write(_log, record, _logLength);
+                    SaveCheckpoint?.Invoke("append");
                 }
                 catch
                 {
@@ -205,8 +200,7 @@ public sealed partial class WorldProject
                     _pending[Key(after[i])] = after[i];
                 }
                 _lastEdit = Environment.TickCount64;
-                _queue.Enqueue(new Edit(_lastEdit, after));
-                _written++;
+                _queue.Enqueue(new Edit(++_written, _lastEdit, after));
                 if (start)
                     _writer = Task.Factory.StartNew(WriteQueue, CancellationToken.None, TaskCreationOptions.LongRunning,
                         TaskScheduler.Default);
@@ -220,87 +214,95 @@ public sealed partial class WorldProject
         }
     }
 
-    private static bool TryReadDisk(string path, out string text)
-    {
-        try
-        {
-            text = ReadDisk(path);
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            text = null;
-            return false;
-        }
-    }
-
     private void WriteQueue()
     {
         try
         {
             while (true)
             {
-                long flush = 0;
-                Edit[] batch = null;
+                long flush;
                 lock (_gate)
                 {
-                    while (true)
+                    if (_failure != null) break;
+                    if (!_publishing && _queue.Count == 0)
                     {
-                        // A new record goes to the disk at once; the block files wait for a pause.
-                        if (_written > _flushed)
-                        {
-                            flush = _written;
-                            break;
-                        }
-                        if (_queue.Count == 0) break;
-                        long now = Environment.TickCount64;
-                        long due = Math.Min(_lastEdit + QuietMs, _queue.Peek().At + LongestWaitMs);
-                        if (_urgent || now >= due)
-                        {
-                            batch = _queue.ToArray();
-                            _queue.Clear();
-                            break;
-                        }
-                        Monitor.Wait(_gate, (int)(due - now));
-                    }
-
-                    if (flush == 0 && batch == null)
-                    {
-                        // Every record is on the disk and so is every block file it names.
                         RandomAccess.SetLength(_log, 0);
                         ReleaseLog();
                         break;
                     }
+
+                    int wait = Timeout.Infinite;
+                    if (!_publishing && _queue.Peek().Sequence <= _flushed)
+                    {
+                        long due = Math.Min(_lastEdit + QuietMs, _queue.Peek().At + LongestWaitMs);
+                        long left = due - Environment.TickCount64;
+                        if (_urgent || left <= 0)
+                        {
+                            var batch = new List<Edit>();
+                            while (_queue.TryPeek(out var next) && next.Sequence <= _flushed)
+                                batch.Add(_queue.Dequeue());
+                            _publishing = true;
+                            _ = Task.Run(() => PublishPrefix(batch));
+                        }
+                        else wait = (int)left;
+                    }
+
+                    flush = _written;
+                    if (flush == _flushed)
+                    {
+                        Monitor.Wait(_gate, wait);
+                        continue;
+                    }
                 }
 
-                if (batch == null)
-                {
-                    SaveCheckpoint?.Invoke("flush");
-                    RandomAccess.FlushToDisk(_log);
-                    lock (_gate) _flushed = flush;
-                    SaveCheckpoint?.Invoke("flushed");
-                    continue;
-                }
-
-                SaveCheckpoint?.Invoke("logged");
-                Publish(batch);
-                SaveCheckpoint?.Invoke("cut");
+                SaveCheckpoint?.Invoke("flush");
+                RandomAccess.FlushToDisk(_log);
+                SaveCheckpoint?.Invoke("flushed");
+                lock (_gate) _flushed = flush;
             }
-            SaveCheckpoint?.Invoke("truncated");
+            if (_failure == null) SaveCheckpoint?.Invoke("truncated");
         }
         catch (Exception ex)
         {
+            lock (_gate) _failure ??= ex;
+        }
+        finally
+        {
             lock (_gate)
             {
-                _failure = ex;
-                _failureTaken = false;
-                ReleaseLog();
+                if (_failure != null)
+                {
+                    while (_publishing) Monitor.Wait(_gate);
+                    ReleaseLog();
+                }
+            }
+        }
+    }
+
+    private void PublishPrefix(List<Edit> batch)
+    {
+        try
+        {
+            SaveCheckpoint?.Invoke("logged");
+            Publish(batch);
+            SaveCheckpoint?.Invoke("cut");
+        }
+        catch (Exception ex)
+        {
+            lock (_gate) _failure ??= ex;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _publishing = false;
+                Monitor.PulseAll(_gate);
             }
         }
     }
 
     // The latest text of every block the batch names, replacing what the writer last knew to be on the disk.
-    private void Publish(Edit[] batch)
+    private void Publish(List<Edit> batch)
     {
         var latest = new Dictionary<(int, int, int), BlockSnapshot>();
         foreach (var edit in batch)
@@ -326,6 +328,7 @@ public sealed partial class WorldProject
                 Directory.CreateDirectory(BlockDir(b.Facet));
                 temps[i] = DiskPath(b.Facet, b.Bx, b.By) + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 files[i] = new FileStream(temps[i], FileMode.CreateNew, FileAccess.Write);
+                SaveCheckpoint?.Invoke("stage");
                 files[i].Write(Encoding.UTF8.GetBytes(b.Text));
                 files[i].Flush();
             }
@@ -340,6 +343,7 @@ public sealed partial class WorldProject
 
             for (int i = 0; i < writes.Count; i++)
             {
+                SaveCheckpoint?.Invoke("replace");
                 Replace(writes[i].Block, writes[i].Expected, temps[i]);
                 SaveCheckpoint?.Invoke("block");
             }
@@ -361,12 +365,12 @@ public sealed partial class WorldProject
         {
             try
             {
+                if (ReadDisk(path) != expected) throw Conflict(b);
+                if (b.Text == null) File.Delete(path);
+                else File.Move(temp, path, overwrite: expected != null);
+
                 lock (_gate)
                 {
-                    if (ReadDisk(path) != expected) throw Conflict(b);
-                    if (b.Text == null) File.Delete(path);
-                    else File.Move(temp, path, overwrite: expected != null);
-
                     var key = Key(b);
                     if (_pending.TryGetValue(key, out var latest))
                     {
@@ -383,6 +387,7 @@ public sealed partial class WorldProject
             catch (Exception ex) when (ex is (IOException or UnauthorizedAccessException) and not BlockConflictException
                 && waited.ElapsedMilliseconds < LockedFileMs)
             {
+                SaveCheckpoint?.Invoke("retry");
                 Thread.Sleep(50);
             }
         }
@@ -579,6 +584,7 @@ public sealed partial class WorldProject
             _onDisk.Clear();
             _queue.Clear();
             _flushed = _written;
+            _failureTaken = false;
             _failure = null;
         }
         return legacy || log.Length != 0;
