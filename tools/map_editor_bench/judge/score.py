@@ -6,6 +6,7 @@
     python tools/map_editor_bench/judge/score.py --self-test
 
 A run is refused, with the reason, when it cannot be trusted; refused runs are listed under the table and give no number.
+Its flags are not believed alone: check.py, which the runners use too, checks the numbers themselves.
 A row is "ahead" or "behind" only with at least two rounds on each side, medians more than 5 % (of the smaller) and 0.2
 apart, and rounds that don't overlap. Every other row is "even", or says what is missing. Lower is better everywhere.
 On a route that stands still, intervals and gaps get no verdict: a view at rest owes no new picture, so a long time
@@ -23,12 +24,15 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-SCHEMA = "guo-map-editor-bench/2"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check  # noqa: E402
+
+SCHEMA = check.SCHEMA
 COURSE = Path(__file__).resolve().parent.parent / "course-deck-2.json"
 OTHER_LOAD_LIMIT = 40.0
 GAP_MS = 33.0
 BETWEEN_PICTURES = ("interval p99, ms", "gaps over 33 ms, total ms")
-OPS = ("do", "undo", "redo")
+OPS = check.OPS
 
 
 def pct(values, q: float) -> float | None:
@@ -69,39 +73,12 @@ def refusals(run: dict, course: dict, hashes: set[str]) -> list[str]:
         why.append(f"other load {'not recorded' if most is None else f'up to {most} %'}")
     if run.get("course_sha256") not in hashes:
         why.append("another course")
-    view = run.get("view") or {}
-    if (view.get("width"), view.get("height")) != (course["view"]["width"], course["view"]["height"]) or (view.get("visible_share") or 0) < 1:
-        why.append(f"view {view.get('width')}x{view.get('height')}, share on screen {view.get('visible_share')}")
     if run.get("arm") != "old":
         if run.get("animated") is not True:
             why.append("animated statics not shown to move")
         if run.get("pace") == "open" and run.get("draws_every_frame") is not True:
             why.append("did not draw every frame at pace open")
-    why += missing(run, course)
-    return why
-
-
-def missing(run: dict, course: dict) -> list[str]:
-    why = []
-    wanted = course["latency_samples_per_route"]
-    routes = {(r.get("name"), r.get("pass")): r for r in run.get("routes", [])}
-    for route in course["routes"]:
-        for number in (1, 2):
-            r = routes.get((route["name"], number))
-            if r is None or not r.get("cpu") or None in r["cpu"] or not r.get("interval") or not r.get("wall_s"):
-                why.append(f"route {route['name']} pass {number} missing or unmeasured")
-            elif len(r.get("latency", [])) < wanted:
-                why.append(f"route {route['name']} pass {number}: {len(r.get('latency', []))} latency samples of {wanted}")
-    jumps = Counter((tuple(j.get("to", ())), j.get("pass")) for j in run.get("jumps", []) if j.get("visible") is not None)
-    for number in range(1, course["jumps"]["passes"] + 1):
-        lost = sum(1 for cell in course["jumps"]["cells"] if jumps[tuple(cell), number] != 1)
-        if lost:
-            why.append(f"jumps pass {number}: {lost} missing")
-    edits = {(e.get("name"), e.get("op")) for e in run.get("edits", []) if e.get("visible") is not None}
-    lost = [f"{e['name']} {op}" for e in course["edits"] for op in OPS if (e["name"], op) not in edits]
-    if lost:
-        why.append("edits missing: " + ", ".join(lost))
-    return why
+    return why + check.problems(run, course)
 
 
 def judge(runs: list[tuple[str, dict]], course: dict, hashes: set[str]) -> tuple[list[tuple[str, dict]], list[tuple[str, str]]]:
@@ -121,9 +98,22 @@ def judge(runs: list[tuple[str, dict]], course: dict, hashes: set[str]) -> tuple
             files[file][digest] += 1
     usual = {file: seen.most_common(1)[0][0] for file, seen in files.items()}
     places = Counter((who(r), r.get("pace"), r.get("zoom"), r.get("round")) for _, r in accepted)
+    judges = {(r.get("correctness") or {}).get("judge_sha256") for _, r in accepted}
+    instruments = defaultdict(set)
+    seen_cells = defaultdict(set)  # zoom -> the cell lists of jumps and edits, which every run at it must share
+    for _, run in accepted:
+        instruments[run.get("program")].add(run.get("instrument"))
+        seen_cells[run.get("zoom")].add(tuple((x.get("cells_sha256"), x.get("no_draw_land"))
+                                              for x in run.get("jumps", []) + run.get("edits", [])))
     kept = []
     for name, run in accepted:
-        if len(revisions[who(run)]) > 1:
+        if len(judges) > 1 or None in judges:
+            refused.append((name, "judged by different or unnamed versions of the tile judge"))
+        elif len(instruments[run.get("program")]) > 1 or None in instruments[run.get("program")]:
+            refused.append((name, f"{run.get('program')} runs measured with different or unnamed instruments"))
+        elif len(seen_cells[run.get("zoom")]) > 1:
+            refused.append((name, f"the runs at zoom {run.get('zoom')} judged different cells"))
+        elif len(revisions[who(run)]) > 1:
             refused.append((name, f"two revisions in arm {who(run)}: {', '.join(sorted(str(v)[:12] for v in revisions[who(run)]))}"))
         elif not run.get("map") or any(usual[file] != digest for file, digest in run["map"].items()):
             refused.append((name, "other map files than the other runs"))
@@ -228,19 +218,51 @@ def table(runs: list[tuple[str, dict]], course: dict, hashes: set[str], ours: st
     return "\n".join(out) + "\n"
 
 
+def sample_route(spec: dict, number: int, samples: int, scale: float, pace: str, program: str) -> dict:
+    """One route as a driver writes it: 20 frames a second on the course's path, a key in every third frame."""
+    seconds, keys = check.route_seconds(spec), samples + 20
+    frames = max(int(seconds * 40), keys * 3 + 6)
+    step = seconds * 1000 / (frames + 1)
+    ids = list(range(keys))
+    r = {"name": spec["name"], "pass": number, "wall_s": seconds, "t": [step * i for i in range(frames)], "drawn": [True] * frames,
+         "cpu": [2.0 * scale] * frames, "observer": [0.1] * frames, "interval": [16.0 * scale] * (frames - 1) + [40.0],
+         "work": [4.0 * scale] * frames, "proc_cpu_s": 3.0 * scale, "server_cpu_s": 0.5 if program == "centred" else None,
+         "planned": keys, "sent": keys, "skipped": 0, "late": 0, "missed": 0, "pending": 0, "sample_ids": ids,
+         "frames": [3 * i + 3 for i in ids], "latency": [12.0 * scale] * keys}
+    r["sent_ms"] = [r["t"][f] + r["work"][f] - r["latency"][0] for f in r["frames"]]
+    r["due"] = [s - 0.5 for s in r["sent_ms"]]
+    # Down holds the camera a cell below the route, Up a cell above.
+    offset, cell, at = [], 0, {f: i for i, f in enumerate(r["frames"])}
+    for f in range(frames):
+        if f in at:
+            cell = 1 if at[f] % 2 == 0 else -1
+        offset.append(cell)
+    path = [check.route_at(spec, t / 1000) for t in r["t"]]
+    r["x"] = [x + k for (x, _), k in zip(path, offset)]
+    r["y"] = [y + k for (_, y), k in zip(path, offset)]
+    r["displacement"] = [44.0 if i % 2 == 0 else -44.0 for i in ids]
+    return r
+
+
 def sample_run(course: dict, hashes: set[str], program: str, round_: int, scale: float = 1.0, pace: str = "open", **changes) -> dict:
     """A run as the drivers write it, every number `scale` times a base: for the self-test and the unit tests."""
+    cells = {"cells": 700, "cells_sha256": "c" * 64, "no_draw_land": 0}
+    samples = course["latency_samples_per_route"]
     run = {
-        "schema": SCHEMA, "program": program, "arm": "shipped" if program == "guo" else "release", "revision": f"{program}-rev",
-        "round": round_, "pace": pace, "zoom": 1.0, "complete": True, "problems": [], "animated": True, "draws_every_frame": pace == "open",
-        "correctness": {"ok": True, "wrong_tiles": 0}, "other_load": {"deck": {"cpu_during_max": 12.0}},
+        "schema": SCHEMA, "rules": check.RULES, "program": program, "arm": "shipped" if program == "guo" else "release",
+        "revision": f"{program}-rev", "instrument": f"{program}-tool", "round": round_, "pace": pace, "zoom": 1.0,
+        "complete": True, "problems": [], "animated": True, "draws_every_frame": pace == "open", "editor_exit": 0,
+        "editor_errors": [], "editor_error_count": 0,
+        "correctness": {"ok": True, "wrong_tiles": 0, "judge_sha256": "j"}, "other_load": {"deck": {"cpu_during_max": 12.0}},
         "course_sha256": sorted(hashes)[0], "map": {"map0": "abc"},
-        "view": {"width": course["view"]["width"], "height": course["view"]["height"], "visible_share": 1.0},
-        "routes": [{"name": r["name"], "pass": n, "wall_s": 10.0, "cpu": [2.0 * scale] * 100, "interval": [16.0 * scale] * 99 + [40.0],
-                    "latency": [12.0 * scale] * course["latency_samples_per_route"]} for n in (1, 2) for r in course["routes"]],
-        "jumps": [{"to": cell, "pass": n, "visible": 30.0 * scale} for n in range(1, course["jumps"]["passes"] + 1)
-                  for cell in course["jumps"]["cells"]],
-        "edits": [{"name": e["name"], "op": op, "visible": 20.0 * scale} for e in course["edits"] for op in OPS],
+        "view": {"width": course["view"]["width"], "height": course["view"]["height"], "visible_share": 1.0,
+                 "animation_pixels": 900, "still_pixels": 0, "animation_ms": 600.0},
+        "latency_check": [{"same_frame": True}] * 12, "suppression": {"sent": 1, "credited": 0},
+        "routes": [sample_route(r, n, samples, scale, pace, program) for n in (1, 2) for r in course["routes"]],
+        "jumps": [{"to": list(cell), "pass": n, "first": 5.0, "visible": 30.0 * scale, **cells}
+                  for n in range(1, course["jumps"]["passes"] + 1) for cell in course["jumps"]["cells"]],
+        "edits": [{"name": e["name"], "op": op, "visible": 20.0 * scale, "done": 3.0, "taken": 3.0, "durable": None, "changed": True,
+                   **cells} for e in course["edits"] for op in OPS],
     }
     run.update(changes)
     return run

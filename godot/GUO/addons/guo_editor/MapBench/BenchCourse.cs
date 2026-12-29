@@ -40,6 +40,9 @@ internal sealed class BenchCourse
     public int LatencySamples { get; private set; }
     /// <summary>Where moving statics are in plain sight, for the proof that they move; a course without one uses its first route.</summary>
     public (int X, int Y)? AnimationProof { get; private set; }
+    /// <summary>In unzoomed pixels from the middle of that view: what must differ between the two pictures, and what must not.</summary>
+    public (int X, int Y, int W, int H) MovingRect { get; private set; }
+    public (int X, int Y, int W, int H) StillRect { get; private set; }
 
     public static BenchCourse Load(string path)
     {
@@ -70,6 +73,17 @@ internal sealed class BenchCourse
         {
             int[] p = Pair(proof);
             c.AnimationProof = (p[0], p[1]);
+        }
+
+        if (root.TryGetProperty("animation_rects", out JsonElement rects))
+        {
+            (int, int, int, int) Rect(string name)
+            {
+                JsonElement r = rects.GetProperty(name);
+                return (r[0].GetInt32(), r[1].GetInt32(), r[2].GetInt32(), r[3].GetInt32());
+            }
+
+            (c.MovingRect, c.StillRect) = (Rect("moving"), Rect("still"));
         }
 
         JsonElement jumps = root.GetProperty("jumps");

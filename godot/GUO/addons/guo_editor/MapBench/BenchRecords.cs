@@ -13,6 +13,9 @@ internal sealed class BenchRoute
     /// <summary>Seconds; frames starting after this are not recorded.</summary>
     public double Duration;
     public long Origin, LastPresent;
+    /// <summary>Where the route's measured span begins: the end of the frame before its first recorded one.</summary>
+    public long Start, CpuStartAt, ObserverStartAt;
+    public double ProcessStartS, ProcessEndS;
     public int Count;
     public bool Overflow;
     public readonly double[] T, X, Y, Interval, Inside, Work, Process, Render, Gpu;
@@ -20,8 +23,12 @@ internal sealed class BenchRoute
     public readonly int[] Land, Statics;
     /// <summary>Main-thread processor time in BenchThreadTime.Stamp units: end to end, inside the frame, and the instrument's.</summary>
     public readonly long[] Cpu, CpuInside, Observer;
-    public double ProcessCpuS;
     public readonly List<double> Latency = new(256);
+    /// <summary>For each latency sample: its id, the recorded frame it ended in, and the displacement that frame showed, in screen pixels.</summary>
+    public readonly List<int> SampleIds = new(256), SampleFrames = new(256);
+    public readonly List<double> Displacement = new(256);
+    public double[] Due = Array.Empty<double>(), SentMs = Array.Empty<double>();
+    public int Planned, Unresolved;
     public readonly List<double> LatencyDrag = new(64);
     public int Late, Missed, Sent;
     public readonly int[] Gc = new int[3];
@@ -79,9 +86,11 @@ internal sealed class BenchRoute
 }
 
 /// <summary>A jump; times in milliseconds from the command, NaN where the event never came.</summary>
-internal sealed record BenchJump(int X, int Y, int Pass, double First, double Visible, double Complete, double Cpu, int Land, int Statics);
+internal sealed record BenchJump(int X, int Y, int Pass, double First, double Visible, double Complete, double Cpu, int Land, int Statics,
+    int Cells, string CellsSha256, int NoDrawLand);
 
-internal sealed record BenchEdit(string Name, string Op, double Visible, double Done, double Saved, double Cpu, bool Changed);
+internal sealed record BenchEdit(string Name, string Op, double Visible, double Done, double Cpu, bool Changed, int Cells,
+    string CellsSha256, int NoDrawLand);
 
 /// <summary>What one jump or edit waits for: the frames after its command.</summary>
 internal sealed class BenchWatch

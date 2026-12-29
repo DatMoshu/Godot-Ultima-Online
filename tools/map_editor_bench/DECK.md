@@ -27,6 +27,10 @@ python tools/map_editor_bench/series.py --out EVIDENCE --rev COMMIT --old-rev OL
 python tools/map_editor_bench/judge/score.py EVIDENCE --out EVIDENCE/table.md
 ```
 
+The series stops after its first pair when either result cannot be scored, and says why; the same command runs that
+pair again. The cells each jump and edit must show are worked out on the Deck from its own map files before the editor
+starts; the tile judge's step on the PC already requires those files to be the PC's, byte for byte.
+
 ## Once, before the first run
 
 - The PC's `launchers\_shared\config.local.bat` names the Deck: `UO_DECK_HOST`, `UO_DECK_SSH_KEY`,

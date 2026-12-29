@@ -12,6 +12,7 @@ using System.Runtime.InteropServices;
 /// </summary>
 internal static class BenchThreadTime
 {
+    private const int ProcessCpuClock = 2; // CLOCK_PROCESS_CPUTIME_ID, linux/time.h
     private const int ThreadCpuClock = 3; // CLOCK_THREAD_CPUTIME_ID, linux/time.h
 
     [StructLayout(LayoutKind.Sequential)]
@@ -26,6 +27,12 @@ internal static class BenchThreadTime
 
     [DllImport("kernel32.dll")]
     private static extern IntPtr GetCurrentThread();
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GetProcessTimes(IntPtr process, out long created, out long exited, out long kernel, out long user);
 
     [DllImport("kernel32.dll")]
     private static extern bool QueryThreadCycleTime(IntPtr thread, out ulong cycles);
@@ -61,6 +68,15 @@ internal static class BenchThreadTime
         if (OperatingSystem.IsWindows())
             return GetThreadTimes(GetCurrentThread(), out _, out _, out long kernel, out long user) ? (kernel + user) / 10_000.0 : 0;
         return OperatingSystem.IsLinux() ? Nanoseconds() / 1_000_000.0 : 0;
+    }
+
+    /// <summary>The whole process' processor time so far, in seconds; cheap enough to read at every frame's end.</summary>
+    public static double ProcessSeconds()
+    {
+        if (OperatingSystem.IsWindows())
+            return GetProcessTimes(GetCurrentProcess(), out _, out _, out long kernel, out long user) ? (kernel + user) / 1e7 : 0;
+        if (!OperatingSystem.IsLinux()) return 0;
+        return ClockGetTime(ProcessCpuClock, out Timespec t) == 0 ? t.Seconds + t.Nanoseconds / 1e9 : 0;
     }
 
     private static ulong Nanoseconds() =>

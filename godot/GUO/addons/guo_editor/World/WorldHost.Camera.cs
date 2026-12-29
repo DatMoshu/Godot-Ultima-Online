@@ -20,6 +20,9 @@ internal sealed partial class WorldHost
     /// <inheritdoc cref="CameraX"/>
     public double CameraY { get; private set; }
 
+    /// <summary>The point of the unzoomed world the view is centred on now: what <see cref="PanBy"/> moves.</summary>
+    internal (double X, double Y) Look => (_lookX, _lookY);
+
     /// <summary>
     /// Centres the view on a point of the ground, fractions of a cell included. Between cells the height is interpolated, so a
     /// steady movement stays steady over slopes. A whole cell gives what <see cref="GoTo"/> gives.

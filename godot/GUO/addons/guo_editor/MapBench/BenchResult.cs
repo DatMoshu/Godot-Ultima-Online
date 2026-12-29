@@ -15,9 +15,9 @@ public partial class EditorMapBench
     private void WriteResult()
     {
         _notes.Add("frame: ends in C#'s end-of-frame callback of a presented frame; interval is between two ends, cpu the main thread's time between two ends less the instrument's own (observer), cpu_inside from process_frame to the end");
-        _notes.Add("x, y: the camera position the driver set before the frame drew; drawn: whether the map was drawn into that frame");
-        _notes.Add("latency: Down and Up in turn, one cell each, sent from a thread into Godot's input queue, one at a time; a sample ends with the first presented frame whose map was drawn with that key's step; late: only after the route's end; missed: not within 2 s");
-        _notes.Add("jumps: visible is the first presented frame in which every cell of the view (ground point at its own height inside the view) is loaded and drawn without fading; edits: the changed cells inside the view hold the right ids, heights, hues and number of statics");
+        _notes.Add("x, y: read back from the offset the last drawn frame was drawn with: the map point shown in the middle at height 0, the south corner of the cell's flat ground; drawn: whether the map was drawn into that frame");
+        _notes.Add("latency: Down and Up in turn, sent from a thread into Godot's input queue, one at a time; Down holds the camera one cell below the route's position, Up one cell above; a sample ends with the first presented frame drawn that far off the route that way; late: only after the route's end; missed: not within 2 s");
+        _notes.Add("jumps and edits: visible is the first presented frame that submitted, at full strength, the land and every shown static of each cell in view, the cells worked out from the map files (cells.py); not shown: what the client never draws (AllowedToDraw false: among them void land, ids 0 to 2, which counts as shown once its cell is loaded) and statics whose 44 px box starts outside the view's margin; edits also: the changed cells in view hold the right ids, heights, hues and number of statics");
         _notes.Add("gpu sums Godot's measured GPU time of the editor's root viewport, the view's viewport and the game's render targets; it lags a few frames");
         _notes.Add(_cpuPerMs <= 0 ? "cpu is null: the main thread's processor time cannot be read here"
             : OperatingSystem.IsWindows() ? $"cpu is the main thread's cycles over the base clock, {_baseMHz} MHz; drawing is on the main thread"
@@ -25,10 +25,11 @@ public partial class EditorMapBench
         if (_paceFights > 0) _notes.Add($"the editor changed the pace settings {_paceFights} time(s); they were put back");
 
         string path = Path.Combine(_out, "result.json");
-        using var stream = File.Create(path);
+        using var stream = new FileStream(path, FileMode.CreateNew);
         using var w = new Utf8JsonWriter(stream);
         w.WriteStartObject();
         w.WriteString("schema", "guo-map-editor-bench/2");
+        w.WriteString("rules", "2.1");
         w.WriteString("program", "guo");
         w.WriteString("arm", _arm);
         w.WriteString("build", $"Debug configuration, JIT optimised: {(_view.TryGetValue("assembly_optimized", out object o) ? o : "unknown")}");
@@ -64,6 +65,9 @@ public partial class EditorMapBench
             WriteNumber(w, "cpu", j.Cpu);
             w.WriteNumber("land", j.Land);
             w.WriteNumber("statics", j.Statics);
+            w.WriteNumber("cells", j.Cells);
+            w.WriteString("cells_sha256", j.CellsSha256);
+            w.WriteNumber("no_draw_land", j.NoDrawLand);
             w.WriteEndObject();
         }
 
@@ -77,9 +81,13 @@ public partial class EditorMapBench
             w.WriteString("op", e.Op);
             WriteNumber(w, "visible", e.Visible);
             WriteNumber(w, "done", e.Done);
-            WriteNumber(w, "saved", e.Saved);
+            WriteNumber(w, "taken", e.Done);
+            w.WriteNull("durable");
             WriteNumber(w, "cpu", e.Cpu);
             w.WriteBoolean("changed", e.Changed);
+            w.WriteNumber("cells", e.Cells);
+            w.WriteString("cells_sha256", e.CellsSha256);
+            w.WriteNumber("no_draw_land", e.NoDrawLand);
             w.WriteEndObject();
         }
 
@@ -92,6 +100,8 @@ public partial class EditorMapBench
         }
 
         w.WriteEndArray();
+
+        if (_suppression != null) WriteMap(w, "suppression", _suppression);
 
         w.WriteStartArray("problems");
         foreach (string n in _problems) w.WriteStringValue(n);
@@ -114,7 +124,7 @@ public partial class EditorMapBench
         w.WriteStartObject();
         w.WriteString("name", r.Name);
         w.WriteNumber("pass", r.Pass);
-        w.WriteNumber("wall_s", Math.Round(r.Count == 0 ? 0 : Ms(r.LastPresent - r.Origin) / 1000, 3));
+        w.WriteNumber("wall_s", Math.Round(r.Count == 0 ? 0 : Ms(r.LastPresent - r.Start) / 1000, 3));
         WriteDoubles(w, "t", r.T, r.Count);
         WriteDoubles(w, "x", r.X, r.Count);
         WriteDoubles(w, "y", r.Y, r.Count);
@@ -133,10 +143,18 @@ public partial class EditorMapBench
         WriteInts(w, "statics", r.Statics, r.Count);
         WriteList(w, "latency", r.Latency);
         WriteList(w, "latency_drag", r.LatencyDrag);
-        w.WriteNumber("latency_sent", r.Sent);
+        w.WriteNumber("planned", r.Planned);
+        w.WriteNumber("sent", r.Sent);
+        w.WriteNumber("skipped", r.Planned - r.Sent);
         w.WriteNumber("late", r.Late);
         w.WriteNumber("missed", r.Missed);
-        w.WriteNumber("proc_cpu_s", Math.Round(r.ProcessCpuS, 3));
+        w.WriteNumber("pending", r.Unresolved);
+        WriteInts(w, "sample_ids", r.SampleIds.ToArray(), r.SampleIds.Count);
+        WriteInts(w, "frames", r.SampleFrames.ToArray(), r.SampleFrames.Count);
+        WriteList(w, "displacement", r.Displacement);
+        WriteDoubles(w, "due", r.Due, r.Due.Length);
+        WriteDoubles(w, "sent_ms", r.SentMs, r.SentMs.Length);
+        w.WriteNumber("proc_cpu_s", Math.Round(r.ProcessEndS - r.ProcessStartS, 3));
         w.WriteNull("server_cpu_s");
         w.WriteStartArray("gc");
         foreach (int g in r.Gc) w.WriteNumberValue(g);

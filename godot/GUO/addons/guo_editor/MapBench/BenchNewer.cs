@@ -21,6 +21,9 @@ internal sealed class BenchNewer
 
     /// <summary>Moves the camera to a place between cells; null where the view can only step by cells.</summary>
     public readonly Action<double, double> MoveCamera;
+    /// <summary>Moves the view by unzoomed pixels, as a drag does, and the point it is centred on now; null together.</summary>
+    public readonly Action<double, double> PanBy;
+    public readonly Func<(double X, double Y)> Look;
     public readonly List<string> Missing = new();
 
     /// <summary>The view leaves frames undrawn when nothing changed.</summary>
@@ -58,6 +61,16 @@ internal sealed class BenchNewer
             MoveCamera = Expression.Lambda<Action<double, double>>(Expression.Call(Expression.Constant(host), move, x, y), x, y).Compile();
         }
 
+        MethodInfo pan = typeof(WorldHost).GetMethod("PanBy", Any, null, new[] { typeof(double), typeof(double) }, null);
+        PropertyInfo look = typeof(WorldHost).GetProperty("Look", Any);
+        if (pan != null && look != null)
+        {
+            ParameterExpression x = Expression.Parameter(typeof(double)), y = Expression.Parameter(typeof(double));
+            PanBy = Expression.Lambda<Action<double, double>>(Expression.Call(Expression.Constant(host), pan, x, y), x, y).Compile();
+            Look = Expression.Lambda<Func<(double, double)>>(Expression.Property(Expression.Constant(host), look)).Compile();
+        }
+
+        if (PanBy == null) Missing.Add("WorldHost.PanBy and Look (the camera centres on the ground's own height)");
         if (MoveCamera == null) Missing.Add("WorldHost.MoveCamera (the camera steps by whole cells)");
         if (_animate == null) Missing.Add("WorldHost.Animate (animated statics stand still)");
         if (_drawEveryFrame == null) Missing.Add(SkipsDrawing ? "DrawEveryFrame (frames without a change are not drawn)" : "DrawEveryFrame (every frame is drawn anyway)");
