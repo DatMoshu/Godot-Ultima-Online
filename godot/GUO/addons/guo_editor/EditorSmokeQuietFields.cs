@@ -15,29 +15,28 @@ public partial class EditorSmoke
 
         _steps.Add((wait, () =>
         {
+            SpeedExpect(Awake() == 0, "text_fields_sleep");
             AddChild(own = new QuietFields());
-            own.Sweep();
-            _speedReport["fields_asleep"] = own.Quiet;
-            _speedReport["fields_sweep_ms"] = own.SweepMs;
-            GD.Print($"[GUO smoke] {own.Quiet} text fields sleep, looked through in {own.SweepMs:0.0} ms, awake: {Awake()}");
-            SpeedExpect(own.Quiet > 500 && Awake() == 0, "text_fields_sleep");
+            _speedReport["text_fields"] = own.Found;
+            _speedReport["text_fields_ms"] = own.SweepMs;
+            GD.Print($"[GUO smoke] {own.Found} text fields sleep, looked through in {own.SweepMs:0.0} ms");
+            SpeedExpect(own.Found > 500, "text_fields_are_found");
             AddChild(field);
-            SpeedExpect(field.CaretBlink && field.IsProcessingInternal(), "a_new_field_would_blink");
-            own.Sweep();
-            SpeedExpect(!field.CaretBlink && !field.IsProcessingInternal(), "a_new_field_is_put_to_sleep");
+            SpeedExpect(!field.CaretBlink && !field.IsProcessingInternal(), "a_new_field_sleeps_at_once");
             field.GrabFocus();
         }));
         _steps.Add((wait, () =>
         {
             // The headless editor has no focused window, so only an editor on a screen can show the waking.
-            own.Look();
+            own.WakeFocused();
             if (Window.GetFocusedWindow() != null) SpeedExpect(field.CaretBlink, "the_field_in_use_blinks");
             field.ReleaseFocus();
-            own.Look();
+            own.WakeFocused();
             SpeedExpect(!field.CaretBlink, "it_sleeps_again_afterwards");
             own.Free();
-            SpeedExpect(field.CaretBlink, "the_blinking_comes_back_with_the_helper_gone");
+            SpeedExpect(field.CaretBlink && Awake() == own.Found + 1, "the_blinking_comes_back_without_the_helper");
             field.Free();
+            AddChild(new QuietFields()); // the plugin's own has lost its work to this check: this one stays instead
         }));
     }
 }

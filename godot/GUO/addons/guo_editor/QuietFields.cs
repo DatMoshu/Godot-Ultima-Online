@@ -2,7 +2,6 @@
 namespace GUO.Editor;
 
 using System;
-using System.Collections.Generic;
 using Godot;
 
 /// <summary>
@@ -13,71 +12,63 @@ using Godot;
 /// </summary>
 internal sealed partial class QuietFields : Node
 {
-    private const double LookEvery = 0.25, SweepEvery = 1;
+    private const double LookEvery = 0.25;
     private const string BlinkSetting = "text_editor/appearance/caret/caret_blink";
 
     private readonly Timer _timer = new() { WaitTime = LookEvery, Autostart = true };
-    private readonly HashSet<ulong> _quiet = new();
-    private double _nodesSeen = -1, _sinceSweep = SweepEvery;
+    private SceneTree _tree;
     private LineEdit _awake;
 
-    /// <summary>How many fields sleep now, and what the last look through the tree took (the smoke check).</summary>
-    internal int Quiet => _quiet.Count;
+    /// <summary>The fields that were there at the start, and what the one look through the whole tree took (the smoke check).</summary>
+    internal int Found { get; private set; }
     internal double SweepMs { get; private set; }
 
     public override void _Ready()
     {
-        _timer.Timeout += Look;
+        _timer.Timeout += WakeFocused;
         AddChild(_timer, false, InternalMode.Front);
-    }
-
-    /// <summary>Four times a second: the field with the keyboard blinks, and new nodes are looked through, never while a button is down.</summary>
-    internal void Look()
-    {
-        WakeFocused();
-        _sinceSweep += LookEvery;
-        double nodes = Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
-        if (nodes == _nodesSeen || _sinceSweep < SweepEvery || Input.GetMouseButtonMask() != 0) return;
-        (_nodesSeen, _sinceSweep) = (nodes, 0);
-        Sweep();
-    }
-
-    private void WakeFocused()
-    {
-        LineEdit focused = Window.GetFocusedWindow()?.GuiGetFocusOwner() as LineEdit;
-        if (ReferenceEquals(focused, _awake)) return;
-        if (_awake != null && IsInstanceValid(_awake)) Sleep(_awake);
-        _awake = focused;
-        if (focused == null) return;
-        focused.CaretBlink = Blinks;
-        _quiet.Remove(focused.GetInstanceId());
-    }
-
-    /// <summary>Every field in the editor but the one in use. A field that was moved in the tree blinks again and is put back to sleep.</summary>
-    internal void Sweep()
-    {
+        _tree = GetTree();
+        _tree.NodeAdded += PutToSleep; // it comes after the node's own start, which switches the blinking on
         ulong start = Time.GetTicksUsec();
-        _quiet.Clear();
-        foreach (Node node in GetTree().Root.FindChildren("*", nameof(LineEdit), true, false))
-            if (node is LineEdit field && !ReferenceEquals(field, _awake)) Sleep(field);
+        Found = SetAll(false);
         SweepMs = (Time.GetTicksUsec() - start) / 1000.0;
     }
 
-    private void Sleep(LineEdit field)
+    /// <summary>Four times a second: the field that has the keyboard now blinks, the one that had it sleeps.</summary>
+    internal void WakeFocused()
     {
-        if (field.CaretBlink) field.CaretBlink = false;
-        _quiet.Add(field.GetInstanceId());
+        LineEdit focused = Window.GetFocusedWindow()?.GuiGetFocusOwner() as LineEdit;
+        if (ReferenceEquals(focused, _awake)) return;
+        if (_awake != null && IsInstanceValid(_awake)) _awake.CaretBlink = false;
+        _awake = focused;
+        if (focused != null) focused.CaretBlink = Blinks;
+    }
+
+    private static void PutToSleep(Node node)
+    {
+        if (node is LineEdit field) field.CaretBlink = false;
+    }
+
+    private int SetAll(bool blinks)
+    {
+        int count = 0;
+        foreach (Node node in _tree.Root.FindChildren("*", nameof(LineEdit), true, false))
+        {
+            if (node is not LineEdit field) continue;
+            field.CaretBlink = blinks;
+            count++;
+        }
+
+        return count;
     }
 
     private static bool Blinks => EditorInterface.Singleton.GetEditorSettings().GetSetting(BlinkSetting).AsBool();
 
     public override void _ExitTree()
     {
-        _timer.Timeout -= Look;
-        bool blinks = Blinks;
-        foreach (ulong id in _quiet)
-            if (InstanceFromId(id) is LineEdit field && field.IsInsideTree()) field.CaretBlink = blinks;
-        _quiet.Clear();
+        _timer.Timeout -= WakeFocused;
+        _tree.NodeAdded -= PutToSleep;
+        SetAll(Blinks);
         _awake = null;
     }
 }
