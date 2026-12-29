@@ -34,3 +34,7 @@ REM  Generated output (screenshots, smoke runs, exports) outside the repo, one
 REM  folder per checkout: UO_CHECKOUT is this checkout's folder name, so every
 REM  worktree gets its own and removing a worktree loses nothing.
 REM if not defined UO_BUILD_DIR        set "UO_BUILD_DIR=<path to a work folder>\%UO_CHECKOUT%"
+
+REM  Stepping through code in a debugger: build with the JIT optimiser off.
+REM  Leave this out to play and edit: the build is then optimised.
+REM if not defined GuoStepThrough      set "GuoStepThrough=true"

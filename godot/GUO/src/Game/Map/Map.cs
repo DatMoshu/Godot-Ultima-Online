@@ -273,7 +273,9 @@ namespace GUO.Game.Map
         }
 
 
-        public void ClearUnusedBlocks()
+        // PORT DEVIATION (GUO): EditorFreeing. The editor's World tab frees a few blocks in every frame instead of 50 twice a
+        // second; the game calls this with no argument and frees as upstream does.
+        public void ClearUnusedBlocks(int most = Constants.MAX_MAP_OBJECT_REMOVED_BY_GARBAGE_COLLECTOR)
         {
             int count = 0;
             long ticks = Time.Ticks - Constants.CLEAR_TEXTURES_DELAY;
@@ -292,7 +294,7 @@ namespace GUO.Game.Map
                     block = null;
                     CoverTableVersion++;
 
-                    if (++count >= Constants.MAX_MAP_OBJECT_REMOVED_BY_GARBAGE_COLLECTOR)
+                    if (++count >= most) // PORT DEVIATION (GUO): EditorFreeing
                     {
                         break;
                     }

@@ -732,7 +732,9 @@ namespace GUO.Game.Scenes
             {
                 for (var chunkY = minChunkY; chunkY <= maxChunkY; chunkY++)
                 {
-                    var chunk = map.GetChunk2(chunkX, chunkY, true);
+                    // PORT DEVIATION (GUO): the editor's World view loads blocks ahead within a frame budget and, while it
+                    // does, the walk takes only loaded ones. Outside the editor DrawLoadedBlocksOnly is a constant false.
+                    var chunk = map.GetChunk2(chunkX, chunkY, !DrawLoadedBlocksOnly);
                     if (chunk == null || chunk.IsDestroyed)
                         continue;
 

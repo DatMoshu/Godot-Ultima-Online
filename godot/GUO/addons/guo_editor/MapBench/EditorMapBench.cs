@@ -22,9 +22,12 @@ using GUO.Renderer;
 /// </summary>
 /// <remarks>
 /// A frame is measured from the SceneTree's process_frame signal (before any
-/// node's _Process) to RenderingServer's frame_post_draw (after the buffers
-/// are swapped). All times are Stopwatch ticks, recorded into arrays made
-/// before the route starts.
+/// node's _Process) to C#'s end-of-frame callback of a frame that was drawn:
+/// the first thing after the draw and its swap, and before the next input is
+/// read. It is posted from process_frame, so it runs before anything a node
+/// posts later (the World tab's pause). How long after RenderingServer's
+/// frame_post_draw it comes is noted. All times are Stopwatch ticks, recorded
+/// into arrays made before the route starts.
 /// </remarks>
 [Tool]
 public partial class EditorMapBench : Node
@@ -59,6 +62,11 @@ public partial class EditorMapBench : Node
 
     // Per frame.
     private long _frames, _frameStart, _preDraw, _lastPresent, _allocAtStart;
+    private long _postDrawAt;
+    private int _framesDrawn;
+    private bool _endPosted;
+    private readonly List<double> _afterPostDrawMs = new(65536), _pauseMs = new(65536);
+    private PropertyInfo _viewPause;
     private ulong _cpuStart, _cpuEnd;
     // The benchmark's own work after each frame's end (counting, recording), left out of jump and edit processor time.
     private ulong _cpuOwn, _shownCpu;
@@ -126,6 +134,7 @@ public partial class EditorMapBench : Node
         }
 
         _connected = true;
+        _viewPause = typeof(WorldView).GetProperty("PauseMs", BindingFlags.Instance | BindingFlags.NonPublic);
         GetTree().ProcessFrame += OnProcessFrame;
         RenderingServer.FramePreDraw += OnPreDraw;
         RenderingServer.FramePostDraw += OnPostDraw;
@@ -156,6 +165,11 @@ public partial class EditorMapBench : Node
         _cpuStart = BenchThreadTime.Stamp();
         _frames++;
         _viewStart = _viewEnd = 0;
+        if (!_endPosted && !_quitting)
+        {
+            _endPosted = true;
+            Dispatcher.SynchronizationContext.Post(static bench => ((EditorMapBench)bench).OnFrameEnd(), this);
+        }
         if (_stageRun) _allocAtStart = GC.GetAllocatedBytesForCurrentThread();
 
         if (_clock.Elapsed.TotalSeconds > WatchdogSeconds && !_quitting)
@@ -178,9 +192,20 @@ public partial class EditorMapBench : Node
 
     private void OnPreDraw() => _preDraw = Stopwatch.GetTimestamp();
 
-    private void OnPostDraw()
+    private void OnPostDraw() => _postDrawAt = Stopwatch.GetTimestamp();
+
+    private void OnFrameEnd()
     {
+        _endPosted = false;
+        if (!IsInstanceValid(this) || !_connected) return;
+        int drawn = Engine.GetFramesDrawn();
+        if (drawn == _framesDrawn) return; // nothing was shown this round
+        _framesDrawn = drawn;
+
         long now = Stopwatch.GetTimestamp();
+        if (_postDrawAt != 0 && _afterPostDrawMs.Count < _afterPostDrawMs.Capacity) _afterPostDrawMs.Add(Ms(now - _postDrawAt));
+        // The pause the World tab took after the last frame, where the commit under test has one.
+        if (_rec != null && _viewPause?.GetValue(_world) is double pause && _pauseMs.Count < _pauseMs.Capacity) _pauseMs.Add(pause);
         _cpuEnd = BenchThreadTime.Stamp();
         ulong work = _cpuEnd - _cpuOwn; // this thread's time so far, without the benchmark's own after-frame work
         if (_awaitShow)
@@ -235,7 +260,8 @@ public partial class EditorMapBench : Node
         rec.Cpu[n] = _cpuEnd - _cpuStart;
         rec.T[n] = t;
         rec.Work[n] = Ms(now - _frameStart);
-        rec.Interval[n] = _lastPresent == 0 ? 0 : Ms(now - _lastPresent);
+        // The first frame counts from the route's start: a view that draws nothing at rest showed its last frame before it.
+        rec.Interval[n] = _lastPresent == 0 ? 0 : Ms(now - Math.Max(_lastPresent, rec.Origin));
         rec.Process[n] = _preDraw > _frameStart ? Ms(_preDraw - _frameStart) : 0;
         rec.Render[n] = _preDraw > _frameStart ? Ms(now - _preDraw) : 0;
         double gpu = 0;
@@ -786,8 +812,12 @@ public partial class EditorMapBench : Node
                 (long At, ulong Cpu, int Land, int Statics) last = frames[^1];
                 int complete = frames.Count - 1;
                 while (complete > 0 && frames[complete - 1].Land == last.Land && frames[complete - 1].Statics == last.Statics) complete--;
+                // A normal frame at that place: the middle one of the hold's last frames after completion.
+                var settled = new List<double>();
+                for (int i = Math.Max(complete + 1, frames.Count - 30); i < frames.Count; i++) settled.Add(CpuMs(frames[i].Cpu, frames[i - 1].Cpu));
+                settled.Sort();
                 _jumps.Add(new BenchJump(x, y, pass, Ms(frames[0].At - issued), Ms(frames[complete].At - issued), last.Land, last.Statics,
-                    CpuMs(frames[complete].Cpu, issuedCpu)));
+                    CpuMs(frames[complete].Cpu, issuedCpu), CpuMs(frames[0].Cpu, issuedCpu), settled.Count > 0 ? settled[settled.Count / 2] : double.NaN));
             }
         }
     }
@@ -891,6 +921,8 @@ public partial class EditorMapBench : Node
     {
         string dir = Path.Combine(_out, "pictures");
         Directory.CreateDirectory(dir);
+        // Animated art still, so that runs compare pixel for pixel.
+        await Once(() => _world.SetToggle("Animation", false));
         foreach ((int x, int y) in new[] { (1496, 1628), (1240, 1040), (5400, 600) })
         {
             await Once(() =>
@@ -951,6 +983,19 @@ public partial class EditorMapBench : Node
         }
     }
 
+    private void NoteFrameEnds()
+    {
+        static string Spread(List<double> ms)
+        {
+            if (ms.Count == 0) return "none";
+            ms.Sort();
+            return $"median {ms[ms.Count / 2]:0.00} ms, p95 {ms[ms.Count * 95 / 100]:0.00}, max {ms[^1]:0.00} over {ms.Count}";
+        }
+
+        _notes.Add($"a frame ends in C#'s end-of-frame callback, which came after that frame's frame_post_draw by: {Spread(_afterPostDrawMs)}");
+        if (_viewPause != null) _notes.Add($"the World tab's pause during the routes: {Spread(_pauseMs)}");
+    }
+
     private void Finish()
     {
         if (_quitting) return;
@@ -965,6 +1010,7 @@ public partial class EditorMapBench : Node
             _notes.Add($"restoring the editor failed: {ex.GetType().Name}: {ex.Message}");
         }
 
+        NoteFrameEnds();
         WriteResult();
         GD.Print($"[GUO bench] {(_complete ? "complete" : "INCOMPLETE")}: {string.Join("; ", _notes)}");
         GetTree().Quit(_complete ? 0 : 1);

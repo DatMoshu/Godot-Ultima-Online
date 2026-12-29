@@ -14,7 +14,7 @@ public partial class EditorMapBench
 {
     private void WriteResult()
     {
-        _notes.Add("frame: SceneTree process_frame to RenderingServer frame_post_draw (swap done); work is that span, interval is between two post_draws");
+        _notes.Add("frame: SceneTree process_frame to C#'s end-of-frame callback (swap done); work is that span, interval is between two such callbacks");
         _notes.Add("process is the part before frame_pre_draw (scripts, including the view's draw), render the rest (engine draw, swap and any wait)");
         _notes.Add("gpu sums Godot's measured GPU time of the editor's root viewport, the view's viewport and the game's render targets; it lags a few frames");
         _notes.Add("the camera moves in whole cells, as a drag or key press does; t is from the route start after 1 s at its first cell");
@@ -23,7 +23,7 @@ public partial class EditorMapBench
         _notes.Add(_cpuPerMs <= 0 ? "cpu is null: the main thread's processor time cannot be read here"
             : OperatingSystem.IsWindows() ? $"cpu is the main thread's cycles over the base clock, {_baseMHz} MHz; drawing is on the main thread"
             : "cpu is the main thread's processor time, clock_gettime(CLOCK_THREAD_CPUTIME_ID); drawing is on the main thread");
-        _notes.Add("jumps and edits: cpu is the main thread's time from the request to the end of the completing frame, less the benchmark's own counting after each frame");
+        _notes.Add("jumps and edits: cpu is the main thread's time from the request to the end of the completing frame, less the benchmark's own counting after each frame; first_cpu to the end of a jump's first frame, settled_cpu the middle one of its last frames");
         if (_paceFights > 0) _notes.Add($"the editor changed the pace settings {_paceFights} time(s); they were put back");
         if (_routes.Any(r => r.Overflow)) _notes.Add("a route had more frames than its arrays hold: its last frames are missing");
         double counted = _routes.Sum(r => r.CountMsTotal), frames = _routes.Sum(r => r.Count);
@@ -63,6 +63,8 @@ public partial class EditorMapBench
             w.WriteNumber("first_frame", Math.Round(j.FirstFrameMs, 3));
             w.WriteNumber("complete", Math.Round(j.CompleteMs, 3));
             WriteCpu(w, j.CpuMs);
+            WriteCpu(w, j.FirstCpuMs, "first_cpu");
+            WriteCpu(w, j.SettledCpuMs, "settled_cpu");
             w.WriteNumber("land", j.Land);
             w.WriteNumber("statics", j.Statics);
             w.WriteEndObject();
@@ -161,10 +163,10 @@ public partial class EditorMapBench
         w.WriteEndObject();
     }
 
-    private static void WriteCpu(Utf8JsonWriter w, double ms)
+    private static void WriteCpu(Utf8JsonWriter w, double ms, string name = "cpu")
     {
-        if (double.IsFinite(ms)) w.WriteNumber("cpu", Math.Round(ms, 3));
-        else w.WriteNull("cpu");
+        if (double.IsFinite(ms)) w.WriteNumber(name, Math.Round(ms, 3));
+        else w.WriteNull(name);
     }
 
     private static void WriteDoubles(Utf8JsonWriter w, string name, double[] values, int count)

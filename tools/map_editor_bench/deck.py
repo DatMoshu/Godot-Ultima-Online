@@ -165,6 +165,21 @@ def local_command(command: str, wait_s: int) -> None:
         time.sleep(15)
 
 
+class Lock:
+    """--before-run and --after-run around everything that loads the Deck: a build there spoils another one's measurement."""
+
+    def __init__(self, before: str, after: str, wait_s: int) -> None:
+        if before:
+            local_command(before, wait_s)
+        self.after = after
+
+    def release(self) -> None:
+        """Once, as soon as the Deck is quiet again."""
+        after, self.after = self.after, ""
+        if after:
+            subprocess.run(after, shell=True)
+
+
 def finish_result(cfg, args, out: Path) -> int:
     """Checks the fetched run on this PC: the judge, when asked; returns 0 when the result is complete."""
     results = sorted(out.glob("guo_map-editor-bench_*_result_*.json"))
@@ -218,8 +233,8 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--no-gate", action="store_true", help="do not wait for mains power, little load and a cool processor")
     ap.add_argument("--no-overlay", action="store_true", help="measure with the commit's own benchmark files")
     ap.add_argument("--build-only", action="store_true", help="put the commit on the Deck and build it, then stop")
-    ap.add_argument("--before-run", default="", help="command on this PC just before the measured part (a lock, say); retried")
-    ap.add_argument("--after-run", default="", help="command on this PC just after it, also after a failure")
+    ap.add_argument("--before-run", default="", help="command on this PC before anything loads the Deck, the build included (a lock, say); retried")
+    ap.add_argument("--after-run", default="", help="command on this PC as soon as the run is over, also after a failure")
     ap.add_argument("--wait", type=int, default=600, help="seconds to keep retrying --before-run")
     ap.add_argument("--keep-remote", action="store_true", help="keep the run's folder on the Deck")
     args = ap.parse_args(argv)
@@ -255,6 +270,16 @@ def main(argv: list[str] | None = None) -> int:
         if changed:
             print(f"[deck] WARNING  : {rev[:8]} changes these benchmark files; this checkout's copies replace them: {', '.join(changed)}")
 
+    lock = Lock(args.before_run, args.after_run, args.wait)
+    try:
+        return measure(args, cfg, sd, remote, rev, overlay, instrument, lock)
+    finally:
+        lock.release()
+
+
+def measure(args: argparse.Namespace, cfg, sd, remote: Remote, rev: str, overlay: dict[str, bytes], instrument: str,
+            lock: Lock) -> int:
+    """Builds the commit on the Deck if it is not there yet, runs the course and fetches the result."""
     bench = remote.sh(f"cd {shell_path(args.remote_dir)} && pwd").strip()
     if not bench:
         raise SystemExit("[deck] the benchmark folder is not there on the Deck")
@@ -287,8 +312,6 @@ def main(argv: list[str] | None = None) -> int:
     remote.put_tar(build, {f"run-{tag}.sh": script.encode()}, mode=0o755)
     log, unit = f"{build}/run-{tag}.log", f"guo-map-bench-{stamp}"
 
-    if args.before_run:
-        local_command(args.before_run, args.wait)
     exit_text = ""
     try:
         print(f"[deck] run      : {tag}")
@@ -312,8 +335,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[deck] FAILED: no end after {RUN_TIMEOUT_S} s; stopping it")
             remote.sh(f"systemctl --user stop {unit}", check=False)
     finally:
-        if args.after_run:
-            subprocess.run(args.after_run, shell=True)
+        lock.release()
     if not exit_text:
         print(remote.sh(f"tail -15 {q(log)}", check=False))
         return 2

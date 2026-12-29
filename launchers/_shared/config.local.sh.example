@@ -28,3 +28,7 @@
 # Generated output outside the repo, one folder per checkout (UO_CHECKOUT is
 # this checkout's folder name, set by common.sh).
 # : "${UO_BUILD_DIR:=<path to a work folder>/$UO_CHECKOUT}"
+
+# Stepping through code in a debugger: build with the JIT optimiser off.
+# Leave this out to play and edit: the build is then optimised.
+# export GuoStepThrough=true

@@ -36,13 +36,14 @@ The comparison's other runs:
    is measured by the same instrument; a commit that changes those files itself gets a warning, and
    `--no-overlay` measures it with its own. The C# is built and the project imported. A build that is already
    there is used again, so a second run starts at once. `--build-only` stops here.
-2. **Lock** (optional). `--before-run CMD` runs on the PC just before the measured part, again every 15 s while it
-   fails (`--wait`, 600 s), and `--after-run CMD` just after it, also after a failure. Use them to take a lease on
-   the device for the run only, not for the build.
+2. **Lock** (optional). `--before-run CMD` runs on the PC before anything loads the Deck, the build of step 1
+   included, again every 15 s while it fails (`--wait`, 600 s), and `--after-run CMD` as soon as the run is over, also
+   after a failure. Use them to take a lease on the device: a build beside someone's measurement spoils it.
 3. **Run.** The Deck runs `tools/map_editor_bench/run.py` as a user service (it survives a dropped connection):
    the editor through Xwayland on `:0`, the settings from the PC (client data, client version) and everything it
    writes under `FOLDER`. The run first waits up to 3 minutes for mains power, under 15 % other processor load and
-   under 60 degrees, and says in `other_load.deck` what it started without (`--no-gate` skips the wait).
+   under 60 degrees, and says in `other_load.deck` what it started without (`--no-gate` skips the wait). If other
+   programs reach 40 % of the processor during the run, the result is marked `disturbed` and not complete.
 4. **Fetch and judge.** The result, its pictures, the editor log, the world project and `deck.log` come to the PC;
    the run's folder on the Deck is deleted (`--keep-remote` keeps it). `--judge` exports the world project here and
    compares it with the client data, after checking that both machines hold the same map files.

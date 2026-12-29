@@ -318,6 +318,11 @@ if not defined UO_LAYOUT_ZOMBOID_DIR set "UO_LAYOUT_ZOMBOID_DIR="
 REM --- Python -------------------------------------------------------------
 if not defined UO_PYTHON            set "UO_PYTHON=python"
 
+REM --- Stepping through code -----------------------------------------------
+REM  The Debug build is compiled optimised (godot\GUO\GUO.csproj). To step through
+REM  code in a debugger set GuoStepThrough=true, here by config.local.bat or in the
+REM  environment; every build then turns the JIT optimiser off. No default.
+
 REM --- Headless build guard: integer seconds, 1-86400; timeout exit 124 -----
 if not defined UO_BUILD_TIMEOUT     set "UO_BUILD_TIMEOUT=180"
 

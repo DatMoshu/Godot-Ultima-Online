@@ -220,6 +220,9 @@ public partial class EditorSmoke : Node
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), SpeedFlag) >= 0 && _stage is not (4 or 5 or 10))
         { StepWorldSpeedOnly(); return; }
 
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), AheadFlag) >= 0 && _stage is not (4 or 5 or 10))
+        { StepWorldAheadOnly(); return; }
+
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--guo-editor-manual-two-block") >= 0)
         { StepManualTwoBlock(); return; }
 
@@ -2031,6 +2034,9 @@ public partial class EditorSmoke : Node
 
         // The work the World view does per frame.
         AddWorldSpeedSteps(wait);
+
+        // Blocks loaded ahead of the view.
+        AddWorldAheadSteps(wait);
     }
 
     /// <summary>

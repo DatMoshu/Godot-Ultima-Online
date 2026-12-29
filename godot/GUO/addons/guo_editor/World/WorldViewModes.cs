@@ -199,7 +199,8 @@ public partial class WorldView
         // Under the map's hint line, never over it.
         if (_previewLabel != null)
         {
-            _chip.Position = new Vector2(10, _previewLabel.Position.Y + _previewLabel.Size.Y + 6);
+            var under = new Vector2(10, _previewLabel.Position.Y + _previewLabel.Size.Y + 6);
+            if (_chip.Position != under) _chip.Position = under; // set in every frame otherwise, changed or not
         }
         if (_cursor != null)
         {

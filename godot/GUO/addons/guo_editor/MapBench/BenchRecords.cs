@@ -58,7 +58,7 @@ internal sealed class BenchRoute
     public bool Full => Count >= T.Length;
 }
 
-internal sealed record BenchJump(int X, int Y, int Pass, double FirstFrameMs, double CompleteMs, int Land, int Statics, double CpuMs);
+internal sealed record BenchJump(int X, int Y, int Pass, double FirstFrameMs, double CompleteMs, int Land, int Statics, double CpuMs, double FirstCpuMs, double SettledCpuMs);
 
 internal sealed record BenchEdit(string Name, string Op, double Ms, bool Changed, int LandBefore, int LandAfter, int StaticsBefore, int StaticsAfter, double CpuMs);
 #endif
