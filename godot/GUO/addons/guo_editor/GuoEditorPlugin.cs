@@ -126,6 +126,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
     }
 
     private bool _layoutLost;
+    private QuietFields _quietFields;
 
     /// <summary>
     /// Every top-level tab this plugin owns, by node name. Used to sweep
@@ -230,6 +231,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         _data = new EditorData();
         _gumps = new GumpStudio(_data);
         GumpsMain = _gumps;
+        AddChild(_quietFields = new QuietFields());
         EditorInterface.Singleton.GetEditorMainScreen().AddChild(_gumps);
         _gumps.Visible = _gumpsWasVisible;
         _assets = new AssetsView(_data);
@@ -725,6 +727,8 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
     private void TearDown()
     {
         EditorSplash.Stop();
+        _quietFields?.Free(); // gives Godot's own fields their cursor back
+        _quietFields = null;
         bool traceSmoke = _smoke != null;
         if (traceSmoke) EditorSmoke.SmokeLifecycle("plugin teardown started");
         _inspector?.Metadata?.StashDrafts();

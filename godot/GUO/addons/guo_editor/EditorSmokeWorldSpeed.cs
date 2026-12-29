@@ -339,6 +339,7 @@ public partial class EditorSmoke
 #endif
 
         AddFirstEditSteps(wait); // before any other edit
+        AddQuietFieldSteps(wait);
 
         // A flag changed behind the view's back stays until its block or a switch changes: an unchanged block is not
         // walked again.
