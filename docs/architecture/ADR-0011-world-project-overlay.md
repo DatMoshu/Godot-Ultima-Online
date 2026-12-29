@@ -124,24 +124,36 @@ table when they load.
 - The World tab prepares the edit tools and block codecs once on a worker,
   using synthetic blocks in a temporary project, away from the user's
   project and map. It exercises the tools, brush, undo and redo.
-- An edit, undo or redo validates the expected text and appends a checksummed
-  record to the project's exclusive edit log. The editor flushes once before
-  acknowledging the edit. While the OS flushes the log the main thread
-  prepares the changed chunks from the same text. It publishes no events
-  until success and restores the previous blocks on failure. Pending text,
-  including a deletion, is immediately
-  visible to the map and the next edit.
-- One writer publishes the block files in order. It stages a flushed file in
-  the destination directory, checks the previous content and atomically
-  renames the replacement. It truncates the log only after the queue empties.
-  Close, project and facet changes, full reload, live publication and file
-  readers wait for the writer. Export and pack hold a read lock while taking
-  their snapshot. A second writer cannot recover or modify an active log.
-- Open and Reload apply complete records in order and ignore a short final
-  append. Recovery validates each block against its recorded states before
-  publishing any remaining changes. An unexpected file stops publication
-  and leaves the log for recovery. Keep both versions, resolve the conflict
-  and reload. See section 9 of `docs/data_formats.md` for the layout and legacy rollback path.
+- An edit, undo or redo validates the expected text, puts it on the map and
+  appends a checksummed record to the project's exclusive edit log. It returns
+  once the operating system has the record (`Write` and `Flush(false)`), and
+  no edit, undo or redo waits for the disk. A failure before that leaves
+  nothing: the map goes back, and the history, the pending text and the log are
+  unchanged. Pending text, including a deletion, is immediately visible to the
+  map and the next edit.
+- **What can be lost.** A crash or a kill of the editor loses nothing, because
+  the system has every record. A power cut or a system crash can lose the
+  edits of the last fraction of a second, those the disk did not have yet.
+- One writer works behind the edits. It flushes the log to the disk at once.
+  It starts on the block files 300 ms after the last edit, at the latest 2 s
+  after the first one waiting: it stages each block once in its destination
+  directory, flushes them together, checks the previous content, atomically
+  renames the replacements, and truncates the log only when none is left.
+  Close and project switch wait for it, as do the few callers that read block
+  files. Export and pack hold a read lock while taking their snapshot. A
+  second editor waits up to 2 s for the log, then is refused.
+- A block file another program holds is retried for a few seconds. When the
+  writer fails (the flush, a held file, a file changed by something else) the
+  status line says so at once, the edits stay in memory and in the log, and
+  further edits are refused until Reload project. Closing and switching still
+  work.
+- Open and Reload apply complete records in order. A short final append, or a
+  final record with a bad checksum, is torn and ignored; a bad record with a
+  good one after it is damage and refused. Recovery validates each block
+  against its recorded states before publishing any remaining changes. An
+  unexpected file stops publication, and the message names the block file, the
+  log and what to do. Open also deletes scratch files no editor holds. See
+  section 9 of `docs/data_formats.md` for the layout and legacy rollback path.
 - Undo is the block ring buffer the plan proposed: each entry holds the
   block file's text before and after, with null meaning "the install's
   block". Undo writes the before text (or removes the file), redo writes the
@@ -229,9 +241,12 @@ all readers consistent. Rejected.
 
 ## Performance Implications
 
-An edit waits for one durable log append regardless of the number of blocks.
-Only a full apply reads all the facet's block files. File publication and
-checkpointing can continue after the first frame showing an edit.
+An edit waits for one log write to the operating system regardless of the number
+of blocks, and for no disk flush. Only a full apply reads all the facet's block
+files. The flush, file publication and the log cut happen on the writer's
+thread. The log is opened for overlapped I/O: on Windows an ordinary handle
+makes an append wait for a flush running on another thread (measured up to 29 ms
+against 0.15 ms).
 
 ## Migration Plan
 

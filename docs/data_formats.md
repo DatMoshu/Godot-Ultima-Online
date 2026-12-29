@@ -295,18 +295,29 @@ signed 32-bit values. Each record contains the following fields in order.
 | Blocks | For each block, facet, bx, by, previous text and replacement text. Each text uses a .NET BinaryWriter 7-bit encoded byte length followed by UTF-8. Zero bytes means the install's block |
 | Checksum | 32 raw SHA-256 bytes over the size, count and blocks |
 
-The editor holds an exclusive handle from validation through publication.
-A flush makes the whole edit durable before the editor returns. One worker
-writes the block files in order and truncates the log when all are current.
-The map can read pending text immediately. Export and pack wait for a file
-snapshot and refuse a nonempty log left by a stopped writer.
+The editor holds an exclusive handle from validation through publication. An
+edit counts as safe once its record is handed to the operating system
+(`Write` and `Flush(false)`): that survives a crash or a kill of the editor.
+The writer's thread flushes the log to the disk at once. A power cut or a
+system crash can therefore lose the edits of the last fraction of a second,
+and no more.
 
-Open or Reload skips a short final record. A checksum mismatch in a complete
-record stops recovery. For repeated edits to one block, its disk text may
-match the initial state or any intermediate or final state. The editor
-checks the whole chain and publishes only the missing final values. On a
-conflict, preserve the log and the foreign file, restore the expected version
-of that file and reload before merging the foreign change.
+300 ms after the last edit, at the latest 2 s after the first one waiting, the
+writer writes each changed block once, flushes those files together, renames
+them into place and only then truncates the log. A block file never counts as
+written before the log has been flushed. The map reads pending text
+immediately. Export and pack wait for a file snapshot and refuse a nonempty
+log left by a stopped writer. A second editor waits up to 2 s for the handle.
+
+Open or Reload skips a torn end: a short final record, or a final record of
+full length whose checksum does not match (a power cut can leave the length
+and not the data). A bad record followed by a good one is damage and stops
+recovery. For repeated edits to one block, its disk text may match the initial
+state or any intermediate or final state. The editor checks the whole chain
+and publishes only the missing final values. On a conflict it names the block
+file and the log: put the expected version of that file back and reload, or
+move the log out of the project folder to open the project without those
+edits, and merge the foreign change afterwards.
 
 **`.block-transaction.json`** is the older rollback journal. Open or Reload
 restores the previous text of each listed block (null removes the file), then
