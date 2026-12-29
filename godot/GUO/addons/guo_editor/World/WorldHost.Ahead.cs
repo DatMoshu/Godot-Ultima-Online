@@ -55,6 +55,9 @@ internal sealed partial class WorldHost
     /// <summary>Blocks still to load or build, the ring around the view included. Loading goes on only while frames are drawn.</summary>
     internal int AheadPending => _pending.Count - _next;
 
+    /// <summary>Blocks still missing that can show on screen (for the checks).</summary>
+    internal int PendingOnScreen => _pendingOnScreen;
+
     /// <summary>Blocks the loader has loaded or built since the world started (for the checks).</summary>
     internal int AheadLoaded { get; private set; }
 

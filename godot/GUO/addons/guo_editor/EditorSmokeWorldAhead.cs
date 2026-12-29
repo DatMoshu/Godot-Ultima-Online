@@ -16,7 +16,7 @@ public partial class EditorSmoke
     public const string AheadFlag = "--guo-editor-world-ahead";
 
     private const int NearX = 1496, NearY = 1628, AheadAX = 2500, AheadAY = 560, AheadBX = 3650, AheadBY = 2650;
-    private const int LeavesX = 2500, LeavesY = 560;
+    private const int LeavesX = 4444, LeavesY = 3700; // thick forest
     // Open ground whose next cell down the screen lies in another block, under a roof.
     private const int RoofX = 1505, RoofY = 1559;
     private readonly Dictionary<string, object> _aheadReport = new();
@@ -190,13 +190,14 @@ public partial class EditorSmoke
             AheadExpect(AheadAllLoaded() && !_world.Host.Loading, "finish_loads_the_view");
         }));
 
-        // The picture that completes the view has everything: leaves too, which the game leaves out of a block's first frame.
+        // The first picture with every block on screen has everything: leaves too, which the game leaves out of a block's first
+        // frame.
         _steps.Add((wait, () =>
         {
             for (int i = 0; i < 200; i++) _world.Host.World.Map.ClearUnusedBlocks();
             _world.GoTo(0, LeavesX, LeavesY);
             int draws = 0;
-            do _world.DrawOnce(); while (_world.Host.Loading && ++draws < 500);
+            do _world.DrawOnce(); while (_world.Host.PendingOnScreen > 0 && ++draws < 500);
             var first = AheadDrawn();
             _world.DrawOnce();
             var next = AheadDrawn();
