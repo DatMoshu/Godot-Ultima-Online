@@ -2,14 +2,10 @@
 namespace GUO.Editor;
 
 using Godot;
-using GUO.Game;
 
 /// <summary>The finished view, for whatever reads it, when blocks load ahead over several frames (WorldHost.Ahead.cs).</summary>
 public partial class WorldView
 {
-    // Objects fade in 25 alpha per step, so 11 steps reach full opacity; one spare.
-    private const int FadeSteps = 12;
-
     /// <summary>One frame now, without waiting for the editor's next one (for the checks).</summary>
     internal void DrawOnce()
     {
@@ -20,26 +16,31 @@ public partial class WorldView
     }
 
     /// <summary>
-    /// Before the view's pixels are read: if it was still loading, load every block, draw again, and step the game clock
-    /// until what just loaded has faded in.
+    /// Before the view's pixels are read: load every block, draw what the picture on screen is behind on, and have the engine
+    /// render it. It draws in real time, so a capture leaves no clock behind; the editor's view does not fade objects, so one
+    /// step of the game shows them in full.
     /// </summary>
     internal void FinishView()
     {
-        if (_canvas == null || _viewport == null || !_host.FinishLoading())
+        if (_canvas == null || _viewport == null)
         {
             return;
         }
 
-        uint? clock = _host.CaptureTicks;
-        uint now = (uint)Time.GetTicksMsec();
-        for (uint step = 1; step <= FadeSteps; step++)
+        bool loaded = _host.FinishLoading();
+        if (loaded || _host.NeedsDraw(_viewport.Size, _lastDrawMouse))
         {
-            _host.CaptureTicks = now + step * (Constants.ALPHA_TIME + 1u);
-            _host.Draw(_canvas, _viewport.Size, _lastDrawMouse);
+            // What one draw brings in (a mesh, a render target) shows in the next.
+            for (int i = 0; i <= WorldHost.SettleDraws; i++)
+            {
+                _host.Draw(_canvas, _viewport.Size, _lastDrawMouse);
+            }
         }
 
-        _host.CaptureTicks = clock;
-        RenderingServer.ForceDraw(swapBuffers: false);
+        if (_host.DrawNotRendered)
+        {
+            RenderingServer.ForceDraw(swapBuffers: false);
+        }
     }
 }
 #endif

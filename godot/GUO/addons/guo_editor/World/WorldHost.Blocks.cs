@@ -143,6 +143,35 @@ internal sealed partial class WorldHost
         return changed;
     }
 
+    // Set by a block that arrived, taken by the next look for a roof over the centre.
+    private bool _arrived;
+
+    /// <summary>
+    /// Every block the map loads comes through here (Map.Arrived), whoever asked for it: the loader, the draw's own walk, a
+    /// jump, the stand-in player's cell, a live object. Before anything can draw or pick it, it is fully opaque and as the
+    /// switches say.
+    /// </summary>
+    private void Arrive(Map map, Chunk chunk)
+    {
+        World world = World;
+        if (world == null || !ReferenceEquals(map, world.Map) || chunk.IsDestroyed)
+        {
+            return;
+        }
+
+        ShowAtOnce(chunk);
+        BlockRecord record = _blocks.GetValue(chunk, static _ => new BlockRecord());
+        record.Version = -1; // still to be looked at, by the loader (Notice) or the next walk
+        record.Filtered = !SwitchesAtDefault;
+        if (record.Filtered)
+        {
+            Filter(world, chunk);
+            _anyFiltered = true;
+        }
+
+        _arrived = true;
+    }
+
     // A block the loader just brought in, with nothing filtered: looked at here, so it needs no walk.
     private void Notice(Chunk chunk)
     {

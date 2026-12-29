@@ -1,6 +1,7 @@
 #if TOOLS
 namespace GUO.Editor;
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using Godot;
@@ -19,12 +20,12 @@ internal sealed partial class WorldHost
 {
     // Draws made after a change to the view or the world: what one draw brings in (a mesh, a render target) shows in the next.
     // The view does not fade objects (Profile.UseObjectsFading is off), so there is no fade to wait out.
-    private const int SettleDraws = 2;
+    internal const int SettleDraws = 2;
 
     // Everything the picture is made from that can change without the view being told. The pointer only picks, so a move of
     // it alone needs one draw and no settling.
     private readonly record struct ViewLook(Vector2I Size, Vector2I Pointer, int Facet, int X, int Y, int Z, Vector3 Offset,
-        float Zoom, bool Roofs, bool Cutaway, string Water, int Season, int Light);
+        float Zoom, bool Roofs, bool Cutaway, string Water, int Season, int Light, long Live, bool Preview);
 
     private ViewLook _drawn;
     private long _drawnCover = -1;  // the map's block table, and the loader's count, at the last draw
@@ -34,8 +35,11 @@ internal sealed partial class WorldHost
     private int _drawnOnFrame;
     private bool _resting;
     private readonly List<(SubViewport View, SubViewport.UpdateMode Mode)> _paused = new();
+    private readonly List<ulong> _targets = new(); // the render targets the last draw drew into
+    private long _liveSeen;
 
-    private AnimatedStaticsManager _artClock;
+    // A capture has its own art clock: the deadlines it sets lie in its own time, and the view would wait for them.
+    private AnimatedStaticsManager _artClock, _captureClock;
     private readonly Dictionary<ushort, sbyte> _drawnFrames = new();
     private bool _animate = true;
 
@@ -78,6 +82,13 @@ internal sealed partial class WorldHost
         }
 
         GUO.Time.Ticks = CaptureTicks ?? (uint)Godot.Time.GetTicksMsec();
+        // The live feed moved, added or took away something: what is in the blocks is looked at again, and drawn.
+        if (_liveSeen != LiveObjects.Version)
+        {
+            _liveSeen = LiveObjects.Version;
+            _changed = true;
+        }
+
         if (SyncBlocks())
         {
             _changed = true;
@@ -92,7 +103,11 @@ internal sealed partial class WorldHost
     /// <summary>True when a draw now would give another picture than the last one.</summary>
     public bool NeedsDraw(Vector2I size, Vector2I? mouse) =>
         _scene != null && size.X > 0 && size.Y > 0 &&
-        (DrawEveryFrame || _changed || _settle > 0 || _drawnPartly || CaptureTicks != null || MovesEveryFrame || !LookNow(size, mouse).Equals(_drawn) || ArtMoved());
+        (DrawEveryFrame || _changed || _settle > 0 || _drawnPartly || CaptureTicks != null || MovesEveryFrame || !LookNow(size, mouse).Equals(_drawn)
+            || TargetsReplaced() || ArtMoved());
+
+    /// <summary>True from a draw until the engine has rendered it.</summary>
+    internal bool DrawNotRendered => Engine.GetFramesDrawn() <= _drawnOnFrame;
 
     /// <summary>True when what the last draw picked may be out of date: the view or the world moved since.</summary>
     public bool PickStale(Vector2I size, Vector2I? mouse) => _scene != null && (_changed || !LookNow(size, mouse).Equals(_drawn));
@@ -128,6 +143,33 @@ internal sealed partial class WorldHost
         }
     }
 
+    private void NoteTargets(Node under)
+    {
+        foreach (Node child in under.GetChildren())
+        {
+            if (child is SubViewport && !child.IsQueuedForDeletion())
+            {
+                _targets.Add(child.GetInstanceId());
+            }
+
+            NoteTargets(child);
+        }
+    }
+
+    // A target made anew holds nothing, at the same size too.
+    private bool TargetsReplaced()
+    {
+        foreach (ulong id in _targets)
+        {
+            if (!GodotObject.IsInstanceIdValid(id) || GodotObject.InstanceFromId(id) is not Node target || target.IsQueuedForDeletion())
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void Resume()
     {
         _resting = false;
@@ -159,7 +201,9 @@ internal sealed partial class WorldHost
             CutawayAtCentre,
             WaterStyle,
             (int)Season,
-            world == null ? 0 : (world.Light.Overall << 8) | (world.Light.Personal & 0xFF));
+            world == null ? 0 : (world.Light.Overall << 8) | (world.Light.Personal & 0xFF),
+            LiveObjects.Version,
+            world != null && WaterRender.EditorWorld == world); // the Water panel's preview is on
     }
 
     // Counted after a draw, so the next NeedsDraw compares with what is on screen.
@@ -192,6 +236,8 @@ internal sealed partial class WorldHost
             }
         }
 
+        _targets.Clear();
+        NoteTargets(_canvas);
         _lastDrawTicks = GUO.Time.Ticks;
         _drawnOnFrame = Engine.GetFramesDrawn();
         DrawCount++;
@@ -226,13 +272,34 @@ internal sealed partial class WorldHost
             return;
         }
 
-        if (_artClock == null)
+        ref AnimatedStaticsManager clock = ref _artClock;
+        if (CaptureTicks != null) clock = ref _captureClock;
+        if (clock == null)
         {
-            _artClock = new AnimatedStaticsManager();
-            _artClock.Initialize();
+            clock = new AnimatedStaticsManager();
+            clock.Initialize();
         }
 
-        _artClock.Process();
+        clock.Process();
+    }
+
+    // The capture's time was not the real one: nothing that it gave a deadline, or stamped as used, may wait for it.
+    private void ReleaseCaptureClock()
+    {
+        _captureClock = null;
+        uint now = (uint)Godot.Time.GetTicksMsec();
+        GUO.Time.Ticks = now;
+        _lastDrawTicks = Math.Min(_lastDrawTicks, now);
+        if (World?.Map is { } map)
+        {
+            long latest = (long)now + Constants.CLEAR_TEXTURES_DELAY;
+            foreach (GUO.Game.Map.Chunk chunk in map.GetUsedChunks())
+            {
+                if (chunk is { IsDestroyed: false }) chunk.LastAccessTime = Math.Min(chunk.LastAccessTime, latest);
+            }
+        }
+
+        Invalidate();
     }
 
     private bool ArtMoved()
@@ -258,7 +325,7 @@ internal sealed partial class WorldHost
     // Every animated graphic back on its first frame, as the view showed it before it animated.
     private void StillArt()
     {
-        _artClock = null;
+        _artClock = _captureClock = null;
         if (_game == null)
         {
             return;
@@ -285,7 +352,9 @@ internal sealed partial class WorldHost
         _anyFiltered = false;
         _waterInView = false;
         _lastDrawTicks = 0;
-        _artClock = null;
+        _artClock = _captureClock = null;
+        _targets.Clear();
+        _arrived = false;
         _drawn = default;
         _changed = true;
         _settle = 0;

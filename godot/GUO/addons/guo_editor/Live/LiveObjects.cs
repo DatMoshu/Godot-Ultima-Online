@@ -24,6 +24,12 @@ internal static class LiveObjects
     private static int _tick;
 
     /// <summary>
+    /// Goes up when what the feed draws changed (new, moved, turned, looks different, gone): a view that rests draws again. The
+    /// same answer twice leaves it as it is.
+    /// </summary>
+    public static long Version { get; private set; }
+
+    /// <summary>
     /// True while the viewer calls <see cref="Animate"/> every frame: a short move is then walked as the client walks it,
     /// step by step, instead of jumping to the new tile.
     /// </summary>
@@ -74,20 +80,22 @@ internal static class LiveObjects
                     continue;
                 }
 
-                if (!_mobs.TryGetValue(l.Serial, out Mobile m))
+                bool arrived = !_mobs.TryGetValue(l.Serial, out Mobile m);
+                if (arrived)
                 {
                     m = new Mobile(world, l.Serial);
                     world.Mobiles[l.Serial] = m;
                     _mobs[l.Serial] = m;
                 }
 
+                var was = Look(m);
                 bool walks = Smooth && _seenMob.ContainsKey(l.Serial) && Walk(m, l);
                 if (!walks)
                 {
                     m.ClearSteps();
                     // The scene draws from chunks, not dictionaries: join this
                     // tile like a packet arrival does, screen position included.
-                    m.SetInWorldTile((ushort)System.Math.Max(0, l.X), (ushort)System.Math.Max(0, l.Y), (sbyte)System.Math.Clamp(l.Z, -128, 127));
+                    Place(world, m, l.X, l.Y, l.Z);
                 }
 
                 m.Graphic = (ushort)l.Body;
@@ -98,7 +106,12 @@ internal static class LiveObjects
                 // not derived: standing turns show too.
                 if (!walks || m.Steps.Count == 0) m.Direction = (Direction)(l.Direction & 7);
                 m.FixHue((ushort)l.Hue);
-                SyncEquipment(m, l);
+                bool dressed = SyncEquipment(m, l);
+                if (arrived || dressed || Look(m) != was)
+                {
+                    Version++;
+                }
+
                 _seenMob[l.Serial] = _tick;
             }
         }
@@ -112,7 +125,8 @@ internal static class LiveObjects
                     continue;
                 }
 
-                if (!_items.TryGetValue(l.Serial, out Item item))
+                bool arrived = !_items.TryGetValue(l.Serial, out Item item);
+                if (arrived)
                 {
                     item = new Item(world);
                     item.Serial = l.Serial;
@@ -120,16 +134,44 @@ internal static class LiveObjects
                     _items[l.Serial] = item;
                 }
 
-                item.SetInWorldTile((ushort)System.Math.Max(0, l.X), (ushort)System.Math.Max(0, l.Y), (sbyte)System.Math.Clamp(l.Z, -128, 127));
+                var was = Look(item);
                 item.Graphic = (ushort)l.Id;
                 item.FixHue((ushort)l.Hue);
                 item.Amount = (ushort)l.Amount;
+                // The order on a tile depends on the graphic: a new one is placed again.
+                Place(world, item, l.X, l.Y, l.Z, resort: item.Graphic != was.Graphic);
+                if (arrived || Look(item) != was)
+                {
+                    Version++;
+                }
+
                 _seenItem[l.Serial] = _tick;
             }
         }
 
         Sweep(world, _mobs, _seenMob, DropEquipment);
         Sweep(world, _items, _seenItem);
+    }
+
+    // What of a character and of an item the view draws.
+    private static (int X, int Y, int Z, Direction Facing, ushort Graphic, ushort Hue, int Steps) Look(Mobile m) =>
+        (m.X, m.Y, m.Z, m.Direction, m.Graphic, m.Hue, m.Steps.Count);
+
+    private static (int X, int Y, int Z, ushort Graphic, ushort Hue, int Amount) Look(Item item) =>
+        (item.X, item.Y, item.Z, item.Graphic, item.Hue, item.Amount);
+
+    // Only what moved is put on its tile: putting it back where it stands counts as a change to the block.
+    private static void Place(World world, GameObject o, int x, int y, int z, bool resort = false)
+    {
+        ushort tx = (ushort)System.Math.Max(0, x), ty = (ushort)System.Math.Max(0, y);
+        sbyte tz = (sbyte)System.Math.Clamp(z, -128, 127);
+        if (!resort && o.X == tx && o.Y == ty && o.Z == tz
+            && world.Map?.GetChunk2(tx >> 3, ty >> 3, load: false) is { IsDestroyed: false } chunk && o.HasTileMembership(chunk, tx & 7, ty & 7))
+        {
+            return;
+        }
+
+        o.SetInWorldTile(tx, ty, tz);
     }
 
     /// <summary>Destroys a mobile's worn items with it (they ride the mobile, not the world).</summary>
@@ -160,8 +202,9 @@ internal static class LiveObjects
     /// keyed by layer: created, updated, and unlinked as layers change. Never
     /// in the world's dictionaries or on a tile: they are not on the ground.
     /// </summary>
-    private static void SyncEquipment(Mobile m, LiveMobile l)
+    private static bool SyncEquipment(Mobile m, LiveMobile l)
     {
+        bool changed = false;
         var want = new HashSet<(uint, int)>();
         if (l.Equip != null)
         {
@@ -176,11 +219,14 @@ internal static class LiveObjects
                     _equip[key] = item;
                 }
 
+                var was = (item.Graphic, item.Hue);
                 item.Graphic = (ushort)w.Id;
                 item.FixHue((ushort)w.Hue);
                 item.Layer = (GUO.Game.Data.Layer)(byte)w.Layer;
+                changed |= was != (item.Graphic, item.Hue);
                 if (item.Container != m.Serial)
                 {
+                    changed = true;
                     item.Container = m.Serial;
                     m.PushToBack(item);
                 }
@@ -204,8 +250,11 @@ internal static class LiveObjects
                 m.Remove(item);
                 item.Container = 0xFFFF_FFFF;
                 item.Destroy();
+                changed = true;
             }
         }
+
+        return changed;
     }
 
     private static void Sweep<T>(World world, Dictionary<uint, T> objects, Dictionary<uint, int> seen,
@@ -222,6 +271,7 @@ internal static class LiveObjects
 
         foreach (uint serial in gone)
         {
+            Version++;
             seen.Remove(serial);
             onDestroy?.Invoke(serial);
             if (objects.TryGetValue(serial, out T o))
@@ -235,6 +285,11 @@ internal static class LiveObjects
     /// <summary>Destroys every live object (disconnect, facet change).</summary>
     public static void Clear(World world)
     {
+        if (_mobs.Count + _items.Count > 0)
+        {
+            Version++;
+        }
+
         foreach (Mobile m in _mobs.Values)
         {
             DropEquipment(m.Serial);

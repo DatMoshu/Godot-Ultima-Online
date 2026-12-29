@@ -116,7 +116,7 @@ public partial class MiniMap : Control
             _texture = _image != null ? ImageTexture.CreateFromImage(_image) : null;
         }
 
-        _centre = new Vector2(host.X, host.Y) / Stride;
+        _centre = new Vector2((float)host.CameraX, (float)host.CameraY) / Stride;
         // A screen offset (sx, sy) at zoom z is x = (sx + sy) / 44, y = (sy - sx) / 44 cells.
         Vector2 half = new Vector2(viewport.X, viewport.Y) * zoom / 2;
         Vector2[] corners = { new(-half.X, -half.Y), new(half.X, -half.Y), new(half.X, half.Y), new(-half.X, half.Y) };

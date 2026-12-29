@@ -191,9 +191,20 @@ internal sealed partial class WorldHost : IDisposable
     public GameScene Scene => _scene;
     public long BootMilliseconds { get; private set; }
 
+    private uint? _captureTicks;
+
     // Editor smoke movie capture owns this clock while it records. Normal
     // authoring keeps using wall time; drawing and mobile updates must agree.
-    internal uint? CaptureTicks { get; set; }
+    internal uint? CaptureTicks
+    {
+        get => _captureTicks;
+        set
+        {
+            bool released = _captureTicks != null && value == null;
+            _captureTicks = value;
+            if (released) ReleaseCaptureClock();
+        }
+    }
 
     public int Facet => World?.MapIndex ?? -1;
     public int X => World?.Player?.X ?? 0;
@@ -282,6 +293,7 @@ internal sealed partial class WorldHost : IDisposable
             }
 
             World world = _game.UO.World;
+            Map.Arrived = Arrive; // every block, from the first, is prepared as it arrives (WorldHost.Blocks.cs)
             world.MapIndex = facet;
             world.CreatePlayer(PlayerSerial);
             world.Player.Graphic = 0;
@@ -384,6 +396,8 @@ internal sealed partial class WorldHost : IDisposable
         }
 
         LoadAheadStep(); // blocks load ahead within a budget (WorldHost.Ahead.cs)
+        LoadAtOnce();
+        LookForRoofsAfterArrivals();
         if (SyncBlocks())
         {
             _changed = true;
@@ -878,6 +892,7 @@ internal sealed partial class WorldHost : IDisposable
             _game = null;
         }
 
+        if (Map.Arrived == Arrive) Map.Arrived = null;
         _scene = null;
         _canvas = null;
     }

@@ -808,6 +808,7 @@ public partial class WorldView : VBoxContainer
         }
 
         NoticeHandBack();
+        NoticeWindow(DisplayServer.WindowCanDraw(GetWindow().GetWindowId()));
         // Another view mode is in front: it draws and picks for itself.
         if (_activeMode != null)
         {

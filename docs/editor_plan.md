@@ -426,7 +426,11 @@ folder, so the user's editor settings are never changed.
 
 The World tab draws only when its picture would change. Water, fire and other
 animated art move at the game's pace; Layers > Animation stills them, and a view
-at rest then draws nothing. After each drawn frame the tab waits before the
+at rest then draws nothing. A change to what the live feed draws, the Water
+panel's preview going on or off, a render target made anew and a window back
+from being minimised are such changes too. Every map block is made ready as it
+is loaded, whoever asks for it, so the first picture of a place is complete.
+After each drawn frame the tab waits before the
 editor reads the input again (not without vsync, and never changing an editor
 setting), so a pan or a click shows about a frame sooner. The wait aims the end
 of a typical frame at the screen's beat and learns the rest

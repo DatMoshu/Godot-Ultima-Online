@@ -228,6 +228,7 @@ public partial class EditorSmoke
             _world.Host.CutawayAtCentre = cutaway;
             _world.GoTo(home.Facet, home.X, home.Y); // back where the walk left the view
         }));
+        AddArrivalSteps(wait); // EditorSmokeWorldDraw.cs
     }
 }
 #endif
