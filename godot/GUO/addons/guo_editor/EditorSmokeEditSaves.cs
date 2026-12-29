@@ -41,6 +41,7 @@ public partial class EditorSmoke
         Part("other_window", OtherWindow);
         Part("independent_saves", IndependentSaves);
         Part("save_io_failures", SaveIoFailures);
+        Part("remote_failure", RemoteFailure);
         Part("failed_save_in_the_world", FailedSaveInTheWorld);
     }
 
@@ -391,6 +392,54 @@ public partial class EditorSmoke
                 && label.Text.Contains("again") && Shown(x) == mine);
         }
         finally { editor.Changed -= Notice; }
+    }
+
+    private void RemoteFailure(string root, Action<string, bool> check)
+    {
+        const int x = OverlayBx, y = OverlayBy;
+        _world.Host.CloseProject();
+        _world.GoTo(0, x * 8, y * 8);
+        var maps = Client.Game.UO.FileManager.Maps;
+        var project = _world.OpenProject(Path.Combine(root, "remote"));
+        WorldEditor editor = _world.Editor;
+        var incoming = WorldProject.Capture(maps, 0, x, y);
+        string initial = WorldProject.BlockContents(incoming);
+        incoming.Statics.Add(new WorldStatic { Id = EditTree });
+        int echoes = 0;
+        string message = "";
+        void Echo(WorldBlock _) => echoes++;
+        void Notice(string what) => message = what;
+        var connected = editor.LiveConnected;
+        editor.LiveConnected = () => true;
+        editor.BlockWritten += Echo;
+        editor.Changed += Notice;
+        string obstruction = project.ScratchPath(0, 1);
+        Directory.CreateDirectory(obstruction);
+        project.ScratchRead = bytes => bytes[0] ^= 1;
+        string Shown() => WorldProject.BlockContents(WorldProject.Capture(maps, 0, x, y));
+        try
+        {
+            bool refused = !editor.ApplyRemote(incoming, "neighbour");
+            project.Drain();
+            check("remote_failure_keeps_map_and_files", refused && message.Contains("neighbour") && echoes == 0
+                && editor.UndoCount == 0 && Shown() == initial && project.BlockText(0, x, y) == null);
+            Directory.Delete(obstruction);
+            project.ScratchRead = null;
+            bool accepted = editor.ApplyRemote(incoming, "neighbour");
+            project.Drain();
+            check("remote_retry_without_echo_or_history", accepted && echoes == 0 && editor.UndoCount == 0
+                && Shown() == WorldProject.BlockContents(incoming) && Shown() == project.BlockText(0, x, y));
+            check("local_after_remote", editor.Altitude(0, x * 8 + 16, y * 8, 1) && echoes == 1 && editor.UndoCount == 1
+                && Shown() == project.BlockText(0, x, y));
+        }
+        finally
+        {
+            editor.LiveConnected = connected;
+            editor.BlockWritten -= Echo;
+            editor.Changed -= Notice;
+            project.ScratchRead = null;
+            if (Directory.Exists(obstruction)) Directory.Delete(obstruction);
+        }
     }
 
     private void IndependentSaves(string root, Action<string, bool> check)

@@ -166,20 +166,14 @@ internal sealed class WorldEditor
             return false;
         }
 
-        var project = _host.Project;
-        try
+        if (!TryEdit(block.Facet, new[] { (block.Bx, block.By) }, () =>
         {
             var before = new WorldProject.BlockSnapshot(block.Facet, block.Bx, block.By,
-                project.BlockText(block.Facet, block.Bx, block.By));
-            project.ReplaceBlocks(new[] { before }, new[] { before with { Text = WorldProject.BlockContents(block) } });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Changed?.Invoke($"Could not save {from}'s block: {ex.Message}");
-            return false;
-        }
+                _host.Project.BlockText(block.Facet, block.Bx, block.By));
+            _host.ApplyOverlay(new[] { before }, new[] { before with { Text = WorldProject.BlockContents(block) } });
+            return true;
+        }, $"Could not save {from}'s block")) return false;
 
-        _host.ApplyOverlay(block.Facet, new[] { (block.Bx, block.By) });
         Changed?.Invoke($"remote: {from} changed block {block.Bx},{block.By}");
         return true;
     }
