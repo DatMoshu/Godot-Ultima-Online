@@ -51,6 +51,7 @@ public partial class WorldView
 
     private IWorldViewMode _activeMode;
     private Control _activeModeControl;
+    private WorldHost.ViewPlace _placeAtMode;
 
     /// <summary>The view mode in front, or null for the 2D view.</summary>
     internal IWorldViewMode ActiveViewMode => _activeMode;
@@ -67,6 +68,7 @@ public partial class WorldView
         _viewState.CentreX = _host.X;
         _viewState.CentreY = _host.Y;
         _viewState.Zoom = _host.Scene.Camera.Zoom;
+        _placeAtMode = _host.Place;
         Control control = mode.Enter(_viewState, _host);
         _activeMode = mode;
         _activeModeControl = control;
@@ -90,6 +92,12 @@ public partial class WorldView
         _activeModeControl = null;
         Set2DVisible(true);
         GoTo(_viewState.Facet, _viewState.CentreX, _viewState.CentreY);
+        // A mode that left the centre alone hands back the point between cells it was given.
+        if (_viewState.Facet == _placeAtMode.Facet && _viewState.CentreX == _placeAtMode.X && _viewState.CentreY == _placeAtMode.Y)
+        {
+            _host.LookBack(_placeAtMode);
+        }
+
         if (_host.IsBooted) _host.Scene.Camera.Zoom = _viewState.Zoom;
         UpdateStatus();
         _overlay?.SyncModes();

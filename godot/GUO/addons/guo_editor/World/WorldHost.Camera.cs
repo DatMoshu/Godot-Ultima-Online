@@ -35,6 +35,23 @@ internal sealed partial class WorldHost
         return true;
     }
 
+    /// <summary>Where the view looks, between cells too: what to come back to.</summary>
+    internal readonly record struct ViewPlace(int Facet, int X, int Y, double LookX, double LookY, double CameraX, double CameraY);
+
+    internal ViewPlace Place => new(Facet, X, Y, _lookX, _lookY, CameraX, CameraY);
+
+    /// <summary>
+    /// Puts the view back exactly, after a <see cref="GoTo"/> to the place's cell. On a map that does not hold the cell, the
+    /// view stays where GoTo put it.
+    /// </summary>
+    internal void LookBack(ViewPlace place)
+    {
+        if (World?.Player != null && Facet == place.Facet && X == place.X && Y == place.Y)
+        {
+            LookAt(place.LookX, place.LookY, place.CameraX, place.CameraY);
+        }
+    }
+
     /// <summary>
     /// Moves the view by unzoomed pixels, as a drag does: every point keeps its place under the pointer, whatever the height of
     /// the ground. The cell in the centre is then the one whose ground is drawn there. Stops at the edge of the map.

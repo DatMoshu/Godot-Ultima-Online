@@ -12,7 +12,7 @@ public partial class WorldView
     private PanelContainer _generatedBar;
     private Label _generatedTitle;
     private string _projectBefore;
-    private (int Facet, int X, int Y) _placeBefore;
+    private WorldHost.ViewPlace _placeBefore;
     private Func<int, Image> _radarBefore;
     private Image _generatedRadar;
     private bool _focusForGenerated;
@@ -31,7 +31,7 @@ public partial class WorldView
             if (!ShowingGenerated)
             {
                 _projectBefore = _host.Project?.Root;
-                _placeBefore = (_host.Facet, _host.X, _host.Y);
+                _placeBefore = _host.Place;
                 _radarBefore = RadarSource;
             }
             ResetMapContext();
@@ -62,6 +62,7 @@ public partial class WorldView
         if (!EndGenerated()) return;
         if (_projectBefore != null) OpenProject(_projectBefore);
         GoTo(_placeBefore.Facet, _placeBefore.X, _placeBefore.Y);
+        _host.LookBack(_placeBefore);
     }
 
     /// <summary>Takes the generated map away; opening a project does this too. False when there was none.</summary>
