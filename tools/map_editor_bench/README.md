@@ -88,7 +88,8 @@ One `guo-map-editor-bench/2` JSON file per run (`rules` 2.2), plus the pictures.
 - `jumps`: `first` (any frame), `visible`, `complete` (counts no longer change), `cpu`, `cells`, `cells_sha256`.
 - `edits`: `visible` (also: the changed cells in view hold the right ids, heights, hues and number of statics),
   `done`, `taken` (the edit handed to the operating system), `durable` (not proven: null), `cpu`, `cells`,
-  `cells_sha256`.
+  `cells_sha256`, `jit_methods` and `jit_ms` (what the main thread compiled during the call that makes the edit;
+  shown, not scored).
 - `problems`: why the run does not count; `complete` is true only when it is empty.
 
 `cpu` is on Windows the thread's cycles over the processor's base clock, on Linux

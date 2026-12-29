@@ -88,6 +88,8 @@ public partial class EditorMapBench
             w.WriteNumber("cells", e.Cells);
             w.WriteString("cells_sha256", e.CellsSha256);
             w.WriteNumber("no_draw_land", e.NoDrawLand);
+            w.WriteNumber("jit_methods", e.JitMethods);
+            WriteNumber(w, "jit_ms", e.JitMs);
             w.WriteEndObject();
         }
 

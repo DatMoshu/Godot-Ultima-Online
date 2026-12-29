@@ -132,6 +132,12 @@ def judge(runs: list[tuple[str, dict]], course: dict, hashes: set[str]) -> tuple
     return kept, refused
 
 
+def route_intervals(r: dict) -> list[float]:
+    """Rule 8c. The first interval counts from the route's origin when the present before it is older: a view at rest
+    before a route owes no picture."""
+    return [min(r["interval"][0], r["t"][0] + r["work"][0]), *r["interval"][1:]] if r["interval"] else []
+
+
 def measures(run: dict, course: dict) -> dict:
     """(place, measure) -> this run's one number."""
     out = {}
@@ -140,13 +146,14 @@ def measures(run: dict, course: dict) -> dict:
         for number in (1, 2):
             r = routes[route["name"], number]
             place = f"{route['name']} pass {number}"
+            intervals = route_intervals(r)
             if run["pace"] == "open":
                 out[place, "cpu median, ms"] = pct(r["cpu"], 50)
                 out[place, "cpu p99, ms"] = pct(r["cpu"], 99)
             else:
                 out[place, "cpu per second, ms"] = sum(r["cpu"]) / r["wall_s"]
-                out[place, "interval p99, ms"] = pct(r["interval"], 99)
-                out[place, "gaps over 33 ms, total ms"] = float(sum(g for g in r["interval"] if g > GAP_MS))
+                out[place, "interval p99, ms"] = pct(intervals, 99)
+                out[place, "gaps over 33 ms, total ms"] = float(sum(g for g in intervals if g > GAP_MS))
             out[place, "input latency median, ms"] = pct(r["latency"], 50)
     for number in range(1, course["jumps"]["passes"] + 1):
         out[f"jumps pass {number}", "visible median, ms"] = pct([j["visible"] for j in run["jumps"] if j["pass"] == number], 50)

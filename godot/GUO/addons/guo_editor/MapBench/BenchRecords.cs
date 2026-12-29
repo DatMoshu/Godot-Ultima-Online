@@ -90,7 +90,7 @@ internal sealed record BenchJump(int X, int Y, int Pass, double First, double Vi
     int Cells, string CellsSha256, int NoDrawLand);
 
 internal sealed record BenchEdit(string Name, string Op, double Visible, double Done, double Cpu, bool Changed, int Cells,
-    string CellsSha256, int NoDrawLand);
+    string CellsSha256, int NoDrawLand, long JitMethods, double JitMs);
 
 /// <summary>What one jump or edit waits for: the frames after its command.</summary>
 internal sealed class BenchWatch

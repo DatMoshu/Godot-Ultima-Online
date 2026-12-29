@@ -7,6 +7,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Godot;
@@ -1008,7 +1010,15 @@ public partial class EditorMapBench : Node
                 _rec = rec;
                 injector.Start(rec.Origin, 10_000);
             });
-            await Seconds(0.3);
+            // A camera move changes most of the map; water and other small motion do not.
+            int half = _checkRegion.Size.X * _checkRegion.Size.Y / 2;
+            // Wait for the answer, the timed sample and the changed picture: at most 2 s, as the other driver does.
+            await Ticks(() =>
+            {
+                long at = Volatile.Read(ref injector.SentAt[0]);
+                bool answered = at > 0 && rec.Latency.Count > 0 && _checkFrames.Exists(f => f.At > at && f.Changed > half);
+                return !answered && Stopwatch.GetTimestamp() < rec.Origin + 2 * Stopwatch.Frequency;
+            });
             injector.Stop();
             _rec = null;
             _injector = null;
@@ -1016,8 +1026,6 @@ public partial class EditorMapBench : Node
             _checkFrames = null;
 
             long sent = injector.SentAt[0];
-            // A camera move changes most of the map; water and other small motion do not.
-            int half = _checkRegion.Size.X * _checkRegion.Size.Y / 2;
             int firstAfter = frames.FindIndex(f => f.At > sent && f.Changed > half);
             double seen = firstAfter < 0 ? -1 : Ms(frames[firstAfter].At - sent);
             double measured = rec.Latency.Count > 0 ? rec.Latency[0] : -1;
@@ -1165,6 +1173,7 @@ public partial class EditorMapBench : Node
         _notes.Add("edits went to this run's throwaway world project; taken is the return of the call that made the edit (handed to the operating system); durable is not proven, so null");
         if (_cells == null) return;
 
+        await Once(PrepareEdits);
         foreach (BenchCourse.Edit edit in _course.Edits)
         {
             int cx = (edit.Cells.Min(c => c.X) + edit.Cells.Max(c => c.X)) / 2;
@@ -1183,7 +1192,8 @@ public partial class EditorMapBench : Node
                 await Seconds(1.5);
 
                 var watch = new BenchWatch();
-                long done = 0;
+                long done = 0, jitMethods = 0;
+                double jitMs = 0;
                 bool changed = false;
                 _removed = -1;
                 await Once(() =>
@@ -1198,11 +1208,17 @@ public partial class EditorMapBench : Node
 
                     Dictionary<(int X, int Y), MapBenchCell> want = op == "undo" ? before : after;
                     watch.Pending = () => _world.Host.Scene.MapBenchCellsPending(want, edit.Cells, view.Members, Stepped ? null : view);
+                    long methods = JitInfo.GetCompiledMethodCount(currentThread: true);
+                    TimeSpan compiling = JitInfo.GetCompilationTime(currentThread: true);
                     _obsTotal += Cpu() - observed;
                     watch.Issued = Stopwatch.GetTimestamp();
                     watch.IssuedCpu = Cpu() - _obsTotal;
                     changed = op switch { "undo" => editor.Undo(), "redo" => editor.Redo(), _ => Apply(editor, edit) };
                     done = Stopwatch.GetTimestamp();
+                    observed = Cpu();
+                    jitMethods = JitInfo.GetCompiledMethodCount(currentThread: true) - methods;
+                    jitMs = (JitInfo.GetCompilationTime(currentThread: true) - compiling).TotalMilliseconds;
+                    _obsTotal += Cpu() - observed;
                     _watch = watch;
                 });
                 long until = watch.Issued + 3 * Stopwatch.Frequency;
@@ -1221,8 +1237,10 @@ public partial class EditorMapBench : Node
                     throw new TimeoutException($"edit {edit.Name} {op}: not visible and acknowledged within 3 s: {watch.Why}");
                 CheckCentre($"edit {edit.Name} {op}", cx, cy);
                 _edits.Add(new BenchEdit(edit.Name, op, Since(watch, watch.Visible), Ms(done - watch.Issued),
-                    watch.Visible == 0 ? double.NaN : CpuMs(watch.VisibleCpu - watch.IssuedCpu), changed, view.Cells.Length, view.Sha256, view.NoDrawLand));
-                GD.Print($"[GUO bench] edit {edit.Name} {op}: visible {Since(watch, watch.Visible):0.0} ms, done {Ms(done - watch.Issued):0.0} ms");
+                    watch.Visible == 0 ? double.NaN : CpuMs(watch.VisibleCpu - watch.IssuedCpu), changed, view.Cells.Length, view.Sha256, view.NoDrawLand,
+                    jitMethods, jitMs));
+                GD.Print($"[GUO bench] edit {edit.Name} {op}: visible {Since(watch, watch.Visible):0.0} ms, done {Ms(done - watch.Issued):0.0} ms, "
+                    + $"compiled in the call {jitMethods}");
             }
         }
     }
@@ -1275,15 +1293,47 @@ public partial class EditorMapBench : Node
             return editor.Stamp(facet, x, y, _world.Host.World.Map.GetTileZ(x, y), (ushort)edit.Id, (ushort)edit.Hue);
         }
 
-        var blocks = new Dictionary<(int X, int Y), Action<WorldBlock>>();
-        foreach (IGrouping<(int, int), (int X, int Y)> group in edit.Cells.GroupBy(c => (c.X >> 3, c.Y >> 3)))
+        return editor.EditBatch(facet, BlockEdits(edit), edit.Name);
+    }
+
+    // Rules 2.2 item 17: compiling the driver's own translation is not part of an edit. Each course edit's block edits are
+    // built and run once on a block of their own, with a static on every cell so that deleting runs too. The map is not touched.
+    private void PrepareEdits()
+    {
+        RuntimeHelpers.PrepareMethod(typeof(EditorMapBench).GetMethod(nameof(Apply), BindingFlags.Instance | BindingFlags.NonPublic)!.MethodHandle);
+        foreach (BenchCourse.Edit edit in _course.Edits)
         {
-            var cells = group.ToList();
-            blocks[group.Key] = block =>
+            foreach (Action<WorldBlock> change in BlockEdits(edit).Values)
+            {
+                var block = new WorldBlock();
+                foreach ((int x, int y) in edit.Cells) block.Statics.Add(new WorldStatic { X = (byte)(x & 7), Y = (byte)(y & 7) });
+                change(block);
+            }
+        }
+
+        _removed = -1;
+    }
+
+    // What the edit does to each block it touches, as the editor takes it.
+    private Dictionary<(int X, int Y), Action<WorldBlock>> BlockEdits(BenchCourse.Edit edit)
+    {
+        // Plain loops: what LINQ brings is compiled whenever the runtime likes, also after PrepareEdits.
+        var cellsOf = new Dictionary<(int X, int Y), List<(int X, int Y)>>();
+        foreach ((int x, int y) in edit.Cells)
+        {
+            if (!cellsOf.TryGetValue((x >> 3, y >> 3), out List<(int X, int Y)> list)) cellsOf[(x >> 3, y >> 3)] = list = new();
+            list.Add((x, y));
+        }
+
+        var blocks = new Dictionary<(int X, int Y), Action<WorldBlock>>();
+        foreach (((int X, int Y) key, List<(int X, int Y)> cells) in cellsOf)
+        {
+            blocks[key] = block =>
             {
                 if (edit.Op == "delete_statics")
                 {
-                    var gone = cells.Select(c => (c.X & 7, c.Y & 7)).ToHashSet();
+                    var gone = new HashSet<(int, int)>();
+                    foreach ((int x, int y) in cells) gone.Add((x & 7, y & 7));
                     _removed = Math.Max(_removed, 0) + block.Statics.RemoveAll(s => gone.Contains((s.X, s.Y)));
                     return;
                 }
@@ -1309,7 +1359,7 @@ public partial class EditorMapBench : Node
             };
         }
 
-        return editor.EditBatch(facet, blocks, edit.Name);
+        return blocks;
     }
 
     // --- pictures --------------------------------------------------------

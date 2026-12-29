@@ -37,6 +37,33 @@ _steps.Add((8, (Action)(() =>
     try
     {
         Set("_course", course);
+        // Rules 2.2 item 17: once the driver has prepared its translation, building and running every edit compiles nothing.
+        var prepare = (Action)Delegate.CreateDelegate(typeof(Action), driver, typeof(EditorMapBench).GetMethod("PrepareEdits", priv));
+        var translate = (Func<BenchCourse.Edit, Dictionary<(int X, int Y), Action<WorldBlock>>>)Delegate.CreateDelegate(
+            typeof(Func<BenchCourse.Edit, Dictionary<(int X, int Y), Action<WorldBlock>>>), driver,
+            typeof(EditorMapBench).GetMethod("BlockEdits", priv));
+        var scratch = new List<WorldBlock>();
+        foreach (var edit in course.Edits)
+        {
+            var block = new WorldBlock();
+            foreach (var (x, y) in edit.Cells) block.Statics.Add(new WorldStatic { X = (byte)(x & 7), Y = (byte)(y & 7) });
+            scratch.Add(block);
+        }
+
+        long before = System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true);
+        prepare();
+        long preparing = System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true) - before;
+        before = System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true);
+        int at = 0;
+        foreach (var edit in course.Edits)
+        {
+            foreach (Action<WorldBlock> change in translate(edit).Values) change(scratch[at]);
+            at++;
+        }
+
+        long after = System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true) - before;
+        _speedReport["edit_translation_compiled"] = $"{preparing} while preparing, {after} after";
+        SpeedExpect(preparing > 0 && after == 0, "edit_translation_prepared");
         Set("_newer", new BenchNewer(_world, host));
         Call("Place", 1500d, 1620d);
         host.FinishLoading();

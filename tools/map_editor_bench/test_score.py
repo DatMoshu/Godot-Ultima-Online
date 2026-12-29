@@ -266,6 +266,20 @@ class Judge(unittest.TestCase):
         self.assertTrue(all(line.endswith("| not scored (at rest) |") for line in still))
         self.assertTrue(all(line.endswith("| behind |") for line in lines if line not in still))
 
+    def test_a_rest_before_a_route_is_not_a_gap(self):
+        them = runs(1.0, 1.0, "shipped")
+        for name, run in them:
+            if name.startswith("guo"):
+                for route in run["routes"]:
+                    # The view stood still for 300 ms before the route: the present before it is that old.
+                    first = route["t"][0] + route["work"][0]
+                    route.update(start_ms=first - 300, wall_s=(route["t"][-1] + route["work"][-1] - first + 300) / 1000,
+                                 interval=[300, *route["interval"][1:]])
+        text = table(them)
+        self.assertIn("4 runs scored, 0 refused", text)
+        rows = [line for line in text.splitlines() if "| gaps over" in line and "still-britain" not in line]
+        self.assertTrue(rows and all(line.endswith("| even |") for line in rows), rows)
+
     def test_the_old_arm_is_shown_and_not_scored(self):
         old = score.sample_run(COURSE, HASHES, "guo", 1, 9.0, arm="old", animated=False, draws_every_frame=False, revision="f" * 40)
         text = table(runs() + [("old", old)])
