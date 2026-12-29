@@ -27,6 +27,7 @@ public partial class WorldView : VBoxContainer
     private WorldViewOverlay _overlay;
     private WorldViewReadout _readout;
     private string _seenStatus = "", _autoStatus = "";
+    private string _projectError;
     private ulong _seenStatusAt;
 
     /// <summary>The controls on the view (depth, mode slot); null before the tab is built.</summary>
@@ -664,13 +665,26 @@ public partial class WorldView : VBoxContainer
         EndGenerated();
         ResetMapContext();
         _editor.Clear();
-        WorldProject project = _host.OpenProject(root);
+        _projectError = null;
+        WorldProject project;
+        try
+        {
+            project = _host.OpenProject(root);
+        }
+        catch (Exception ex)
+        {
+            _projectError = $"world project not open: {ex.Message}";
+            _status.Text = _projectError;
+            throw;
+        }
+
         RefreshBoundaries();
         _mapLayers.ProjectChanged();
         _modeNode?.Invalidate();
         _objects.Open(project?.Root);
         LoadBrushPresets();
         UpdateStatus();
+        if (_host.CloseWarning is { } warning) _status.Text = warning;
         return project;
     }
 
@@ -686,7 +700,7 @@ public partial class WorldView : VBoxContainer
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             GD.PushError($"World project recovery: {ex.Message}");
-            _status.Text = "Could not recover an interrupted edit. Check the project folder and the editor log.";
+            _status.Text = $"Could not recover an interrupted edit. {ex.Message}";
             return 0;
         }
         int n = _host.ApplyOverlay();
@@ -746,13 +760,21 @@ public partial class WorldView : VBoxContainer
         }
 
         string project = _host.Project != null ? $"project {_host.Project.Name} ({_host.Project.BlockCount(_host.Facet)} blocks here)   " : "";
-        _autoStatus = $"{project}zoom {_host.Scene.Camera.Zoom:0.0}   {_host.Scene.RenderedObjectsCount} objects   (arrows / right-drag pan, wheel zoom, click inspects)";
+        _autoStatus = _host.Project?.SaveFailure ?? (_host.Project == null && _projectError != null ? _projectError
+            : $"{project}zoom {_host.Scene.Camera.Zoom:0.0}   {_host.Scene.RenderedObjectsCount} objects   (arrows / right-drag pan, wheel zoom, click inspects)");
         _status.Text = _autoStatus;
         _seenStatus = _autoStatus;
     }
 
     public override void _Process(double delta)
     {
+        // The writer works on its own thread: the status line hears of its failure here, whichever view is in front.
+        if (_host?.Project?.TakeSaveFailure() is { } failure)
+        {
+            _status.Text = failure;
+            GD.PushError($"[GUO editor] {failure}");
+        }
+
         if (Lent)
         {
             _wasLent = true;

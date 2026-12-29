@@ -5,6 +5,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using GUO.Assets;
 
 /// <summary>The World tab's tools (plan §5 phase 3).</summary>
@@ -41,7 +44,7 @@ public enum WorldTool
 /// Edits to the world project, block by block, with undo. Every edit reads
 /// the block (from the project, or from the map when the project does not
 /// have it yet), changes it, writes it, and lays the changed blocks over the
-/// map, so the view shows the edit at once. The block file is the save:
+/// map, so the view shows the edit at once. The edit log is the save:
 /// there is no unsaved state to lose.
 /// </summary>
 /// <remarks>
@@ -64,6 +67,33 @@ internal sealed class WorldEditor
     {
         _host = host;
     }
+
+    // Started once the World tab has applied its first project. No Godot objects,
+    // map readers or user project files on this thread, including during hot reload.
+    private static readonly Lazy<Task> Preparation = new(() => Task.Run(() =>
+    {
+        const BindingFlags declared = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic
+            | BindingFlags.Public | BindingFlags.DeclaredOnly;
+        static void Compile(Type type)
+        {
+            foreach (MethodInfo method in type.GetMethods(declared))
+                if (!method.ContainsGenericParameters && !method.IsAbstract)
+                    RuntimeHelpers.PrepareMethod(method.MethodHandle);
+            foreach (Type nested in type.GetNestedTypes(BindingFlags.NonPublic))
+                if (nested.IsDefined(typeof(CompilerGeneratedAttribute), false)) Compile(nested);
+        }
+
+        Compile(typeof(WorldEditor));
+        Compile(typeof(WorldBrush));
+        Compile(typeof(WorldProject));
+        foreach (MethodInfo method in typeof(WorldHost).GetMethods(declared))
+            if (method.Name is nameof(WorldHost.ApplyOverlay) or "ReloadBlocks")
+                RuntimeHelpers.PrepareMethod(method.MethodHandle);
+        WorldProject.PrepareBlocks();
+    }));
+
+    internal static Task PrepareEdits() => Preparation.Value;
+    internal static bool EditsPrepared => Preparation.IsValueCreated && Preparation.Value.Wait(30000);
 
     public int UndoCount => _undo.Count;
     public int RedoCount => _redo.Count;
@@ -89,8 +119,8 @@ internal sealed class WorldEditor
             return;
         }
 
-        WorldBlock now = _host.Project.BlockText(facet, bx, by) != null
-            ? WorldProject.ReadBlock(_host.Project.BlockPath(facet, bx, by))
+        WorldBlock now = _host.Project.BlockText(facet, bx, by) is string text
+            ? WorldProject.ParseBlock(text)
             : WorldProject.Capture(Maps, facet, bx, by);
         if (now != null)
         {
@@ -173,7 +203,6 @@ internal sealed class WorldEditor
         }
 
         _redo.Clear();
-        _host.ApplyOverlay(facet, changes.Select(c => (c.Bx, c.By)));
         Changed?.Invoke(what);
         foreach (Change c in changes) Written(c.Facet, c.Bx, c.By);
         return true;
@@ -181,18 +210,11 @@ internal sealed class WorldEditor
 
     private bool Replace(List<Change> changes, bool undo)
     {
-        var project = _host.Project;
         var before = changes.Select(c => new WorldProject.BlockSnapshot(c.Facet, c.Bx, c.By, undo ? c.After : c.Before)).ToArray();
         var after = changes.Select(c => new WorldProject.BlockSnapshot(c.Facet, c.Bx, c.By, undo ? c.Before : c.After)).ToArray();
         try
         {
-            if (project.FirstChanged(before) is { } stale)
-            {
-                Changed?.Invoke($"Block map{stale.Facet} {stale.Bx},{stale.By} changed after this edit; history entry kept");
-                return false;
-            }
-
-            project.ReplaceBlocks(before, after);
+            _host.ApplyOverlay(before, after);
             return true;
         }
         catch (IOException ex)
@@ -232,7 +254,6 @@ internal sealed class WorldEditor
             _undo.AddLast(changes);
         }
 
-        _host.ApplyOverlay(changes[0].Facet, changes.Select(c => (c.Bx, c.By)));
         Changed?.Invoke($"{(undo ? "undo" : "redo")}: {changes[0].What}");
         return true;
     }
@@ -316,8 +337,8 @@ internal sealed class WorldEditor
         {
             for (int by = y0 >> 3; by <= y1 >> 3; by++)
             {
-                WorldBlock b = project?.BlockText(facet, bx, by) != null
-                    ? WorldProject.ReadBlock(project.BlockPath(facet, bx, by))
+                WorldBlock b = project?.BlockText(facet, bx, by) is string text
+                    ? WorldProject.ParseBlock(text)
                     : WorldProject.Capture(Maps, facet, bx, by);
                 if (b == null)
                 {
@@ -343,8 +364,8 @@ internal sealed class WorldEditor
     {
         WorldProject project = _host.Project;
         int bx = x >> 3, by = y >> 3;
-        WorldBlock b = project?.BlockText(facet, bx, by) != null
-            ? WorldProject.ReadBlock(project.BlockPath(facet, bx, by))
+        WorldBlock b = project?.BlockText(facet, bx, by) is string text
+            ? WorldProject.ParseBlock(text)
             : WorldProject.Capture(Maps, facet, bx, by);
         return b?.Statics.Where(s => s.X == (x & 7) && s.Y == (y & 7)).OrderBy(s => s.Z).ToList() ?? new List<WorldStatic>();
     }

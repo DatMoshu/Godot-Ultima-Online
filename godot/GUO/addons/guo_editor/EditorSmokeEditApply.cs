@@ -15,8 +15,8 @@ public partial class EditorSmoke
     private const ushort EditTree = 0x0CCA, EditCrate = 0x0E3D;
 
     /// <summary>
-    /// An edit costs what it changes, not what the project holds, and keeps its promises: the block file is on disk when the
-    /// edit returns, a crash loses nothing, a block changed on disk in between is noticed, one stroke is one undo step, blocks
+    /// An edit costs what it changes, not what the project holds, and keeps its promises: the log is with the operating
+    /// system when the edit returns, a crash loses nothing, a block changed on disk in between is noticed, one stroke is one undo step, blocks
     /// the project drops go back to the install's, the live tier sees the same blocks, and what the map shows is what the block
     /// files (and so the export) hold.
     /// </summary>
@@ -41,8 +41,15 @@ public partial class EditorSmoke
         }
         finally
         {
-            _world.Host.CloseProject();
-            _world.GoTo(0, OverlayBx * 8, OverlayBy * 8);
+            try
+            {
+                _world.Host.CloseProject();
+                _world.GoTo(0, OverlayBx * 8, OverlayBy * 8);
+            }
+            catch (System.IO.IOException ex)
+            {
+                _failures.Add($"edit apply: the project did not close: {ex.Message}");
+            }
         }
     }
 
@@ -52,6 +59,7 @@ public partial class EditorSmoke
         WorldEditor editor = _world.Editor;
         var maps = Client.Game.UO.FileManager.Maps;
         _world.GoTo(0, OverlayBx * 8, OverlayBy * 8);
+        if (CrashProbe(editor, check)) return;
         string root = Path.Combine(_out, $"world_project_edits{Suffix}");
         if (Directory.Exists(root)) Directory.Delete(root, true);
         WorldProject project = _world.OpenProject(root);
@@ -82,6 +90,36 @@ public partial class EditorSmoke
             installText[(bx, by)] = Shown(bx, by);
             Loaded(bx, by);
         }
+
+        check("edit_path_prepared", WorldEditor.EditsPrepared);
+
+        // The NW install tile takes its bottom corner from the first cell of
+        // the next block. Compare all its normals and corners through each transition.
+        const int edgeX = 1240, edgeY = 1040;
+        const int west = (edgeX >> 3) - 1, north = (edgeY >> 3) - 1;
+        var neighbours = new List<(int, int)> { (west, north), (west, north + 1), (west + 1, north) };
+        string Border() => SnapshotChunks(neighbours, Loaded);
+        string original = Border();
+        int z = host.World.Map.GetTileZ(edgeX, edgeY);
+        bool Corner(int expected) => Land(Loaded(west, north), 7, 7).YOffsets.Bottom == 4 * expected;
+        check("install_corner_edit", editor.Altitude(0, edgeX, edgeY, 5) && Corner(z + 5));
+        string raised = Border();
+        check("install_corner_undo", editor.Undo() && Corner(z) && Border() == original);
+        check("install_corner_redo", editor.Redo() && Border() == raised);
+        check("install_neighbours_unowned", host.ApplyOverlay() == 1 && project.BlockCount(0) == 1
+            && project.BlockKeys(0).Single() == (west + 1, north + 1));
+        host.CloseProject();
+        check("install_corner_close", Border() == original);
+        project = _world.OpenProject(root);
+        check("install_corner_open", Border() == raised);
+        _world.GoTo(1, edgeX, edgeY);
+        _world.GoTo(0, edgeX, edgeY);
+        check("install_corner_facet", Corner(z + 5) && Border() == raised);
+        host.CloseProject();
+        _world.GoTo(0, ax * 8, ay * 8);
+        root += "_edits";
+        if (Directory.Exists(root)) Directory.Delete(root, true);
+        project = _world.OpenProject(root);
 
         // --- an edit applies and reloads only what it changed -------------------------------------------------------
         List<int> reloaded = null;
@@ -175,22 +213,106 @@ public partial class EditorSmoke
         File.AppendAllText(project.BlockPath(0, ax, free), "\n");
         check("foreign_change_refuses_one_block_undo", !editor.Undo() && Text(ax, free).EndsWith("\n\n"));
 
-        // --- a crash loses nothing: the journal covers a stroke, one block is one atomic write ---------------------
         string journal = Path.Combine(project.Root, ".block-transaction.json");
-        Directory.CreateDirectory(journal); // no journal can be written: File.Exists is false, the write fails
+        string log = Path.Combine(root, ".block-edits.log");
+        check("one_block_needs_no_journal", Stamp(ax, free + 1, EditTree) && !File.Exists(journal));
+        project.Drain();
+
+        // Pause publication in a project without UI or live readers. Those readers
+        // may legitimately drain before a callback returns to this test.
+        string pendingRoot = Path.Combine(root, "pending");
+        using (var delayed = WorldProject.OpenOrCreate(pendingRoot, _data.ClientData, _data.ClientVersion))
+        {
+            var isolated = WorldHost.ScratchEditor(delayed);
+            string path = delayed.WriteBlock(new WorldBlock());
+            string initial = File.ReadAllText(path);
+            string pendingLog = Path.Combine(pendingRoot, ".block-edits.log");
+            using var paused = new System.Threading.ManualResetEventSlim();
+            using var resume = new System.Threading.ManualResetEventSlim();
+            delayed.SaveCheckpoint = step =>
+            {
+                if (step != "logged") return;
+                paused.Set();
+                resume.Wait(30000);
+            };
+            try
+            {
+                bool stamped = isolated.Stamp(0, 0, 0, 0, EditTree, 0);
+                string savedText = delayed.BlockText(0, 0, 0);
+                check("logged_before_return", stamped && paused.Wait(5000) && new FileInfo(pendingLog).Length > 0
+                    && File.ReadAllText(path) == initial && savedText != initial);
+                bool refused = false;
+                try { using var competing = WorldProject.OpenOrCreate(pendingRoot, "", ""); }
+                catch (IOException) { refused = true; }
+                check("second_editor_refused_while_writing", refused);
+                check("pending_undo_redo", isolated.Undo() && delayed.BlockText(0, 0, 0) == initial
+                    && isolated.Redo() && delayed.BlockText(0, 0, 0) == savedText);
+            }
+            finally
+            {
+                resume.Set();
+                delayed.Drain();
+                delayed.SaveCheckpoint = null;
+            }
+            check("drain_publishes_latest", File.ReadAllText(path) == delayed.BlockText(0, 0, 0)
+                && new FileInfo(pendingLog).Length == 0);
+        }
+        using (new FileStream(log, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            string two = Text(ax, free + 2);
+            check("stroke_needs_journal", !editor.EditBatch(0, Stroke(ax, free + 2, 2, 1, b => Toggle(b, 2)), "locked log")
+                && Text(ax, free + 2) == two && Text(ax + 1, free + 2) == null);
+        }
+
+        // Simulate a failed save after preparation. No history, notification or
+        // changed map may escape.
+        string saved = Text(ax, ay);
+        int history = editor.UndoCount, announced = 0;
+        void Announced(int _, List<int> __) => announced++;
+        host.OverlayChanged += Announced;
+        project.SaveCheckpoint = step =>
+        {
+            if (step == "prepared") throw new IOException("injected save failure");
+        };
         try
         {
-            check("one_block_needs_no_journal", Stamp(ax, free + 1, EditTree) && Text(ax, free + 1) != null);
-            string two = Text(ax, free + 2);
-            check("stroke_needs_journal", !editor.EditBatch(0, Stroke(ax, free + 2, 2, 1, b => Toggle(b, 2)), "no journal")
-                && Text(ax, free + 2) == two && Text(ax + 1, free + 2) == null);
+            check("failed_save_rolls_back_preparation", !Stamp(ax, ay, EditTree) && Shown(ax, ay) == saved
+                && editor.UndoCount == history && announced == 0 && Text(ax, ay) == saved && new FileInfo(log).Length == 0);
         }
         finally
         {
-            Directory.Delete(journal);
+            project.SaveCheckpoint = null;
+            host.OverlayChanged -= Announced;
         }
 
+        // Change a block after the save returned but before the worker can publish it.
+        string conflictRoot = Path.Combine(root, "conflict");
+        using (var conflict = WorldProject.OpenOrCreate(conflictRoot, _data.ClientData, _data.ClientVersion))
+        {
+            var beforeSave = new WorldProject.BlockSnapshot(0, ax, ay, Text(ax, ay));
+            var afterSave = beforeSave with { Text = beforeSave.Text + " " };
+            string path = conflict.BlockPath(0, ax, ay);
+            conflict.SetBlockText(0, ax, ay, beforeSave.Text);
+            conflict.SaveCheckpoint = step =>
+            {
+                if (step == "logged") File.AppendAllText(path, "external");
+            };
+            conflict.ReplaceBlocks(new[] { beforeSave }, new[] { afterSave });
+            bool failed = false;
+            try { conflict.Drain(); }
+            catch (IOException) { failed = true; }
+            check("writer_preserves_foreign_text", failed && File.ReadAllText(path) == beforeSave.Text + "external");
+            failed = false;
+            try { conflict.RecoverBlockTransaction(); }
+            catch (IOException) { failed = true; }
+            check("recovery_preserves_foreign_text", failed && File.ReadAllText(path) == beforeSave.Text + "external");
+            File.WriteAllText(path, beforeSave.Text);
+            check("recovery_after_conflict", conflict.RecoverBlockTransaction() && File.ReadAllText(path) == afterSave.Text);
+        }
+
+        // Older projects can still have a rollback journal.
         check("stamp_for_recovery", Stamp(ax, free + 1, EditCrate));
+        project.Drain();
         string oldA = Text(ax, free + 1);
         File.WriteAllText(journal, System.Text.Json.JsonSerializer.Serialize(new[]
         {
@@ -236,6 +358,18 @@ public partial class EditorSmoke
         check("remote_other_facet_shown_there", WorldProject.Capture(maps, 1, ax, ay).LandId[0] == other.LandId[0]);
         _world.GoTo(0, ax * 8, ay * 8);
         check("back_and_edit", Stamp(ax, ay, EditTree) && Shown(ax, ay) == Text(ax, ay));
+
+        if (GUO.IO.MMFileReader.UseMemoryMap)
+        {
+            string stale = At(ax, ay).MapFile.FilePath;
+            project.ScratchRead = bytes => bytes[0] ^= 1;
+            try
+            {
+                check("stale_mapping_replaced", Stamp(ax, ay, EditTree) && At(ax, ay).MapFile.FilePath != stale
+                    && !File.Exists(stale) && Shown(ax, ay) == Text(ax, ay) && Shown(farX, ay) == Text(farX, ay));
+            }
+            finally { project.ScratchRead = null; }
+        }
 
         // --- a full scratch file is replaced, with the current bytes only ------------------------------------------
         string first = At(ax, ay).MapFile.FilePath;
@@ -288,6 +422,47 @@ public partial class EditorSmoke
         double many = PlaceOneCost(ax, ay, report, "2001_blocks");
         report["place_one_ratio_2001_to_1"] = Math.Round(many / one, 2);
         check("cost_does_not_grow_with_project", many <= one * 1.5 + 0.3);
+
+        VerifyEditSaves(root, check);
+    }
+
+    // tools/editor_smoke/save_crash.py launches a dedicated headless editor for each kill point.
+    private bool CrashProbe(WorldEditor editor, Action<string, bool> check)
+    {
+        string[] args = Godot.OS.GetCmdlineUserArgs();
+        int at = Array.IndexOf(args, "--guo-save-crash");
+        if (at < 0 || !Headless) return false;
+        string target = args[at + 1];
+        string folder = Path.Combine(_out, "crash-project");
+        var project = _world.OpenProject(folder);
+        const int x = OverlayBx, y = OverlayBy;
+        if (target == "verify")
+        {
+            for (int i = 0; i < 2; i++)
+                check($"crash_block_{i}", project.BlockText(0, x + i, y) == File.ReadAllText(Path.Combine(_out, $"expected{i}")));
+            check("cut_after_recovery", new FileInfo(Path.Combine(folder, ".block-edits.log")).Length == 0);
+            return true;
+        }
+        using var returned = new System.Threading.ManualResetEventSlim();
+        project.SaveCheckpoint = step =>
+        {
+            if (step != target || !returned.Wait(15000)) return;
+            File.WriteAllText(Path.Combine(_out, "reached"), step);
+            System.Diagnostics.Process.GetCurrentProcess().Kill();
+        };
+        var edits = Stroke(x, y, 2, 1, b => b.LandZ[0] ^= 7);
+        if (!editor.EditBatch(0, edits, "crash test")) throw new IOException("Crash edit refused.");
+        for (int i = 0; i < 2; i++)
+            File.WriteAllText(Path.Combine(_out, $"expected{i}"), WorldProject.BlockContents(
+                WorldProject.Capture(Client.Game.UO.FileManager.Maps, 0, x + i, y)));
+        if (target == "returned") // the edit has just returned: the writer has not been waited for
+        {
+            File.WriteAllText(Path.Combine(_out, "reached"), target);
+            System.Diagnostics.Process.GetCurrentProcess().Kill();
+        }
+        returned.Set();
+        project.Drain();
+        throw new IOException("Crash checkpoint was not reached.");
     }
 
     // The main thread's processor time for one stamp, the median of 15, each taken back again.

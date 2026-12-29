@@ -1,0 +1,385 @@
+#if TOOLS
+namespace GUO.Editor;
+
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using GUO.Assets;
+using GUO.Game.Map;
+
+public partial class EditorSmoke
+{
+    /// <summary>
+    /// How an edit is saved (ADR-0011): no edit, undo or redo waits for the disk, the block files follow once the editing
+    /// pauses, a failure is said and locks nobody in, and a failed edit leaves nothing behind.
+    /// </summary>
+    private void VerifyEditSaves(string root, Action<string, bool> check)
+    {
+        // One part that throws is reported, and the parts after it still run.
+        void Part(string name, Action<string, Action<string, bool>> part)
+        {
+            try
+            {
+                part(root, check);
+            }
+            catch (Exception ex)
+            {
+                _failures.Add($"edit saves: {name} threw {ex.GetType().Name}: {ex.Message}");
+                check($"{name}_ran", false);
+            }
+        }
+
+        Part("saves_without_waiting", SavesWithoutWaiting);
+        Part("saves_in_pauses", SavesInPauses);
+        Part("saves_after_trouble", SavesAfterTrouble);
+        Part("half_applied_edit", HalfAppliedEdit);
+        Part("failed_save_in_the_world", FailedSaveInTheWorld);
+    }
+
+    // A project of its own with one block on disk, edited with no game or scene behind it.
+    private WorldProject SaveProject(string folder, out WorldEditor editor)
+    {
+        var project = WorldProject.OpenOrCreate(folder, _data.ClientData, _data.ClientVersion);
+        project.WriteBlock(new WorldBlock());
+        editor = WorldHost.ScratchEditor(project);
+        return project;
+    }
+
+    private static string OneBlockFile(string folder) => Path.Combine(folder, "blocks", "0", "0_0.json");
+    private static string EditLog(string folder) => Path.Combine(folder, ".block-edits.log");
+    private static bool PlaceTree(WorldEditor editor) => editor.Stamp(0, 1, 1, 0, EditTree, 0);
+
+    private static bool SaveArrives(Func<bool> done, int ms)
+    {
+        var waited = Stopwatch.StartNew();
+        while (!done())
+        {
+            if (waited.ElapsedMilliseconds > ms) return false;
+            Thread.Sleep(10);
+        }
+        return true;
+    }
+
+    private static bool Opens(string folder)
+    {
+        try
+        {
+            using var project = WorldProject.OpenOrCreate(folder, "", "");
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    private void SavesWithoutWaiting(string root, Action<string, bool> check)
+    {
+        string folder = Path.Combine(root, "no_wait");
+        using (var project = SaveProject(folder, out var editor))
+        {
+            string initial = File.ReadAllText(OneBlockFile(folder));
+            var steps = new ConcurrentQueue<string>();
+            using var flushing = new ManualResetEventSlim();
+            using var resume = new ManualResetEventSlim();
+            project.SaveCheckpoint = step =>
+            {
+                steps.Enqueue(step);
+                if (step != "flush" || flushing.IsSet) return;
+                flushing.Set(); // a disk that takes its time
+                resume.Wait(10000);
+            };
+            try
+            {
+                var clock = Stopwatch.StartNew();
+                bool stamped = PlaceTree(editor);
+                long returned = clock.ElapsedMilliseconds;
+                check("edit_returns_before_the_physical_flush", stamped && returned < 2000 && flushing.Wait(5000)
+                    && project.LogBytes > 0 && File.ReadAllText(OneBlockFile(folder)) == initial
+                    && project.BlockText(0, 0, 0) != initial);
+                clock.Restart();
+                check("undo_redo_do_not_wait_for_the_flush", editor.Undo() && editor.Redo()
+                    && clock.ElapsedMilliseconds < 2000);
+            }
+            finally
+            {
+                resume.Set();
+                project.Drain();
+                project.SaveCheckpoint = null;
+            }
+
+            var order = steps.ToList();
+            check("log_flushed_before_the_block_files", order.Contains("flushed") && order.Contains("block")
+                && order.IndexOf("flushed") < order.IndexOf("block"));
+        }
+
+        folder = Path.Combine(root, "flush_fails");
+        using (var project = SaveProject(folder, out var editor))
+        {
+            string initial = File.ReadAllText(OneBlockFile(folder));
+            project.SaveCheckpoint = step =>
+            {
+                if (step == "flush") throw new IOException("injected flush failure");
+            };
+            bool stamped = PlaceTree(editor);
+            string saved = project.BlockText(0, 0, 0);
+            check("failed_flush_is_reported_at_once", stamped && SaveArrives(() => project.SaveFailure != null, 1000)
+                && project.TakeSaveFailure() != null && project.TakeSaveFailure() == null);
+            check("failed_flush_keeps_the_edit_in_memory_and_log", saved != initial && project.BlockText(0, 0, 0) == saved
+                && File.ReadAllText(OneBlockFile(folder)) == initial && project.LogBytes > 0 && !PlaceTree(editor));
+            project.SaveCheckpoint = null;
+            check("reload_recovers_after_a_failed_flush", project.RecoverBlockTransaction() && project.SaveFailure == null
+                && File.ReadAllText(OneBlockFile(folder)) == saved);
+        }
+    }
+
+    private void SavesInPauses(string root, Action<string, bool> check)
+    {
+        string folder = Path.Combine(root, "quiet");
+        using (var project = SaveProject(folder, out var editor))
+        {
+            string initial = File.ReadAllText(OneBlockFile(folder));
+            int published = 0;
+            project.SaveCheckpoint = step =>
+            {
+                if (step == "block") Interlocked.Increment(ref published);
+            };
+            bool stamped = true;
+            for (int i = 0; i < 5; i++) stamped &= PlaceTree(editor);
+            Thread.Sleep(120);
+            check("block_files_wait_for_a_pause", stamped && Volatile.Read(ref published) == 0
+                && File.ReadAllText(OneBlockFile(folder)) == initial && project.LogBytes > 0);
+            check("a_pause_writes_each_block_once_and_cuts_the_log", SaveArrives(() => project.LogBytes == 0, 3000)
+                && published == 1 && File.ReadAllText(OneBlockFile(folder)) == project.BlockText(0, 0, 0));
+            project.SaveCheckpoint = null;
+        }
+
+        folder = Path.Combine(root, "busy");
+        using (var project = SaveProject(folder, out var editor))
+        {
+            var clock = new Stopwatch();
+            long first = -1;
+            project.SaveCheckpoint = step =>
+            {
+                if (step == "block") Interlocked.CompareExchange(ref first, clock.ElapsedMilliseconds, -1);
+            };
+            clock.Start();
+            bool edited = PlaceTree(editor);
+            for (int i = 0; clock.ElapsedMilliseconds < 3000; i++)
+            {
+                Thread.Sleep(100);
+                edited &= i % 2 == 0 ? editor.Undo() : editor.Redo();
+            }
+
+            long at = Interlocked.Read(ref first);
+            check("editing_without_a_pause_is_written_after_two_seconds", edited && at >= 1800 && at < 2800);
+            project.Drain();
+            project.SaveCheckpoint = null;
+        }
+    }
+
+    private void SavesAfterTrouble(string root, Action<string, bool> check)
+    {
+        // Two edits logged, the writer stopped before the block files.
+        string folder = Path.Combine(root, "torn");
+        string block = OneBlockFile(folder), log = EditLog(folder), initial, first;
+        {
+            var project = SaveProject(folder, out var editor);
+            initial = File.ReadAllText(block);
+            project.SaveCheckpoint = step =>
+            {
+                if (step == "logged") throw new IOException("stopped before the block files");
+            };
+            PlaceTree(editor);
+            first = project.BlockText(0, 0, 0);
+            editor.Stamp(0, 2, 2, 0, EditCrate, 0);
+            SaveArrives(() => project.SaveFailure != null, 3000);
+            try { project.Dispose(); }
+            catch (IOException ex) { _failures.Add($"edit saves: closing a failed project threw: {ex.Message}"); }
+        }
+
+        byte[] whole = File.ReadAllBytes(log);
+        int second = BitConverter.ToInt32(whole, 0) + 32;
+        // A power cut can leave a record at its full length with old bytes or zeros for data.
+        byte[] Torn(int at)
+        {
+            var bytes = (byte[])whole.Clone();
+            Array.Clear(bytes, at + 4, BitConverter.ToInt32(whole, at) - 4);
+            return bytes;
+        }
+
+        File.WriteAllBytes(log, Torn(0));
+        check("damaged_record_before_a_good_one_is_refused", !Opens(folder) && File.ReadAllText(block) == initial
+            && new FileInfo(log).Length == whole.Length);
+        File.WriteAllBytes(log, Torn(second));
+        check("torn_last_record_of_full_length_is_ignored", Opens(folder) && File.ReadAllText(block) == first
+            && new FileInfo(log).Length == 0);
+
+        // A block changed by something else while the edits were waiting.
+        File.WriteAllText(block, initial + "external");
+        File.WriteAllBytes(log, whole);
+        string message = null;
+        try { using var project = WorldProject.OpenOrCreate(folder, "", ""); }
+        catch (IOException ex) { message = ex.Message; }
+        check("recovery_conflict_names_the_files_and_what_to_do", message != null && message.Contains(block)
+            && message.Contains(log) && message.Contains("move the log") && File.ReadAllText(block) == initial + "external");
+        File.Move(log, log + ".kept");
+        check("moving_the_log_aside_opens_the_project", Opens(folder));
+
+        folder = Path.Combine(root, "locked_block");
+        using (var project = SaveProject(folder, out var editor))
+        {
+            bool stamped = PlaceTree(editor);
+            var held = new FileStream(OneBlockFile(folder), FileMode.Open, FileAccess.Read, FileShare.None);
+            var clock = Stopwatch.StartNew();
+            Task release = Task.Delay(800).ContinueWith(_ => held.Dispose());
+            bool written;
+            try
+            {
+                project.Drain();
+                written = true;
+            }
+            catch (IOException) { written = false; }
+            long took = clock.ElapsedMilliseconds;
+            release.Wait();
+            check("short_lock_on_a_block_file_is_waited_for", stamped && written && took >= 700
+                && File.ReadAllText(OneBlockFile(folder)) == project.BlockText(0, 0, 0));
+        }
+
+        folder = Path.Combine(root, "second_editor");
+        SaveProject(folder, out _).Dispose();
+        {
+            var held = new FileStream(EditLog(folder), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            Task release = Task.Delay(500).ContinueWith(_ => held.Dispose());
+            check("second_editor_waits_for_a_short_save", Opens(folder));
+            release.Wait();
+        }
+
+        folder = Path.Combine(root, "scratch_left");
+        SaveProject(folder, out _).Dispose();
+        {
+            string cache = Path.Combine(folder, ".cache");
+            Directory.CreateDirectory(cache);
+            string left = Path.Combine(cache, "overlay_map0_killed_1.bin");
+            string used = Path.Combine(cache, "overlay_map0_other_1.bin");
+            File.WriteAllText(left, "x");
+            using var other = new FileStream(used, FileMode.Create, FileAccess.ReadWrite, FileShare.ReadWrite);
+            check("leftover_scratch_files_are_deleted_on_open", Opens(folder) && !File.Exists(left) && File.Exists(used));
+        }
+    }
+
+    private void FailedSaveInTheWorld(string root, Action<string, bool> check)
+    {
+        WorldHost host = _world.Host;
+        var maps = Client.Game.UO.FileManager.Maps;
+        const int x = OverlayBx, y = OverlayBy;
+        host.CloseProject();
+        _world.GoTo(0, x * 8, y * 8);
+        IndexMap install = maps.GetIndex(0, x, y);
+        string folder = Path.Combine(root, "failed_writer");
+        WorldProject project = _world.OpenProject(folder);
+        bool Stamp(ushort art) => _world.Editor.Stamp(0, x * 8 + 2, y * 8 + 3, 5, art, 0);
+        bool stamped = Stamp(EditTree);
+        string file = project.BlockPath(0, x, y);
+        project.SaveCheckpoint = step =>
+        {
+            if (step == "logged") File.AppendAllText(file, "external");
+        };
+        stamped &= Stamp(EditCrate);
+        SaveArrives(() => project.SaveFailure != null, 3000);
+
+        const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var label = (Godot.Label)typeof(WorldView).GetField("_status", Hidden)!.GetValue(_world)!;
+        label.Text = "";
+        _world._Process(0);
+        check("failed_save_is_on_the_status_line_at_once", stamped && label.Text.StartsWith("Could not save to disk"));
+
+        bool switched;
+        try
+        {
+            _world.GoTo(1, x * 8, y * 8);
+            _world.GoTo(0, x * 8, y * 8);
+            switched = WorldProject.BlockContents(WorldProject.Capture(maps, 0, x, y)) == project.BlockText(0, x, y);
+        }
+        catch (IOException) { switched = false; }
+        check("facet_switch_after_a_failed_save", switched);
+
+        bool closed;
+        try
+        {
+            host.CloseProject();
+            IndexMap now = maps.GetIndex(0, x, y);
+            closed = host.Project == null && host.CloseWarning != null && ReferenceEquals(now.MapFile, install.MapFile)
+                && now.MapAddress == install.MapAddress && new FileInfo(EditLog(folder)).Length > 0;
+        }
+        catch (IOException) { closed = false; }
+        check("failed_writer_lets_the_project_close", closed);
+    }
+
+    // A failure part way through an edit, an undo and a redo: all of it or none, on the map, in the history and on disk.
+    private void HalfAppliedEdit(string root, Action<string, bool> check)
+    {
+        WorldHost host = _world.Host;
+        WorldEditor editor = _world.Editor;
+        var maps = Client.Game.UO.FileManager.Maps;
+        const int x = OverlayBx, y = OverlayBy;
+        host.CloseProject();
+        _world.GoTo(0, x * 8, y * 8);
+        WorldProject project = _world.OpenProject(Path.Combine(root, "half"));
+        var blocks = new List<(int, int)> { (x, y), (x + 1, y) };
+        Chunk Loaded(int bx, int by) => host.World.Map.GetChunk2(bx, by, load: true);
+        string Screen() => SnapshotChunks(blocks, Loaded);
+        string Texts() => string.Concat(blocks.Select(b => project.BlockText(0, b.Item1, b.Item2)));
+        string Shown() => string.Concat(blocks.Select(b => WorldProject.BlockContents(WorldProject.Capture(maps, 0, b.Item1, b.Item2))));
+        bool Change(int cell) => editor.EditBatch(0, Stroke(x, y, 2, 1, b => b.LandZ[cell] += 7), "two blocks");
+
+        // Two edits, so that an undo puts the project's own blocks back and not the install's.
+        bool ready = Change(8) && Change(9);
+        // Every applied block then takes a new scratch file, and something stands where the second one belongs.
+        project.ScratchRead = bytes => bytes[0] ^= 1;
+        int announced = 0;
+        void Announced(int _, List<int> __) => announced++;
+        host.OverlayChanged += Announced;
+        bool Refused(Func<bool> act, params int[] ahead)
+        {
+            string screen = Screen(), texts = Texts(), shown = Shown();
+            int undo = editor.UndoCount, redo = editor.RedoCount, told = announced;
+            var inTheWay = ahead.Select(n => project.ScratchPath(0, n)).ToList();
+            inTheWay.ForEach(path => Directory.CreateDirectory(path));
+            bool done = act();
+            inTheWay.ForEach(path => Directory.Delete(path));
+            if (done || Texts() != texts || editor.UndoCount != undo || editor.RedoCount != redo || announced != told)
+                return false;
+            project.Drain();
+            bool disk = blocks.All(b => project.BlockPath(0, b.Item1, b.Item2) is string file
+                && (File.Exists(file) ? File.ReadAllText(file) : null) == project.BlockText(0, b.Item1, b.Item2));
+            // With the rollback itself refused the map is read again by the next edit, checked by the caller.
+            return disk && (ahead.Length > 1 || (Shown() == shown && Screen() == screen));
+        }
+
+        try
+        {
+            check("half_applied_edit_leaves_nothing", ready && Refused(() => Change(10), 2));
+            check("half_applied_undo_leaves_nothing", Refused(editor.Undo, 2));
+            check("undo_after_the_failure", editor.Undo() && Shown() == Texts());
+            check("half_applied_redo_leaves_nothing", Refused(editor.Redo, 2));
+            check("redo_after_the_failure", editor.Redo() && Shown() == Texts());
+            bool refused = Refused(() => Change(11), 2, 3);
+            check("map_out_of_step_is_read_again_before_the_next_edit", refused && Change(12) && Shown() == Texts());
+            string screen = Screen();
+            host.ApplyOverlay();
+            check("after_failures_the_screen_is_the_project", Screen() == screen);
+        }
+        finally
+        {
+            host.OverlayChanged -= Announced;
+            project.ScratchRead = null;
+        }
+    }
+}
+#endif

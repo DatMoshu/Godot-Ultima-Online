@@ -508,6 +508,10 @@ internal sealed partial class WorldHost : IDisposable
         return _project;
     }
 
+    // A host with no game or scene, used only with synthetic blocks. No map
+    // capture, project switch or loading the install on the warm-up thread.
+    internal static WorldEditor ScratchEditor(WorldProject sample) => new(new WorldHost { _project = sample });
+
     /// <summary>Re-reads the project from disk and lays it over the current facet.</summary>
     public int ApplyOverlay()
     {
@@ -518,10 +522,11 @@ internal sealed partial class WorldHost : IDisposable
 
         var maps = _game.UO.FileManager.Maps;
         int facet = World.MapIndex;
-        List<int> changed = _project.Apply(maps, facet);
+        List<int> changed = _project.Apply(maps, facet, out int applied);
+        _ = WorldEditor.PrepareEdits();
         ReloadBlocks(facet, changed);
         OverlayChanged?.Invoke(facet, changed);
-        return changed.Count;
+        return applied;
     }
 
     /// <summary>
@@ -534,11 +539,83 @@ internal sealed partial class WorldHost : IDisposable
             return 0;
         }
 
-        List<int> changed = _project.Apply(_game.UO.FileManager.Maps, facet, blocks);
+        List<int> changed = _project.Apply(_game.UO.FileManager.Maps, facet, blocks, out int applied);
         ReloadBlocks(facet, changed);
         OverlayChanged?.Invoke(facet, changed);
-        return changed.Count;
+        return applied;
     }
+
+    // A failed edit could not be taken off the map again: the next one reads the project anew first.
+    private bool _viewStale;
+
+    // The whole edit or nothing: the map takes it first, then the log. No events, drawing or game callbacks until both
+    // have it, and the map goes back if either fails.
+    internal void ApplyOverlay(WorldProject.BlockSnapshot[] before, WorldProject.BlockSnapshot[] after)
+    {
+        int facet = after[0].Facet;
+        if (World?.Map == null || facet != World.MapIndex)
+        {
+            _project.ReplaceBlocks(before, after);
+            return;
+        }
+
+        var maps = _game.UO.FileManager.Maps;
+        var keys = Array.ConvertAll(after, b => (b.Bx, b.By));
+        if (_viewStale || !_project.CanApplyEdit(maps, facet))
+        {
+            ApplyOverlay();
+            _viewStale = false;
+        }
+
+        List<int> Prepare(WorldProject.BlockSnapshot[] state)
+        {
+            List<int> changed = _project.Apply(maps, facet, keys, out _, state);
+            ReloadBlocks(facet, changed);
+            return changed;
+        }
+
+        bool started = false;
+        List<int> ready = null;
+        try
+        {
+            _project.ReplaceBlocks(before, after, () =>
+            {
+                started = true;
+                ready = Prepare(after);
+            });
+        }
+        catch
+        {
+            if (started)
+            {
+                try
+                {
+                    Prepare(before);
+                    Invalidate(); // its objects are new ones: draw, and pick from, those
+                }
+                catch (Exception ex)
+                {
+                    _viewStale = true;
+                    GD.PushError($"[GUO editor] the World view is out of step with the project, press Reload project: {ex.Message}");
+                }
+            }
+
+            throw;
+        }
+
+        try
+        {
+            OverlayChanged?.Invoke(facet, ready);
+        }
+        catch (Exception ex)
+        {
+            // The edit is saved and on the map: it belongs in the history whatever a listener does.
+            GD.PushError($"[GUO editor] after an edit: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>What the last closed project could not save, or null.</summary>
+    public string CloseWarning { get; private set; }
 
     /// <summary>Takes the overlay off and puts the install's blocks back.</summary>
     public void CloseProject()
@@ -562,6 +639,8 @@ internal sealed partial class WorldHost : IDisposable
         }
 
         _project.Dispose();
+        CloseWarning = _project.SaveFailure;
+        if (CloseWarning != null) GD.PushWarning($"[GUO editor] {CloseWarning}");
         _project = null;
     }
 
