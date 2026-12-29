@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The one judge of the map editor comparison: result files (guo-map-editor-bench/2) in, one Markdown table out.
 
-    python tools/map_editor_bench/judge/score.py RESULT.json... [--out table.md] [--course FILE]
+    python tools/map_editor_bench/judge/score.py RESULT_OR_FOLDER... [--out table.md] [--course FILE]
         [--ours guo:shipped] [--theirs centred:release] [--baseline guo:old]
     python tools/map_editor_bench/judge/score.py --self-test
 
@@ -261,6 +261,14 @@ def self_test(course_path: Path) -> int:
     return int(bool(failed))
 
 
+def result_files(given: list[Path]) -> list[Path]:
+    """The files named, and every result file below the folders named."""
+    out: list[Path] = []
+    for p in given:
+        out += sorted(p.rglob("*_result_*.json")) if p.is_dir() else [p]
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("files", nargs="*", type=Path)
@@ -277,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("no result files")
     course = json.loads(a.course.read_text(encoding="utf-8"))
     runs = []
-    for p in a.files:
+    for p in result_files(a.files):
         try:
             runs.append((p.name, json.loads(p.read_text(encoding="utf-8"))))
         except (OSError, ValueError) as ex:

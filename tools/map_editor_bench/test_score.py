@@ -94,6 +94,14 @@ class Judge(unittest.TestCase):
         self.assertIn("5 runs scored, 0 refused", text)
         self.assertIn("| 18.00 | ahead |", text)  # cpu median: 2 ms times 9 in the baseline column
 
+    def test_folders_are_searched_for_result_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            deep = Path(folder) / "guo" / "run"
+            deep.mkdir(parents=True)
+            (deep / "a_result_1.json").write_text("{}", encoding="utf-8")
+            (deep / "judge.json").write_text("{}", encoding="utf-8")
+            self.assertEqual([p.name for p in score.result_files([Path(folder)])], ["a_result_1.json"])
+
     def test_one_percentile_rule(self):
         self.assertAlmostEqual(score.pct([1] * 99 + [101], 99), 2.0)
         self.assertIsNone(score.pct([None], 50))

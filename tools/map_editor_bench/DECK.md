@@ -24,7 +24,7 @@ The whole final series, CentrED#'s runs included, one command, resumable with th
 ```
 python tools/map_editor_bench/series.py --out EVIDENCE --rev COMMIT --old-rev OLD_COMMIT --remote-dir FOLDER \
     --judge judge_map.py --centred-script deck_centred.py --centred-rev REV --before-run "<take the lock>" --after-run "<give it back>"
-python tools/map_editor_bench/judge/score.py EVIDENCE/*/*/*_result_*.json --out EVIDENCE/table.md
+python tools/map_editor_bench/judge/score.py EVIDENCE --out EVIDENCE/table.md
 ```
 
 ## Once, before the first run
