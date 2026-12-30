@@ -727,6 +727,7 @@ namespace GUO.Game.Scenes
             bool use_handles = _useObjectHandles;
             (var minChunkX, var minChunkY) = (minX >> 3, minY >> 3);
             (var maxChunkX, var maxChunkY) = (maxX >> 3, maxY >> 3);
+            StreamZoomedBlocks(map, minChunkX, minChunkY, maxChunkX, maxChunkY); // PORT DEVIATION (GUO): GameScene.ZoomStream.cs
 
             // PORT DEVIATION (GUO): stage timers for the perf probe (PERF-03);
             // one branch each while it is not measuring.
@@ -742,7 +743,8 @@ namespace GUO.Game.Scenes
                 {
                     // PORT DEVIATION (GUO): the editor's World view loads blocks ahead within a frame budget and, while it
                     // does, the walk takes only loaded ones. Outside the editor DrawLoadedBlocksOnly is a constant false.
-                    var chunk = map.GetChunk2(chunkX, chunkY, !DrawLoadedBlocksOnly);
+                    // A block a zoom-out added may still be queued (GameScene.ZoomStream.cs); the walk then skips it.
+                    var chunk = map.GetChunk2(chunkX, chunkY, !DrawLoadedBlocksOnly && LoadsNow(chunkX, chunkY));
                     if (chunk == null || chunk.IsDestroyed)
                         continue;
 
