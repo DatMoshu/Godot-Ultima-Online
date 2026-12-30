@@ -2,6 +2,13 @@
 
 ## Status
 
+Owner amendment, 2026-12-30 (water controls and restrained surface polish). The Water panel
+offers three named starting looks, Calm, Coastal and Rough (Lighting style), and a saved
+Custom look, with Apply, Undo and Reset. Boat wake strength is its own setting, apart from
+ripple density, and a low-motion choice slows the water and takes the flicker out. See "Named
+looks, low motion and surface polish" below. Classic is unchanged, and a staged map or a
+shard lock still decides the style.
+
 Amendment, 2026-11-29 (one water look per frame). A staged map declares the water it was
 built for in `stage.json` (`guo/stage@1`, `docs/data_formats.md` section 58) and the client
 draws the matching water: Classic tiles on an `art` stage, a style on a `shader` stage. Cause,
@@ -353,3 +360,44 @@ walk), including a swap that leaves the count the same. Cells outside the
 facet, and loaded cells that hold only undrawn land (graphics 0, 1 and 2) or the black void tile (0x244, which walls Felucca's sea at x 5120) or
 no ground, are open sea, so the last column of the map is not a shore. Classic
 still does not read the mask. The encoding is `docs/data_formats.md` section 44.
+
+## Named looks, low motion and surface polish (owner request, 2026-12-30)
+
+The panel (`WaterQuickGump`, `-water`) keeps every change live, so the sea on screen is the
+preview.
+
+- Looks: Calm, Coastal and Rough carry the numbers of the earlier Calm Harbor, Clear Coast and
+  Choppy Sea presets, plus ripple density and boat wake. They leave ripples and shallow shores
+  switched as the player had them. Rough no longer previews a storm, which is never saved. The
+  first time a look replaces the player's own numbers and there is no Custom yet, they are kept
+  as Custom.
+- Apply keeps what is shown as the Custom look (`Profile.WaterCustomLook`). Undo goes back to
+  how the panel found it, or to the last Apply, restoring every stored value the panel writes
+  exactly, including values above a slider's end. Reset is the style's own defaults and leaves
+  the switches and low motion alone.
+- Boat wake (`Profile.WaterTuneWake`, percent) scales the rails' foam and height apart from
+  the ambient ripple density. At 100% a wake has the height it had at the default 65% density,
+  so a default player's wake is unchanged. With ripple density 0 and a wake above 0 the field
+  still runs for the boats.
+- Low motion (`Profile.WaterLowMotion`, default off): water clock x0.4, swell x0.6, glint
+  x0.35, disturbances x0.6, half the surf breathing, wave sets and caustics, no fine flecks,
+  and boats do not ride the swell. Classic is not touched: it keeps the original animation.
+
+Surface changes, all styles (Classic never runs this shader):
+
+- The noise hash is an integer hash. The former `fract(sin(...))` hash runs out of float
+  precision at map coordinates (world pixels near 100,000): in a float32 reproduction it gave
+  about 3,500 distinct values over 65,536 lattice cells with periodic peaks (autocorrelation
+  0.16 to 0.29, against 0.02), which read as repeating patterns. Noise moves; its statistics
+  do not.
+- Surf and wash stop at the coastline reconstructed from the wet cells, so they are no longer
+  painted over dry cells that shore art overlaps. `water_shore` itself is unchanged.
+- Zoomed out (more than one world pixel to a target pixel), glints, flecks and caustics are
+  reduced so they do not sparkle as the camera pans. Zoom 1 draws as before.
+- The diamond stair-steps along some shores are in the original art (they show under Classic
+  too) and are left alone.
+
+Controller: `IPadStepper` (in `PadGumpNav.cs`) lets a gump step its own focused control with
+left and right, such as a slider or a style list, and draw the focus; up and down then go row
+by row. Only the Water panel uses it. The panel is at most 672 pixels high, so it fits a
+1280 x 800 screen.

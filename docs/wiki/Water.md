@@ -18,12 +18,17 @@ Type `-water` in game, or open **Options > GUO > World map and water > Water set
 | **Lighting** (lighting) | Styled water with depth colour and caustics |
 | **Installed pack style** (pack:style) | A named look supplied by a water pack |
 
-**Presets** offers **Calm Harbor**, **Clear Coast**, **Choppy Sea** and **Classic**.
+**Looks** are **Calm**, **Coastal** and **Rough** (all Lighting style, with ripples and wake to match), your saved **Custom** look and **Classic**. The line beside the title says which one you are seeing. A named look leaves ripples and shallow shores switched as you had them. If it replaces your own numbers and you have no Custom look yet, they are kept as Custom.
 
-- **Surface** controls wave speed (0 to 160), wave height and sun glints (0 to 150), wind (0 to 100), ripples and wakes with density, and the **Boats ride the swell, harbour floor** option.
+- **Surface** controls wave speed (0 to 160), wave height and sun glints (0 to 150), wind (0 to 100), **Low motion**, ripples and wakes with their density, **Boat wake** (0 to 150) and, in Labs builds, **Boats ride the swell, harbour floor**.
+- **Low motion** slows the water, tames the swell, glints, surf and ripples, and removes the flickering flecks. Classic tiles keep their original animation.
+- **Boat wake** sets how strong a sailing boat's wake is, apart from the ripple density around swimmers and falling things.
 - **Shore** controls surf and foam and shore waves (0 to 150).
 - **Depth and sea floor** shows what the map supplies. It includes depth colour (0 to 160), caustics (0 to 150) and shallow shores with strength, depending on the style.
-- **Storm (preview)** previews Lighting's storm look. **Reset** restores the style's tuning defaults and clears the preview. **Revert** restores the saved values from when the panel opened. Sliders show values within their current ranges, even when a restored value falls outside those ranges. **Close** saves and closes.
+- **Storm (preview)** previews Lighting's storm look and is never saved.
+- **Apply** saves what you see as Custom. **Undo** goes back to how the panel opened, or to your last Apply. **Reset** restores the style's defaults. **Close** saves and closes. Sliders stop at their ends, but the number shows the stored value even when it lies outside them.
+
+A short line under a group says why its controls do nothing right now, for example when the style is Classic tiles or the ripples are off. With a gamepad, left and right step the focused slider or the style list, up and down move row by row, and the focused row is outlined.
 
 ## What it does
 

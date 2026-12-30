@@ -1,6 +1,6 @@
 {
   "id": "client.options.water_panel",
-  "title": "Open Water settings and change a live profile value",
+  "title": "Open Water settings, try the looks, Apply and Undo, and change a live profile value",
   "surface": "client",
   "requires": {
     "shard": "dev",
@@ -207,6 +207,126 @@
     },
     {
       "id": "panel",
+      "do": {
+        "kind": "wait",
+        "seconds": 1
+      },
+      "shot": true
+    },
+    {
+      "id": "look_calm",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "WaterQuickGump",
+          "type": "Button",
+          "button_id": 10
+        }
+      },
+      "say": "The Calm look sets the sliders.",
+      "expect": {
+        "ui.exists": {
+          "gump": "WaterQuickGump",
+          "text": "Wave speed 75%"
+        },
+        "within_s": 5
+      }
+    },
+    {
+      "id": "apply_custom",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "WaterQuickGump",
+          "type": "Button",
+          "button_id": 4
+        }
+      },
+      "say": "Apply keeps what is shown as Custom.",
+      "expect": {
+        "ui.exists": {
+          "gump": "WaterQuickGump",
+          "text": "Saved as your Custom look."
+        },
+        "within_s": 5
+      }
+    },
+    {
+      "id": "look_coastal",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "WaterQuickGump",
+          "type": "Button",
+          "button_id": 11
+        }
+      },
+      "expect": {
+        "ui.exists": {
+          "gump": "WaterQuickGump",
+          "text": "Wave speed 90%"
+        },
+        "within_s": 5
+      }
+    },
+    {
+      "id": "undo_to_apply",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "WaterQuickGump",
+          "type": "Button",
+          "button_id": 3
+        }
+      },
+      "say": "Undo goes back to the last Apply.",
+      "expect": {
+        "ui.exists": {
+          "gump": "WaterQuickGump",
+          "text": "Wave speed 75%"
+        },
+        "within_s": 5
+      }
+    },
+    {
+      "id": "look_rough",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "WaterQuickGump",
+          "type": "Button",
+          "button_id": 12
+        }
+      },
+      "expect": {
+        "ui.exists": {
+          "gump": "WaterQuickGump",
+          "text": "Wave speed 125%"
+        },
+        "within_s": 5
+      }
+    },
+    {
+      "id": "look_custom",
+      "do": {
+        "kind": "ui.click",
+        "control": {
+          "gump": "WaterQuickGump",
+          "type": "Button",
+          "button_id": 20
+        }
+      },
+      "say": "Custom brings the applied look back.",
+      "expect": {
+        "ui.exists": {
+          "gump": "WaterQuickGump",
+          "text": "Wave speed 75%"
+        },
+        "within_s": 5
+      }
+    },
+    {
+      "id": "looks_shot",
       "do": {
         "kind": "wait",
         "seconds": 1
