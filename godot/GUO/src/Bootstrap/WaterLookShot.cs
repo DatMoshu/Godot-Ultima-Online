@@ -102,7 +102,7 @@ internal static class WaterLookShot
         }
         if (Only is "creatures" or "scout" or "audit")
             return await WaterCreatureShot.Run(host, world, dir, Only);
-        if (Only is "coast" or "pan" or "bench")
+        if (Only is "coast" or "pan" or "bench" or "review")
             return await WaterSprintShot.Run(host, world, dir, Only);
         await InputProbe.Say(host, "[go Trammel");
         await InputProbe.Wait(host, 120);
@@ -179,7 +179,8 @@ internal static class WaterLookShot
         if (boat == null) return false;
         GD.Print($"[water look] boat 0x{boat.Serial:X8} at {boat.X},{boat.Y},{boat.Z}");
 
-        // Three swimmers off the boat's beam.
+        // Three swimmers off the boat's beam, removed again at the end.
+        var before = new HashSet<uint>(world.Mobiles.Keys);
         for (int i = 0; i < 3; i++)
         {
             await InputProbe.Say(host, "[add Dolphin");
@@ -236,7 +237,11 @@ internal static class WaterLookShot
         recording = false;
         await film;
         bool moved = (boat.X, boat.Y) != start;
-        // Leave nothing behind: step off, then remove the test boat.
+        // Leave nothing behind: remove the dolphins added here, step off, then remove the test boat.
+        var added = new List<uint>();
+        foreach (var m in world.Mobiles.Values)
+            if (m != null && !m.IsDestroyed && m.Graphic == 0x0097 && !before.Contains(m.Serial)) added.Add(m.Serial);
+        foreach (uint serial in added) await RemoveItem(host, world, serial);
         await InputProbe.Say(host, "[go Trammel");
         await InputProbe.Wait(host, 90);
         await RemoveItem(host, world, boat.Serial);

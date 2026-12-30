@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// GUO-owned (owner water sprint 2026-11-22): --water-look-shot --water-look-only coast|pan.
+// GUO-owned (owner water sprint 2026-11-22): --water-look-shot --water-look-only coast|pan|bench|review.
 // Matched captures of coasts for the seam work: stills at fixed spots under a pinned light
 // level and a frozen water clock, and a cell-by-cell pan that measures what changes on screen
-// when the water windows re-centre. Dev shards only (staff [go). The profile is put back.
+// when the water windows re-centre. "review" shoots fixed scenes (stills, clips on a stepped
+// clock, frame times) for before/after comparisons. Dev shards only (staff [go). The profile
+// is put back.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -61,7 +63,13 @@ internal static class WaterSprintShot
             GUO.Renderer.CleanShots.Set(true);
             float zoom = float.TryParse(Env("GUO_WSS_ZOOM", "1"), NumberStyles.Float, CultureInfo.InvariantCulture, out float zz) ? zz : 1f;
             if (Client.Game.GetScene<Game.Scenes.GameScene>()?.Camera is { } cam) cam.Zoom = zoom;
-            return mode == "pan" ? await Pan(host, world, dir) : mode == "bench" ? await Bench(host, world, dir) : await Coast(host, world, dir);
+            return mode switch
+            {
+                "pan" => await Pan(host, world, dir),
+                "bench" => await Bench(host, world, dir),
+                "review" => await Review(host, world, dir),
+                _ => await Coast(host, world, dir)
+            };
         }
         finally
         {
@@ -129,6 +137,101 @@ internal static class WaterSprintShot
         }
         return ok;
     }
+
+    // Default review scenes, name:x y z:zoom:light (Trammel; light 0 is day, higher is darker).
+    private const string DefaultScenes = "still:2087 2861 -3:1:0;shore:3496 2610 -5:1:0;dusk:3515 2598 -5:1:18;wide:3515 2598 -5:2:0";
+
+    /// <summary>
+    /// Matched review frames of fixed scenes (GUO_WSS_SCENES): a full-size still with the water
+    /// clock held, then GUO_WSS_CLIP_FRAMES half-size frames with the clock stepped by
+    /// 1/GUO_WSS_CLIP_FPS a frame, so two builds draw the same water moments, then frame times with
+    /// vsync off and the clock running. A scene's zoom is the camera's (above 1 is zoomed out).
+    /// Writes scenes.csv; clips go to clip-NAME/.
+    /// </summary>
+    private static async System.Threading.Tasks.Task<bool> Review(Node host, Game.World world, string dir)
+    {
+        int clip = EnvInt("GUO_WSS_CLIP_FRAMES", 48), fps = Math.Max(1, EnvInt("GUO_WSS_CLIP_FPS", 12));
+        int bench = EnvInt("GUO_WSS_BENCH_FRAMES", 240);
+        float still = float.TryParse(Env("GUO_WSS_TIME", "40"), NumberStyles.Float, CultureInfo.InvariantCulture, out float t0) ? t0 : 40f;
+        var camera = Client.Game.GetScene<Game.Scenes.GameScene>()?.Camera;
+        Directory.CreateDirectory(dir);
+        using var csv = new StreamWriter(Path.Combine(dir, "scenes.csv"));
+        csv.WriteLine("scene,x,y,z,zoom,light,width,height,style,frames,medianMs,p95Ms,maxMs,maskMs");
+        bool ok = true;
+        foreach (string part in Env("GUO_WSS_SCENES", DefaultScenes).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string[] f = part.Split(':');
+            string[] at = f.Length > 1 ? f[1].Split(' ', StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>();
+            if (at.Length < 3) { GD.PrintErr($"[water sprint] bad scene '{part}'"); ok = false; continue; }
+            string name = f[0];
+            float zoom = f.Length > 2 && float.TryParse(f[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float zz) ? zz : 1f;
+            _light = f.Length > 3 && int.TryParse(f[3], out int l) ? l : 0;
+            if (camera != null) camera.Zoom = zoom;
+            WaterRender.FrozenSeconds = still;
+            if (!await GoTo(host, world, int.Parse(at[0]), int.Parse(at[1]), int.Parse(at[2]), 240)) { ok = false; continue; }
+            if (camera != null) camera.Zoom = zoom;
+            await InputProbe.Wait(host, 30);
+            using (Image shot = await Grab(host))
+            {
+                shot.SavePng(Path.Combine(dir, $"{name}.png"));
+                GD.Print($"[water sprint] review {name} still {shot.GetWidth()}x{shot.GetHeight()} zoom={camera?.Zoom} light={_light}");
+            }
+
+            string frames = Path.Combine(dir, $"clip-{name}");
+            Directory.CreateDirectory(frames);
+            for (int i = 0; i < clip; i++)
+            {
+                WaterRender.FrozenSeconds = still + i / (float)fps;
+                PinLight(world);
+                await InputProbe.Wait(host, 2);
+                using Image frame = await Grab(host);
+                frame.Resize(frame.GetWidth() / 2, frame.GetHeight() / 2, Image.Interpolation.Nearest);
+                frame.SavePng(Path.Combine(frames, $"{name}-{i:D3}.png"));
+            }
+
+            WaterRender.FrozenSeconds = null;
+            var t = await FrameTimes(host, world, bench);
+            var size = host.GetViewport().GetVisibleRect().Size;
+            string line = string.Create(CultureInfo.InvariantCulture,
+                $"{name},{world.Player.X},{world.Player.Y},{world.Player.Z},{camera?.Zoom ?? 1f},{_light},{(int)size.X},{(int)size.Y},{ProfileManager.CurrentProfile.WaterStyle},{t.Count},{Percentile(t, 0.5):F3},{Percentile(t, 0.95):F3},{(t.Count > 0 ? t[^1] : 0):F3},{WaterRender.MaskStats.Ms:F2}");
+            csv.WriteLine(line);
+            GD.Print("[water sprint] review " + line);
+        }
+        return ok;
+    }
+
+    /// <summary>Sorted frame times (ms) with vsync off and no frame limit; both restored after.</summary>
+    private static async System.Threading.Tasks.Task<List<double>> FrameTimes(Node host, Game.World world, int frames)
+    {
+        var vsync = DisplayServer.WindowGetVsyncMode();
+        int cap = Engine.MaxFps;
+        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        Engine.MaxFps = 0;
+        var t = new List<double>(frames);
+        try
+        {
+            await InputProbe.Wait(host, 30);
+            ulong last = Godot.Time.GetTicksUsec();
+            for (int i = 0; i < frames; i++)
+            {
+                PinLight(world);
+                await host.ToSignal(host.GetTree(), SceneTree.SignalName.ProcessFrame);
+                ulong now = Godot.Time.GetTicksUsec();
+                t.Add((now - last) / 1000.0);
+                last = now;
+            }
+        }
+        finally
+        {
+            DisplayServer.WindowSetVsyncMode(vsync);
+            Engine.MaxFps = cap;
+        }
+        t.Sort();
+        return t;
+    }
+
+    private static double Percentile(List<double> sorted, double p) =>
+        sorted.Count == 0 ? 0 : sorted[Math.Min(sorted.Count - 1, (int)(sorted.Count * p))];
 
     /// <summary>
     /// Steps the camera a cell at a time along GUO_WSS_PAN_DIR ("dx dy", default "1 0") from the first
