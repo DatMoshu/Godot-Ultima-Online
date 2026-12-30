@@ -515,6 +515,47 @@ float water_look_caustic(vec2 p, vec2 dir, float t) {
 	return pow(1.0 - abs(2.0 * n - 1.0), 4.5);
 }
 
+// 1 on stock maps (no staged water): one surface over the whole sea.
+uniform float water_even = 0.0;
+
+// The coast statics are teal and the deep land tiles blue, so their own colours step in diamonds
+// along every shore. The colour comes from the distance to land instead (a smooth field), with its
+// own grain at art pixels; the art gives only the bright rim it paints along the beach.
+vec3 water_even_sea(vec3 base, vec2 world, float t, float shore_cells) {
+	float wobble = (water_gnoise(world * 0.011 + vec2(5.3, 1.7)) - 0.5) * 3.0;
+	float deep = smoothstep(0.6, 8.5, shore_cells + wobble);
+	// The measured means of the original coast and deep water art.
+	vec3 sea = vec3(0.004, 0.205, 0.312);
+	vec3 shore = mix(sea, vec3(0.080, 0.245, 0.262), clamp(water_look_tune.x, 0.0, 1.6));
+	vec3 c = mix(shore, sea, deep);
+	vec2 px = floor(world);
+	float grain = water_noise(px * 0.53 + vec2(t * 0.55, t * 0.31)) * 0.65
+			+ water_noise(px * 0.19 - vec2(t * 0.23, -t * 0.17)) * 0.35;
+	c *= 0.74 + 0.52 * grain;
+	float rim = smoothstep(0.30, 0.40, dot(base, vec3(0.299, 0.587, 0.114)));
+	return mix(c, base, rim);
+}
+
+// 0 dry .. 1 heavy shower (the shard's rain, scaled by the ripple density).
+uniform float water_rain = 0.0;
+
+// Raindrops as small rings at art pixels: each 32-pixel square of sea takes a drop now and then
+// that opens to a few pixels and fades. Drawn here, not in the wave field, where one drop grew
+// into a ring cells wide.
+float water_rain_rings(vec2 world, float t) {
+	vec2 px = floor(world);
+	vec2 square = floor(px / 32.0);
+	float cycle = t * 1.4 + water_hash(square) * 7.0;
+	float life = fract(cycle);
+	vec2 drop = square + vec2(floor(cycle) * 37.0, floor(cycle) * 11.0);
+	if (water_hash(drop) > water_rain * 0.75) { return 0.0; }
+	vec2 centre = square * 32.0 + 7.0 + vec2(water_hash(drop + vec2(5.0, 1.0)), water_hash(drop + vec2(2.0, 9.0))) * 18.0;
+	vec2 d = px - centre;
+	d.y *= 2.0; // flat on the water: half as tall as wide
+	float ring = 1.0 - smoothstep(0.5, 1.3, abs(length(d) - (1.0 + life * 5.0)));
+	return ring * (1.0 - life);
+}
+
 // Lighting is a separate branch so old model arithmetic remains unchanged.
 vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t, float light, float ripple, float rs, vec2 target_px) {
 	float edge = water_shore(cell, f);
@@ -562,6 +603,10 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		native_luma = luma * mix(1.0, mix(shallow_lift, 0.80, depth), min(depth_tune, 1.4));
 	}
 	c *= native_luma / max(dot(c, vec3(0.299, 0.587, 0.114)), 0.001);
+	if (water_even > 0.5 && water_has_look) {
+		c = water_even_sea(base, world, t, look.y);
+		luma = dot(c, vec3(0.299, 0.587, 0.114));
+	}
 	// Slow macro-scale open-water variation (calm glassy lanes vs breezier rippled patches)
 	// breaks up zoomed-out wallpaper uniformity across large stretches of sea.
 	float macro = water_gnoise(world * 0.0045 + vec2(t * 0.016, -t * 0.011));
@@ -581,6 +626,9 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 	float disturb = ripple * rs;
 	disturb = clamp(disturb * (1.0 + 1.5 * smoothstep(0.015, 0.1, abs(disturb))), -0.16, 0.16);
 	c += disturb * vec3(0.50, 0.58, 0.64);
+	if (water_rain > 0.0) {
+		c = mix(c, vec3(0.42, 0.60, 0.72), water_rain_rings(world, water_time) * 0.55);
+	}
 	// Clustered, in-place sun glints: domain-warped interference of two rotated non-harmonic
 	// fields gated by a broad slow patch mask, dampened in sheltered canals and value-clamped
 	// so glints stay subordinate to foreground characters and docks even at max slider.
@@ -1054,6 +1102,11 @@ float water_alpha(float alpha, vec2 target_px) {
 	float wobble = (water_noise(world * 0.021) - 0.5) * 2.4 + (water_noise(world * 0.067 + 9.0) - 0.5) * 0.9;
 	float far = water_far_linear(cell + f);
 	float d = far + wobble;
+	// One surface (water_even): only the first cell off the beach stays see-through, so the ground
+	// under the coast tiles cannot draw its own diamonds through the water.
+	if (water_even > 0.5 && water_environment) {
+		return mix(alpha, 1.0, smoothstep(0.25, 1.75, far + wobble * 0.3));
+	}
 	// The wobble may not carry the fade past its end: by then the surface is opaque whatever the noise says.
 	float k = max(smoothstep(water_depth_fade.x, water_depth_fade.y, d),
 			smoothstep(water_depth_fade.y - 1.0, water_depth_fade.y + 0.5, far));

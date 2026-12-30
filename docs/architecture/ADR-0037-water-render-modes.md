@@ -400,8 +400,15 @@ Surface changes, all styles (Classic never runs this shader):
 - In Lighting, Wave height only shades the swell, faintly. Above the Coastal look's height the
   shading now grows (up to three times, clamped at -11%/+9%), so Rough and the top of the slider
   are visible; default, Calm and Coastal draw as before.
-- The diamond stair-steps along some shores are in the original art (they show under Classic
-  too) and are left alone.
+- The diamond stair-steps along shores are in the original art (teal coast statics against blue
+  deep tiles, and translucent coast water over different ground). On stock maps the Lighting
+  style no longer passes them through: the water colour follows the distance from land, with its
+  own grain at art pixels and the art's bright rim kept, and water is opaque past the first cell
+  off the beach (`water_even`). Staged water (shader or art) is left as authored.
+- Rain on Lighting water is drawn as small rings in the shader (`water_rain`, scaled by ripple
+  density, halved by low motion), not fed to the wave field, where each drop rang cells wide.
+- A boat's wake is placed from the hull's tiles (stern, bow and width along the heading; a lone
+  rudder tile is not the stern), its rails open into a V, and the bow throws foam along the sides.
 
 Controller: `IPadStepper` (in `PadGumpNav.cs`) lets a gump step its own focused control with
 left and right, such as a slider or a style list, and draw the focus; up and down then go row

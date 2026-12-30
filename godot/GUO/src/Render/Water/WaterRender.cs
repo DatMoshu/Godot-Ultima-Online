@@ -879,6 +879,14 @@ internal static class WaterRender
             parameters.X *= LowMotionGlint;
         }
         batcher.SetWaterUniform("water_calm", lowMotion ? 1f : 0f);
+        batcher.SetWaterUniform("water_even", StageWater == null ? 1f : 0f);
+        float rain = 0f;
+        if (environment && ripplesEnabled && world != null)
+        {
+            rain = RainSurfaceQuery.RainIntensity(world.Weather.CurrentWeather, world.Weather.Count)
+                * Math.Min(1f, UoPlusOptions.Density(tune, UoPlusFeature.WaterRipples) / 65f) * (lowMotion ? 0.5f : 1f);
+        }
+        batcher.SetWaterUniform("water_rain", rain);
         batcher.SetWaterUniform("water_params", main);
         batcher.SetWaterUniform("water_params2", parameters);
         batcher.SetWaterUniform("water_look_tune", tune == null ? Vector3.One
