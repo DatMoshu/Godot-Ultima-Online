@@ -55,6 +55,10 @@ uniform float water_time = 0.0;
 // world_px = target_px * xy + zw
 uniform vec4 water_target_to_world = vec4(1.0, 1.0, 0.0, 0.0);
 
+// 1 with the player's low motion choice (Profile.WaterLowMotion): surf breathes less and the
+// flickering parts are turned down; WaterRender slows the clock and the swell itself.
+uniform float water_calm = 0.0;
+
 uniform sampler2D water_mask : filter_nearest, repeat_enable;
 uniform vec2 water_mask_origin = vec2(0.0, 0.0);
 
@@ -198,8 +202,18 @@ vec2 water_cell(vec2 world, out vec2 frac_xy) {
 	return cell;
 }
 
+// An integer hash of a lattice point (p is whole). A sin() hash runs out of float precision
+// at map coordinates, world pixels in the 100,000s, and its noise repeats visibly there.
 float water_hash(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+	uvec2 q = uvec2(ivec2(p)) * uvec2(1597334673u, 3812015801u);
+	uint n = (q.x ^ q.y) * 1597334673u;
+	return float(n) * (1.0 / 4294967295.0);
+}
+
+// 0 at one world pixel to a target pixel (zoom 1) and 1 from about twice as far out, where
+// fine detail is smaller than a pixel and shimmers as the camera moves.
+float water_far_view() {
+	return smoothstep(1.05, 1.9, max(abs(water_target_to_world.x), abs(water_target_to_world.y)));
 }
 
 float water_noise(vec2 p) {
@@ -225,7 +239,7 @@ vec2 water_rot(vec2 v, float c, float s) {
 }
 
 vec2 water_grad2(vec2 i) {
-	float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453) * 6.2831853;
+	float a = water_hash(i) * 6.2831853;
 	return vec2(cos(a), sin(a));
 }
 
@@ -337,8 +351,15 @@ float water_shore(vec2 cell, vec2 f) {
 	return (1.0 - smoothstep(0.0, width, distance_to_shore)) * step(0.001, slope);
 }
 
+// 1 on the water side of the reconstructed coastline and 0 past it, from the continuous wet
+// field: surf and wash stop at the bank and are not painted over the dry tiles that shore art
+// overlaps.
+float water_bank(float wet) {
+	return smoothstep(0.42, 0.56, wet);
+}
+
 float water_foam(vec2 cell, vec2 f, vec2 world, float t) {
-	float foam = water_shore(cell, f);
+	float foam = water_shore(cell, f) * water_bank(water_wet_linear(cell + f));
 	// Broken up and breathing, so it reads as surf rather than an outline.
 	float lace = water_noise(world * 0.18 + vec2(t * 0.6, t * 0.35));
 	float pulse = 0.65 + 0.35 * sin(t * 1.6 + (cell.x + f.x + cell.y + f.y) * 0.9);
@@ -349,7 +370,7 @@ float water_foam(vec2 cell, vec2 f, vec2 world, float t) {
 // native shore sprite. The noise follows world cells across tile boundaries.
 float water_surf(vec2 cell, vec2 f, float t) {
 	float wavelet = water_noise((cell + f) * 2.2 + vec2(t * 0.16, -t * 0.1));
-	return water_shore(cell, f) * smoothstep(0.42, 0.68, wavelet);
+	return water_shore(cell, f) * water_bank(water_wet_linear(cell + f)) * smoothstep(0.42, 0.68, wavelet);
 }
 
 // The 4 x 4 ordered-dither threshold at a water pixel, 0 .. 15/16.
@@ -382,7 +403,7 @@ vec3 water_pixel(vec3 base, vec2 cell, vec2 f, vec2 world, float t, float light,
 	// single bright pixels, not patches (about 1% of the sea at glint 0.6).
 	// The threshold alone still admits highlights at zero: explicitly honour
 	// a pack disabling glints, without changing any positive setting.
-	float glint = step(0.995 - water_params2.x * 0.005, light) * step(0.5, d)
+	float glint = step(0.995 - water_params2.x * 0.005 * (1.0 - 0.6 * water_far_view()), light) * step(0.5, d)
 			* sign(water_params2.x);
 	c = mix(c, vec3(0.92, 0.96, 1.0), glint);
 	float foam = step(d + 0.01, water_surf(cell, f, t) * water_params.w
@@ -439,7 +460,7 @@ vec3 water_realistic(vec3 base, vec2 cell, vec2 f, vec2 world, float t, float li
 		float spec = pow(clamp(light, 0.0, 1.0), 48.0) * water_params2.x * 2.0;
 #if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 		float sparkle = step(0.94, water_noise(world * 0.5 + vec2(t * 2.3, -t * 1.7))) * step(0.9, light);
-		spec += sparkle * water_params2.x;
+		spec += sparkle * water_params2.x * (1.0 - water_far_view()) * (1.0 - water_calm);
 #endif
 		c += vec3(spec) * (0.4 + 1.6 * luma);
 	}
@@ -574,7 +595,9 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 	float g_spark = smoothstep(0.44, 0.60, g_interf) * g_patch * (0.35 + 0.65 * g_crest);
 	float safe_glint = min(water_params2.x, 1.2);
 	float spec_gain = safe_glint * (water_harbor ? 0.45 : 0.65) * mix(0.30, 1.0, open_water);
-	float spec = min(g_spark * spec_gain * (0.45 + 0.55 * min(abs(water_wind), 1.0)), 0.42);
+	// Zoomed out, glints a pixel wide sparkle as the camera moves: quieter there.
+	float far = water_far_view();
+	float spec = min(g_spark * spec_gain * (0.45 + 0.55 * min(abs(water_wind), 1.0)), 0.42) * mix(1.0, 0.55, far);
 	if (water_environment) {
 		// Sky colour follows shard daylight, not wall-clock time. Final world
 		// lighting supplies brightness, so only a restrained colour shift here.
@@ -593,8 +616,8 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		float long_glints = smoothstep(0.72, 0.92,
 				water_noise(world * vec2(0.047, 0.23) - drift * 0.7));
 		float flecks = smoothstep(0.82, 0.96, water_noise(world * 0.43 + vec2(t * 0.3)));
-		c += water_local_light(target_px) * (0.06 + short_glints * 0.70
-				+ long_glints * 0.35 + flecks * 0.10) * water_params2.x;
+		c += water_local_light(target_px) * (0.06 + short_glints * 0.70 * mix(1.0, 0.35, far)
+				+ long_glints * 0.35 * mix(1.0, 0.6, far) + flecks * 0.10 * (1.0 - far) * (1.0 - water_calm)) * water_params2.x;
 	}
 	vec3 glint_tint = mix(vec3(0.74, 0.86, 1.0), vec3(1.0, 0.96, 0.86), water_daylight);
 	c += glint_tint * spec * (0.45 + 1.45 * luma);
@@ -609,7 +632,8 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		vec2 cp2 = water_rot(world, 0.80, 0.60) * 0.073 + c_warp * 0.8 + 7.0;
 		float ca = water_look_caustic(cp1, vec2(0.11, 0.07), t * 1.4)
 				* water_look_caustic(cp2, vec2(-0.09, 0.12), t * 1.2);
-		c += vec3(0.50, 0.82, 0.76) * ca * (1.0 - smoothstep(3.0, 14.0, look.x)) * 0.85 * water_daylight * water_look_tune.z;
+		c += vec3(0.50, 0.82, 0.76) * ca * (1.0 - smoothstep(3.0, 14.0, look.x)) * 0.85 * water_daylight * water_look_tune.z
+				* mix(1.0, 0.5, far) * (1.0 - 0.5 * water_calm);
 		// A storm greys and darkens the sea.
 		float grey = dot(c, vec3(0.299, 0.587, 0.114));
 		c = mix(c, grey * vec3(0.80, 0.88, 0.95), 0.45 * water_storm) * (1.0 - 0.18 * water_storm);
@@ -618,10 +642,11 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		float reach = 1.0 - smoothstep(1.0, 7.0 + 3.0 * water_storm, shore_d);
 		float line = pow(0.5 + 0.5 * sin(shore_d * 2.4 + t * 1.1 + wander * 3.0), 6.0);
 		float broken = smoothstep(0.35, 0.70, water_gnoise(world * vec2(0.045, 0.095) + vec2(t * 0.05)));
-		float sets = line * reach * broken * (0.45 + 0.45 * water_storm) * step(0.6, shore_d) * water_look_tune.y;
+		float sets = line * reach * broken * (0.45 + 0.45 * water_storm) * step(0.6, shore_d) * water_look_tune.y
+				* (1.0 - 0.5 * water_calm);
 		// The wash: a foam edge that runs up the shore and falls back, leaving lace that lingers.
 		float breath = 0.5 + 0.5 * sin(t * 0.9 + wander * 5.0);
-		float wash_edge = 0.8 + 0.9 * breath;
+		float wash_edge = 1.25 + 0.9 * (breath - 0.5) * (1.0 - 0.6 * water_calm);
 		float wash = 1.0 - smoothstep(wash_edge - 0.45, wash_edge, shore_d);
 		// The leading edge of the wash is a bright, broken line.
 		wash = max(wash, (1.0 - smoothstep(0.0, 0.14, abs(shore_d - wash_edge))) * (0.5 + 0.5 * broken));
@@ -632,7 +657,7 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 		float linger = (1.0 - smoothstep(0.9, 1.6, shore_d)) * 0.4 * lace2;
 		// A water pixel that lands on a dry cell is shore art lapping a beach, or water at another height
 		// drawn over a cliff's cells. Only the beach (where the old shore edge exists) takes wash.
-		float beach = water_stray(cell) ? 0.0 : 1.0;
+		float beach = water_stray(cell) ? 0.0 : water_bank(open_w);
 		wash *= beach;
 		linger *= beach;
 		// Whitecaps on open water, in a storm only: clustered along wind-driven wave ridges
@@ -753,7 +778,8 @@ vec3 water_shallow_apply(vec3 c, vec2 cell, vec2 f, vec2 world, float t) {
 	vec2 p = world * 0.06;
 	float k = water_caustic_layer(p, vec2(0.11, 0.07), t * 1.4)
 			* water_caustic_layer(p * 1.3 + 7.0, vec2(-0.09, 0.12), t * 1.2);
-	c += vec3(0.55, 0.85, 0.80) * k * (water_harbor && water_model == WATER_REALISTIC ? 0.80 : 1.6) * s * water_shallow.y;
+	c += vec3(0.55, 0.85, 0.80) * k * (water_harbor && water_model == WATER_REALISTIC ? 0.80 : 1.6) * s * water_shallow.y
+			* (1.0 - 0.5 * water_calm);
 	return clamp(c, 0.0, 1.0);
 }
 
@@ -899,7 +925,7 @@ vec3 water_shade_core(vec3 base, vec2 target_px) {
 	// An absolute lift, not a share of the tile's colour: deep water is dark
 	// and a share of it would not show.
 	c += ring * vec3(0.30, 0.36, 0.40);
-	float glint = smoothstep(0.93, 0.99, light) * water_params2.x;
+	float glint = smoothstep(0.93, 0.99, light) * water_params2.x * (1.0 - 0.5 * water_far_view());
 	c += vec3(glint);
 
 	float foam = water_foam(cell, f, world, t) * water_params.w;

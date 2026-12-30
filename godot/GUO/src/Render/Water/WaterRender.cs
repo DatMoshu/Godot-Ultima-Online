@@ -336,8 +336,19 @@ internal static class WaterRender
             ? UoPlusOptions.Density(profile, UoPlusFeature.ShallowShores) / 100f : 0f;
     }
 
+    /// <summary>
+    /// Ripples and wakes run when the player asked for them and either the ambient density or the
+    /// wake strength is above zero: the two are separate, so ripples at 0 still leave boat wakes.
+    /// </summary>
     internal static bool RipplesEnabled(Profile profile) =>
-        IsStyled(profile) && UoPlusOptions.Enabled(profile, UoPlusFeature.WaterRipples);
+        IsStyled(profile) && UoPlusOptions.Requested(profile, UoPlusFeature.WaterRipples)
+        && (UoPlusOptions.Density(profile, UoPlusFeature.WaterRipples) > 0 || profile.WaterTuneWake > 0);
+
+    // Low motion (Profile.WaterLowMotion): the water clock, the swell and the glints are turned
+    // down here; the shader damps the flickering parts that have no number of their own.
+    internal const float LowMotionSpeed = 0.4f, LowMotionWave = 0.6f, LowMotionGlint = 0.35f, LowMotionRipple = 0.6f;
+
+    internal static bool LowMotion(Profile profile) => profile?.WaterLowMotion == true;
 
     /// <summary>The shader's water_model for a model name (uo_water.gdshaderinc); 0 is Classic.</summary>
     public static int Model(string model) => model switch
@@ -860,6 +871,14 @@ internal static class WaterRender
             main.W *= Pct(tune.WaterTuneFoam);
             parameters.X *= Pct(tune.WaterTuneGlint);
         }
+        bool lowMotion = LowMotion(tune);
+        if (lowMotion)
+        {
+            main.X *= LowMotionSpeed;
+            main.Z *= LowMotionWave;
+            parameters.X *= LowMotionGlint;
+        }
+        batcher.SetWaterUniform("water_calm", lowMotion ? 1f : 0f);
         batcher.SetWaterUniform("water_params", main);
         batcher.SetWaterUniform("water_params2", parameters);
         batcher.SetWaterUniform("water_look_tune", tune == null ? Vector3.One
@@ -922,7 +941,7 @@ internal static class WaterRender
         // Off means no object scan, stamps or wave simulation; the style still draws.
         if (!ripplesEnabled) return;
         style.BindRipples(_ripples);
-        _ripples.Strength *= UoPlusOptions.Density(ProfileManager.CurrentProfile, UoPlusFeature.WaterRipples) / 100f;
+        ApplyRippleTuning(_ripples, ProfileManager.CurrentProfile);
 
         if (world.Map.Index != _lastMap)
         {
@@ -939,6 +958,19 @@ internal static class WaterRender
             batcher.SetWaterUniform("water_ripples", _ripples.Texture);
             batcher.SetWaterUniform("water_ripples_origin", new Vector2(_ripples.OriginX, _ripples.OriginY));
         }
+    }
+
+    /// <summary>
+    /// The player's numbers on the style's ripple settings (already bound): the ripple density is
+    /// the ambient disturbances, the wake strength is the boats, and low motion calms both.
+    /// </summary>
+    internal static void ApplyRippleTuning(WaterRipples ripples, Profile profile)
+    {
+        float authored = ripples.Strength;
+        float calm = LowMotion(profile) ? LowMotionRipple : 1f;
+        ripples.Strength = authored * calm * UoPlusOptions.Density(profile, UoPlusFeature.WaterRipples) / 100f;
+        ripples.WakeAmount = Math.Clamp(profile?.WaterTuneWake ?? 100, 0, 200) / 100f;
+        ripples.WakeHeight = authored * calm * WaterRipples.AuthoredWakeShare * ripples.WakeAmount;
     }
 
     /// <summary>The ripple field, for probes (stamps, steps, cost).</summary>

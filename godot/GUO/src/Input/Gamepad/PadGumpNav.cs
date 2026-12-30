@@ -13,6 +13,20 @@ using GUO.Game.UI.Gumps;
 namespace GUO.Input.Gamepad
 {
     /// <summary>
+    /// A gump that works its own controls from the pad: left and right step the focused
+    /// control (a slider, a list) and A does nothing where a click would be wrong. The
+    /// navigator then moves up and down row by row, and the gump draws the focus.
+    /// </summary>
+    internal interface IPadStepper
+    {
+        /// <summary>D-pad left (-1) or right (1) on <paramref name="focused"/>; false leaves it to focus movement.</summary>
+        bool PadStep(GumpControl focused, int dir);
+
+        /// <summary>A on <paramref name="focused"/>; false leaves it to the ordinary click.</summary>
+        bool PadActivate(GumpControl focused);
+    }
+
+    /// <summary>
     /// D-pad / A / B over the topmost navigable classic gump while the pad is
     /// in use. Builds a focus list of mouse-accepting controls (buttons,
     /// checkboxes, text entries, scroll hits), sorted by on-screen position.
@@ -50,6 +64,22 @@ namespace GUO.Input.Gamepad
                 ? c.GetType().Name
                 : null;
 
+        /// <summary>The control the pad is on in <paramref name="gump"/>, for a gump that draws its own focus.</summary>
+        public static GumpControl FocusedIn(Gump gump)
+        {
+            if (InputMode.Current != InputKind.Gamepad || !IsActive || !ReferenceEquals(gump, TopNavigable()))
+            {
+                return null;
+            }
+
+            if (!ReferenceEquals(gump, _gump) || _focus.Count == 0)
+            {
+                Refresh();
+            }
+
+            return _index >= 0 && _index < _focus.Count && _focus[_index] is { IsDisposed: false, IsVisible: true } c ? c : null;
+        }
+
         /// <summary>Let CleanShots still paint the gump we are navigating.</summary>
         public static bool Draws(Gump g) =>
             g != null && !g.IsDisposed && IsActive && ReferenceEquals(g, TopNavigable());
@@ -85,16 +115,16 @@ namespace GUO.Input.Gamepad
             switch (button)
             {
                 case Godot.JoyButton.DpadUp:
-                    Move(0, -1);
+                    MoveVertically(-1);
                     return true;
                 case Godot.JoyButton.DpadDown:
-                    Move(0, 1);
+                    MoveVertically(1);
                     return true;
                 case Godot.JoyButton.DpadLeft:
-                    Move(-1, 0);
+                    StepOrMove(-1);
                     return true;
                 case Godot.JoyButton.DpadRight:
-                    Move(1, 0);
+                    StepOrMove(1);
                     return true;
                 default:
                     return false;
@@ -267,6 +297,76 @@ namespace GUO.Input.Gamepad
             _index = retained >= 0 ? retained : 0;
         }
 
+        private static void StepOrMove(int dir)
+        {
+            if (_gump is IPadStepper stepper && _index >= 0 && _index < _focus.Count && stepper.PadStep(_focus[_index], dir))
+            {
+                return;
+            }
+
+            Move(dir, 0);
+        }
+
+        private static void MoveVertically(int dy)
+        {
+            if (_gump is IPadStepper)
+            {
+                MoveRow(dy);
+            }
+            else
+            {
+                Move(0, dy);
+            }
+        }
+
+        // The nearest row above or below (controls within a few pixels of each other make a row),
+        // then the control in it nearest across; past the last row it starts again from the other end.
+        private static void MoveRow(int dy)
+        {
+            const int sameRow = 10;
+
+            if (_focus.Count == 0)
+            {
+                return;
+            }
+
+            GumpControl cur = _focus[_index];
+            int cx = cur.ScreenCoordinateX + cur.Width / 2;
+            int cy = cur.ScreenCoordinateY;
+            int step = int.MaxValue;
+            int far = cy;
+
+            foreach (GumpControl o in _focus)
+            {
+                int d = (o.ScreenCoordinateY - cy) * dy;
+
+                if (d > sameRow)
+                {
+                    step = Math.Min(step, d);
+                }
+
+                far = dy > 0 ? Math.Min(far, o.ScreenCoordinateY) : Math.Max(far, o.ScreenCoordinateY);
+            }
+
+            int row = step == int.MaxValue ? far : cy + step * dy;
+            int best = _index;
+            int bestAcross = int.MaxValue;
+
+            for (int i = 0; i < _focus.Count; i++)
+            {
+                GumpControl o = _focus[i];
+                int across = Math.Abs(o.ScreenCoordinateX + o.Width / 2 - cx);
+
+                if (Math.Abs(o.ScreenCoordinateY - row) <= sameRow && across < bestAcross)
+                {
+                    bestAcross = across;
+                    best = i;
+                }
+            }
+
+            _index = best;
+        }
+
         private static void Move(int dx, int dy)
         {
             if (_focus.Count == 0)
@@ -336,6 +436,11 @@ namespace GUO.Input.Gamepad
             GumpControl c = _focus[_index];
 
             if (c == null || c.IsDisposed)
+            {
+                return;
+            }
+
+            if (_gump is IPadStepper stepper && stepper.PadActivate(c))
             {
                 return;
             }

@@ -61,7 +61,7 @@ internal sealed class WaterRipples
     // The wake proper: short-lived marks left astern and at the bow, drawn each step into a
     // layer that is added to the waves, so it stays attached to the hull's track and is gone
     // when the marks expire (not a wave that runs off by itself).
-    private struct WakeMark { public float X, Y, VX, VY, Age, Life, Amp, Radius, Foam; }
+    private struct WakeMark { public float X, Y, VX, VY, Age, Life, Amp, Radius, Foam; public bool Boat; }
     private readonly List<WakeMark> _marks = new List<WakeMark>();
     private readonly float[] _wake = new float[Size * Size];
     // The broken white water of a wake, 0..1: drawn by the shader as foam on top of the surface,
@@ -102,6 +102,15 @@ internal sealed class WaterRipples
 
     /// <summary>How strongly a disturbance pushes the surface (the style's ripple settings).</summary>
     public float Strength = 1f;
+
+    /// <summary>A boat wake's foam as a share of its own (0 none, 1 as built); see Profile.WaterTuneWake.</summary>
+    public float WakeAmount = 1f;
+
+    /// <summary>How hard a boat's wake pushes the surface; null follows <see cref="Strength"/>.</summary>
+    public float? WakeHeight;
+
+    /// <summary>The height a wake had at the default ripple density, now that wakes are set apart from the ripples.</summary>
+    internal const float AuthoredWakeShare = 0.65f;
 
     /// <summary>How much of a wave is left after one step: 1 rings for ever, lower calms faster.</summary>
     public float Damping = 0.985f;
@@ -221,7 +230,7 @@ internal sealed class WaterRipples
     /// </summary>
     public void Stamp(float cellX, float cellY, float radius, float amount)
     {
-        if (StampInto(_now, false, cellX, cellY, radius, amount))
+        if (StampInto(_now, false, cellX, cellY, radius, amount, Strength))
         {
             Stamps++;
             _calmFor = 0;
@@ -230,7 +239,7 @@ internal sealed class WaterRipples
 
     // wake: the boat-wake layer, where the largest mark wins instead of adding up and
     // dry texels are skipped.
-    private bool StampInto(float[] field, bool wake, float cellX, float cellY, float radius, float amount)
+    private bool StampInto(float[] field, bool wake, float cellX, float cellY, float radius, float amount, float strength)
     {
         float cx = (cellX - OriginX + 0.5f) * PerCell;
         float cy = (cellY - OriginY + 0.5f) * PerCell;
@@ -255,10 +264,10 @@ internal sealed class WaterRipples
                     float fall = 0.5f + 0.5f * MathF.Cos(d * MathF.PI);
                     if (wake)
                     {
-                        float v = -amount * Strength * fall;
+                        float v = -amount * strength * fall;
                         if (MathF.Abs(v) > MathF.Abs(field[i])) field[i] = Math.Clamp(v, -1f, 1f);
                     }
-                    else field[i] = Math.Clamp(field[i] - amount * Strength * fall, -1f, 1f);
+                    else field[i] = Math.Clamp(field[i] - amount * strength * fall, -1f, 1f);
                 }
             }
         }
@@ -285,8 +294,8 @@ internal sealed class WaterRipples
             float fade = (1f - t) * Math.Min(1f, t * 8f + 0.35f);
             // The mark widens a little as it ages, so an old arm is a soft band, not a row of dots.
             float radius = m.Radius * (1f + 0.5f * t);
-            StampInto(_wake, true, m.X, m.Y, radius, m.Amp * fade);
-            if (m.Foam > 0f) StampFoam(m.X, m.Y, radius, m.Foam * (1f - t));
+            StampInto(_wake, true, m.X, m.Y, radius, m.Amp * fade, MarkStrength(m.Boat));
+            if (m.Foam > 0f) StampFoam(m.X, m.Y, radius, m.Foam * (1f - t) * (m.Boat ? WakeAmount : 1f));
         }
         _marks.RemoveRange(kept, _marks.Count - kept);
     }
@@ -314,12 +323,14 @@ internal sealed class WaterRipples
         }
     }
 
-    private void AddMark(float x, float y, float vx, float vy, float life, float amp, float radius, float foam = 0f)
+    private float MarkStrength(bool boat) => boat ? WakeHeight ?? Strength : Strength;
+
+    private void AddMark(float x, float y, float vx, float vy, float life, float amp, float radius, float foam = 0f, bool boat = false)
     {
         if (_marks.Count >= MaxMarks) return;
-        var m = new WakeMark { X = x, Y = y, VX = vx, VY = vy, Life = life, Amp = amp, Radius = radius, Foam = foam };
+        var m = new WakeMark { X = x, Y = y, VX = vx, VY = vy, Life = life, Amp = amp, Radius = radius, Foam = foam, Boat = boat };
         _marks.Add(m);
-        StampInto(_wake, true, x, y, radius, amp * 0.35f);
+        StampInto(_wake, true, x, y, radius, amp * 0.35f, MarkStrength(boat));
         Stamps++;
         _calmFor = 0;
     }
@@ -628,7 +639,7 @@ internal sealed class WaterRipples
         _swimSeen.Add(serial);
         if (_swimmers.TryGetValue(serial, out long last) && nowMs - last < SwimEveryMs) return false;
         _swimmers[serial] = nowMs;
-        if (!open) return false;
+        if (!open || Strength <= 0f) return false;
         if (Math.Abs(SurfaceAt(x, y)) > SwimBusy) return false;
         // One ring an area (4 x 4 cells) in each SwimEveryMs, whoever made it: a crowd stirs
         // the water as much as one swimmer would.
@@ -792,7 +803,7 @@ internal sealed class WaterRipples
             if (hl > 0.001f) { boat.HX /= hl; boat.HY /= hl; }
         }
         boat.Speed += (inst - boat.Speed) * Math.Min(1f, _dt / 0.5f);
-        if (boat.Speed < MinWakeSpeed)
+        if (boat.Speed < MinWakeSpeed || WakeAmount <= 0f)
         {
             boat.Trail = false;
             return;
@@ -830,11 +841,11 @@ internal sealed class WaterRipples
                 float t = i * RailStep / gap;
                 float mx = boat.SX + jx * t, my = boat.SY + jy * t;
                 if (!open(mx, my)) continue;
-                AddMark(mx, my, 0f, 0f, 0.9f + 0.2f * speed, WakeTrough * 0.10f * gain, 0.6f, 0.55f * gain);
+                AddMark(mx, my, 0f, 0f, 0.9f + 0.2f * speed, WakeTrough * 0.10f * gain, 0.6f, 0.55f * gain, boat: true);
                 for (int k = -1; k <= 1; k += 2)
                 {
                     AddMark(mx + px * beam * 0.45f * k, my + py * beam * 0.45f * k, px * side * k, py * side * k,
-                        railLife, -WakeArm * 0.03f * gain, 0.45f, 1f * gain);
+                        railLife, -WakeArm * 0.03f * gain, 0.45f, 1f * gain, boat: true);
                 }
             }
             boat.SX += jx * (n * RailStep / gap); boat.SY += jy * (n * RailStep / gap);
@@ -848,10 +859,10 @@ internal sealed class WaterRipples
         float bx = cx + ux * (length + 0.2f), by = cy + uy * (length + 0.2f);
         if (open(bx, by))
         {
-            AddMark(bx, by, 0f, 0f, 0.35f, -WakeBow * 0.6f * gain, 0.4f);
+            AddMark(bx, by, 0f, 0f, 0.35f, -WakeBow * 0.6f * gain, 0.4f, boat: true);
             for (int k = -1; k <= 1; k += 2)
             {
-                AddMark(bx + px * beam * 0.5f * k, by + py * beam * 0.5f * k, px * speed * 0.2f * k, py * speed * 0.2f * k, 0.5f, -WakeBow * 0.4f * gain, 0.35f);
+                AddMark(bx + px * beam * 0.5f * k, by + py * beam * 0.5f * k, px * speed * 0.2f * k, py * speed * 0.2f * k, 0.5f, -WakeBow * 0.4f * gain, 0.35f, boat: true);
             }
         }
     }
