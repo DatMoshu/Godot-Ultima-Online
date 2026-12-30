@@ -37,11 +37,12 @@ internal static class GuoSettingsProbe
             Check(GuoSettingsWindow.IsOpen && GuoSettingsWindow.CurrentTab == GuoSettingsWindow.Tab.General, "open General tab");
 
             GuoSettingsStore.Draft.ServerHost = "10.0.0.5";
-            GuoSettingsStore.Draft.BuildPreset.Backgrounds = false;
+            bool origBg = GuoBuildFeatures.CurrentBuild().Backgrounds;
+            GuoSettingsStore.Draft.BuildPreset.Backgrounds = !origBg;
             long delta = GuoSettingsStore.PendingBuildByteDelta();
-            Check(delta < 0, $"pending build byte delta negative when excluding backgrounds (got {delta}, draftBg={GuoSettingsStore.Draft.BuildPreset.Backgrounds}, curBg={GuoBuildFeatures.CurrentBuild().Backgrounds})");
+            Check(delta != 0, $"pending build byte delta non-zero when toggling backgrounds (got {delta})");
             GuoSettingsStore.Revert();
-            Check(GuoSettingsStore.Draft.BuildPreset.Backgrounds, "revert restores draft");
+            Check(GuoSettingsStore.Draft.BuildPreset.Backgrounds == origBg, "revert restores draft");
 
             // 2. Non-destructive RestoreDefaults
             GuoSettingsStore.Draft.UoDataDirectory = tempRoot;

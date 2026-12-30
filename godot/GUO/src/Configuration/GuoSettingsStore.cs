@@ -261,12 +261,35 @@ internal static class GuoSettingsStore
     {
         try
         {
-            string probe = string.IsNullOrWhiteSpace(folder) ? GUO.Workspace.Workspace.Root : folder;
-            string root = Path.GetPathRoot(Path.GetFullPath(probe));
-            if (string.IsNullOrEmpty(root)) return "unknown";
-            var drive = new DriveInfo(root);
-            if (!drive.IsReady) return "unknown";
-            return $"{drive.AvailableFreeSpace / (1024.0 * 1024.0 * 1024.0):F1} GB free on {drive.Name}";
+            string probe = Path.GetFullPath(string.IsNullOrWhiteSpace(folder) ? GUO.Workspace.Workspace.Root : folder);
+            DriveInfo best = null;
+            int bestLen = -1;
+            foreach (DriveInfo d in DriveInfo.GetDrives())
+            {
+                try
+                {
+                    if (!d.IsReady) continue;
+                    string root = d.RootDirectory.FullName;
+                    if (probe.StartsWith(root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+                        && root.Length > bestLen)
+                    {
+                        best = d;
+                        bestLen = root.Length;
+                    }
+                }
+                catch (Exception) { }
+            }
+            if (best == null)
+            {
+                string root = Path.GetPathRoot(probe);
+                if (!string.IsNullOrEmpty(root))
+                {
+                    var d = new DriveInfo(root);
+                    if (d.IsReady) best = d;
+                }
+            }
+            if (best == null) return "unknown";
+            return $"{best.AvailableFreeSpace / (1024.0 * 1024.0 * 1024.0):F1} GB free on {best.Name}";
         }
         catch (Exception)
         {
