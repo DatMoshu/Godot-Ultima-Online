@@ -428,14 +428,15 @@ internal sealed class WaterQuickGump : Gump, IPadStepper
     /// <summary>Every stored value the panel writes, so Undo puts back exactly what was there.</summary>
     private sealed record Snapshot(string Style, string ShardStyle, int Speed, int Wave, int Foam, int Glint, int Depth,
         int Shore, int Caustics, int Wake, float Wind, bool LowMotion, bool Boats, UoPlusFeature Switches,
-        int? Ripples, int? Shallow, bool NoDensities)
+        int? Ripples, int? Shallow, bool NoDensities, WaterLook Custom)
     {
         private const UoPlusFeature Mine = UoPlusFeature.WaterRipples | UoPlusFeature.ShallowShores;
 
         public static Snapshot Of(Profile p) => new(p.WaterStyle, p.ShardWaterStyle, p.WaterTuneSpeed, p.WaterTuneWave,
             p.WaterTuneFoam, p.WaterTuneGlint, p.WaterTuneDepth, p.WaterTuneShore, p.WaterTuneCaustics, p.WaterTuneWake,
             p.WindStrength, p.WaterLowMotion, p.WaterBoatsRide, p.UoPlusFlags & Mine,
-            Stored(p, UoPlusFeature.WaterRipples), Stored(p, UoPlusFeature.ShallowShores), p.UoPlusDensities == null);
+            Stored(p, UoPlusFeature.WaterRipples), Stored(p, UoPlusFeature.ShallowShores), p.UoPlusDensities == null,
+            p.WaterCustomLook);
 
         public void Restore(Profile p)
         {
@@ -452,6 +453,7 @@ internal sealed class WaterQuickGump : Gump, IPadStepper
             p.WindStrength = Wind;
             p.WaterLowMotion = LowMotion;
             p.WaterBoatsRide = Boats;
+            p.WaterCustomLook = Custom; // a look may have saved one; a record, so the value is enough
             p.UoPlusFlags = (p.UoPlusFlags & ~Mine) | Switches;
             Put(p, UoPlusFeature.WaterRipples, Ripples);
             Put(p, UoPlusFeature.ShallowShores, Shallow);

@@ -4,14 +4,23 @@
 // clamp must not be what is written back). Drives the real gump on the live client,
 // as GuoOptionsFlowProbe does, because the gump needs Client.Game. Scratch profile
 // only; the owner's profile and path are restored afterwards.
+// Task #3859 adds: a named look is undone exactly, Apply keeps what is shown as Custom,
+// wake, low motion and Custom survive a save, and the pad steps sliders and the style list.
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Godot;
 using GUO.Configuration;
 using GUO.Game.Managers;
 using GUO.Game.UI.Controls;
+using GUO.Input;
+using GUO.Input.Gamepad;
+using GUO.Renderer.Water;
+using GumpButton = GUO.Game.UI.Controls.Button;
+using GumpControl = GUO.Game.UI.Controls.Control;
 
 namespace GUO.Game.UI.Gumps;
 
@@ -83,6 +92,8 @@ public partial class WaterRevertProbe : Node
             Check(Math.Abs(p.WindStrength - 0.37f) < 1e-6f, $"wind restored exactly: {p.WindStrength} (want 0.37)");
 
             gump.Dispose();
+
+            await LooksAndPad(world, Path.Combine(tmp, "profile.json"));
         }
         finally
         {
@@ -93,7 +104,7 @@ public partial class WaterRevertProbe : Node
 
         if (_failures == 0)
         {
-            GD.Print("[water-revert] PASS: legacy above-max water tuning (speed 250, wave 240, foam 300, glint 230, depth 260, shore 270, caustics 280) and wind 0.37 survive open, change and revert, unclamped and exact");
+            GD.Print("[water-revert] PASS: looks, Apply, Undo, save/load and the gamepad work; legacy above-max water tuning (speed 250, wave 240, foam 300, glint 230, depth 260, shore 270, caustics 280) and wind 0.37 survive open, change and revert, unclamped and exact");
             return true;
         }
         GD.PrintErr($"[water-revert] FAIL: {_failures} check(s) failed");
@@ -101,6 +112,104 @@ public partial class WaterRevertProbe : Node
     }
 
     private int _failures;
+
+    private async Task LooksAndPad(World world, string path)
+    {
+        // At the default look a wake is as high as when the ripple density drove it.
+        var field = new WaterRipples { Strength = 1f };
+        WaterRender.ApplyRippleTuning(field, Profile.CreatePlayerDefaults());
+        Check(Math.Abs(field.Strength - 0.65f) < 1e-6f && Math.Abs(field.WakeHeight.GetValueOrDefault() - 0.65f) < 1e-6f
+            && field.WakeAmount == 1f, $"default wake strength unchanged: {field.Strength} {field.WakeHeight} {field.WakeAmount}");
+
+        var p = new Profile
+        {
+            WaterStyle = "lighting", WaterTuneSpeed = 60, WaterTuneWave = 60, WaterTuneFoam = 25,
+            WaterTuneGlint = 15, WindStrength = 0.37f,
+        };
+        UoPlusOptions.Set(p, UoPlusFeature.WaterRipples, true, 65);
+        SetCurrent(p, path);
+        WaterQuickGump.Open(world);
+        var gump = UIManager.GetGump<WaterQuickGump>();
+        Check(gump != null, "water panel reopens");
+        if (gump == null) return;
+        await Frames(2);
+        string opened = Stored(p);
+
+        gump.OnButtonClick(10); // Calm
+        Check(p.WaterTuneSpeed == 75 && p.WaterTuneWake == 80, $"Calm sets its numbers: speed={p.WaterTuneSpeed} wake={p.WaterTuneWake}");
+        Check(p.WaterCustomLook?.Speed == 60, "the player's own numbers are kept as Custom before a look replaces them");
+        gump.OnButtonClick(3); // Undo
+        Check(Stored(p) == opened, "Undo restores every stored value exactly");
+
+        gump.OnButtonClick(10);
+        gump.OnButtonClick(4); // Apply
+        string applied = Stored(p);
+        gump.OnButtonClick(12); // Rough
+        Check(p.WaterTuneSpeed == 125, "Rough sets its numbers");
+        gump.OnButtonClick(20); // Custom
+        Check(p.WaterTuneSpeed == 75 && p.WaterTuneWave == 65, "Custom brings the applied look back");
+        gump.OnButtonClick(12);
+        gump.OnButtonClick(3);
+        Check(Stored(p) == applied, "Undo goes back to the last Apply");
+
+        F<Checkbox>(gump, "_lowMotion").IsChecked = true;
+        F<HSliderBar>(gump, "_wake").Value = 0;
+        F<HSliderBar>(gump, "_ripplesDensity").Value = 0;
+        Check(!WaterRender.RipplesEnabled(p), "no ripple density and no wake means no simulation");
+        F<HSliderBar>(gump, "_wake").Value = 40;
+        Check(WaterRender.RipplesEnabled(p), "the wake alone still runs the field");
+        var read = JsonSerializer.Deserialize(Stored(p), ProfileJsonContext.DefaultToUse.Profile);
+        Check(read.WaterLowMotion && read.WaterTuneWake == 40 && read.WaterCustomLook == p.WaterCustomLook,
+            "wake, low motion and Custom survive a save and load");
+        gump.OnButtonClick(1); // Reset
+        Check(p.WaterTuneWake == 100 && p.WaterTuneSpeed == 60 && p.WaterLowMotion,
+            "Reset restores the style's numbers and keeps low motion");
+
+        // The pad: down to Wave speed, right and left step it, A leaves it; up to the style
+        // list, left and right choose; down to Apply and A presses it.
+        var mode = typeof(InputMode).GetProperty(nameof(InputMode.Current));
+        InputKind before = InputMode.Current;
+        mode.SetValue(null, InputKind.Gamepad);
+        try
+        {
+            var speed = F<HSliderBar>(gump, "_speed");
+            Reach(gump, JoyButton.DpadDown, speed);
+            int v = p.WaterTuneSpeed;
+            PadGumpNav.HandleButton(JoyButton.DpadRight, true);
+            Check(p.WaterTuneSpeed == v + 5, $"right steps the slider: {v} -> {p.WaterTuneSpeed}");
+            PadGumpNav.HandleCommand(PadCommand.Use);
+            Check(p.WaterTuneSpeed == v + 5, "A leaves a slider where it is");
+            PadGumpNav.HandleButton(JoyButton.DpadLeft, true);
+            Check(p.WaterTuneSpeed == v, "left steps it back");
+
+            Reach(gump, JoyButton.DpadUp, F<Combobox>(gump, "_style"));
+            string style = p.WaterStyle;
+            PadGumpNav.HandleButton(JoyButton.DpadRight, true);
+            Check(p.WaterStyle != style, $"right chooses the next style: {p.WaterStyle}");
+            PadGumpNav.HandleButton(JoyButton.DpadLeft, true);
+            Check(p.WaterStyle == style, "left chooses it back");
+
+            speed.Value = 90;
+            var apply = gump.Children.OfType<GumpButton>().First(b => b.ButtonID == 4);
+            Reach(gump, JoyButton.DpadDown, apply);
+            PadGumpNav.HandleCommand(PadCommand.Use);
+            await Frames(3);
+            Check(p.WaterCustomLook?.Speed == 90, "A on Apply saves the Custom look");
+        }
+        finally
+        {
+            mode.SetValue(null, before);
+        }
+        gump.Dispose();
+    }
+
+    private void Reach(Gump gump, JoyButton button, GumpControl target)
+    {
+        for (int i = 0; i < 40 && PadGumpNav.FocusedIn(gump) != target; i++) PadGumpNav.HandleButton(button, true);
+        Check(PadGumpNav.FocusedIn(gump) == target, $"the D-pad reaches {target.GetType().Name}");
+    }
+
+    private static string Stored(Profile p) => JsonSerializer.Serialize(p, ProfileJsonContext.DefaultToUse.Profile);
 
     private void Check(bool ok, string what)
     {
