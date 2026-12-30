@@ -376,8 +376,8 @@ preview.
   exactly, including values above a slider's end. Reset is the style's own defaults and leaves
   the switches and low motion alone.
 - Boat wake (`Profile.WaterTuneWake`, percent) scales the rails' foam and height apart from
-  the ambient ripple density. At 100% a wake has the height it had at the default 65% density,
-  so a default player's wake is unchanged. With ripple density 0 and a wake above 0 the field
+  the ambient ripple density. At 100% a wake has the height it had at the default 65% density
+  and, with the threshold below, the width it had, so a default player's wake looks as before. With ripple density 0 and a wake above 0 the field
   still runs for the boats.
 - Low motion (`Profile.WaterLowMotion`, default off): water clock x0.4, swell x0.6, glint
   x0.35, disturbances x0.6, half the surf breathing, wave sets and caustics, no fine flecks,
@@ -386,14 +386,20 @@ preview.
 Surface changes, all styles (Classic never runs this shader):
 
 - The noise hash is an integer hash. The former `fract(sin(...))` hash runs out of float
-  precision at map coordinates (world pixels near 100,000): in a float32 reproduction it gave
-  about 3,500 distinct values over 65,536 lattice cells with periodic peaks (autocorrelation
-  0.16 to 0.29, against 0.02), which read as repeating patterns. Noise moves; its statistics
-  do not.
+  precision at map coordinates (world pixels near 100,000): measured on a desktop GPU, its
+  lattice repeated almost exactly every 50 cells (autocorrelation 0.999; the integer hash
+  gives 0.03) and leaned low. `WaterLightingProbe` checks that the noise does not repeat.
+- That low lean made thresholded wake foam cover less than designed (0.09 of the area at a
+  middle strength against 0.40), so the wake threshold moved from 0.10-0.45 to 0.15-0.71,
+  which reproduces the coverage it had. Other noise has new patterns; the shore and open water
+  captures stay close to before.
 - Surf and wash stop at the coastline reconstructed from the wet cells, so they are no longer
   painted over dry cells that shore art overlaps. `water_shore` itself is unchanged.
 - Zoomed out (more than one world pixel to a target pixel), glints, flecks and caustics are
   reduced so they do not sparkle as the camera pans. Zoom 1 draws as before.
+- In Lighting, Wave height only shades the swell, faintly. Above the Coastal look's height the
+  shading now grows (up to three times, clamped at -11%/+9%), so Rough and the top of the slider
+  are visible; default, Calm and Coastal draw as before.
 - The diamond stair-steps along some shores are in the original art (they show under Classic
   too) and are left alone.
 

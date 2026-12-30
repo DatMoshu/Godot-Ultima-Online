@@ -570,7 +570,12 @@ vec3 water_realistic_lighting(vec3 base, vec2 cell, vec2 f, vec2 world, float t,
 	// stay calmer than open bays. Value-clamped so max sliders never create harsh static.
 	float wave_env = (0.72 + 0.56 * macro) * mix(0.40, 1.0, open_water);
 	float safe_wave = min(water_params.z, 0.55);
-	c *= clamp(1.0 + (light - 0.75) * safe_wave * 0.65 * wave_env, 0.93, 1.05);
+	// The swell shading is faint by design. Above the Coastal look's wave height it grows, still
+	// value-clamped, so Rough and the top of the Wave height slider show; default, Calm and Coastal
+	// (at most 0.128) draw as before.
+	float tall = smoothstep(0.13, 0.24, safe_wave);
+	c *= clamp(1.0 + (light - 0.75) * safe_wave * 0.65 * wave_env * (1.0 + 2.0 * tall),
+			0.93 - 0.04 * tall, 1.05 + 0.04 * tall);
 	// A local disturbance (a swimmer's ring, a wake) reads at the default ripple strength: small
 	// heights pass through unchanged, so still water is untouched; larger ones are lifted, capped.
 	float disturb = ripple * rs;
@@ -1066,7 +1071,9 @@ vec3 water_wake_apply(vec3 c, vec2 cell, vec2 f, vec2 world, float t) {
 	if (wake <= 0.004) { return c; }
 	float lace = water_noise(world * water_wake_look.y + vec2(t * 0.25, -t * 0.2));
 	float fine = water_noise(world * water_wake_look.y * 2.7 - vec2(t * 0.4, t * 0.15));
-	float k = smoothstep(0.10, 0.45, wake * (0.45 + 0.75 * lace + 0.35 * fine));
+	// 0.15 .. 0.71 over the integer-hash noise covers as much water as 0.10 .. 0.45 covered over the
+	// old sin() noise, which leaned low at map coordinates: the wake keeps the width it had.
+	float k = smoothstep(0.15, 0.71, wake * (0.45 + 0.75 * lace + 0.35 * fine));
 	if (water_model == WATER_PIXEL || water_model == WATER_CEL || water_model == WATER_CLASSICPLUS) {
 		k = step(water_bayer(floor(world / max(water_params3.x, 1.0))) * 0.6 + 0.25, k);
 	}
