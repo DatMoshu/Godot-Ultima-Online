@@ -529,8 +529,8 @@ vec3 water_even_sea(vec3 base, vec2 world, float t, float shore_cells) {
 	vec3 shore = mix(sea, vec3(0.080, 0.245, 0.262), clamp(water_look_tune.x, 0.0, 1.6));
 	vec3 c = mix(shore, sea, deep);
 	vec2 px = floor(world);
-	float grain = water_noise(px * 0.53 + vec2(t * 0.55, t * 0.31)) * 0.65
-			+ water_noise(px * 0.19 - vec2(t * 0.23, -t * 0.17)) * 0.35;
+	float grain = water_noise(px * 0.53 + vec2(t * 0.18, t * 0.10)) * 0.65
+			+ water_noise(px * 0.19 - vec2(t * 0.08, -t * 0.06)) * 0.35;
 	c *= 0.74 + 0.52 * grain;
 	float rim = smoothstep(0.30, 0.40, dot(base, vec3(0.299, 0.587, 0.114)));
 	return mix(c, base, rim);
