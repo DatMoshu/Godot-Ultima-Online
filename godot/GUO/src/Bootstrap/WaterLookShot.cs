@@ -280,7 +280,7 @@ internal static class WaterLookShot
         async System.Threading.Tasks.Task Record()
         {
             using var csv = new StreamWriter(Path.Combine(dir, "frames.csv"));
-            csv.WriteLine("frame,ms,phase,frameMs,rippleMs,rippleStamps,rippleSteps,swimStamps,wetMs,hullX,hullY");
+            csv.WriteLine("frame,ms,phase,frameMs,rippleMs,rippleStamps,rippleSteps,swimStamps,wetMs,hullX,hullY,marks,peakHeight,peakFoam");
             int frame = 0;
             ulong last = Godot.Time.GetTicksUsec();
             var times = new List<double>();
@@ -294,7 +294,7 @@ internal static class WaterLookShot
                 shot.Resize(shot.GetWidth() / 2, shot.GetHeight() / 2, Image.Interpolation.Nearest);
                 shot.SavePng(Path.Combine(frames, $"frame-{frame:D4}.png"));
                 var r = WaterRender.Ripples;
-                csv.WriteLine($"{frame},{Godot.Time.GetTicksMsec()},{phase},{frameMs:F2},{r.LastUpdateMs:F3},{r.Stamps},{r.Steps},{r.SwimStamps},{r.LastWetMs:F3},{boat.X},{boat.Y}");
+                csv.WriteLine($"{frame},{Godot.Time.GetTicksMsec()},{phase},{frameMs:F2},{r.LastUpdateMs:F3},{r.Stamps},{r.Steps},{r.SwimStamps},{r.LastWetMs:F3},{boat.X},{boat.Y},{r.MarkCount},{r.PeakHeight:F3},{r.PeakFoam:F3}");
                 frame++;
                 // Settle frames between captures measure the live frame time,
                 // not the PNG write.
