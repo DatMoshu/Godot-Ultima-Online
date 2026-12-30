@@ -977,7 +977,7 @@ namespace GUO
             // Godot card too; events over it go to its controls, not the client.
             // So does the change-folder screen (FirstRunScreen), which covers
             // the window. A finger reaches both as the mouse (FingerAsMouse).
-            if (GUO.Renderer.PostFx.PostFxMenu.OwnsInput(@event) || GUO.Host.FirstRunScreen.OwnsInput(@event))
+            if (GUO.Renderer.PostFx.PostFxMenu.OwnsInput(@event) || GUO.Host.FirstRunScreen.OwnsInput(@event) || GUO.UI.GuoSettingsWindow.OwnsInput(@event))
             {
                 return;
             }

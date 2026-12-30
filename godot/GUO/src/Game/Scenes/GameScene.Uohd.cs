@@ -227,7 +227,7 @@ namespace GUO.Game.Scenes
             catch (Exception error)
             {
                 Log.Error($"[UOHD] The 3D view failed: {error}");
-                ProfileManager.CurrentProfile.UohdView = (int)WorldProjection.Original;
+                GuoSettingsStore.RecoverToOriginal(error.Message);
                 UIManager.GetGump<OptionsGump>()?.SyncViewMode();
                 GameActions.Print(_world, "The 3D view ran into an error. You are back in the original view. Please send a feedback report.", 0x21);
                 ReleaseWorldView();

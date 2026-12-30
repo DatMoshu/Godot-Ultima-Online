@@ -47,8 +47,8 @@ internal sealed class LoginStage : Stage
     public override string Hints => _creditsCard != null
         ? "B  Close"
         : D.Focus.Current == _accountField || D.Focus.Current == _passwordField
-            ? (GUO.Host.Main.ManageServersEnabled ? "A  Type     Start  Login     LB  Manage Servers     Y  Credits" : "A  Type     Start  Login     Y  Credits")
-            : (GUO.Host.Main.ManageServersEnabled ? "A  Press     Start  Login     LB  Manage Servers     Y  Credits" : "A  Press     Start  Login     Y  Credits");
+            ? (GUO.Host.Main.ManageServersEnabled ? "A  Type     Start  Login     LB  Manage Servers     Y  Credits" : "A  Type     Start  Login     LB  GUO Settings     Y  Credits")
+            : (GUO.Host.Main.ManageServersEnabled ? "A  Press     Start  Login     LB  Manage Servers     Y  Credits" : "A  Press     Start  Login     LB  GUO Settings     Y  Credits");
 
     public override void Enter()
     {
@@ -269,8 +269,11 @@ internal sealed class LoginStage : Stage
                 ShowCredits();
                 return true;
 
-            case PadCmd.LeftShoulder when GUO.Host.Main.ManageServersEnabled || PregameCard.WebOptions:
-                OpenServers();
+            case PadCmd.LeftShoulder:
+                if (GUO.Host.Main.ManageServersEnabled || PregameCard.WebOptions)
+                    OpenServers();
+                else
+                    GUO.UI.GuoSettingsWindow.Open();
                 return true;
 
             case PadCmd.X:
@@ -404,14 +407,15 @@ internal sealed class LoginStage : Stage
     /// </summary>
     private void BuildServersEntry()
     {
-        if (!GUO.Host.Main.ManageServersEnabled && !PregameCard.WebOptions)
+        bool servers = GUO.Host.Main.ManageServersEnabled || PregameCard.WebOptions;
+        Label l = Overlay.Text(servers ? (PregameCard.WebOptions ? "Options" : "Manage Servers") : "GUO Settings", UoTheme.Ink);
+        _servers = Overlay.FrameRow(l, l, servers ? "manage-servers" : "guo-settings");
+        _servers.Pressed = servers ? OpenServers : () =>
         {
-            return;
-        }
-
-        Label l = Overlay.Text(PregameCard.WebOptions ? "Options" : "Manage Servers", UoTheme.Ink);
-        _servers = Overlay.FrameRow(l, l, "manage-servers");
-        _servers.Pressed = OpenServers;
+            if (Login == null || Login.CurrentLoginStep != Game.Scenes.LoginSteps.Main) return;
+            D.Keyboard.Close();
+            GUO.UI.GuoSettingsWindow.Open();
+        };
         _items.Add(_servers);
         D.OverlayRoot.AddChild(_servers.Control);
         _servers.Control.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopLeft, Control.LayoutPresetMode.Minsize, 8);

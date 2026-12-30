@@ -315,12 +315,14 @@ internal sealed partial class WorldView
         Yaw = step <= Steps ? 45 : 135;
     }
 
+#if !GUO_NO_UOHD
     private void ObservePose(Skeletal.GltfModel model, int action)
     {
         _probeAction = action;
         if (model.Skeleton.Index.TryGetValue("hand_l", out int hand))
             _probeHand = _globals[hand].Translation;
     }
+#endif
 
     private void CheckView(World world, Camera camera, GameObject hit)
     {
@@ -336,6 +338,7 @@ internal sealed partial class WorldView
 
         Check(_mode == (frame switch { 4 => WorldProjection.Classic, 8 => WorldProjection.Dimetric, _ => WorldProjection.Perspective }), "view");
         Check(_modelCount == (frame == 15 ? 0 : frame == 36 ? 2 : 1) && _gearCount == (frame == 15 ? 0 : 2), "model toggle and dressed player");
+#if !GUO_NO_UOHD
         if (frame == 36)
         {
             Check(_probeAction == DanceWire.TambourineSpin && (_probeHand - _initialHand).Length() > .001f, "animated hand joint");
@@ -343,6 +346,7 @@ internal sealed partial class WorldView
             GD.Print($"[UOHD] Checked animated pose {frame}, action {_probeAction}, walk phase {walk.Phase}.");
             return;
         }
+#endif
         Check(ReferenceEquals(hit, world.Player), "player pick");
         foreach (var material in _materials.Values)
         {
@@ -351,6 +355,7 @@ internal sealed partial class WorldView
                 "world ambient level");
         }
         Check(_lights.Exists(light => light.Visible) == (frame != 15), "local light toggle");
+#if !GUO_NO_UOHD
         if (frame == 15)
         {
             foreach (var surface in _skins.Values)
@@ -392,6 +397,7 @@ internal sealed partial class WorldView
             }
             Check(edge && solid, "filtered mobile outline and opaque interior");
         }
+#endif
         if (_mode != WorldProjection.Perspective)
         {
             Vector2 Project(Vector3 delta) => _camera.UnprojectPosition(_stretch * delta);

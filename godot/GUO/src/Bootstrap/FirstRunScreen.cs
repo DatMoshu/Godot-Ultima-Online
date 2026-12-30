@@ -252,6 +252,9 @@ internal sealed partial class FirstRunScreen : CanvasLayer
         _continue = GoldButton(_change ? "Save" : "Continue");
         _continue.Disabled = true;
         _continue.Pressed += () => Finish();
+        Button guoSettings = GoldButton("GUO Settings...");
+        guoSettings.Pressed += () => GUO.UI.GuoSettingsWindow.Open();
+        buttons.AddChild(guoSettings);
         buttons.AddChild(_continue);
     }
 

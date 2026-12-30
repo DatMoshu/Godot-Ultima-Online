@@ -8,7 +8,9 @@ using Uohd.WorldModels;
 using Uohd.BedPose;
 using GUO.Game.Data;
 using GUO.Game.GameObjects;
+#if !GUO_NO_UOHD
 using GUO.Renderer.Uohd.Skeletal;
+#endif
 using Uohd.Ships;
 using NMatrix = System.Numerics.Matrix4x4;
 using NQuaternion = System.Numerics.Quaternion;
@@ -58,6 +60,7 @@ internal sealed partial class WorldView
 
     private static Vector3 Anchor(Vector3 offset) => new(offset.X, offset.Z * Height, offset.Y);
 
+#if !GUO_NO_UOHD
     private int ResolveSeat(Mobile m, GltfModel body, ShipClientTrack track)
     {
         _restShift = Vector3.Zero;
@@ -324,4 +327,5 @@ internal sealed partial class WorldView
         float height = MathF.Sqrt(MathF.Max(0, upper * upper - along * along));
         return along * axis + height * NVector3.Normalize(normal);
     }
+#endif
 }
