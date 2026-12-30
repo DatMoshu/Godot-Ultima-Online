@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause
 using System;
 using System.IO;
+using System.Net.Http;
 using System.Threading.Tasks;
+using GUO.Configuration;
 using GUO.Game.WorldModels;
 
 namespace GUO.Renderer.Uohd;
@@ -23,13 +25,18 @@ internal static class ModelPackFile
     /// <summary>Goes up when a pack is installed or removed. An open view then reads it again.</summary>
     internal static int Revision { get; private set; }
 
-    /// <summary>The page to get a pack from: GUO_MODEL_PACK_URL. Blank until there is a public one.</summary>
+    /// <summary>The page to get a pack from: GUO_MODEL_PACK_URL env override, else GUO Settings model_pack_url.</summary>
     internal static string Address
     {
         get
         {
-            string set = System.Environment.GetEnvironmentVariable("GUO_MODEL_PACK_URL")?.Trim();
-            return Uri.TryCreate(set, UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps ? address.AbsoluteUri : null;
+            string env = System.Environment.GetEnvironmentVariable("GUO_MODEL_PACK_URL")?.Trim();
+            if (Uri.TryCreate(env, UriKind.Absolute, out var envAddr) && envAddr.Scheme == Uri.UriSchemeHttps)
+                return envAddr.AbsoluteUri;
+            string configured = GuoSettingsStore.Current.ModelPackUrl?.Trim();
+            return Uri.TryCreate(configured, UriKind.Absolute, out var cfgAddr) && cfgAddr.Scheme == Uri.UriSchemeHttps
+                ? cfgAddr.AbsoluteUri
+                : null;
         }
     }
 
@@ -105,6 +112,50 @@ internal static class ModelPackFile
     }
 
     internal static Task<string> InstallAsync(string path) => Task.Run(() => Install(path));
+
+    internal static async Task<string> DownloadAndInstallAsync(string url)
+    {
+        if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out Uri uri) || uri.Scheme != Uri.UriSchemeHttps)
+            return "Not installed: model pack URL must use https://.";
+
+        string dlPart = Installed + ".download.part";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Installed)!);
+            using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GUO-ModelPack/1");
+            using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            if (response.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps)
+                return "Not installed: redirect left https://.";
+            if (!response.IsSuccessStatusCode)
+                return $"Not installed: HTTP {(int)response.StatusCode} ({response.ReasonPhrase}).";
+
+            long total = 0;
+            byte[] buffer = new byte[64 * 1024];
+            using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+            using (var output = File.Create(dlPart))
+            {
+                int read;
+                while ((read = await input.ReadAsync(buffer.AsMemory()).ConfigureAwait(false)) > 0)
+                {
+                    total += read;
+                    if (total > ModelPack.MaxFileBytes)
+                        return "Not installed: the file is too large for a model pack.";
+                    await output.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
+                }
+            }
+            return Install(dlPart);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
+        {
+            return $"Not installed: {Reason(ex)}.";
+        }
+        finally
+        {
+            try { File.Delete(dlPart); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
 
     internal static string Remove()
     {

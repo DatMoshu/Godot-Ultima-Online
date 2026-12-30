@@ -16,16 +16,25 @@ internal enum WorldProjection { Original, Classic, Dimetric, Perspective }
 internal sealed partial class WorldView : IDisposable
 {
     internal const float Pixels = 31.1127f, Height = 4f / Pixels;
-    // GUO_UOHD_WORLD: 0 leaves the 3D views out, 1 adds the unfinished extras. Blank offers the views on Windows, the
-    // one platform they have been tested on.
+    // GUO_UOHD_WORLD: 0 leaves the 3D views out, 1 adds the unfinished extras. Blank offers the views on Windows,
+    // or on any desktop/Deck build where the player opted in via GUO Settings (#3858).
     private static readonly string Gate = System.Environment.GetEnvironmentVariable("GUO_UOHD_WORLD");
 
+    internal static bool BuildIncluded => GuoBuildFeatures.Uohd3DIncluded;
+    internal static bool GraphicsSupported => BuildIncluded && RenderingServer.GetRenderingDevice() != null;
+    internal static string AdminOverride => Gate is "0" or "1" ? $"GUO_UOHD_WORLD={Gate}" : null;
+
     /// <summary>Whether Options offers the 3D views. The view itself starts as Original.</summary>
-    internal static readonly bool Offered = Gate == "1" || Gate != "0" && OperatingSystem.IsWindows() ||
-        OperatingSystem.IsBrowser() && Array.IndexOf(OS.GetCmdlineUserArgs(), "--uohd-world") >= 0;
+    internal static bool Offered => BuildIncluded && GraphicsSupported &&
+        (Gate == "1" || (Gate != "0" &&
+            (OperatingSystem.IsWindows() || GuoSettingsStore.Current.EnableUohd3D ||
+             (OperatingSystem.IsBrowser() && Array.IndexOf(OS.GetCmdlineUserArgs(), "--uohd-world") >= 0))));
 
     /// <summary>Whether to show what needs extra files or a UOHD shard: model files, room data, the world clock, ships.</summary>
-    internal static bool Extras => Offered && (Gate == "1" || Network.NetClient.Socket?.PacketsTable?.UsesUohdProtocol == true);
+    internal static bool Extras => Offered &&
+        (Gate == "1" || GuoSettingsStore.Current.EnableUohd3D || Network.NetClient.Socket?.PacketsTable?.UsesUohdProtocol == true);
+
+    internal static bool SimulateFailOnce { get; set; }
 
     internal const string WorldModelsLabel = "Walls and roofs in 3D";
     internal const string PropsLabel = "Furniture in 3D (needs model files)";
@@ -259,6 +268,11 @@ internal sealed partial class WorldView : IDisposable
     internal int Draw(World world, Camera camera, UltimaBatcher2D batcher, RenderTargets targets,
         WorldProjection mode, int maxZ, int maxGround, bool hideRoofs)
     {
+        if (SimulateFailOnce)
+        {
+            SimulateFailOnce = false;
+            throw new InvalidOperationException("Simulated 3D view initialization failure.");
+        }
 #if DEBUG
         long start = Host.UohdShot.Measuring ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         if (Host.UohdShot.FailView)

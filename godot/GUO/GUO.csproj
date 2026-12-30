@@ -24,6 +24,7 @@
     <NoWarn>CS0169;CS0649;CA1050</NoWarn>
     <GuoLabs Condition="'$(GuoLabs)' == ''">false</GuoLabs>
   </PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)../../tools/msbuild/BuildPreset.props" />
 
   <!--
     The Debug build is what Godot's Build button, play.bat, the launchers and the editor run, so it is compiled
@@ -49,9 +50,9 @@
     <EmbeddedResource Include="src/Render/SpeedMode/Weather/speed_reflection.gdshaderinc" LogicalName="depthworld/speed_reflection.gdshaderinc" />
     <!-- Hand-written fixes to a shard's collision footprints (ADR-0062). The footprints themselves, the room
          archives and models are made from UO data: UohdAssets reads them from the player's folder. -->
-    <EmbeddedResource Include="src/Game/Shapes/shapes.overrides.jsonl" LogicalName="uohd/shapes.overrides.jsonl" />
+    <EmbeddedResource Include="src/Game/Shapes/shapes.overrides.jsonl" LogicalName="uohd/shapes.overrides.jsonl" Condition="'$(GuoIncludeUohd3D)' == 'true'" />
     <!-- Camera pad, ship helm and sky images by Alex Yankov, BSD-2-Clause (docs/upstream/UOHD_WORLD.md). -->
-    <EmbeddedResource Include="src/Resources/embedded/uohd/*.png" LogicalName="uohd/ui/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="src/Resources/embedded/uohd/*.png" LogicalName="uohd/ui/%(Filename)%(Extension)" Condition="'$(GuoIncludeUohd3D)' == 'true'" />
   </ItemGroup>
 
   <!-- Labs mirror TOOLS: explicit opt-in, Debug only, never an export. -->
@@ -80,8 +81,16 @@
   </ItemGroup>
 
   <!-- UOHD body, equipment and animation GLBs. -->
-  <ItemGroup>
+  <ItemGroup Condition="'$(GuoIncludeUohd3D)' == 'true'">
     <PackageReference Include="SharpGLTF.Core" Version="1.0.7" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GuoIncludeUohd3D)' != 'true'">
+    <Compile Remove="src/Render/Uohd/Skeletal/**/*.cs" />
+    <Compile Include="src/Render/Uohd/Skeletal/DanceWire.cs" />
+    <Compile Remove="src/Render/Uohd/WorldView.Skeletal.cs" />
+    <Compile Remove="src/Render/Uohd/WorldView.Cloth.cs" />
+    <Compile Remove="src/Render/Uohd/WorldView.MobilePixels.cs" />
+    <Compile Remove="src/Render/Uohd/WorldView.Projection.cs" />
   </ItemGroup>
 
   <!-- The mod ABI (ADR-0038): the one assembly a GUO mod compiles against. -->
@@ -164,7 +173,7 @@
     <EmbeddedResource Update="src/Resources/embedded/ResGumps.resx" LogicalName="ClassicUO.Resources.ResGumps.resources" />
     <EmbeddedResource Include="src/Resources/embedded/cuologo.png" LogicalName="cuologo.png" />
     <EmbeddedResource Include="src/Resources/embedded/game-background.png" LogicalName="game-background.png" />
-    <EmbeddedResource Include="src/Resources/embedded/backgrounds/*.png" LogicalName="backgrounds/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="src/Resources/embedded/backgrounds/*.png" LogicalName="backgrounds/%(Filename)%(Extension)" Condition="'$(GuoIncludeBackgrounds)' == 'true'" />
     <!-- GUO: input glyphs (Kenney Input Prompts Pixel, CC0), tools/glyphs -->
     <EmbeddedResource Include="src/Resources/embedded/glyphs/*.png" LogicalName="glyphs/%(Filename)%(Extension)" />
     <!-- GUO: the community server catalogue, servers/ at the repo root (docs/data_formats.md 18) -->

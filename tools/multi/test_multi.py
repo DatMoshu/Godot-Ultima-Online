@@ -403,5 +403,10 @@ def main() -> int:
     return 0 if not FAILS else 1
 
 
+def test_multi() -> None:
+    FAILS.clear()
+    assert main() == 0, f"test_multi failed: {FAILS}"
+
+
 if __name__ == "__main__":
     raise SystemExit(main())

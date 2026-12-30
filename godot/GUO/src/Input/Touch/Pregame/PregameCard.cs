@@ -211,7 +211,7 @@ internal sealed partial class PregameCard : Node
 
         // The Servers button beside the login gump (one screen).
         _serversButtonHost.Theme = UoTheme.Theme;
-        _serversButton = UoTheme.Button(WebOptions ? "Options" : "Manage Servers", 96);
+        _serversButton = UoTheme.Button(ManageServersEnabled ? "Manage Servers" : WebOptions ? "Options" : "GUO Settings", 96);
         _serversButton.MouseFilter = Control.MouseFilterEnum.Ignore;
         _serversButtonHost.AddChild(_serversButton);
 
@@ -275,7 +275,12 @@ internal sealed partial class PregameCard : Node
     /// <summary>Opens the card over the main screen (Manage Servers; the probe).</summary>
     public static void OpenOnMain(Tab tab = Tab.Servers)
     {
-        if (!(ManageServersEnabled || (WebOptions && tab == Tab.Settings)) || _instance == null || !_instance._built)
+        if (!ManageServersEnabled && !WebOptions)
+        {
+            GUO.UI.GuoSettingsWindow.Open();
+            return;
+        }
+        if (_instance == null || !_instance._built)
         {
             return;
         }
@@ -304,7 +309,7 @@ internal sealed partial class PregameCard : Node
 
     /// <summary>The Servers button: at the login screen, when no second screen holds the card.</summary>
     private static bool WantsServersButton =>
-        (ManageServersEnabled || WebOptions) && Client.Game?.Scene is LoginScene && !ShownOnSecond && !OnMain && UIManager.GetGump<LoginGump>() is LoginGump g && !g.IsDisposed;
+        Client.Game?.Scene is LoginScene && !ShownOnSecond && !OnMain && !GUO.UI.GuoSettingsWindow.IsOpen && UIManager.GetGump<LoginGump>() is LoginGump g && !g.IsDisposed;
 
     private void PlaceServersButton()
     {
@@ -332,8 +337,8 @@ internal sealed partial class PregameCard : Node
         Vector2 at = window.X - right >= size.X + 16 * art
             ? new Vector2(right + 8 * art, (g.Y + g.Height / 2f) * dpi - size.Y / 2)
             : new Vector2(right - size.X - 8 * art, (g.Y + g.Height * 0.37f) * dpi);
-        at.X = Math.Clamp(at.X, 4 * art, window.X - size.X - 4 * art);
-        at.Y = Math.Clamp(at.Y, 4 * art, window.Y - size.Y - 4 * art);
+        at.X = Math.Clamp(at.X, 4 * art, Math.Max(4 * art, window.X - size.X - 4 * art));
+        at.Y = Math.Clamp(at.Y, 4 * art, Math.Max(4 * art, window.Y - size.Y - 4 * art));
         _serversButtonHost.Position = at.Floor();
     }
 
@@ -409,8 +414,8 @@ internal sealed partial class PregameCard : Node
         Vector2 at = left >= size.X + 16 * art
             ? new Vector2(left - size.X - 8 * art, (gump.Y + gump.Height / 2f) * dpi - size.Y / 2)
             : new Vector2((gump.X + gump.Width / 2f) * dpi - size.X / 2, (gump.Y + 6) * dpi);
-        at.X = Math.Clamp(at.X, 4 * art, window.X - size.X - 4 * art);
-        at.Y = Math.Clamp(at.Y, 4 * art, window.Y - size.Y - 4 * art);
+        at.X = Math.Clamp(at.X, 4 * art, Math.Max(4 * art, window.X - size.X - 4 * art));
+        at.Y = Math.Clamp(at.Y, 4 * art, Math.Max(4 * art, window.Y - size.Y - 4 * art));
         _devHost.Position = at.Floor();
     }
 
@@ -439,7 +444,7 @@ internal sealed partial class PregameCard : Node
 
         if (!_built)
         {
-            if (!UoTheme.Ready || (!ManageServersEnabled && !WebOptions && !ShownOnSecond) || (!ShownOnSecond && Client.Game?.Scene is not LoginScene))
+            if (!UoTheme.Ready || (!ShownOnSecond && Client.Game?.Scene is not LoginScene))
             {
                 return;
             }
@@ -592,6 +597,13 @@ internal sealed partial class PregameCard : Node
             if (m._onMain && key.Pressed && key.Keycode == Key.Escape)
             {
                 CloseOnMain();
+                return true;
+            }
+
+            // F10 toggles GUO Settings from login screen
+            if (key.Pressed && !key.Echo && key.Keycode == Key.F10 && Client.Game?.Scene is LoginScene)
+            {
+                GUO.UI.GuoSettingsWindow.Toggle();
                 return true;
             }
 

@@ -3,10 +3,13 @@ import json
 import shutil
 import subprocess
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
+
+from guo.uomap import install_fingerprint
 
 from . import bridges, check, mapfiles, pictures, roads, towns
 from .land import pipeline, settings, sketch
@@ -154,7 +157,7 @@ def _tiles(program, out, sliders, progress):
     return done
 
 
-def export(run_folder, out, facet, tile_step=None, project=None, origin=(0, 0)):
+def export(run_folder, out, facet, tile_step=None, project=None, origin=(0, 0), client_data=None, client_version=""):
     """The run's map as files the client and a server can read, and as a world project when `project` is given."""
     run = json.loads((run_folder / "run.json").read_text(encoding="utf-8"))
     if run.get("schema") != RUN_SCHEMA:
@@ -181,6 +184,19 @@ def export(run_folder, out, facet, tile_step=None, project=None, origin=(0, 0)):
         done = subprocess.run(command, stdout=subprocess.PIPE, text=True, encoding="utf-8")
         if done.returncode:
             raise MakeError(json.loads(done.stdout.splitlines()[-1])["message"] if done.stdout.strip() else "the world project could not be written")
+        meta = project / "project.json"
+        if not meta.exists():
+            base = {}
+            if client_version:
+                base["client_version"] = client_version
+            if client_data and Path(client_data).is_dir():
+                base["fingerprint"] = install_fingerprint(Path(client_data))
+            _write(meta, {
+                "format": 1,
+                "name": project.name,
+                "created": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                "base": base,
+            })
     return run
 
 

@@ -128,7 +128,8 @@ def main(argv=None) -> int:
             source = args.run.resolve()
             out = new_folder(cfg, args.out, "exports", source.name)
             project = new_folder(cfg, args.project) if args.project else None
-            make.export(source, out, args.facet, build(cfg) if project else None, project, args.origin)
+            make.export(source, out, args.facet, build(cfg) if project else None, project, args.origin,
+                        client_data=cfg.client_data, client_version=cfg.client_version)
             emit("done", export=str(out), project=str(project) if project else None)
     except (make.MakeError, OSError, ValueError) as error:
         return fail(str(error))

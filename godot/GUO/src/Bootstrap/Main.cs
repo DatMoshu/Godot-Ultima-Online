@@ -493,6 +493,10 @@ public partial class Main : Node
                 {
                     CallDeferred(nameof(PadRegressionThenQuit));
                 }
+                else if (_options.GuoSettingsProbe)
+                {
+                    CallDeferred(nameof(GuoSettingsThenQuit));
+                }
                 else if (_options.TouchGestureProbe)
                 {
                     TouchGesturesThenQuit();
@@ -946,6 +950,7 @@ public partial class Main : Node
         || _options.PadWheelsProbe
         || _options.PadLayeredLiveProbe
         || _options.PadRegressionProbe
+        || _options.GuoSettingsProbe
         || _options.TouchGestureProbe
         || _options.UoPlusUiProbe
         || _options.KeyboardProbe
@@ -1123,6 +1128,9 @@ public partial class Main : Node
 
     /// <summary>Shard-free injected controller dispatch and classic-gump regression checks.</summary>
     private void PadRegressionThenQuit() => Quit(PadRegressionProbe.Run() ? 0 : 1);
+
+    /// <summary>Shard-free GUO Settings and optional-pack boundary verification.</summary>
+    private void GuoSettingsThenQuit() => Quit(GuoSettingsProbe.Run() ? 0 : 1);
 
     /// <summary>Shard-free touch scrolling at the login screen; see TouchGestureProbe.</summary>
     private async void TouchGesturesThenQuit() => Quit(await TouchGestureProbe.Run(this) ? 0 : 1);
@@ -1984,6 +1992,7 @@ public partial class Main : Node
                 || PadWheelsProbe
                 || PadLayeredLiveProbe
                 || PadRegressionProbe
+                || GuoSettingsProbe
                 || TouchGestureProbe
                 || UoPlusUiProbe
                 || KeyboardProbe
@@ -2184,6 +2193,7 @@ public partial class Main : Node
         public bool PadLayeredLiveProbe { get; private set; }
 
         public bool PadRegressionProbe { get; private set; }
+        public bool GuoSettingsProbe { get; private set; }
 
         /// <summary>--touch-gesture-probe: touch scrolling without a shard; see TouchGestureProbe.</summary>
         public bool TouchGestureProbe { get; private set; }
@@ -2588,6 +2598,10 @@ public partial class Main : Node
                         break;
                     case "--pad-regression-probe":
                         o.PadRegressionProbe = true;
+                        o.ScratchProfile = true;
+                        break;
+                    case "--guo-settings-probe":
+                        o.GuoSettingsProbe = true;
                         o.ScratchProfile = true;
                         break;
                     case "--touch-gesture-probe":

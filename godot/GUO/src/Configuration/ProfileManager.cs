@@ -63,6 +63,7 @@ namespace GUO.Configuration
             CurrentProfile.ServerName = servername;
             CurrentProfile.CharacterName = charactername;
 
+            GuoSettingsStore.OnProfileLoaded(CurrentProfile);
             ValidateFields(CurrentProfile);
         }
 

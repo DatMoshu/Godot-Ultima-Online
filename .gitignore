@@ -74,6 +74,7 @@ docs/consistency-failures.md
 .mono/
 *.translation
 export_presets.cfg
+godot/GUO/guo_build_preset.props
 
 # === .NET =================================================================
 bin/

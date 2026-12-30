@@ -599,6 +599,13 @@ namespace GUO.Game.UI.Gumps
             AddDetailButton("Lighting and shadows...", GuoSection.Lighting);
             AddDetailButton("Weather and ambience...", GuoSection.Weather);
             AddDetailButton("World map and water...", GuoSection.World);
+            // PORT DEVIATION (GUO): unified GUO Settings window (#3858).
+            NiceButton guoSettingsBtn = new NiceButton(startX, startY, 260, 28, ButtonAction.Activate, "GUO Settings (General/Client/Server)...", font: 1)
+            {
+                IsSelectable = false, ButtonParameter = (int) Buttons.Disabled
+            };
+            guoSettingsBtn.MouseUp += (s, e) => GUO.UI.GuoSettingsWindow.Open();
+            sectionDetail.Add(guoSettingsBtn);
             // PORT DEVIATION (GUO): the live Water panel (owner request 2026-11-21).
             NiceButton waterPanel = new NiceButton(startX, startY, 260, 28, ButtonAction.Activate, "Water (live)...", font: 1)
             {
@@ -607,6 +614,7 @@ namespace GUO.Game.UI.Gumps
             waterPanel.MouseUp += (s, e) => WaterQuickGump.Toggle(World);
             sectionDetail.Add(waterPanel);
             GuoOptions.Applied += OnGuoApplied;
+            GuoSettingsStore.Changed += SyncViewMode;
 
             // --- Art (relocated from Video).
             SettingsSection sectionArt = NextSection("Art");
@@ -1066,6 +1074,7 @@ namespace GUO.Game.UI.Gumps
         public override void Dispose()
         {
             GuoOptions.Applied -= OnGuoApplied; // PORT DEVIATION (GUO)
+            GuoSettingsStore.Changed -= SyncViewMode;
             base.Dispose();
         }
 

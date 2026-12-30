@@ -252,6 +252,9 @@ internal sealed partial class FirstRunScreen : CanvasLayer
         _continue = GoldButton(_change ? "Save" : "Continue");
         _continue.Disabled = true;
         _continue.Pressed += () => Finish();
+        Button guoSettings = GoldButton("GUO Settings...");
+        guoSettings.Pressed += () => GUO.UI.GuoSettingsWindow.Open();
+        buttons.AddChild(guoSettings);
         buttons.AddChild(_continue);
     }
 
@@ -415,7 +418,9 @@ internal sealed partial class FirstRunScreen : CanvasLayer
             ? $"Found: all {check.Count} required files are there."
             : !Directory.Exists(folder)
                 ? "That folder does not exist."
-                : $"Missing {missing} of {check.Count} required files. This does not look like an Ultima Online Classic folder.";
+                : DataSources.HasCustomMapFiles(folder)
+                    ? $"Missing {missing} of {check.Count} required base files. {DataSources.CustomMapPairingHint}"
+                    : $"Missing {missing} of {check.Count} required files. This does not look like an Ultima Online Classic folder.";
         _verdict.AddThemeColorOverride("font_color", ok ? Good : Bad);
         _continue.Disabled = !ok;
         GD.Print($"[GUO] first run     : picked {folder}: {(ok ? "valid" : $"{missing} missing")}");
@@ -469,7 +474,9 @@ internal sealed partial class FirstRunScreen : CanvasLayer
         _verdict.Text = ok
             ? $"Found: all {check.Count} required files are there. Continue copies the game data ({_treeFiles.Count} files) "
               + "into GUO's own folder once; your folder is only read."
-            : $"Missing {missing} of {check.Count} required files. This does not look like an Ultima Online Classic folder.";
+            : _treeFiles.Any(DataSources.IsCustomMapFileName)
+                ? $"Missing {missing} of {check.Count} required base files. {DataSources.CustomMapPairingHint}"
+                : $"Missing {missing} of {check.Count} required files. This does not look like an Ultima Online Classic folder.";
         _verdict.AddThemeColorOverride("font_color", ok ? Good : Bad);
         _continue.Disabled = !ok;
         GD.Print($"[GUO] first run     : picked {tree} ({(listed ? $"listed, {files.Count} files, {_treeFiles.Count} of them data" : "not listable; required names probed")}): "
