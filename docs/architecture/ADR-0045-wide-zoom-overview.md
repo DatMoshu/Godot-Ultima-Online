@@ -111,3 +111,16 @@ overview pin/labels legibility. Shader/GPU failure restores the original world
 and weather. Existing `wide_zoom_overview.cs.fixture` checks transition boundaries
 and monotonicity; rendered native 4x/4.5x/5x and overview 6x plus off-return evidence
 are required before calling the cloud view complete.
+
+## 2026-12-30 zoom-out block loading (task 3860)
+
+A zoom-out at any zoom level, not only the experimental range, loads the map
+blocks it newly adds over the following frames, nearest first, within a
+per-frame budget (a quarter of the last frame, 4 to 30 ms;
+`GameScene.ZoomStream.cs`). Upstream loads them all in the frame that first
+needs them, which stalled for half a second (to 2.5) or more (to 5x). The
+range already shown, and the whole range after a view jump of more than 24
+tiles or a map change, load at once as before, so zoom 1 walking, teleports
+and captures at a held zoom are unchanged. For a few frames after a zoom-out
+the outermost new blocks are not drawn yet. Game logic loads blocks on demand
+and is unaffected.

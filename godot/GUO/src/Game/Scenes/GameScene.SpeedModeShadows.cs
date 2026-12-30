@@ -51,9 +51,17 @@ internal partial class GameScene
         long t0=System.Diagnostics.Stopwatch.GetTimestamp();
         // The reach snapshot already has stable chunk membership/content stamps.
         // Rebuild from source, never aggregate BlockTop (which includes trees).
-        if(_shadowGridHash!=_speedGridHash || inputs.Grid.Width==0) {
-            inputs.Grid.Begin(_rtField.OriginX,_rtField.OriginY,_rtField.Width,_rtField.Height);
-            foreach(var chunk in _speedGridChunks) for(int y=0;y<8;y++) for(int x=0;x<8;x++) {
+        // The walls serve the lamp shadows nearest the viewer, so they cover the grid's middle only: a zoomed-out
+        // grid would otherwise upload four times the cells on every change.
+        int wallSide=Math.Min(_rtField.Width,RtMaxSide);
+        int wallX=_rtField.OriginX+((_rtField.Width-wallSide)>>4<<3),wallY=_rtField.OriginY+((_rtField.Height-wallSide)>>4<<3);
+        ulong wallHash=MixStamp(MixStamp(MixStamp(14695981039346656037UL,wallX),wallY),wallSide);
+        bool InWalls(GUO.Game.Map.Chunk chunk) => chunk.X*8>=wallX && chunk.Y*8>=wallY
+            && chunk.X*8<wallX+wallSide && chunk.Y*8<wallY+wallSide;
+        foreach(var chunk in _speedGridChunks) if(InWalls(chunk)) wallHash=unchecked((wallHash^ShadowBlock(chunk).Walls)*1099511628211UL);
+        if(_shadowGridHash!=wallHash || inputs.Grid.Width==0) {
+            inputs.Grid.Begin(wallX,wallY,wallSide,wallSide);
+            foreach(var chunk in _speedGridChunks) if(InWalls(chunk)) for(int y=0;y<8;y++) for(int x=0;x<8;x++) {
                 bool foliage=false;
                 for(var o=chunk.Tiles[x,y];o!=null;o=o.TNext)
                     if(o is Static or Multi && o.Graphic<tiles.Length && tiles[o.Graphic].IsFoliage) foliage=true;
@@ -71,7 +79,7 @@ internal partial class GameScene
                     }
                 }
             }
-            _shadowGridHash=_speedGridHash;
+            _shadowGridHash=wallHash;
         }
         long t1=System.Diagnostics.Stopwatch.GetTimestamp(); SpeedLightFrame.ShadowGridTicks+=t1-t0;
         // Validated packet0x5B wins; otherwise use the named brightness

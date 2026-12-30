@@ -164,6 +164,26 @@ namespace GUO.Renderer.Lights
             Array.Clear(_groundZ);
         }
 
+        /// <summary>Empties the cells of one rectangle, so a changed map block can be filled again alone.</summary>
+        public void ClearTiles(int x0, int y0, int width, int height)
+        {
+            for (int y = y0; y < y0 + height; y++)
+            {
+                for (int x = x0; x < x0 + width; x++)
+                {
+                    if (!Contains(x, y)) continue;
+                    int i = Index(x, y);
+                    _blockTop[i] = NoBlock;
+                    _hTop[i] = NoBlock;
+                    _vTop[i] = NoBlock;
+                    _roof[i] = false;
+                    _roofZ[i] = NoBlock;
+                    _roofFlag[i] = false;
+                    _groundZ[i] = 0;
+                }
+            }
+        }
+
         public bool Contains(int x, int y)
             => x >= _originX && y >= _originY && x < _originX + _width && y < _originY + _height;
 
@@ -480,27 +500,6 @@ namespace GUO.Renderer.Lights
             t = len > 1e-6f ? Math.Clamp(((cx - ax) * dx + (cy - ay) * dy) / len, 0f, 1f) : 0f;
             float ex = ax + t * dx - cx, ey = ay + t * dy - cy;
             return MathF.Sqrt(ex * ex + ey * ey);
-        }
-
-        private ulong HashBlockers()
-        {
-            // FNV-1a over the blocker tops and the grid origin.
-            ulong h = 14695981039346656037UL;
-            unchecked
-            {
-                h = (h ^ (ulong)(uint)_originX) * 1099511628211UL;
-                h = (h ^ (ulong)(uint)_originY) * 1099511628211UL;
-                h = (h ^ (ulong)(uint)_fineScale) * 1099511628211UL;
-                for (int i = 0; i < _blockTop.Length; i++)
-                {
-                    h = (h ^ (ulong)(ushort)_blockTop[i]) * 1099511628211UL;
-                    h = (h ^ (ulong)(ushort)_hTop[i]) * 1099511628211UL;
-                    h = (h ^ (ulong)(ushort)_vTop[i]) * 1099511628211UL;
-                    if (_hTop[i] != NoBlock) h = (h ^ (ulong)BitConverter.SingleToUInt32Bits(_hOff[i])) * 1099511628211UL;
-                    if (_vTop[i] != NoBlock) h = (h ^ (ulong)BitConverter.SingleToUInt32Bits(_vOff[i])) * 1099511628211UL;
-                }
-            }
-            return h;
         }
     }
 }
