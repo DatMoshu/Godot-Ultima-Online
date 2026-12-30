@@ -191,6 +191,10 @@ public partial class EditorSmoke
         int before = 0, after = 0;
         _steps.Add((wait, () =>
         {
+            for (int i = 0; i < 64 && _world.Host.AheadPending > 0; i++) _world.Host.AfterDraw();
+        }));
+        _steps.Add((2, () =>
+        {
             before = _world.Collected;
             for (int i = 0; i < 40; i++) GC.KeepAlive(new byte[16 * 1024]);
         }));
