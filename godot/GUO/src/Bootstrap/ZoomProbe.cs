@@ -22,22 +22,36 @@ namespace GUO.Host;
 /// clock: the window is vsynced, so frame time says nothing until it is
 /// already past sixteen milliseconds.
 /// </remarks>
-internal static class ZoomProbe
+internal static partial class ZoomProbe
 {
     public static bool Passed { get; private set; }
 
     public static async System.Threading.Tasks.Task Run(Node host)
     {
-        if (!Client.Game.UO.World.InGame)
+        // The client's files load after the probe starts; wait for the login screen as PerfProbe does.
+        for (int i = 0; i < 600 && Game.Managers.UIManager.GetGump<Game.UI.Gumps.Login.LoginGump>() == null; i++)
+        {
+            await host.ToSignal(host.GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+
+        if (Client.Game.UO.World?.InGame != true)
         {
             await InputProbe.EnterTheWorld(host, 200);
         }
 
         World world = Client.Game.UO.World;
 
-        if (!world.InGame)
+        if (world?.InGame != true)
         {
             GD.PrintErr("[GUO] zoom probe: never got into the world.");
+
+            return;
+        }
+
+        // The matched replay (ZoomProbe.Replay.cs); unset, the probe is unchanged.
+        if (System.Environment.GetEnvironmentVariable("GUO_ZOOM_PROBE_OUT") is { Length: > 0 } replayOut)
+        {
+            await RunReplay(host, replayOut);
 
             return;
         }
