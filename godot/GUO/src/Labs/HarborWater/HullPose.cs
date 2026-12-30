@@ -11,7 +11,7 @@ internal static class HullPose
 {
     private static readonly bool Forced = Environment.GetEnvironmentVariable("GUO_HARBOR_POSE") == "1";
     /// <summary>Boats ride the swell and the harbour bed shows stones and fish: the Water panel's choice, or GUO_HARBOR_POSE=1.</summary>
-    internal static bool Enabled => Forced || GUO.Configuration.ProfileManager.CurrentProfile?.WaterBoatsRide == true;
+    internal static bool Enabled => Forced || GUO.Configuration.ProfileManager.CurrentProfile is { WaterBoatsRide: true, WaterLowMotion: false };
     private static bool _reportedPresentationOverlap;
     private static Dictionary<GameObject, int> previous = new();
     private static Dictionary<GameObject, int> current = new();

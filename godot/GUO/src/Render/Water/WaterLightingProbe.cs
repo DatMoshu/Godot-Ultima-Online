@@ -144,7 +144,23 @@ public partial class WaterLightingProbe : Node
             await Draw();
             using var classic = viewport.GetTexture().GetImage();
             Save(classic, "classic");
-            GD.Print("[water-lighting] PASS: independent-quad continuity, sky follows daylight, local light highlights, exact target-off restoration, wind-driven waves and visible rain impacts (synthetic coast)");
+
+            // Noise at map coordinates must not repeat: a sin() hash runs out of float precision
+            // out there. One pixel a lattice cell, at the Britain docks on the finest noise scale.
+            using var hashShader = new Shader
+            {
+                Code = "shader_type canvas_item;\nrender_mode unshaded;\n"
+                    + Godot.FileAccess.GetFileAsString("res://src/Render/shaders/uo_water.gdshaderinc")
+                    + "\nvoid fragment() { COLOR = vec4(vec3(water_hash(vec2(-7322.0, 46808.0) + floor(FRAGCOORD.xy))), 1.0); }\n"
+            };
+            using var hashMaterial = new ShaderMaterial { Shader = hashShader };
+            rect.Material = hashMaterial;
+            await Draw();
+            using var hashes = viewport.GetTexture().GetImage();
+            (float repeat, Vector2I lag) = StrongestRepeat(hashes, 192, 112, 64);
+            GD.Print($"[water-lighting] noise at map coordinates: strongest repeat {repeat:F3} at {lag} cells");
+            Require(repeat < 0.1f, $"lattice noise at map coordinates repeats: {repeat:F3} at {lag}");
+            GD.Print("[water-lighting] PASS: independent-quad continuity, sky follows daylight, local light highlights, exact target-off restoration, wind-driven waves, visible rain impacts and unrepeating noise at map coordinates (synthetic coast)");
             GetTree().Quit();
 
             void Save(Image image, string name)
@@ -193,6 +209,46 @@ public partial class WaterLightingProbe : Node
         for (int i = 0; i < x.Length; i += channels)
             if (x[i] != y[i] || x[i + 1] != y[i + 1] || x[i + 2] != y[i + 2]) different++;
         return different;
+    }
+
+    // The largest autocorrelation, and its shift, of the top-left size x size pixels' red channel
+    // over shifts up to (maxX, maxY) cells either way, the zero shift aside.
+    private static (float, Vector2I) StrongestRepeat(Image image, int size, int maxX, int maxY)
+    {
+        byte[] data = image.GetData();
+        int channels = image.GetFormat() == Image.Format.Rgb8 ? 3 : 4, width = image.GetWidth();
+        var v = new float[size * size];
+        float mean = 0f;
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+            mean += v[y * size + x] = data[(y * width + x) * channels];
+        mean /= v.Length;
+        float variance = 0f;
+        for (int i = 0; i < v.Length; i++)
+        {
+            v[i] -= mean;
+            variance += v[i] * v[i];
+        }
+        variance /= v.Length;
+        float best = 0f;
+        Vector2I at = default;
+        for (int dy = -maxY; dy <= maxY; dy++)
+        for (int dx = 0; dx <= maxX; dx++)
+        {
+            if (dx == 0 && dy <= 0) continue; // (0, 0) and the mirrored half
+            float sum = 0f;
+            int y0 = Math.Max(0, -dy), y1 = size - Math.Max(0, dy);
+            for (int y = y0; y < y1; y++)
+            for (int x = 0; x < size - dx; x++)
+                sum += v[y * size + x] * v[(y + dy) * size + x + dx];
+            float r = Math.Abs(sum / ((y1 - y0) * (size - dx)) / variance);
+            if (r > best)
+            {
+                best = r;
+                at = new Vector2I(dx, dy);
+            }
+        }
+        return (best, at);
     }
 
     private static void Require(bool value, string message)

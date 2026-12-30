@@ -29,9 +29,9 @@ internal sealed class RainSurfaceQuery
         var context = LightingStates.GetValue(world, static value => new LightingContext(value));
         context.Query.Mask = mask;
         bool continuous = context.Map == world.MapIndex && ReferenceEquals(context.Field, field);
-        emitter.Update(field, delta, RainIntensity(world.Weather.CurrentWeather, world.Weather.Count),
-            !jumped && continuous, RainRippleEmitter.MaxPerFrame,
-            world.Player.X, world.Player.Y, context.Query.ExposedWater);
+        // Rain on lighting water is drawn by the shader (water_rain): as waves each drop rang
+        // across several cells. The emitter class stays for the probes.
+        emitter.Reset();
         context.Field = field;
         context.Map = world.MapIndex;
         context.Tick = Time.Ticks;

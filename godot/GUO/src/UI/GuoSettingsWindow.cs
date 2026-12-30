@@ -669,7 +669,7 @@ internal sealed partial class GuoSettingsWindow : CanvasLayer
             page,
             "Water & surface presets",
             inWorld ? "Available in world" : "Not in world yet",
-            "Opens the live WaterQuickGump panel (Calm Harbor, Clear Coast, Choppy Sea, Classic) while watching the sea.",
+            "Opens the live water panel (Calm, Coastal, Rough, Custom or Classic, with preview and undo) while watching the sea.",
             "Applies immediately",
             waterBtn,
             inWorld ? null : "Unavailable before entering a world — open after logging in.");

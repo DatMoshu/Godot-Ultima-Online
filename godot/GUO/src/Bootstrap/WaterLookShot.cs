@@ -102,7 +102,7 @@ internal static class WaterLookShot
         }
         if (Only is "creatures" or "scout" or "audit")
             return await WaterCreatureShot.Run(host, world, dir, Only);
-        if (Only is "coast" or "pan" or "bench")
+        if (Only is "coast" or "pan" or "bench" or "review" or "controls")
             return await WaterSprintShot.Run(host, world, dir, Only);
         await InputProbe.Say(host, "[go Trammel");
         await InputProbe.Wait(host, 120);
@@ -149,8 +149,37 @@ internal static class WaterLookShot
         profile.WaterTuneGlint = p.Glint;
         UoPlusOptions.Set(profile, UoPlusFeature.WaterRipples, p.Ripples > 0, Math.Max(1, p.Ripples));
         UoPlusOptions.Set(profile, UoPlusFeature.ShallowShores, p.Shallow > 0, Math.Max(1, p.Shallow));
+        Tune(profile);
         WaterRender.Changed(world);
         GD.Print($"[water look] apply {p}");
+    }
+
+    // GUO_WSS_TUNE="speed=90,wave=80,glint=70,wind=40,foam=80,shore=85,depth=130,caustics=110":
+    // numbers on top of the look, for matched captures of two builds. "wake" and "lowmotion"
+    // are set by name, so a build without them ignores them.
+    private static void Tune(Profile p)
+    {
+        string tune = System.Environment.GetEnvironmentVariable("GUO_WSS_TUNE") ?? "";
+        foreach (string part in tune.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string[] kv = part.Split('=');
+            if (kv.Length != 2 || !int.TryParse(kv[1], out int v)) continue;
+            switch (kv[0])
+            {
+                case "speed": p.WaterTuneSpeed = v; break;
+                case "wave": p.WaterTuneWave = v; break;
+                case "glint": p.WaterTuneGlint = v; break;
+                case "wind": p.WindStrength = v / 100f; break;
+                case "foam": p.WaterTuneFoam = v; break;
+                case "shore": p.WaterTuneShore = v; break;
+                case "depth": p.WaterTuneDepth = v; break;
+                case "caustics": p.WaterTuneCaustics = v; break;
+                case "ripples": UoPlusOptions.Set(p, UoPlusFeature.WaterRipples, true, v); break;
+                case "wake": typeof(Profile).GetProperty("WaterTuneWake")?.SetValue(p, v); break;
+                case "lowmotion": typeof(Profile).GetProperty("WaterLowMotion")?.SetValue(p, v != 0); break;
+                default: GD.PrintErr($"[water look] unknown tune '{part}'"); break;
+            }
+        }
     }
 
     private static async System.Threading.Tasks.Task GoTo(Node host, Game.World world, int x, int y, int z)
@@ -179,7 +208,8 @@ internal static class WaterLookShot
         if (boat == null) return false;
         GD.Print($"[water look] boat 0x{boat.Serial:X8} at {boat.X},{boat.Y},{boat.Z}");
 
-        // Three swimmers off the boat's beam.
+        // Three swimmers off the boat's beam, removed again at the end.
+        var before = new HashSet<uint>(world.Mobiles.Keys);
         for (int i = 0; i < 3; i++)
         {
             await InputProbe.Say(host, "[add Dolphin");
@@ -236,7 +266,11 @@ internal static class WaterLookShot
         recording = false;
         await film;
         bool moved = (boat.X, boat.Y) != start;
-        // Leave nothing behind: step off, then remove the test boat.
+        // Leave nothing behind: remove the dolphins added here, step off, then remove the test boat.
+        var added = new List<uint>();
+        foreach (var m in world.Mobiles.Values)
+            if (m != null && !m.IsDestroyed && m.Graphic == 0x0097 && !before.Contains(m.Serial)) added.Add(m.Serial);
+        foreach (uint serial in added) await RemoveItem(host, world, serial);
         await InputProbe.Say(host, "[go Trammel");
         await InputProbe.Wait(host, 90);
         await RemoveItem(host, world, boat.Serial);
@@ -246,7 +280,7 @@ internal static class WaterLookShot
         async System.Threading.Tasks.Task Record()
         {
             using var csv = new StreamWriter(Path.Combine(dir, "frames.csv"));
-            csv.WriteLine("frame,ms,phase,frameMs,rippleMs,rippleStamps,rippleSteps,swimStamps,wetMs,hullX,hullY");
+            csv.WriteLine("frame,ms,phase,frameMs,rippleMs,rippleStamps,rippleSteps,swimStamps,wetMs,hullX,hullY,marks,peakHeight,peakFoam");
             int frame = 0;
             ulong last = Godot.Time.GetTicksUsec();
             var times = new List<double>();
@@ -260,7 +294,7 @@ internal static class WaterLookShot
                 shot.Resize(shot.GetWidth() / 2, shot.GetHeight() / 2, Image.Interpolation.Nearest);
                 shot.SavePng(Path.Combine(frames, $"frame-{frame:D4}.png"));
                 var r = WaterRender.Ripples;
-                csv.WriteLine($"{frame},{Godot.Time.GetTicksMsec()},{phase},{frameMs:F2},{r.LastUpdateMs:F3},{r.Stamps},{r.Steps},{r.SwimStamps},{r.LastWetMs:F3},{boat.X},{boat.Y}");
+                csv.WriteLine($"{frame},{Godot.Time.GetTicksMsec()},{phase},{frameMs:F2},{r.LastUpdateMs:F3},{r.Stamps},{r.Steps},{r.SwimStamps},{r.LastWetMs:F3},{boat.X},{boat.Y},{r.MarkCount},{r.PeakHeight:F3},{r.PeakFoam:F3}");
                 frame++;
                 // Settle frames between captures measure the live frame time,
                 // not the PNG write.

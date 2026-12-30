@@ -489,9 +489,12 @@ Baldur's Gate 3 mapping (suggested by the project owner):
 2. **Server-sent custom gumps.** Arbitrary button / checkbox / text-entry /
    scroll layouts. **Started:** `PadGumpNav` builds a position-sorted focus
    list over mouse-accepting controls; D-pad moves, A activates (click at
-   centre), B closes, LB/RB nudge scroll. Still needed: focus ring, text-entry
-   OSK, and a live probe against a custom server gump. Virtual cursor remains
-   the fallback when the graph cannot reach a control.
+   centre), B closes, LB/RB nudge scroll. A gump with sliders or lists can
+   step its own focused control with left and right and draw the focus, then
+   up and down go row by row (`IPadStepper`; the Water panel does). Still
+   needed: a focus ring for other gumps, text-entry OSK, and a live probe
+   against a custom server gump. Virtual cursor remains the fallback when the
+   graph cannot reach a control.
 
 3. **Text entry.** Steam Deck floating keyboard when available; otherwise the
    existing OS / probe fallback. Never let typing fire combat bindings.

@@ -591,6 +591,13 @@ namespace GUO.Configuration
         public int WaterTuneCaustics { get; set; } = 100;
         // Boats rise and fall with the swell and a harbour bed shows stones and fish (Lighting, with ripples on). Off by default.
         public bool WaterBoatsRide { get; set; }
+        // How strong a boat's wake is, percent of the style's own (0 none). The ripple density is the
+        // ambient ripples only (swimmers, things dropped in, rain).
+        public int WaterTuneWake { get; set; } = 100;
+        // Slower water and no flicker: tamer swell, glints and surf. Off by default.
+        public bool WaterLowMotion { get; set; }
+        // The player's own look, saved by the Water panel; null until there is one.
+        public WaterLook WaterCustomLook { get; set; }
 
         // PORT DEVIATION (GUO): the first character without a saved default
         // gets the harbor look. Raw initializers above also decode sparse legacy profiles.

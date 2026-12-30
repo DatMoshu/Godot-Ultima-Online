@@ -3187,7 +3187,9 @@ zero for dry, snow or missing weather). The existing session-local
 raindrop stamps after following the player and before the normal wave update;
 only loaded, exposed Wet land/statics at the mask's height qualify. The current
 styled-world/frame predicate suppresses duplicate primitive water rings;
-Classic retains the opted-in primitive fallback. No profile/packet/pack schema
+Classic retains the opted-in primitive fallback. Lighting water injects no
+stamps: its shader draws small rain rings (`water_rain`, the rain intensity
+scaled by ripple density, halved by low motion). No profile/packet/pack schema
 changes. See [rain limits and doctor](../godot/GUO/src/Labs/WaterRain/README.md)
 and [scenario](../tools/scenarios/client/water_rain.md).
 
@@ -3229,16 +3231,33 @@ back to Classic. The player may always withdraw consent, including when locked.
 
 **Water panel**: open with `-water`, Options > GUO > **Water (live)...**, or
 **Water settings...** in **World map and water**. Changes apply live and save
-on close. **Surface** holds speed, height and glints (`WaterTuneSpeed`,
-`WaterTuneWave`, `WaterTuneGlint`), ripple and wake enablement and density
-(`WaterRipples`), and `WindStrength`, shared with **Weather and ambience**.
+on close. **Looks** are Calm, Coastal and Rough (Lighting style, ripple and
+wake strength included), the saved **Custom** look and **Classic**.
+**Surface** holds speed, height and glints (`WaterTuneSpeed`,
+`WaterTuneWave`, `WaterTuneGlint`), `WindStrength` (shared with **Weather and
+ambience**), low motion (`WaterLowMotion`), ripple and wake enablement and
+ambient density (`WaterRipples`) and boat wake (`WaterTuneWake`, percent).
 **Shore** holds surf and foam (`WaterTuneFoam`) and Lighting shore waves
 (`WaterTuneShore`). **Depth and sea floor** describes the active map and
 offers Lighting depth colour and caustics (`WaterTuneDepth`,
 `WaterTuneCaustics`), or shallow shores and strength for other styled water.
-Storm preview expires when the panel closes or Lighting is deselected.
-**Reset tuning** restores Lighting's new-player values, or 100% for other
-styles, and clears the preview.
+Storm preview expires when the panel closes or Lighting is deselected and is
+never part of a look. **Apply** saves what is shown as Custom, **Undo** goes
+back to how the panel opened (or the last Apply), **Reset** restores Lighting's
+new-player values, or 100% for other styles, and clears the preview. With a
+gamepad, left and right step a slider or the style list and up and down move
+row by row.
+
+Profile keys the panel adds (all optional, absent means the default):
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `water_tune_wake` | int | 100 | boat wake foam and height, percent; 0 none. At 100 the height equals the old wake at the default 65% ripple density |
+| `water_low_motion` | bool | false | slower water, tamer swell, glints, surf and ripples; no boat riding |
+| `water_custom_look` | object or null | null | the player's Custom look: `style`, `speed`, `wave`, `glint`, `wind`, `foam`, `shore`, `depth`, `caustics`, `wake` (ints, percent), `ripples`, `shallow` (bools), `ripple_density`, `shallow_strength` (0..100) |
+
+Ripples and wakes run when `WaterRipples` is requested and either its density
+or `water_tune_wake` is above 0.
 
 **Shallow shores** (`ShallowShores`, UO+ flag 512, legacy default off) use the
 saved density as strength (0 = off). Lighting uses depth colour and caustics
