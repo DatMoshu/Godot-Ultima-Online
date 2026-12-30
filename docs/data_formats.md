@@ -3187,7 +3187,9 @@ zero for dry, snow or missing weather). The existing session-local
 raindrop stamps after following the player and before the normal wave update;
 only loaded, exposed Wet land/statics at the mask's height qualify. The current
 styled-world/frame predicate suppresses duplicate primitive water rings;
-Classic retains the opted-in primitive fallback. No profile/packet/pack schema
+Classic retains the opted-in primitive fallback. Lighting water injects no
+stamps: its shader draws small rain rings (`water_rain`, the rain intensity
+scaled by ripple density, halved by low motion). No profile/packet/pack schema
 changes. See [rain limits and doctor](../godot/GUO/src/Labs/WaterRain/README.md)
 and [scenario](../tools/scenarios/client/water_rain.md).
 

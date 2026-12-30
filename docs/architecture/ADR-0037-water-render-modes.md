@@ -404,7 +404,8 @@ Surface changes, all styles (Classic never runs this shader):
   deep tiles, and translucent coast water over different ground). On stock maps the Lighting
   style no longer passes them through: the water colour follows the distance from land, with its
   own grain at art pixels and the art's bright rim kept, and water is opaque past the first cell
-  off the beach (`water_even`). Staged water (shader or art) is left as authored.
+  off the beach (`water_even`). Staged water (shader or art) is left as authored. Hued water
+  loses its tint under Lighting here; Lighting already replaced most of it.
 - Rain on Lighting water is drawn as small rings in the shader (`water_rain`, scaled by ripple
   density, halved by low motion), not fed to the wave field, where each drop rang cells wide.
 - A boat's wake is placed from the hull's tiles (stern, bow and width along the heading; a lone

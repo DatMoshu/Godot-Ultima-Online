@@ -32,9 +32,12 @@ A short line under a group says why its controls do nothing right now, for examp
 
 ## What it does
 
-The water keeps the tiles' own colours, so hued water, night and the seasons
-look as they did. On top of that a slow swell crosses it, crests catch the
-light, and surf breaks where the water meets the shore. Anything in the
+On stock maps, **Lighting** draws the sea as one surface: turquoise in the
+shallows along the coast, deepening smoothly to open-water blue, with the art's
+bright shore rim kept. The other styles keep the tiles' own colours, and night
+and the seasons look as they did. A slow swell crosses the water, crests catch
+the light, surf breaks where it meets the shore, and rain dimples it with small
+rings (Lighting). Anything in the
 water moves it: a creature or a wading character sends out rings, a boat
 under way leaves a bow wave and a wake, and something that lands in the
 water splashes. It changes only how
