@@ -149,8 +149,33 @@ internal static class WaterLookShot
         profile.WaterTuneGlint = p.Glint;
         UoPlusOptions.Set(profile, UoPlusFeature.WaterRipples, p.Ripples > 0, Math.Max(1, p.Ripples));
         UoPlusOptions.Set(profile, UoPlusFeature.ShallowShores, p.Shallow > 0, Math.Max(1, p.Shallow));
+        Tune(profile);
         WaterRender.Changed(world);
         GD.Print($"[water look] apply {p}");
+    }
+
+    // GUO_WSS_TUNE="speed=90,wave=80,glint=70,wind=40,foam=80,shore=85,depth=130,caustics=110":
+    // numbers on top of the look, for matched captures of two builds (only fields both have).
+    private static void Tune(Profile p)
+    {
+        string tune = System.Environment.GetEnvironmentVariable("GUO_WSS_TUNE") ?? "";
+        foreach (string part in tune.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string[] kv = part.Split('=');
+            if (kv.Length != 2 || !int.TryParse(kv[1], out int v)) continue;
+            switch (kv[0])
+            {
+                case "speed": p.WaterTuneSpeed = v; break;
+                case "wave": p.WaterTuneWave = v; break;
+                case "glint": p.WaterTuneGlint = v; break;
+                case "wind": p.WindStrength = v / 100f; break;
+                case "foam": p.WaterTuneFoam = v; break;
+                case "shore": p.WaterTuneShore = v; break;
+                case "depth": p.WaterTuneDepth = v; break;
+                case "caustics": p.WaterTuneCaustics = v; break;
+                default: GD.PrintErr($"[water look] unknown tune '{part}'"); break;
+            }
+        }
     }
 
     private static async System.Threading.Tasks.Task GoTo(Node host, Game.World world, int x, int y, int z)
