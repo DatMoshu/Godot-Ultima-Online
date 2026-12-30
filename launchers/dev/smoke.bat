@@ -30,6 +30,9 @@ REM  Both resolve by name at runtime, so only running it proves they work.
 echo [smoke] 5/7 client offline load
 "%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" -- --offline || set "FAIL=1"
 
+echo [smoke] classic login layout and field hit tests (headless, no shard)
+"%UO_PYTHON%" "%UO_TOOLS%\guo\client.py" --what "login size" --display logic -- --play --pregame-classic --login-probe || set "FAIL=1"
+
 echo [smoke] 6/7 editor add-on (headless; tools\editor_smoke)
 "%UO_PYTHON%" "%UO_TOOLS%\editor_smoke\run.py" --no-build || set "FAIL=1"
 

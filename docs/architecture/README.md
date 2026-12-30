@@ -70,5 +70,6 @@ it is taken even if its file has not landed yet.
 | 0061 | [In-game feedback reports](ADR-0061-feedback-reports.md) | Accepted |
 | 0062 | [UOHD world geometry in the Godot client](ADR-0062-uohd-world.md) | Experimental L1, accepted 2026-12-25: off by default |
 | 0063 | [Interface size follows Windows](ADR-0063-interface-size.md) | Accepted |
+| 0064 | [Desktop layout follows the drawable area](ADR-0064-desktop-client-area.md) | Proposed L0 correction |
 
-Next free: 0064 (0058 is terrain paint, on the shared work-in-progress branch).
+Next free: 0065 (0058 is terrain paint, on the shared work-in-progress branch).

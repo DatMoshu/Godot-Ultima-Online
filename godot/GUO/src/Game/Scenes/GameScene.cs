@@ -175,7 +175,9 @@ namespace GUO.Game.Scenes
 
             // Full-size also applies when login did not change the OS window
             // dimensions, so there was no resize notification to fill it.
-            if (ProfileManager.CurrentProfile.GameWindowFullSize)
+            // PORT DEVIATION (GUO): desktop layout runs after scene load,
+            // including when an earlier notification preceded this gump.
+            if (!Client.Game.DesktopLayout && ProfileManager.CurrentProfile.GameWindowFullSize)
             {
                 viewport.ResizeGameWindow(new Point(Client.Game.Window.ClientBounds.Width, Client.Game.Window.ClientBounds.Height));
                 viewport.SetGameWindowPosition(new Point(-WorldViewportGump.BORDER_WIDTH, -WorldViewportGump.BORDER_WIDTH));
@@ -383,10 +385,12 @@ namespace GUO.Game.Scenes
             // PORT DEVIATION (GUO): a pinned size is not saved back.
             if (!GameController.PinnedWindowSize.HasValue)
             {
-                Settings.GlobalSettings.WindowSize = new Point(
-                    Client.Game.ClientBounds.Width,
-                    Client.Game.ClientBounds.Height
-                );
+                // PORT DEVIATION (GUO): SetWindowSize takes physical pixels.
+                // Saving logical units shrank the window on each reconnect.
+                var area = Client.Game.Area;
+                Settings.GlobalSettings.WindowSize = area.Scale > 0
+                    ? new Point(area.PixelsX, area.PixelsY)
+                    : new Point(Client.Game.ClientBounds.Width, Client.Game.ClientBounds.Height);
 
                 Settings.GlobalSettings.IsWindowMaximized = Client.Game.IsWindowMaximized();
             }

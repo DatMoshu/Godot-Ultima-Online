@@ -23,6 +23,9 @@ echo "[smoke] 4/7 client data"
 echo "[smoke] 5/7 client offline load"
 "$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" -- --offline || FAIL=1
 
+echo "[smoke] classic login layout and field hit tests (headless, no shard)"
+"$UO_PYTHON" "$UO_TOOLS/guo/client.py" --what "login size" --display logic -- --play --pregame-classic --login-probe || FAIL=1
+
 echo "[smoke] 6/7 editor add-on (headless; tools/editor_smoke)"
 "$UO_PYTHON" "$UO_TOOLS/editor_smoke/run.py" --no-build || FAIL=1
 

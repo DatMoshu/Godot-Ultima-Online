@@ -14,7 +14,7 @@ namespace GUO.Input.Touch
     /// world. A phone's window is the display, so the login gumps are moved
     /// to its centre instead. What a profile starts as on each platform
     /// (world size, zoom) is Configuration/PlatformDefaults, not this class.
-    /// Off the touch layer this class does nothing. See ADR-0017, section
+    /// Desktop login uses the same placement with the measured viewport. See ADR-0017, section
     /// "Window and scale".
     /// </remarks>
     internal static class MobileProfile
@@ -27,9 +27,7 @@ namespace GUO.Input.Touch
         public static bool Active => TouchInput.Enabled;
 
         /// <summary>
-        /// Put a login-screen gump in the middle of the window. The desktop
-        /// shrinks its window to 640x480 for the login screen; a phone
-        /// cannot, so the gump is moved instead of the window.
+        /// Put a login-screen gump in the middle of the available pane.
         /// </summary>
         public static void CentreLoginGump(Gump gump)
         {
@@ -38,7 +36,20 @@ namespace GUO.Input.Touch
             // window included.
             int dock = GUO.Platform.Android.DualScreen.PregameDockReserve;
 
-            if (!(Active || dock > 0) || gump == null || Client.Game == null)
+            if (gump == null || Client.Game == null) return;
+
+            // PORT DEVIATION (GUO): a desktop can refuse the requested size
+            // too. The dock reserves an extra gap on its far side.
+            if (Client.Game.DesktopLayout && !GUO.Pregame3D.Pregame3DSettings.Enabled)
+            {
+                var area = Client.Game.Area;
+                int reserved = GUO.Platform.Android.DualScreen.DesktopDockWidth;
+                gump.X = dock + System.Math.Max(0, (area.Width - reserved - LoginWidth) / 2);
+                gump.Y = System.Math.Max(0, (area.Height - LoginHeight) / 2);
+                return;
+            }
+
+            if (!(Active || dock > 0))
             {
                 return;
             }

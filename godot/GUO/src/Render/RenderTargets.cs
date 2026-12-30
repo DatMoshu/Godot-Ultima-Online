@@ -39,7 +39,6 @@ namespace GUO.Renderer
         private Func<BlendState> _lightsBlendState;
 
         private Texture2D _background;
-        private SamplerState _defaultSamplerState;
 
         // PORT DEVIATION (GUO): true while the profile's canvas background
         // (CanvasBackground, ADR-0016) is drawing under this canvas, in
@@ -136,6 +135,13 @@ namespace GUO.Renderer
             _gameWorldSceneOnScreen = ScaleRectangle(gameWorldSceneAfterDPI, 1/dpiScale);
             _gameWorldSceneAfterDPI = gameWorldSceneAfterDPI;
 
+            // PORT DEVIATION (GUO): converting a full logical viewport back
+            // through fractional DPI can leave the last row/column uncovered.
+            if (gameWorldSceneAfterDPI.X == 0 && gameWorldSceneAfterDPI.Y == 0
+                && gameWorldSceneAfterDPI.Width == _gameWindowAfterDPI.Width
+                && gameWorldSceneAfterDPI.Height == _gameWindowAfterDPI.Height)
+                _gameWorldSceneOnScreen = gameWindowOnScreen;
+
             EnsureSize(host, ref _uiRenderTarget, _gameWindowAfterDPI.Width, _gameWindowAfterDPI.Height);
             EnsureSize(host, ref _lightRenderTarget, _gameWorldSceneAfterDPI.Width, _gameWorldSceneAfterDPI.Height);
             EnsureSize(host, ref _worldRenderTarget, _gameWorldSceneAfterDPI.Width, _gameWorldSceneAfterDPI.Height);
@@ -144,17 +150,6 @@ namespace GUO.Renderer
                 _lastTrackedLightTarget = _lightRenderTarget;
                 _lightTargetDirty = true;
                 _classicLightsActive = true;
-            }
-
-            if (dpiScale == Math.Floor(dpiScale))
-            {
-                // Use PointClamp for integer DPI scaling to avoid blurriness
-                _defaultSamplerState = SamplerState.PointClamp;
-            }
-            else
-            {
-                // Use LinearClamp for non-integer DPI scaling for smoother results
-                _defaultSamplerState = SamplerState.LinearClamp;
             }
         }
 
@@ -259,7 +254,9 @@ namespace GUO.Renderer
                 );
             }
 
-            batcher.SetSampler(_defaultSamplerState);
+            // PORT DEVIATION (GUO): the composed frame still contains bitmap
+            // glyphs and native art at fractional desktop scales (ADR-0063).
+            batcher.SetSampler(SamplerState.PointClamp);
 
             // PORT DEVIATION (GUO) task 1150: Process re-baselines Glow to the classic input; this publishes
             // the pass materials so the frame's render-thread transaction can elect the enhanced light.

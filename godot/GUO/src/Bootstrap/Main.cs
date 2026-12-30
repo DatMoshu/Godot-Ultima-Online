@@ -1339,6 +1339,12 @@ public partial class Main : Node
 
         if (_options.LoginProbeQuits)
         {
+            if (DisplayServer.GetName() == "headless")
+            {
+                Quit(LoginProbe.Passed ? 0 : 1);
+                return;
+            }
+
             // The second screen (dual from launch, ADR-0009) shows the
             // pre-game card at the login screen; a few frames so it has
             // been pushed at least once.
