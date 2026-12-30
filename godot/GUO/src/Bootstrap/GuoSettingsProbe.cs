@@ -36,7 +36,7 @@ internal static class GuoSettingsProbe
             GuoSettingsWindow.Open(GuoSettingsWindow.Tab.General);
             Check(GuoSettingsWindow.IsOpen && GuoSettingsWindow.CurrentTab == GuoSettingsWindow.Tab.General, "open General tab");
 
-            GuoSettingsStore.Draft.ServerHost = "10.0.0.5";
+            GuoSettingsStore.Draft.ServerHost = "192.0.2.5";
             bool origBg = GuoBuildFeatures.CurrentBuild().Backgrounds;
             GuoSettingsStore.Draft.BuildPreset.Backgrounds = !origBg;
             long delta = GuoSettingsStore.PendingBuildByteDelta();
