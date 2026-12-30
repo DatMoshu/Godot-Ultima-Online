@@ -30,7 +30,7 @@ internal sealed class RainSurfaceQuery
         context.Query.Mask = mask;
         bool continuous = context.Map == world.MapIndex && ReferenceEquals(context.Field, field);
         // Rain on lighting water is drawn by the shader (water_rain): as waves each drop rang
-        // across several cells. The emitter stays for the Labs proof and the probes.
+        // across several cells. The emitter class stays for the probes.
         emitter.Reset();
         context.Field = field;
         context.Map = world.MapIndex;

@@ -595,7 +595,9 @@ internal sealed class WaterRipples
     {
         // Screen x = (X - Y) * 22, y = (X + Y) * 22, so a pixel offset is
         // (ox + oy) / 44 cells along X and (oy - ox) / 44 along Y.
-        return (o.X + (o.Offset.X + o.Offset.Y) / 44f, o.Y + (o.Offset.Y - o.Offset.X) / 44f);
+        // A sailing hull and what rides it are drawn shifted by the boat's smoothing pixels too.
+        float ox = o.Offset.X + o.BoatPresentationPixels.X, oy = o.Offset.Y + o.BoatPresentationPixels.Y;
+        return (o.X + (ox + oy) / 44f, o.Y + (oy - ox) / 44f);
     }
 
     private void Player(World world, WaterMask mask)

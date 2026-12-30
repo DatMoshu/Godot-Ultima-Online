@@ -923,14 +923,16 @@ internal static class WaterRender
         }
 #endif
 
-        // Canvas-local = inverse(view) * target; world = local + offset +
-        // 22, the half tile UpdateRealScreenPosition takes off for the
-        // top-left corner. The view has no rotation or skew, only zoom and
-        // translation, so a scale and an offset per axis carry it.
+        // Canvas-local = inverse(view) * target; world = local + offset, where a
+        // cell's centre sits at ((X - Y) * 22, (X + Y) * 22 - 4Z), the space
+        // water_cell reads. (The half tile UpdateRealScreenPosition takes off is a
+        // sprite's corner, not a pixel's; adding it drew all water a cell off in X.)
+        // The view has no rotation or skew, only zoom and translation, so a scale
+        // and an offset per axis carry it.
         Transform2D inv = view.AffineInverse();
         batcher.SetWaterUniform(
             "water_target_to_world",
-            new Vector4(inv.X.X, inv.Y.Y, inv.Origin.X + offsetX + 22, inv.Origin.Y + offsetY + 22));
+            new Vector4(inv.X.X, inv.Y.Y, inv.Origin.X + offsetX, inv.Origin.Y + offsetY));
 
         if (world?.Player == null)
         {

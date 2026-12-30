@@ -409,6 +409,10 @@ Surface changes, all styles (Classic never runs this shader):
   density, halved by low motion), not fed to the wave field, where each drop rang cells wide.
 - A boat's wake is placed from the hull's tiles (stern, bow and width along the heading; a lone
   rudder tile is not the stern), its rails open into a V, and the bow throws foam along the sides.
+- The water shader's pixel-to-cell transform no longer adds a half tile (22 px) to both axes. It
+  had since WATER-02, so every water effect was read one cell off in X: shore foam and shallows
+  sat beside the coast art, and wakes beside the hull. A sailing boat's wake also follows the
+  boat's smoothing pixels.
 
 Controller: `IPadStepper` (in `PadGumpNav.cs`) lets a gump step its own focused control with
 left and right, such as a slider or a style list, and draw the focus; up and down then go row
