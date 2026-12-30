@@ -476,8 +476,11 @@ namespace GUO.Game.Scenes
             ObserveAttributionLight(obj,"addlight-entry");
 #endif
             if (obj != null && _world.RoofPeeling.ShouldPeel(obj)) return;
+            // PORT DEVIATION (GUO): ADR-0048 lighting speed mode weighs every offer and keeps the nearest
+            // (GameScene.RealtimeLights.cs); the classic list below still takes the first hundred.
+            bool classicFull = _lightCount >= LightsLoader.MAX_LIGHTS_DATA_INDEX_COUNT;
             if (
-                _lightCount >= LightsLoader.MAX_LIGHTS_DATA_INDEX_COUNT
+                classicFull && !UseSpeedLights
                 || !UseLights && !UseAltLights && !UseSpeedLights // PORT DEVIATION (GUO): ADR-0048 lights by day too
                 || obj == null
             )
@@ -524,7 +527,8 @@ namespace GUO.Game.Scenes
 
             if (canBeAdded)
             {
-                ref LightData light = ref _lights[_lightCount];
+                LightData overflow = default;
+                ref LightData light = ref (classicFull ? ref overflow : ref _lights[_lightCount]);
 
                 ushort graphic = lightObject.Graphic;
 
@@ -626,7 +630,7 @@ namespace GUO.Game.Scenes
                 light.DrawX = x;
                 light.DrawY = y;
                 RecordRealtimeLight(obj, graphic, ref light); // PORT DEVIATION (GUO): ADR-0048 keeps the tile
-                _lightCount++;
+                if (!classicFull) _lightCount++;
 #if DEBUG
                 ObserveAttributionLight(obj,"addlight-accepted",lightId:light.ID);
 #endif
@@ -723,6 +727,7 @@ namespace GUO.Game.Scenes
             bool use_handles = _useObjectHandles;
             (var minChunkX, var minChunkY) = (minX >> 3, minY >> 3);
             (var maxChunkX, var maxChunkY) = (maxX >> 3, maxY >> 3);
+            StreamZoomedBlocks(map, minChunkX, minChunkY, maxChunkX, maxChunkY); // PORT DEVIATION (GUO): GameScene.ZoomStream.cs
 
             // PORT DEVIATION (GUO): stage timers for the perf probe (PERF-03);
             // one branch each while it is not measuring.
@@ -738,7 +743,8 @@ namespace GUO.Game.Scenes
                 {
                     // PORT DEVIATION (GUO): the editor's World view loads blocks ahead within a frame budget and, while it
                     // does, the walk takes only loaded ones. Outside the editor DrawLoadedBlocksOnly is a constant false.
-                    var chunk = map.GetChunk2(chunkX, chunkY, !DrawLoadedBlocksOnly);
+                    // A block a zoom-out added may still be queued (GameScene.ZoomStream.cs); the walk then skips it.
+                    var chunk = map.GetChunk2(chunkX, chunkY, !DrawLoadedBlocksOnly && LoadsNow(chunkX, chunkY));
                     if (chunk == null || chunk.IsDestroyed)
                         continue;
 

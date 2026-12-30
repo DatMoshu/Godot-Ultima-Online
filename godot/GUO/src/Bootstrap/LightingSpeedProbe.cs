@@ -219,6 +219,11 @@ public partial class LightingSpeedProbe : Node
         field.BeginSpeedReach();
         if(!ReferenceEquals(reach,field.GetSpeedReach(in source)) || reach.Revision!=revision || field.LastComputed!=0)
             throw new InvalidOperationException("Unchanged blocker grid recomputed its reach map.");
+        // A change outside the light's window (x -8..12 for this light) leaves its map as it is.
+        field.AddBlocker(15,15,32);
+        field.BeginSpeedReach();
+        if(field.GetSpeedReach(in source).Revision!=revision || field.LastComputed!=0)
+            throw new InvalidOperationException("A blocker out of the light's reach recomputed its reach map.");
         for(int y=0;y<16;y++) field.AddEdge(5,y,false,0,32);
         field.BeginSpeedReach();
         reach=field.GetSpeedReach(in source);
@@ -245,7 +250,8 @@ public partial class LightingSpeedProbe : Node
             throw new InvalidOperationException("First reach frame must compute every new map immediately.");
         var before=new int[lights.Length];
         for(int i=0;i<lights.Length;i++) before[i]=maps[i].Revision;
-        for(int y=0;y<16;y++) field.AddEdge(1,y,false,0,32);
+        // A wall along row 5 crosses every light's window, so all five maps go stale at once.
+        for(int x=0;x<40;x++) field.AddEdge(x,5,true,0,32);
         field.BeginSpeedReach();
         for(int i=0;i<lights.Length;i++) field.GetSpeedReach(in lights[i]);
         if(field.LastComputed!=GUO.Renderer.Lights.RealtimeLightField.ReachRefreshBudget

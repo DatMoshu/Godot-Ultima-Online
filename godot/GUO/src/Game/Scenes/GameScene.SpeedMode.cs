@@ -12,6 +12,9 @@ internal partial class GameScene
 {
     private SpeedLightFrame _speedLights;
     private Texture2D _speedLightOverride;
+    private RealtimeLightField.Source[] _speedEffects;
+    /// <summary>World light offers collected this frame, before any is filtered or left out (perf probes).</summary>
+    internal int SpeedSourceOffers { get; private set; }
 #if DEBUG
     internal int SpeedAmbientProbeTerm;
 #endif
@@ -39,6 +42,16 @@ internal partial class GameScene
             player.Offset.X,player.Offset.Y,peek.X,peek.Y,Camera.Zoom);
     }
 
+    // A temporary or injected light joins the offers: not a window, not a lamp post.
+    private void AppendSpeedSource(in RealtimeLightField.Source source)
+    {
+        if (_rtSourceCount >= RtOfferCapacity) return;
+        if (_rtSourceWindow != null) _rtSourceWindow[_rtSourceCount] = false;
+        if (_rtSourceLampGraphic != null) _rtSourceLampGraphic[_rtSourceCount] = 0;
+        if (_rtSourceLampDefaultStyle != null) _rtSourceLampDefaultStyle[_rtSourceCount] = false;
+        _rtSources[_rtSourceCount++] = source;
+    }
+
     // PORT DEVIATION (GUO): ADR-0048. Offers are collected by the existing
     // AddLight path; only reach maps are evaluated here, never the full field.
     private void DrawSpeedLights(UltimaBatcher2D batcher,RenderTargets targets,ref Transform2D matrix)
@@ -55,24 +68,29 @@ internal partial class GameScene
             long reachStart=System.Diagnostics.Stopwatch.GetTimestamp();
             SpeedLightFrame.GridTicks+=reachStart-gridStart;
             _rtField.BeginSpeedReach(gridChanged);
-            _rtSources ??=new RealtimeLightField.Source[RtSourceCapacity];
+            _rtSources ??=new RealtimeLightField.Source[RtOfferCapacity];
             float level=RealtimeAmbientLevel();
+            SpeedSourceOffers=_rtSourceCount;
             FilterSpeedWindowLights(RealtimeLightField.OutdoorLampFactor(level));
-            _rtSourceCount+=RealtimeLightEffects.Collect(Time.Ticks,_rtSources,_rtSourceCount,
-                SpellLighting.Enabled(ProfileManager.CurrentProfile));
 #if !PERF_DUMP_CUO
             if (GUO.Host.ShotDump.ShowcaseLights.Count > 0)
             {
-                foreach (var sl in GUO.Host.ShotDump.ShowcaseLights)
-                {
-                    if (_rtSourceCount >= RtSourceCapacity) break;
-                    if (_rtSourceWindow != null) _rtSourceWindow[_rtSourceCount] = false;
-                    if (_rtSourceLampGraphic != null) _rtSourceLampGraphic[_rtSourceCount] = 0;
-                    if (_rtSourceLampDefaultStyle != null) _rtSourceLampDefaultStyle[_rtSourceCount] = false;
-                    _rtSources[_rtSourceCount++] = sl;
-                }
+                foreach (var sl in GUO.Host.ShotDump.ShowcaseLights) AppendSpeedSource(sl);
             }
 #endif
+            // Spell bursts keep their slots (ADR-0039 shares the cap with them); the nearest world lights take the rest.
+            _speedEffects ??=new RealtimeLightField.Source[RealtimeLightEffects.MaxLights];
+            int effects=RealtimeLightEffects.Collect(Time.Ticks,_speedEffects,0,
+                SpellLighting.Enabled(ProfileManager.CurrentProfile));
+            int budget=RtSourceCapacity-effects;
+#if GUO_LABS
+            // Lab lights are added below; leave them their share of the budget.
+            if (GUO.Labs.Sparks.SparksLab.Active) budget-=GUO.Labs.Sparks.SparksLab.FrameLights.Count;
+            if (GUO.Labs.Volumetrics.VolumetricsLab.Active) budget-=GUO.Labs.Volumetrics.VolumetricsLab.FrameLights.Count;
+            budget=Math.Max(0,budget);
+#endif
+            SelectSpeedLights(budget,SpeedModeCameraOrigin(),Camera.Bounds.Width/(float)Math.Max(1,Camera.Bounds.Height));
+            for(int i=0;i<effects;i++) AppendSpeedSource(_speedEffects[i]);
 #if GUO_LABS
             if (GUO.Labs.Sparks.SparksLab.Active)
             {
@@ -80,10 +98,7 @@ internal partial class GameScene
                 foreach (var sl in GUO.Labs.Sparks.SparksLab.FrameLights)
                 {
                     if (_rtSourceCount >= RtSourceCapacity) break;
-                    if (_rtSourceWindow != null) _rtSourceWindow[_rtSourceCount] = false;
-                    if (_rtSourceLampGraphic != null) _rtSourceLampGraphic[_rtSourceCount] = 0;
-                    if (_rtSourceLampDefaultStyle != null) _rtSourceLampDefaultStyle[_rtSourceCount] = false;
-                    _rtSources[_rtSourceCount++] = sl;
+                    AppendSpeedSource(sl);
                 }
             }
             if (GUO.Labs.Volumetrics.VolumetricsLab.Active)
@@ -91,10 +106,7 @@ internal partial class GameScene
                 foreach (var sl in GUO.Labs.Volumetrics.VolumetricsLab.FrameLights)
                 {
                     if (_rtSourceCount >= RtSourceCapacity) break;
-                    if (_rtSourceWindow != null) _rtSourceWindow[_rtSourceCount] = false;
-                    if (_rtSourceLampGraphic != null) _rtSourceLampGraphic[_rtSourceCount] = 0;
-                    if (_rtSourceLampDefaultStyle != null) _rtSourceLampDefaultStyle[_rtSourceCount] = false;
-                    _rtSources[_rtSourceCount++] = sl;
+                    AppendSpeedSource(sl);
                 }
                 GUO.Labs.Volumetrics.VolumetricsLab.CaptureSceneLights(_rtSources.AsSpan(0, _rtSourceCount));
             }

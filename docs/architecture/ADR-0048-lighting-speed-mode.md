@@ -86,6 +86,14 @@ computes
   No full-grid field is computed in this mode.
 - `shadow`: section 3.
 - Lights are the classic `AddLight` offers (the 100-offer cap), plus spell bursts when that option is on.
+  Amended 2026-12-30 (task 3860): every offer of the frame is weighed (up to 2048), not the first 100 in draw
+  order, which in a zoomed-out city were mostly window offers far from the player, so the lamps around them went
+  dark. Window offers are filtered; if more than the cap remain, those nearest the view's centre are kept, in the
+  view's shape, and the outermost 15% of that distance fade to nothing so the choice moves without pops. Spell
+  bursts keep their slots. The classic list and classic lighting are unchanged.
+- The blocker grid follows the view's centre and widens with the zoom (up to 384 tiles a side) instead of starting
+  at the first visible block, only changed map blocks are refilled, and a reach map is recomputed only when the
+  blockers its own rays can reach change (amended 2026-12-30). The lamp-shadow wall grid covers its middle 192 tiles.
 - Ambient: the shard light level through the existing ramp (`RealtimeLightField.AmbientFor`), with a night
   floor option (default 3%) and the roof dim (`RoofDaylight`) for covered pixels. The ramp keeps true dark at the
   classic level the shard sends; it is not re-balanced to another client's level.
