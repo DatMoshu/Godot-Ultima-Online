@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// GUO-owned (owner water sprint 2026-11-22): --water-look-shot --water-look-only coast|pan|bench|review.
+// GUO-owned (owner water sprint 2026-11-22): --water-look-shot --water-look-only coast|pan|bench|review|controls.
 // Matched captures of coasts for the seam work: stills at fixed spots under a pinned light
 // level and a frozen water clock, and a cell-by-cell pan that measures what changes on screen
 // when the water windows re-centre. "review" shoots fixed scenes (stills, clips on a stepped
-// clock, frame times) for before/after comparisons. Dev shards only (staff [go). The profile
-// is put back.
+// clock, frame times) for before/after comparisons. "controls" proves each Water panel control
+// changes water pixels and Undo puts them back, and shoots the panel with a pad focus. Dev shards
+// only (staff [go). The profile is put back.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using Godot;
 using GUO.Configuration;
+using GUO.Game.Managers;
+using GUO.Game.UI.Controls;
+using GUO.Game.UI.Gumps;
+using GUO.Input;
+using GUO.Input.Gamepad;
 using GUO.Renderer.Water;
+using GumpLabel = GUO.Game.UI.Controls.Label;
 
 namespace GUO.Host;
 
@@ -68,6 +75,7 @@ internal static class WaterSprintShot
                 "pan" => await Pan(host, world, dir),
                 "bench" => await Bench(host, world, dir),
                 "review" => await Review(host, world, dir),
+                "controls" => await Controls(host, world, dir),
                 _ => await Coast(host, world, dir)
             };
         }
@@ -199,6 +207,195 @@ internal static class WaterSprintShot
             GD.Print("[water sprint] review " + line);
         }
         return ok;
+    }
+
+    /// <summary>
+    /// Every Water panel control in turn on one held shore frame, set through the panel as a
+    /// click would set it, and put back with Undo. Water pixels only (styled against classic, and
+    /// still in the reference frames, so art and creatures are left out); each control is compared
+    /// with a frame taken just before it, so slow scene drift does not count, and a row with no
+    /// change gives the noise. Ripple settings are compared on one pattern of splashes, with the
+    /// same setting twice as the noise. Writes controls.csv and panel.png.
+    /// </summary>
+    private static async System.Threading.Tasks.Task<bool> Controls(Node host, Game.World world, string dir)
+    {
+        var camera = Client.Game.GetScene<Game.Scenes.GameScene>()?.Camera;
+        float zoom = camera?.Zoom ?? 1f;
+        string[] at = Env("GUO_WSS_SPOT", "3496 2610 -5").Split(' ');
+        Directory.CreateDirectory(dir);
+        _light = 0;
+        WaterRender.FrozenSeconds = 40f;
+        if (!await GoTo(host, world, int.Parse(at[0]), int.Parse(at[1]), int.Parse(at[2]), 240)) return false;
+        if (camera != null) camera.Zoom = zoom;
+
+        UIManager.GetGump<WaterQuickGump>()?.Dispose();
+        WaterQuickGump.Open(world);
+        var gump = UIManager.GetGump<WaterQuickGump>();
+        HSliderBar S(string name) => Field<HSliderBar>(gump, name);
+        HSliderBar Pair(string name) => Field<(GumpLabel, HSliderBar)>(gump, name).Item2;
+        Checkbox Box(string name) => Field<Checkbox>(gump, name);
+        void Style(string id) => Field<Combobox>(gump, "_style").SelectedIndex = Array.IndexOf(Field<string[]>(gump, "_ids"), id);
+        string Says() => string.Join(" / ", Array.FindAll(
+            new[] { Field<GumpLabel>(gump, "_surfaceReason").Text, Field<GumpLabel>(gump, "_depthReason").Text },
+            t => !string.IsNullOrEmpty(t)));
+
+        gump.OnButtonClick(11); // Coastal
+        await PanelShot(host, gump, dir);
+        Box("_ripples").IsChecked = false; // rings that move would hide what the still controls change
+        gump.OnButtonClick(4); // Apply: where every Undo below goes back to
+
+        using var csv = new StreamWriter(Path.Combine(dir, "controls.csv"));
+        csv.WriteLine("control,waterPixels,changed,changedShare,afterUndoOrNoise,panelSays");
+        bool ok = true;
+        void Row(string control, int water, int changed, int back, string says)
+        {
+            string line = string.Create(CultureInfo.InvariantCulture,
+                $"{control},{water},{changed},{(water > 0 ? (double)changed / water : 0):F4},{back},\"{says}\"");
+            csv.WriteLine(line);
+            GD.Print("[water sprint] control " + line);
+            if (changed <= back && !control.StartsWith("no change")) ok = false;
+        }
+
+        async System.Threading.Tasks.Task<(byte[] Frame, bool[] Water, int Count)> Reference()
+        {
+            gump.OnButtonClick(21); // Classic
+            byte[] classic = await Settled(host, 100);
+            gump.OnButtonClick(3);
+            byte[] a = await Settled(host, 100), b = await Settled(host, 45), c = await Settled(host, 45);
+            var water = new bool[a.Length / 3];
+            int count = 0;
+            for (int i = 0; i < water.Length; i++)
+            {
+                water[i] = Differs(a, classic, i) && !Differs(a, b, i) && !Differs(a, c, i);
+                if (water[i]) count++;
+            }
+            return (a, water, count);
+        }
+
+        async System.Threading.Tasks.Task Each((byte[] Frame, bool[] Water, int Count) r, params (string Name, Action Change)[] tests)
+        {
+            foreach (var (name, change) in tests)
+            {
+                PinLight(world);
+                byte[] before = await Settled(host, 30);
+                change();
+                string says = Says();
+                PinLight(world);
+                int changed = Changed(await Settled(host, 90), before, r.Water);
+                gump.OnButtonClick(3); // Undo
+                PinLight(world);
+                int back = Changed(await Settled(host, 90), before, r.Water);
+                Row(name, r.Count, changed, back, says);
+            }
+        }
+
+        var lighting = await Reference();
+        await Each(lighting,
+            ("no change (noise)", () => { }),
+            ("look Calm", () => gump.OnButtonClick(10)),
+            ("look Rough", () => gump.OnButtonClick(12)),
+            ("style classic", () => gump.OnButtonClick(21)),
+            ("wave speed 20", () => S("_speed").Value = 20),
+            ("wave height 150", () => S("_wave").Value = 150),
+            ("sun glints 150", () => S("_glint").Value = 150),
+            ("wind 100", () => S("_wind").Value = 100),
+            ("low motion on", () => Box("_lowMotion").IsChecked = true),
+            ("surf and foam 0", () => S("_foam").Value = 0),
+            ("shore waves 0", () => Pair("_shore").Value = 0),
+            ("depth colour 0", () => Pair("_depth").Value = 0),
+            ("caustics 0", () => Pair("_caustics").Value = 0),
+            ("storm preview 100", () => Pair("_stormPreview").Value = 100),
+            ("no change again (noise)", () => { }));
+
+        // Shallow shores belong to the styles other than lighting; they share the depth rows.
+        Style("uo");
+        Box("_shallow").IsChecked = true;
+        Pair("_shallowStrength").Value = 60;
+        gump.OnButtonClick(4);
+        var uo = await Reference();
+        await Each(uo,
+            ("uo: shallow shores off", () => Box("_shallow").IsChecked = false),
+            ("uo: shore strength 0", () => Pair("_shallowStrength").Value = 0));
+
+        // Ripples: the same splashes under each setting (the boat wake is filmed by the wake mode).
+        Style("lighting");
+        Box("_ripples").IsChecked = true;
+        gump.OnButtonClick(4);
+        async System.Threading.Tasks.Task<byte[]> Splashed()
+        {
+            await InputProbe.Wait(host, 100);
+            var field = WaterRender.Ripples;
+            field.Reset();
+            await InputProbe.Wait(host, 4); // the field centres on the player again
+            for (int y = -12; y <= 12; y += 4)
+            for (int x = -12; x <= 12; x += 4)
+                field.Stamp(world.Player.X + x, world.Player.Y + y, 1.2f, 1f);
+            return await Settled(host, 12);
+        }
+        S("_ripplesDensity").Value = 100;
+        byte[] full = await Splashed();
+        int same = Changed(await Splashed(), full, lighting.Water);
+        S("_ripplesDensity").Value = 0;
+        Row("ripple density 100 vs 0 (splashes)", lighting.Count, Changed(await Splashed(), full, lighting.Water), same, Says());
+        S("_ripplesDensity").Value = 100;
+        Box("_ripples").IsChecked = false;
+        Row("ripples and wakes on vs off (splashes)", lighting.Count, Changed(await Splashed(), full, lighting.Water), same, Says());
+
+        gump.OnButtonClick(3);
+        gump.Dispose();
+        return ok;
+    }
+
+    // The panel as a pad user meets it, the D-pad walked down to a slider.
+    private static async System.Threading.Tasks.Task PanelShot(Node host, WaterQuickGump gump, string dir)
+    {
+        var mode = typeof(InputMode).GetProperty(nameof(InputMode.Current));
+        InputKind before = InputMode.Current;
+        GUO.Renderer.CleanShots.Set(false);
+        mode.SetValue(null, InputKind.Gamepad);
+        try
+        {
+            var target = Field<HSliderBar>(gump, "_glint");
+            for (int i = 0; i < 40 && PadGumpNav.FocusedIn(gump) != target; i++)
+            {
+                PadGumpNav.HandleButton(JoyButton.DpadDown, true);
+                await InputProbe.Wait(host, 2);
+            }
+            await InputProbe.Wait(host, 30);
+            using Image shot = await Grab(host);
+            shot.SavePng(Path.Combine(dir, "panel.png"));
+            GD.Print($"[water sprint] panel {gump.X},{gump.Y} {gump.Width}x{gump.Height} in {shot.GetWidth()}x{shot.GetHeight()} padFocus={PadGumpNav.FocusedIn(gump) == target}");
+        }
+        finally
+        {
+            mode.SetValue(null, before);
+            GUO.Renderer.CleanShots.Set(true);
+        }
+    }
+
+    private static T Field<T>(object o, string name) =>
+        (T)o.GetType().GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(o);
+
+    private static async System.Threading.Tasks.Task<byte[]> Settled(Node host, int frames)
+    {
+        await InputProbe.Wait(host, frames);
+        using Image shot = await Grab(host);
+        shot.Convert(Image.Format.Rgb8);
+        return shot.GetData();
+    }
+
+    private static bool Differs(byte[] a, byte[] b, int pixel)
+    {
+        int i = pixel * 3;
+        return Math.Abs(a[i] - b[i]) + Math.Abs(a[i + 1] - b[i + 1]) + Math.Abs(a[i + 2] - b[i + 2]) > 6;
+    }
+
+    private static int Changed(byte[] a, byte[] b, bool[] mask)
+    {
+        int n = 0;
+        for (int i = 0; i < mask.Length; i++)
+            if (mask[i] && Differs(a, b, i)) n++;
+        return n;
     }
 
     /// <summary>

@@ -102,7 +102,7 @@ internal static class WaterLookShot
         }
         if (Only is "creatures" or "scout" or "audit")
             return await WaterCreatureShot.Run(host, world, dir, Only);
-        if (Only is "coast" or "pan" or "bench" or "review")
+        if (Only is "coast" or "pan" or "bench" or "review" or "controls")
             return await WaterSprintShot.Run(host, world, dir, Only);
         await InputProbe.Say(host, "[go Trammel");
         await InputProbe.Wait(host, 120);
