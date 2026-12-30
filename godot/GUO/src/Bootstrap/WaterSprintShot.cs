@@ -156,7 +156,7 @@ internal static class WaterSprintShot
         var camera = Client.Game.GetScene<Game.Scenes.GameScene>()?.Camera;
         Directory.CreateDirectory(dir);
         using var csv = new StreamWriter(Path.Combine(dir, "scenes.csv"));
-        csv.WriteLine("scene,x,y,z,zoom,light,width,height,style,frames,medianMs,p95Ms,maxMs,maskMs");
+        csv.WriteLine("scene,x,y,z,zoom,light,width,height,style,frames,medianMs,p95Ms,maxMs,maskMs,gpuMedianMs,gpuP95Ms");
         bool ok = true;
         foreach (string part in Env("GUO_WSS_SCENES", DefaultScenes).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
@@ -190,23 +190,32 @@ internal static class WaterSprintShot
             }
 
             WaterRender.FrozenSeconds = null;
-            var t = await FrameTimes(host, world, bench);
+            var gpu = new List<double>(bench);
+            var t = await FrameTimes(host, world, bench, gpu);
             var size = host.GetViewport().GetVisibleRect().Size;
             string line = string.Create(CultureInfo.InvariantCulture,
-                $"{name},{world.Player.X},{world.Player.Y},{world.Player.Z},{camera?.Zoom ?? 1f},{_light},{(int)size.X},{(int)size.Y},{ProfileManager.CurrentProfile.WaterStyle},{t.Count},{Percentile(t, 0.5):F3},{Percentile(t, 0.95):F3},{(t.Count > 0 ? t[^1] : 0):F3},{WaterRender.MaskStats.Ms:F2}");
+                $"{name},{world.Player.X},{world.Player.Y},{world.Player.Z},{camera?.Zoom ?? 1f},{_light},{(int)size.X},{(int)size.Y},{ProfileManager.CurrentProfile.WaterStyle},{t.Count},{Percentile(t, 0.5):F3},{Percentile(t, 0.95):F3},{(t.Count > 0 ? t[^1] : 0):F3},{WaterRender.MaskStats.Ms:F2},{Percentile(gpu, 0.5):F3},{Percentile(gpu, 0.95):F3}");
             csv.WriteLine(line);
             GD.Print("[water sprint] review " + line);
         }
         return ok;
     }
 
-    /// <summary>Sorted frame times (ms) with vsync off and no frame limit; both restored after.</summary>
-    private static async System.Threading.Tasks.Task<List<double>> FrameTimes(Node host, Game.World world, int frames)
+    /// <summary>
+    /// Sorted frame times (ms) with vsync off and no frame limit; both restored after.
+    /// <paramref name="gpu"/> gets the sorted GPU time of every viewport (the world target
+    /// where the water is drawn among them), which says what a shader change costs.
+    /// </summary>
+    private static async System.Threading.Tasks.Task<List<double>> FrameTimes(Node host, Game.World world, int frames, List<double> gpu)
     {
+        var viewports = new List<Rid> { host.GetTree().Root.GetViewportRid() };
+        foreach (Node node in host.GetTree().Root.FindChildren("*", "SubViewport", true, false))
+            viewports.Add(((SubViewport)node).GetViewportRid());
         var vsync = DisplayServer.WindowGetVsyncMode();
         int cap = Engine.MaxFps;
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
         Engine.MaxFps = 0;
+        foreach (Rid v in viewports) RenderingServer.ViewportSetMeasureRenderTime(v, true);
         var t = new List<double>(frames);
         try
         {
@@ -219,13 +228,18 @@ internal static class WaterSprintShot
                 ulong now = Godot.Time.GetTicksUsec();
                 t.Add((now - last) / 1000.0);
                 last = now;
+                double sum = 0;
+                foreach (Rid v in viewports) sum += RenderingServer.ViewportGetMeasuredRenderTimeGpu(v);
+                if (sum > 0) gpu.Add(sum);
             }
         }
         finally
         {
             DisplayServer.WindowSetVsyncMode(vsync);
             Engine.MaxFps = cap;
+            foreach (Rid v in viewports) RenderingServer.ViewportSetMeasureRenderTime(v, false);
         }
+        gpu.Sort();
         t.Sort();
         return t;
     }

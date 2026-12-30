@@ -155,7 +155,8 @@ internal static class WaterLookShot
     }
 
     // GUO_WSS_TUNE="speed=90,wave=80,glint=70,wind=40,foam=80,shore=85,depth=130,caustics=110":
-    // numbers on top of the look, for matched captures of two builds (only fields both have).
+    // numbers on top of the look, for matched captures of two builds. "wake" and "lowmotion"
+    // are set by name, so a build without them ignores them.
     private static void Tune(Profile p)
     {
         string tune = System.Environment.GetEnvironmentVariable("GUO_WSS_TUNE") ?? "";
@@ -173,6 +174,9 @@ internal static class WaterLookShot
                 case "shore": p.WaterTuneShore = v; break;
                 case "depth": p.WaterTuneDepth = v; break;
                 case "caustics": p.WaterTuneCaustics = v; break;
+                case "ripples": UoPlusOptions.Set(p, UoPlusFeature.WaterRipples, true, v); break;
+                case "wake": typeof(Profile).GetProperty("WaterTuneWake")?.SetValue(p, v); break;
+                case "lowmotion": typeof(Profile).GetProperty("WaterLowMotion")?.SetValue(p, v != 0); break;
                 default: GD.PrintErr($"[water look] unknown tune '{part}'"); break;
             }
         }
