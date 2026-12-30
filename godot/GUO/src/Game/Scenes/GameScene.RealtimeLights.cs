@@ -26,6 +26,10 @@ namespace GUO.Game.Scenes
         private bool[] _rtSourceWindow;
         private ushort[] _rtSourceLampGraphic;
         private bool[] _rtSourceLampDefaultStyle;
+        private readonly System.Collections.Generic.List<Vector2I> _rtIndoorLights = new(256);
+        private float[] _rtRank;
+        private int[] _rtOrder;
+        private float[] _rtWeight;
 
         /// <summary>A window light glows only with a non-window light this many tiles away, on a roofed (inside) tile.</summary>
         private const int WindowLightInteriorReach = 4;
@@ -40,6 +44,15 @@ namespace GUO.Game.Scenes
         private void FilterSpeedWindowLights(float outdoorLampFactor)
         {
             if (_rtSourceWindow == null || _rtField == null) return;
+            // The lights a window glow can lean on: not windows, on a roofed tile. A wide view offers hundreds of
+            // windows, so they are listed once instead of rescanning every offer for each.
+            _rtIndoorLights.Clear();
+            for (int i = 0; i < _rtSourceCount; i++)
+            {
+                var o = _rtSources[i];
+                if (!_rtSourceWindow[i] && _rtField.IsRoofed(o.X, o.Y)) _rtIndoorLights.Add(new Vector2I(o.X, o.Y));
+            }
+
             int kept = 0;
             for (int i = 0; i < _rtSourceCount; i++)
             {
@@ -67,16 +80,16 @@ namespace GUO.Game.Scenes
                 if (_rtSourceWindow[i])
                 {
                     bool lit = false;
-                    for (int j = 0; j < _rtSourceCount && !lit; j++)
+                    foreach (var o in _rtIndoorLights)
                     {
-                        if (_rtSourceWindow[j]) continue;
-                        var o = _rtSources[j];
-                        lit = Math.Abs(o.X - s.X) <= WindowLightInteriorReach && Math.Abs(o.Y - s.Y) <= WindowLightInteriorReach
-                            && _rtField.IsRoofed(o.X, o.Y);
+                        lit = Math.Abs(o.X - s.X) <= WindowLightInteriorReach && Math.Abs(o.Y - s.Y) <= WindowLightInteriorReach;
+                        if (lit) break;
                     }
                     if (!lit) continue;
                     s = new RealtimeLightField.Source(s.X, s.Y, s.Z, Math.Min(s.Radius, WindowGlowRadius), s.Color,
                         s.OffsetX, s.OffsetY, s.Curve, Math.Min(s.Energy, WindowGlowEnergy), s.CustomCurve);
+                    // A kept glow counts for the windows after it, as it did when every offer was rescanned.
+                    if (_rtField.IsRoofed(s.X, s.Y)) _rtIndoorLights.Add(new Vector2I(s.X, s.Y));
                 }
                 _rtSourceWindow[kept] = false;
                 if (_rtSourceLampGraphic != null) _rtSourceLampGraphic[kept] = 0;
@@ -98,11 +111,61 @@ namespace GUO.Game.Scenes
         /// <summary>Effective screen diameter per tile after corner averaging and falloff.</summary>
         private const float RadiusDiameter = 44f;
 
-        /// <summary>Grid side cap, cells (a zoomed-out 4K view fits well inside).</summary>
+        /// <summary>Side cap, cells, of the lamp shadow wall grid: it serves the lamps nearest the viewer.</summary>
         private const int RtMaxSide = 192;
 
-        /// <summary>Existing world offers take priority; bursts use remaining budget.</summary>
+        /// <summary>The most lights drawn in a frame, the classic cap.</summary>
         private const int RtSourceCapacity = RealtimeLightEffects.FrameLightCap;
+
+        /// <summary>Offers weighed in a frame before the nearest are chosen: a wide city view offers many hundreds.</summary>
+        private const int RtOfferCapacity = 2048;
+
+        /// <summary>The outer share of the chosen disc over which lights fade out, so the choice moves without pops.</summary>
+        private const float RtSelectionFade = 0.15f;
+
+        /// <summary>
+        /// Keeps the <paramref name="budget"/> offers nearest <paramref name="centre"/>, measured in the view's shape
+        /// (screen diamonds, <paramref name="aspect"/> = width over height), in offer order. The outermost fade to
+        /// nothing as they near the first one left out, so a light crossing the boundary does not pop.
+        /// </summary>
+        private void SelectSpeedLights(int budget, Vector2I centre, float aspect)
+        {
+            int count = _rtSourceCount;
+            if (count <= budget) return;
+            _rtRank ??= new float[RtOfferCapacity];
+            _rtOrder ??= new int[RtOfferCapacity];
+            _rtWeight ??= new float[RtOfferCapacity];
+            for (int i = 0; i < count; i++)
+            {
+                var s = _rtSources[i];
+                float dx = s.X - centre.X, dy = s.Y - centre.Y;
+                float across = (dx - dy) / aspect, down = dx + dy;
+                _rtRank[i] = across * across + down * down;
+                _rtOrder[i] = i;
+                _rtWeight[i] = -1f;
+            }
+
+            Array.Sort(_rtRank, _rtOrder, 0, count);
+            float cut = MathF.Sqrt(_rtRank[budget]);
+            float fade = cut * RtSelectionFade;
+            for (int k = 0; k < budget; k++)
+            {
+                float t = fade <= 0f ? 1f : Math.Clamp((cut - MathF.Sqrt(_rtRank[k])) / fade, 0f, 1f);
+                _rtWeight[_rtOrder[k]] = t * t * (3f - 2f * t);
+            }
+
+            int kept = 0;
+            for (int i = 0; i < count; i++)
+            {
+                float weight = _rtWeight[i];
+                if (weight < 0f) continue;
+                var s = _rtSources[i];
+                _rtSources[kept++] = weight >= 1f ? s : new RealtimeLightField.Source(s.X, s.Y, s.Z, s.Radius, s.Color,
+                    s.OffsetX, s.OffsetY, s.Curve, s.Energy * weight, s.CustomCurve);
+            }
+
+            _rtSourceCount = kept;
+        }
 
         /// <summary>Per frame, before the world draw: the spell-burst table follows the Spell lighting option.</summary>
         private static void PrepareSpellLights()
@@ -127,11 +190,11 @@ namespace GUO.Game.Scenes
 #endif
                 return;
             } // PORT DEVIATION (GUO): ADR-0048 same offers.
-            _rtSources ??= new RealtimeLightField.Source[RtSourceCapacity];
+            _rtSources ??= new RealtimeLightField.Source[RtOfferCapacity];
 #if GUO_LABS
             GUO.Labs.LightExplorer.LightExplorer.ObserveOffer(obj, graphic);
 #endif
-            if (_rtSourceCount >= LightsLoader.MAX_LIGHTS_DATA_INDEX_COUNT) {
+            if (_rtSourceCount >= RtOfferCapacity) {
 #if DEBUG
                 ObserveAttributionLight(obj,"record-source-capacity-reject");
 #endif
@@ -163,9 +226,9 @@ namespace GUO.Game.Scenes
             // Tiledata flags many window statics as light sources (classic draws a
             // small window-light shape). Mark them: lighting speed mode keeps their
             // glow only when a real light stands inside behind them.
-            _rtSourceWindow ??= new bool[RtSourceCapacity];
-            _rtSourceLampGraphic ??= new ushort[RtSourceCapacity];
-            _rtSourceLampDefaultStyle ??= new bool[RtSourceCapacity];
+            _rtSourceWindow ??= new bool[RtOfferCapacity];
+            _rtSourceLampGraphic ??= new ushort[RtOfferCapacity];
+            _rtSourceLampDefaultStyle ??= new bool[RtOfferCapacity];
             ref var statics = ref Client.Game.UO.FileManager.TileData.StaticData;
             bool isWindow = obj is Static or Multi && obj.Graphic < statics.Length && statics[obj.Graphic].IsWindow;
             bool isLampPost = obj is Static or Multi or Item && !isWindow && obj.Graphic >= 0x0B20 && obj.Graphic <= 0x0B28;

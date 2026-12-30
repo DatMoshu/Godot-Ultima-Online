@@ -11,7 +11,11 @@ internal sealed partial class RealtimeLightField
     {
         internal byte[] Pixels;
         internal int Side, Scale, X, Y, Revision;
+        /// <summary>The blockers its rays can touch, as computed, and the grid generation they were last seen at.</summary>
         internal ulong Blockers;
+        internal int Checked;
+        /// <summary>The last frame it was asked for, so a full cache drops what walking has left behind.</summary>
+        internal int Used;
         internal float[] Scratch;
         /// <summary>Frames this map has been served after its blockers changed (the budget's starvation guard).</summary>
         internal int StaleFrames,StaleStamp;
@@ -32,7 +36,8 @@ internal sealed partial class RealtimeLightField
     /// <summary>Cumulative reach maps computed and deferred, for the perf probe.</summary>
     internal static long ReachComputedTotal,ReachDeferredTotal;
     private readonly Dictionary<CacheKey,SpeedReach> _speedReach = new();
-    private ulong _speedHash;
+    private readonly List<CacheKey> _speedReachIdle = new();
+    private int _speedGeneration;
     private int _speedRevision;
     private int[] _speedPrefix=Array.Empty<int>();
     private int[] _speedBlockerDistance=Array.Empty<int>();
@@ -68,14 +73,38 @@ internal sealed partial class RealtimeLightField
         return _blockTop[i]!=NoBlock || _hTop[i]!=NoBlock || _vTop[i]!=NoBlock;
     }
 
+    /// <summary>Frames a map may go unasked before a full cache drops it.</summary>
+    private const int ReachIdleFrames=120;
+
     internal void BeginSpeedReach(bool blockersChanged=true)
     {
-        if(blockersChanged) {
-            _speedHash=HashBlockers();
-            _speedHash^=((ulong)(uint)_width<<32)|(uint)_height;
-        }
+        if(blockersChanged) _speedGeneration++;
         LastComputed=0; LastDeferred=0; _reachRefreshesLeft=ReachRefreshBudget; _stampedFrame++;
+        if (_speedReach.Count<=CacheLimit) return;
+        foreach(var pair in _speedReach) if(_stampedFrame-pair.Value.Used>ReachIdleFrames) _speedReachIdle.Add(pair.Key);
+        foreach(var key in _speedReachIdle) _speedReach.Remove(key);
+        _speedReachIdle.Clear();
         if (_speedReach.Count>CacheLimit) _speedReach.Clear();
+    }
+
+    // A map depends only on the cells its rays can reach: its window (ComputeReach samples radius tiles each way) and
+    // the blocker-distance search three tiles beyond it. Hashing those, not the whole grid, keeps every map that a
+    // change elsewhere (a walk, a new block, a far house) cannot have altered.
+    private ulong LocalBlockers(int sx,int sy,int radius)
+    {
+        int r=radius+3;
+        ulong h=14695981039346656037UL;
+        unchecked {
+            for(int y=sy-r;y<=sy+r;y++) for(int x=sx-r;x<=sx+r;x++) {
+                if(!Contains(x,y)) { h=(h^ulong.MaxValue)*1099511628211UL; continue; }
+                int i=Index(x,y);
+                ulong cell=(ushort)_blockTop[i] | (ulong)(ushort)_hTop[i]<<16 | (ulong)(ushort)_vTop[i]<<32 | (ulong)(byte)_groundZ[i]<<48;
+                h=(h^cell)*1099511628211UL;
+                if(_hTop[i]!=NoBlock) h=(h^BitConverter.SingleToUInt32Bits(_hOff[i]))*1099511628211UL;
+                if(_vTop[i]!=NoBlock) h=(h^BitConverter.SingleToUInt32Bits(_vOff[i]))*1099511628211UL;
+            }
+        }
+        return h;
     }
 
     internal SpeedReach GetSpeedReach(in Source source)
@@ -86,16 +115,26 @@ internal sealed partial class RealtimeLightField
         int side=(radius*2+1)*scale;
         if (!_speedReach.TryGetValue(key,out var reach))
             _speedReach.Add(key,reach=new SpeedReach());
-        if (reach.Pixels!=null && reach.Blockers==_speedHash && reach.Side==side
-            && reach.X==source.X-radius && reach.Y==source.Y-radius) { reach.StaleFrames=0; return reach; }
-        if (reach.Pixels!=null && reach.Side==side && reach.X==source.X-radius && reach.Y==source.Y-radius
-            && _reachRefreshesLeft<=0 && reach.StaleFrames<MaxStaleFrames)
+        reach.Used=_stampedFrame;
+        ulong blockers=0;
+        bool hashed=false;
+        if (reach.Pixels!=null && reach.Side==side && reach.X==source.X-radius && reach.Y==source.Y-radius)
         {
-            if (reach.StaleStamp!=_stampedFrame) { reach.StaleFrames++; reach.StaleStamp=_stampedFrame; }
-            LastDeferred++; ReachDeferredTotal++;
-            return reach;
+            if (reach.Checked!=_speedGeneration)
+            {
+                blockers=LocalBlockers(source.X,source.Y,radius);
+                hashed=true;
+                if (blockers==reach.Blockers) reach.Checked=_speedGeneration;
+            }
+            if (reach.Checked==_speedGeneration) { reach.StaleFrames=0; return reach; }
+            if (_reachRefreshesLeft<=0 && reach.StaleFrames<MaxStaleFrames)
+            {
+                if (reach.StaleStamp!=_stampedFrame) { reach.StaleFrames++; reach.StaleStamp=_stampedFrame; }
+                LastDeferred++; ReachDeferredTotal++;
+                return reach;
+            }
+            _reachRefreshesLeft--;
         }
-        if (reach.Pixels!=null && reach.Side==side && reach.X==source.X-radius && reach.Y==source.Y-radius) _reachRefreshesLeft--;
         // ComputeReach leaves its exact binary rays in _scratchVis. Its existing
         // classic blurred result stays private to this cache and is never summed.
         int classicScale=_fineScale;
@@ -142,7 +181,8 @@ internal sealed partial class RealtimeLightField
             reach.Pixels[index*2+1]=count>0 || soft>0f ? (byte)255 : (byte)0;
         }
         reach.Side=side; reach.Scale=scale; reach.X=source.X-radius; reach.Y=source.Y-radius;
-        reach.Blockers=_speedHash; reach.Revision=++_speedRevision; reach.StaleFrames=0;
+        reach.Blockers=hashed ? blockers : LocalBlockers(source.X,source.Y,radius);
+        reach.Checked=_speedGeneration; reach.Revision=++_speedRevision; reach.StaleFrames=0;
         LastComputed++; ReachComputedTotal++;
         return reach;
     }

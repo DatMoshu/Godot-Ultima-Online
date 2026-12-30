@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
+// PORT DEVIATION (GUO): ADR-0048 reuses the ADR-0039 tile grid for light rays.
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -9,45 +10,78 @@ namespace GUO.Game.Scenes;
 
 internal partial class GameScene
 {
+    /// <summary>The widest grid, tiles a side: the lights a 4K view shows across the normal zoom range.</summary>
+    private const int RtFarSide=384;
+    /// <summary>The grid's origin moves in steps this big, so walking refills it rarely.</summary>
+    private const int RtStep=32;
+
     private readonly List<Chunk> _speedGridChunks=new(1024);
+    private ulong[] _speedSlotStamps=Array.Empty<ulong>();
     private RealtimeLightField _speedGridOwner;
+    private int _speedGridMap;
     private ulong _speedGridHash;
     internal static long SpeedGridBuilds,SpeedGridHits;
 
-    // Hash uses GeometryStamp (task 2343): alpha/translucency writes bump only ContentStamp.
-    // Same loaded-chunk bounds and fill as BuildRealtimeGrid. Conservative
-    // membership/content dependencies include moving objects too; they may
-    // cause an extra rebuild but cannot hide a changed wall or upper floor.
+    private static ulong MixStamp(ulong hash,int value)=>unchecked((hash^(uint)value)*1099511628211UL);
+
+    // What one loaded map block adds to the light grid: which block it is and what it holds (0 when there is none).
+    // Hash uses GeometryStamp (task 2343): alpha/translucency writes bump only ContentStamp. Moving objects change
+    // the ObjectsVersion too; that may cause an extra refill but cannot hide a changed wall or upper floor.
+    private static ulong ChunkStamp(Chunk chunk)
+    {
+        if(chunk==null || chunk.IsDestroyed) return 0;
+        ulong hash=MixStamp(14695981039346656037UL,LightOpenings.ProbeSlitsTransmit ? 1 : 0);
+        hash=MixStamp(MixStamp(MixStamp(hash,RuntimeHelpers.GetHashCode(chunk)),chunk.X),chunk.Y);
+        hash=MixStamp(MixStamp(MixStamp(hash,chunk.ObjectsVersion),chunk.Mesh.Land.GeometryStamp),chunk.Mesh.Statics.GeometryStamp);
+        return hash|1;
+    }
+
+    // The grid stays on the view's centre and widens with the zoom, so the lights a wide view shows are inside it.
+    // Its corner moves in RtStep steps; it grows at once and shrinks only when two steps too big, so a wheel rocking
+    // across a step does not refill it each notch.
+    private (int X,int Y,int Side) SpeedGridWindow()
+    {
+        int reach=(int)((Camera.Bounds.Width+Camera.Bounds.Height)*Camera.Zoom/88f)+RtMargin;
+        int wanted=Math.Min(RtFarSide,(2*reach+RtStep+63)&~63);
+        int side=_rtField.Width>=wanted && _rtField.Width-wanted<=64 ? _rtField.Width : wanted;
+        var centre=SpeedModeCameraOrigin();
+        return ((centre.X-side/2+RtStep/2)&~(RtStep-1),(centre.Y-side/2+RtStep/2)&~(RtStep-1),side);
+    }
+
+    // Refills only the map blocks that changed; a new corner or size refills all. True when any cell may have changed.
     private bool BuildSpeedGrid()
     {
-        int minX=int.MaxValue,minY=int.MaxValue,maxX=int.MinValue,maxY=int.MinValue;
-        foreach(var chunk in _visibleChunks) {
-            if(chunk==null || chunk.IsDestroyed) continue;
-            minX=Math.Min(minX,chunk.X); minY=Math.Min(minY,chunk.Y);
-            maxX=Math.Max(maxX,chunk.X); maxY=Math.Max(maxY,chunk.Y);
+        var (ox,oy,side)=SpeedGridWindow();
+        int blocks=side>>3;
+        bool rebuild=!ReferenceEquals(_speedGridOwner,_rtField) || _speedGridMap!=_world.MapIndex
+            || _rtField.OriginX!=ox || _rtField.OriginY!=oy || _rtField.Width!=side || _rtField.Height!=side;
+        if(rebuild)
+        {
+            _rtField.Begin(ox,oy,side,side);
+            if(_speedSlotStamps.Length!=blocks*blocks) _speedSlotStamps=new ulong[blocks*blocks];
+            else Array.Clear(_speedSlotStamps);
+            _speedGridOwner=_rtField; _speedGridMap=_world.MapIndex;
         }
-        if(minX==int.MaxValue) throw new InvalidOperationException("No loaded chunks for lighting.");
-        int ox=minX*8-RtMargin,oy=minY*8-RtMargin;
-        int width=Math.Min(RtMaxSide,(maxX-minX+1)*8+RtMargin*2);
-        int height=Math.Min(RtMaxSide,(maxY-minY+1)*8+RtMargin*2);
-        static ulong Mix(ulong hash,int value)=>unchecked((hash^(uint)value)*1099511628211UL);
-        ulong hash=14695981039346656037UL;
-        hash=Mix(Mix(Mix(Mix(Mix(hash,_world.MapIndex),ox),oy),width),height);
-        hash=Mix(hash,GUO.Renderer.Lights.LightOpenings.ProbeSlitsTransmit ? 1 : 0);
+        bool changed=rebuild;
+        ulong hash=MixStamp(MixStamp(MixStamp(MixStamp(14695981039346656037UL,_world.MapIndex),ox),oy),side);
         _speedGridChunks.Clear();
-        for(int cy=oy>>3;cy<=(oy+height-1)>>3;cy++)
-            for(int cx=ox>>3;cx<=(ox+width-1)>>3;cx++)
+        for(int by=0,slot=0;by<blocks;by++)
+            for(int bx=0;bx<blocks;bx++,slot++)
             {
-                var chunk=_world.Map.GetChunk(cx*8,cy*8,false);
-                if(chunk==null || chunk.IsDestroyed) continue;
-                _speedGridChunks.Add(chunk);
-                hash=Mix(Mix(Mix(Mix(Mix(Mix(hash,RuntimeHelpers.GetHashCode(chunk)),chunk.X),chunk.Y),
-                    chunk.ObjectsVersion),chunk.Mesh.Land.GeometryStamp),chunk.Mesh.Statics.GeometryStamp);
+                var chunk=_world.Map.GetChunk(ox+bx*8,oy+by*8,false);
+                // Past the map's edge the block index wraps to another block; that one is not here.
+                if(chunk!=null && (chunk.X!=(ox>>3)+bx || chunk.Y!=(oy>>3)+by)) chunk=null;
+                ulong stamp=ChunkStamp(chunk);
+                if(stamp!=0) _speedGridChunks.Add(chunk);
+                hash=unchecked((hash^stamp)*1099511628211UL);
+                if(stamp==_speedSlotStamps[slot]) continue;
+                if(!rebuild) _rtField.ClearTiles(ox+bx*8,oy+by*8,8,8);
+                if(stamp!=0) FillRealtimeChunk(chunk);
+                _speedSlotStamps[slot]=stamp; changed=true;
             }
-        if(ReferenceEquals(_speedGridOwner,_rtField) && _speedGridHash==hash) { SpeedGridHits++; return false; }
-        _rtField.Begin(ox,oy,width,height);
-        foreach(var chunk in _speedGridChunks) FillRealtimeChunk(chunk);
-        _speedGridHash=hash; _speedGridOwner=_rtField; SpeedGridBuilds++;
-        return true;
+        if(_speedGridChunks.Count==0) throw new InvalidOperationException("No loaded chunks for lighting.");
+        _speedGridHash=hash;
+        if(changed) SpeedGridBuilds++; else SpeedGridHits++;
+        return changed;
     }
 }
