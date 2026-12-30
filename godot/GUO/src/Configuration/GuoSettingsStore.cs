@@ -32,6 +32,7 @@ internal static class GuoSettingsStore
         [JsonPropertyName("uohd_smooth_art")] public bool UohdSmoothArt { get; set; }
         [JsonPropertyName("uohd_follow_heading")] public bool UohdFollowHeading { get; set; }
         [JsonPropertyName("use_downloaded_models")] public bool UseDownloadedModels { get; set; } = true;
+        [JsonPropertyName("model_pack_url")] public string ModelPackUrl { get; set; } = "";
         [JsonPropertyName("active_store_packs")] public List<string> ActiveStorePacks { get; set; } = new();
         [JsonPropertyName("build_preset")] public GuoBuildFeatures.Preset BuildPreset { get; set; } = GuoBuildFeatures.CurrentBuild();
         [JsonPropertyName("server_host")] public string ServerHost { get; set; } = "";
@@ -49,6 +50,7 @@ internal static class GuoSettingsStore
             UohdSmoothArt = UohdSmoothArt,
             UohdFollowHeading = UohdFollowHeading,
             UseDownloadedModels = UseDownloadedModels,
+            ModelPackUrl = ModelPackUrl ?? "",
             ActiveStorePacks = ActiveStorePacks != null ? new List<string>(ActiveStorePacks) : new List<string>(),
             BuildPreset = BuildPreset?.Clone() ?? GuoBuildFeatures.CurrentBuild(),
             ServerHost = ServerHost ?? "",
@@ -67,6 +69,7 @@ internal static class GuoSettingsStore
                 && UohdSmoothArt == other.UohdSmoothArt
                 && UohdFollowHeading == other.UohdFollowHeading
                 && UseDownloadedModels == other.UseDownloadedModels
+                && string.Equals(ModelPackUrl ?? "", other.ModelPackUrl ?? "", StringComparison.Ordinal)
                 && string.Equals(ServerHost ?? "", other.ServerHost ?? "", StringComparison.Ordinal)
                 && ServerPort == other.ServerPort
                 && (BuildPreset?.Matches(other.BuildPreset) ?? other.BuildPreset == null)
@@ -175,6 +178,7 @@ internal static class GuoSettingsStore
             UohdSmoothArt = false,
             UohdFollowHeading = false,
             UseDownloadedModels = true,
+            ModelPackUrl = "",
             ActiveStorePacks = new List<string>(),
             BuildPreset = GuoBuildFeatures.CurrentBuild(),
             ServerHost = preservedHost,
@@ -233,6 +237,22 @@ internal static class GuoSettingsStore
         return target - current;
     }
 
+    public static bool IsValidHttpsUrl(string raw, out string normalized)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            normalized = "";
+            return true;
+        }
+        if (Uri.TryCreate(raw.Trim(), UriKind.Absolute, out Uri uri) && uri.Scheme == Uri.UriSchemeHttps)
+        {
+            normalized = uri.AbsoluteUri;
+            return true;
+        }
+        normalized = "";
+        return false;
+    }
+
     public static (bool Ok, string Message) ValidateUoFolder(string folder)
     {
         if (string.IsNullOrWhiteSpace(folder))
@@ -244,14 +264,11 @@ internal static class GuoSettingsStore
         if (missing == null)
             return (true, "Valid UO install (required client files verified).");
 
-        bool hasCustomMul = File.Exists(Path.Combine(folder, "map0.mul"))
-            || File.Exists(Path.Combine(folder, "statics0.mul"))
-            || File.Exists(Path.Combine(folder, "staidx0.mul"));
-        if (hasCustomMul)
+        if (DataSources.HasCustomMapFiles(folder))
         {
             return (false,
-                $"Custom MUL map files detected, but required base client files are missing ({missing}). " +
-                "Point General -> UO folder to your full UO install, or layer custom map files with guo_data.json.");
+                $"Custom MUL/UOP map files detected, but required base client files are missing ({missing}). " +
+                DataSources.CustomMapPairingHint);
         }
 
         return (false, $"Missing required UO files: {missing}.");

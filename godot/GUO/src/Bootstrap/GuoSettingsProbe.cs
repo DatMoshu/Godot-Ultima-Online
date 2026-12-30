@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using Godot;
 using GUO.Configuration;
+using GUO.Renderer.Uohd;
 using GUO.UI;
 
 namespace GUO.Host;
@@ -62,12 +63,34 @@ internal static class GuoSettingsProbe
             Check(File.Exists(presetPath) && File.ReadAllText(presetPath).Contains(GuoBuildFeatures.PresetSchema, StringComparison.Ordinal),
                 "build preset JSON written");
 
-            // 4. Custom-MUL diagnostic message
+            // 4. Custom-MUL diagnostic message (facets 0..5 + FirstRun pairing hint)
             string mulDir = Path.Combine(tempRoot, "custom_mul");
             Directory.CreateDirectory(mulDir);
-            File.WriteAllBytes(Path.Combine(mulDir, "map0.mul"), new byte[16]);
+            File.WriteAllBytes(Path.Combine(mulDir, "map2.mul"), new byte[16]);
+            Check(DataSources.HasCustomMapFiles(mulDir), "HasCustomMapFiles detects facet 2 mul");
             var (mulOk, mulMsg) = GuoSettingsStore.ValidateUoFolder(mulDir);
-            Check(!mulOk && mulMsg.Contains("Custom MUL", StringComparison.OrdinalIgnoreCase), "custom-MUL diagnostic message");
+            Check(!mulOk && mulMsg.Contains("Custom MUL", StringComparison.OrdinalIgnoreCase)
+                  && mulMsg.Contains("guo_data.json", StringComparison.OrdinalIgnoreCase)
+                  && mulMsg.Contains("--files-override", StringComparison.OrdinalIgnoreCase),
+                "custom-MUL diagnostic message");
+
+            // 4b. ModelPackUrl HTTPS validation + env override precedence
+            Check(!GuoSettingsStore.IsValidHttpsUrl("http://example.invalid/model_pack.zip", out _), "http model pack URL rejected");
+            Check(GuoSettingsStore.IsValidHttpsUrl("https://example.invalid/model_pack.zip", out _), "https model pack URL accepted");
+            string prevPackUrlEnv = System.Environment.GetEnvironmentVariable("GUO_MODEL_PACK_URL");
+            try
+            {
+                System.Environment.SetEnvironmentVariable("GUO_MODEL_PACK_URL", null);
+                GuoSettingsStore.Draft.ModelPackUrl = "https://example.invalid/cfg/model_pack.zip";
+                GuoSettingsStore.Apply();
+                Check(ModelPackFile.Address == "https://example.invalid/cfg/model_pack.zip", "ModelPackFile.Address reads saved HTTPS URL");
+                System.Environment.SetEnvironmentVariable("GUO_MODEL_PACK_URL", "https://example.invalid/env/model_pack.zip");
+                Check(ModelPackFile.Address == "https://example.invalid/env/model_pack.zip", "GUO_MODEL_PACK_URL env overrides saved URL");
+            }
+            finally
+            {
+                System.Environment.SetEnvironmentVariable("GUO_MODEL_PACK_URL", prevPackUrlEnv);
+            }
 
             // 5. Interrupted .part cleanup + server-module consumer boundary
             string partFile = Path.Combine(storeDir, "broken.part");

@@ -414,6 +414,12 @@ def test_export(real, capsys):
     assert set(override) == {"map3.mul", "staidx3.mul", "statics3.mul"} and all(Path(p).is_file() for p in override.values())
     marker = json.loads((real / "project" / "generated.json").read_text())
     assert marker["origin"] == [64, 128] and len(list((real / "project" / "blocks" / "3").glob("*.json"))) == 32 * 32
+    meta = json.loads((real / "project" / "project.json").read_text())
+    assert meta["format"] == 1 and meta["name"] == "project" and meta["base"].get("fingerprint")
+    import subprocess
+    subprocess.run([sys.executable, str(HERE.parent / "world" / "run.py"), "export",
+                    "--project", str(real / "project"), "--out", str(real / "world_export")], check=True)
+    assert (real / "world_export" / "map3.mul").is_file()
     with open(real / "a" / "map" / "map0.mul", "r+b") as f:
         f.write(b"\1")
     capsys.readouterr()

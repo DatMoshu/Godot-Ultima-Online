@@ -36,7 +36,7 @@ internal sealed partial class GuoSettingsWindow : CanvasLayer
     private readonly VBoxContainer[] _pages = new VBoxContainer[3];
     private Label _pendingLabel, _statusBanner, _hintLabel;
     private Button _restoreBtn, _revertBtn, _applyBtn, _backBtn;
-    private LineEdit _hostEdit, _portEdit;
+    private LineEdit _hostEdit, _portEdit, _modelPackUrlEdit;
     private OptionButton _serverSelect;
     private FileDialog _folderDialog, _packDialog;
     private readonly List<ServerEntry> _serverEntries = new();
@@ -565,6 +565,65 @@ internal sealed partial class GuoSettingsWindow : CanvasLayer
             () => draft.UohdFollowHeading, v => draft.UohdFollowHeading = v, !canOptIn || !draft.EnableUohd3D, !canOptIn ? gfxStatus : "Enable Foo's 3D first.");
         AddBoolDraftRow(page, ModelPackFile.UseLabel, "Uses installed model_pack.zip shapes when present.", "Applies immediately",
             () => draft.UseDownloadedModels, v => draft.UseDownloadedModels = v, !canOptIn || !draft.EnableUohd3D, !canOptIn ? gfxStatus : "Enable Foo's 3D first.");
+
+        bool urlValid = GuoSettingsStore.IsValidHttpsUrl(draft.ModelPackUrl, out string normalizedUrl);
+        bool hasHttpsUrl = urlValid && !string.IsNullOrEmpty(normalizedUrl);
+        var urlBox = new HBoxContainer();
+        urlBox.AddThemeConstantOverride("separation", 6);
+        _modelPackUrlEdit = new LineEdit
+        {
+            Text = draft.ModelPackUrl ?? "",
+            PlaceholderText = "https://.../model_pack.zip",
+            CustomMinimumSize = new Vector2(240, 30),
+            FocusMode = Control.FocusModeEnum.All,
+        };
+        Button openPageBtn = MakeButton(ModelPackFile.PageLabel, () =>
+        {
+            string addr = GuoSettingsStore.IsValidHttpsUrl(_modelPackUrlEdit.Text, out string norm) && !string.IsNullOrEmpty(norm)
+                ? norm
+                : ModelPackFile.Address;
+            if (!string.IsNullOrEmpty(addr)) OS.ShellOpen(addr);
+        });
+        openPageBtn.Disabled = !hasHttpsUrl && string.IsNullOrEmpty(ModelPackFile.Address);
+        Button downloadPackBtn = MakeButton("Download & install", () =>
+        {
+            if (!GuoSettingsStore.IsValidHttpsUrl(_modelPackUrlEdit.Text, out string target) || string.IsNullOrEmpty(target))
+            {
+                SetStatus("Model pack URL must start with https://.", false);
+                return;
+            }
+            SetStatus($"Downloading model pack from {target}...", true);
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                string msg = await ModelPackFile.DownloadAndInstallAsync(target).ConfigureAwait(false);
+                Callable.From(() =>
+                {
+                    if (!IsInstanceValid(this)) return;
+                    RebuildAll();
+                    SetStatus(msg, msg.StartsWith("Installed", StringComparison.OrdinalIgnoreCase));
+                }).CallDeferred();
+            });
+        });
+        downloadPackBtn.Disabled = !canOptIn || !hasHttpsUrl;
+        _modelPackUrlEdit.TextChanged += txt =>
+        {
+            draft.ModelPackUrl = txt.Trim();
+            bool validNow = GuoSettingsStore.IsValidHttpsUrl(draft.ModelPackUrl, out string normNow) && !string.IsNullOrEmpty(normNow);
+            openPageBtn.Disabled = !validNow && string.IsNullOrEmpty(ModelPackFile.Address);
+            downloadPackBtn.Disabled = !canOptIn || !validNow;
+            UpdatePendingSummary();
+        };
+        urlBox.AddChild(_modelPackUrlEdit);
+        urlBox.AddChild(openPageBtn);
+        urlBox.AddChild(downloadPackBtn);
+        AddSettingRow(
+            page,
+            "Model pack URL (optional HTTPS)",
+            string.IsNullOrWhiteSpace(draft.ModelPackUrl) ? "(none configured)" : draft.ModelPackUrl,
+            "Optional HTTPS link to a model_pack.zip (or override via GUO_MODEL_PACK_URL). Downloads only when clicked.",
+            "Applies immediately",
+            urlBox,
+            !urlValid ? "URL must start with https://." : !canOptIn ? gfxStatus : null);
 
         var packActions = new HBoxContainer();
         packActions.AddThemeConstantOverride("separation", 6);

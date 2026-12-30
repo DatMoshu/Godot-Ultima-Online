@@ -625,7 +625,10 @@ def export(p: Paths, build_preset: dict | None = None) -> int:
     (p.out_dir / "artifact-manifest.json").write_text(
         json.dumps({"qualified": False, "reason": "export preparation incomplete"}), encoding="utf-8")
     ensure_solution(p)
-    render_preset(p, p.exe, build_preset)
+    if build_preset is None:
+        render_preset(p, p.exe)
+    else:
+        render_preset(p, p.exe, build_preset)
     props_file = write_build_props(p, build_preset)
     # A stale data folder from an earlier export would be pushed along with
     # the new one; the exporter does not clear it.

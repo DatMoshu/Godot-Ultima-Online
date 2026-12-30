@@ -3,8 +3,17 @@
 set -euo pipefail
 # Build helpers must retire with Godot's console process.
 export UseSharedCompilation=false MSBUILDDISABLENODEREUSE=1
+export UO_SHARD_HOST=127.0.0.1 UO_SHARD_PORT=9
 . "$(dirname "$0")/../_shared/common.sh" || exit 1
+export UO_SHARD_HOST=127.0.0.1 UO_SHARD_PORT=9
 FAIL=0
+
+HAS_PYTEST=1
+if ! "$UO_PYTHON" -c "import pytest" >/dev/null 2>&1; then
+    echo "[smoke] ERROR: pytest is not installed in $UO_PYTHON (install with: \"$UO_PYTHON\" -m pip install pytest)" >&2
+    HAS_PYTEST=0
+    FAIL=1
+fi
 
 echo "[smoke] 1/7 engine"
 "$GODOT_CONSOLE" --version || FAIL=1
@@ -42,7 +51,9 @@ echo "[smoke] world depth ordering (CPU only; no shard or install)"
 dotnet run --project "$UO_ROOT/tools/world_depth_tests/WorldDepthTests.csproj" --artifacts-path "$UO_BUILD_DIR/world-depth-tests" --nologo || FAIL=1
 
 echo "[smoke] competition benchmark scoring (synthetic; no GPU or shard)"
-"$UO_PYTHON" -m pytest -q "$UO_TOOLS/competition_bench/test_run.py" -p no:cacheprovider || FAIL=1
+if [ "$HAS_PYTEST" = "1" ]; then
+    "$UO_PYTHON" -m pytest -q "$UO_TOOLS/competition_bench/test_run.py" -p no:cacheprovider || FAIL=1
+fi
 
 echo "[smoke] art-capacity offline Labs contract (synthetic; no live protocol)"
 "$UO_PYTHON" "$UO_TOOLS/art_capacity/run.py" test || FAIL=1
@@ -104,7 +115,9 @@ echo "[smoke] water render modes contract (synthetic; ADR-0037)"
 echo "[smoke] server lab tables and server rows (synthetic; nothing fetched or started)"
 "$UO_PYTHON" "$UO_TOOLS/server_lab/test_server_lab.py" || FAIL=1
 echo "[smoke] perf lab report: fields kept, privacy refusal, size (synthetic; tools/perf_lab)"
-"$UO_PYTHON" -m pytest "$UO_TOOLS/perf_lab" -q -p no:cacheprovider || FAIL=1
+if [ "$HAS_PYTEST" = "1" ]; then
+    "$UO_PYTHON" -m pytest "$UO_TOOLS/perf_lab" -q -p no:cacheprovider || FAIL=1
+fi
 
 echo "[smoke] water authoring contracts (synthetic; editor only)"
 "$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" res://addons/guo_editor/Water/WaterWorkbenchProbe.tscn || FAIL=1
@@ -132,6 +145,8 @@ echo "[smoke] keyboard: key-ups on focus loss, AltGr text (synthetic; no shard)"
 "$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" -- --keyboard-probe --pregame-classic --silent || FAIL=1
 echo "[smoke] controller regressions and Set controls (synthetic pad; no shard)"
 "$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" -- --pad-regression-probe --pregame-classic --silent || FAIL=1
+echo "[smoke] GUO settings: General/Client/Server tabs, optional content boundary and build presets (synthetic; no shard)"
+"$GODOT_CONSOLE" --headless --path "$UO_GODOT_PROJECT" -- --guo-settings-probe --pregame-classic --silent || FAIL=1
 
 if [ "${GuoLabs:-false}" = "true" ]; then
     if [ "${GUO_RUST_RIPPLES:-0}" = "1" ]; then bash "$(dirname "$0")/harbor_water_doctor.sh" || FAIL=1; fi
