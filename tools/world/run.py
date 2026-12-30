@@ -71,6 +71,8 @@ import json
 import shutil
 import struct
 import sys
+import time
+from contextlib import contextmanager, nullcontext
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -103,7 +105,44 @@ def read_block(path: Path) -> tuple[int, int, int, Block]:
     return int(j["facet"]), int(bx), int(by), b
 
 
+@contextmanager
+def shared_file(path: Path):
+    """Match FileShare.None on Windows and the .NET exclusive flock on Unix."""
+    deadline = time.monotonic() + 60
+    while True:
+        try:
+            stream = path.open("rb")
+            break
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise OSError(f"Cannot read {path.name}. Check the editor and project permissions.")
+            time.sleep(0.05)
+    with stream:
+        if sys.platform != "win32":
+            import fcntl
+            fcntl.flock(stream, fcntl.LOCK_SH)
+        yield stream
+
+
+@contextmanager
+def saved_blocks(project: Path):
+    """Hold the manifest until the snapshot ends, even before the first writer creates a log."""
+    with shared_file(project / "project.json"):
+        journal = project / ".block-transaction.json"
+        unfinished = "Unfinished world edit. Reopen the project in the World tab before exporting."
+        log = project / ".block-edits.log"
+        with shared_file(log) if log.exists() else nullcontext() as stream:
+            if (stream and stream.read(1)) or journal.exists():
+                raise OSError(unfinished)
+            yield
+
+
 def project_blocks(project: Path) -> dict[int, dict[tuple[int, int], Block]]:
+    with saved_blocks(project):
+        return _read_blocks(project)
+
+
+def _read_blocks(project: Path) -> dict[int, dict[tuple[int, int], Block]]:
     out: dict[int, dict[tuple[int, int], Block]] = {}
     for f in sorted((project / "blocks").glob("*/*.json")):
         facet, bx, by, b = read_block(f)
@@ -188,14 +227,15 @@ def cmd_export(cfg, project: Path, out: Path, force: bool, ul_shard: str = "GUO-
         print(f"[world] REFUSED: {out} is inside UO_CLIENT_DATA ({data}). The install is never written.")
         return 1
 
-    meta = json.loads((project / "project.json").read_text(encoding="utf-8"))
-    base = meta.get("base", {}).get("fingerprint")
-    now = install_fingerprint(data)
-    if base != now and not force:
-        print(f"[world] REFUSED: the project was made on another install (fingerprint {base}, this one {now}). --force to export anyway.")
-        return 1
+    with saved_blocks(project):
+        meta = json.loads((project / "project.json").read_text(encoding="utf-8"))
+        base = meta.get("base", {}).get("fingerprint")
+        now = install_fingerprint(data)
+        if base != now and not force:
+            print(f"[world] REFUSED: the project was made on another install (fingerprint {base}, this one {now}). --force to export anyway.")
+            return 1
+        blocks = _read_blocks(project)
 
-    blocks = project_blocks(project)
     assets = uoart.project_assets(project)
     try:
         objects = worldobjects.load(project)
@@ -675,6 +715,11 @@ pack instead. See docs/wiki/Manage-Your-Shard-From-The-Editor.md.
 
 def cmd_pack(cfg, project: Path, out: Path) -> int:
     """Zip a project's edits (and nothing derived from the install) for sending to a shard owner."""
+    with saved_blocks(project):
+        return pack_saved(cfg, project, out)
+
+
+def pack_saved(cfg, project: Path, out: Path) -> int:
     import zipfile
 
     if inside(out, cfg.client_data):
@@ -899,4 +944,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except OSError as error:
+        print(f"[world] REFUSED: {error}")
+        sys.exit(1)

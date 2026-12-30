@@ -1496,7 +1496,7 @@ namespace GUO.Game.Scenes
             int realMinRangeY = Math.Max(0, tileOffY - size);
             int realMaxRangeY = tileOffY + size;
 
-            int drawOffset = (int)(44 / zoom);
+            int drawOffset = CullMargin(zoom); // PORT DEVIATION (GUO): upstream's (int)(44 / zoom), more in the editor (GameScene.Ahead.cs)
 
             Point p = Point.Zero;
             p.X -= drawOffset;

@@ -112,8 +112,8 @@ internal sealed class WorldData
         var key = (_host.Facet, bx, by);
         if (_overlayBlocks.TryGetValue(key, out var block)) return block;
         var project = _host.Project;
-        block = project?.BlockText(key.Facet, bx, by) != null
-            ? WorldProject.ReadBlock(project.BlockPath(key.Facet, bx, by))
+        block = project?.BlockText(key.Facet, bx, by) is string text
+            ? WorldProject.ParseBlock(text)
             : WorldProject.Capture(Client.Game.UO.FileManager.Maps, key.Facet, bx, by);
         _overlayBlocks[key] = block;
         return block;

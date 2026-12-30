@@ -178,6 +178,11 @@ export GUO_FEEDBACK_DIR GUO_FEEDBACK_PROJECT GUO_FEEDBACK_SOURCE GUO_SETTINGS_PR
 # --- Python ------------------------------------------------------------------
 : "${UO_PYTHON:=${_guo_shared_python:-python3}}"
 
+# --- Stepping through code ----------------------------------------------------
+# The Debug build is compiled optimised (godot/GUO/GUO.csproj). To step through
+# code in a debugger export GuoStepThrough=true, here by config.local.sh or in the
+# environment; every build then turns the JIT optimiser off. No default.
+
 # --- Headless build guard: integer seconds, 1-86400; timeout exit 124 ---------
 : "${UO_BUILD_TIMEOUT:=180}"
 

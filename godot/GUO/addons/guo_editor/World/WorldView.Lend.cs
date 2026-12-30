@@ -10,7 +10,7 @@ using Godot;
 public partial class WorldView
 {
     private GodotObject _lentTo;
-    private (int Facet, int X, int Y, float Zoom) _placeAtLend;
+    private (WorldHost.ViewPlace Place, float Zoom) _placeAtLend;
     private bool _objectsAtLend;
 
     /// <summary>True while another tab shows the game view.</summary>
@@ -44,7 +44,7 @@ public partial class WorldView
 
         LeaveGenerated();
         CancelPointer();
-        _placeAtLend = (_host.Facet, _host.X, _host.Y, _host.Scene.Camera.Zoom);
+        _placeAtLend = (_host.Place, _host.Scene.Camera.Zoom);
         _objectsAtLend = _objects.Visible;
         _objects.Visible = false;   // the project's plans are not on the server
         _guides.Visible = _modeNode.Visible = false;
@@ -69,7 +69,8 @@ public partial class WorldView
         if (!_host.IsBooted) return;
         LiveObjects.Smooth = false;
         LiveObjects.Clear(_host.World);
-        _host.GoTo(_placeAtLend.Facet, _placeAtLend.X, _placeAtLend.Y);
+        _host.GoTo(_placeAtLend.Place.Facet, _placeAtLend.Place.X, _placeAtLend.Place.Y);
+        _host.LookBack(_placeAtLend.Place);
         _host.Scene.Camera.Zoom = _placeAtLend.Zoom;
         _host.ShowLand = GetToggle("Land") ?? true;
         _host.ShowStatics = GetToggle("Statics") ?? true;

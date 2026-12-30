@@ -27,6 +27,7 @@ public partial class WorldView : VBoxContainer
     private WorldViewOverlay _overlay;
     private WorldViewReadout _readout;
     private string _seenStatus = "", _autoStatus = "";
+    private string _projectError;
     private ulong _seenStatusAt;
 
     /// <summary>The controls on the view (depth, mode slot); null before the tab is built.</summary>
@@ -118,7 +119,11 @@ public partial class WorldView : VBoxContainer
     private SubViewport _viewport;
     private Node2D _canvas;
 
-    private Vector2 _drag;
+    // Where the pointer is over the map, in the map's own coordinates, from its mouse events; null when it is elsewhere.
+    // Asking for it (GetLocalMousePosition) asks the display server and waits for the answer, in every frame.
+    private Vector2? _pointerAt;
+    private string _containerTip = "";
+    private ulong _statusReadAt;
     private MouseButton _pointerButton;
     private bool _pointerPan, _pointerDragged;
     private Vector2 _pointerTravel;
@@ -227,6 +232,7 @@ public partial class WorldView : VBoxContainer
         };
         RegisterLiveToggles();
         _editor = new WorldEditor(_host);
+        _host.OverlayChanged += (_, _) => _minimapStale = true;   // the radar took the change
         _editor.Changed += what =>
         {
             _modeNode?.Invalidate();
@@ -341,6 +347,8 @@ public partial class WorldView : VBoxContainer
         MenuToggle(_layers, "Roofs", true, v => _host.ShowRoofs = v);
         // ADR-0037: the realtime water style, as the client's Options offer it.
         MenuToggle(_layers, "Realtime water", false, v => _host.WaterStyle = v ? "uo" : GUO.Renderer.Water.WaterRender.Classic);
+        // Water, fire and other animated art move at the game's pace; off, they stand still and the view rests.
+        MenuToggle(_layers, "Animation", true, v => _host.Animate = v);
         MenuToggle(_layers, "Objects", true, v => _objects.Visible = v);
         // Live, Live players and Live mobiles are in Map layers (RegisterLiveToggles).
         tools.AddChild(new Label { Text = "spawns" });
@@ -365,7 +373,7 @@ public partial class WorldView : VBoxContainer
         MenuToggle(_guideMenu, "Grid", false, v => _guides.Grid = v);
         MenuToggle(_guideMenu, "Altitude", false, v => _guides.Altitude = v);
         MenuToggle(_guideMenu, "Blocks", false, v => _guides.Blocks = v);
-        MenuToggle(_guideMenu, "Minimap", true, v => _minimap.Visible = v);
+        MenuToggle(_guideMenu, "Minimap", true, v => { _minimap.Visible = v; _minimapStale = true; });
 
         BuildModeRow();
 
@@ -385,6 +393,8 @@ public partial class WorldView : VBoxContainer
         };
         _container.GuiInput += OnInput;
         _container.FocusExited += CancelPointer;
+        _container.MouseEntered += ReadPointer;
+        _container.MouseExited += ForgetPointer;
         _stage.AddChild(_container);
         _container.SetAnchorsPreset(LayoutPreset.FullRect);
 
@@ -540,10 +550,12 @@ public partial class WorldView : VBoxContainer
     private void OnVisibilityChanged()
     {
         if (!IsVisibleInTree()) CancelPointer();
+        ForgetPointer(); // the next event says where it is
         if (Visible)
         {
             TakeBack();
             EnsureBooted();
+            _host.Invalidate();
         }
     }
 
@@ -560,6 +572,7 @@ public partial class WorldView : VBoxContainer
             return null;
         }
 
+        FinishView(); // a view still loading ahead is finished first (WorldView.Ahead.cs)
         return _viewport.GetTexture().GetImage();
     }
 
@@ -593,6 +606,7 @@ public partial class WorldView : VBoxContainer
         // roofs on: put the tick back.
         _host.ShowRoofs = GetToggle("Roofs") ?? true;
         _host.WaterStyle = GetToggle("Realtime water") == true ? "uo" : GUO.Renderer.Water.WaterRender.Classic;
+        _host.Animate = GetToggle("Animation") ?? true;
         ApplyViewState();
         if (!_host.DepthPinAvailable)
         {
@@ -651,13 +665,26 @@ public partial class WorldView : VBoxContainer
         EndGenerated();
         ResetMapContext();
         _editor.Clear();
-        WorldProject project = _host.OpenProject(root);
+        _projectError = null;
+        WorldProject project;
+        try
+        {
+            project = _host.OpenProject(root);
+        }
+        catch (Exception ex)
+        {
+            _projectError = $"world project not open: {ex.Message}";
+            _status.Text = _projectError;
+            throw;
+        }
+
         RefreshBoundaries();
         _mapLayers.ProjectChanged();
         _modeNode?.Invalidate();
         _objects.Open(project?.Root);
         LoadBrushPresets();
         UpdateStatus();
+        if (_host.CloseWarning is { } warning) _status.Text = warning;
         return project;
     }
 
@@ -673,7 +700,7 @@ public partial class WorldView : VBoxContainer
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             GD.PushError($"World project recovery: {ex.Message}");
-            _status.Text = "Could not recover an interrupted edit. Check the project folder and the editor log.";
+            _status.Text = $"Could not recover an interrupted edit. {ex.Message}";
             return 0;
         }
         int n = _host.ApplyOverlay();
@@ -732,29 +759,61 @@ public partial class WorldView : VBoxContainer
             return;
         }
 
-        string project = _host.Project != null ? $"project {_host.Project.Name} ({_host.Project.Blocks(_host.Facet).Count} blocks here)   " : "";
-        _autoStatus = $"{project}zoom {_host.Scene.Camera.Zoom:0.0}   {_host.Scene.RenderedObjectsCount} objects   (arrows / right-drag pan, wheel zoom, click inspects)";
+        string project = _host.Project != null ? $"project {_host.Project.Name} ({_host.Project.BlockCount(_host.Facet)} blocks here)   " : "";
+        _autoStatus = _host.Project?.SaveFailure ?? (_host.Project == null && _projectError != null ? _projectError
+            : $"{project}zoom {_host.Scene.Camera.Zoom:0.0}   {_host.Scene.RenderedObjectsCount} objects   (arrows / right-drag pan, wheel zoom, click inspects)");
         _status.Text = _autoStatus;
         _seenStatus = _autoStatus;
     }
 
     public override void _Process(double delta)
     {
-        if (!Visible || Lent || !_host.IsBooted || _viewport == null)
+        // The writer works on its own thread: the status line hears of its failure here, whichever view is in front.
+        if (_host?.Project?.TakeSaveFailure() is { } failure)
+        {
+            _status.Text = failure;
+            GD.PushError($"[GUO editor] {failure}");
+        }
+
+        if (Lent)
+        {
+            _wasLent = true;
+            return;
+        }
+
+        if (!_host.IsBooted || _viewport == null)
         {
             return;
         }
 
-        if (_status.Text != _seenStatus)
+        if (!Visible)
         {
-            _seenStatus = _status.Text;
-            _seenStatusAt = Godot.Time.GetTicksMsec();
+            _host.Rest();
+            return;
         }
 
+        PostAfterFrame(); // loading ahead, freeing blocks and the pause, after this frame's draw (WorldView.Pace.cs)
+
+        // Reading a label's text copies it out of the engine: ten times a second is enough for a four second hold.
+        ulong now = Godot.Time.GetTicksMsec();
+        if (now - _statusReadAt >= 100)
+        {
+            _statusReadAt = now;
+            string status = _status.Text;
+            if (status != _seenStatus)
+            {
+                _seenStatus = status;
+                _seenStatusAt = now;
+            }
+        }
+
+        NoticeHandBack();
+        NoticeWindow(DisplayServer.WindowCanDraw(GetWindow().GetWindowId()));
         // Another view mode is in front: it draws and picks for itself.
         if (_activeMode != null)
         {
             _readout?.Show("");
+            _host.Rest();
             return;
         }
 
@@ -772,27 +831,20 @@ public partial class WorldView : VBoxContainer
             }
         }
 
-        if (_minimap != null && _minimap.Visible)
-        {
-            _minimap.Update(_host, RadarSource, size, _host.Scene.Camera.Zoom);
-        }
-
         _guides.Hover = _host.Picked is GameObject hover ? (hover.X, hover.Y) : null;
         UpdateWorkspace(delta);
         UpdateModeUi();
-        Vector2 local = _container.GetLocalMousePosition();
-        Vector2I? mouse = ForcedMouse ?? (new Rect2(Vector2.Zero, _container.Size).HasPoint(local) && !OverOverlay()
+        Vector2I? mouse = ForcedMouse ?? (_pointerAt is { } local && new Rect2(Vector2.Zero, _container.Size).HasPoint(local) && !OverOverlay(local)
             ? new Vector2I((int)local.X, (int)local.Y)
             : null);
         CellGeometry liveGeo = _mapLayers.Live.On && mouse != null ? CellGeometry.From(_host) : null;
-        _container.TooltipText = liveGeo != null
-            ? _mapLayers.Live.Hover(liveGeo.Facet, mouse.Value, liveGeo.Project)
-            : "";
+        string tip = liveGeo != null ? _mapLayers.Live.Hover(liveGeo.Facet, mouse.Value, liveGeo.Project) : "";
+        if (tip != _containerTip) _container.TooltipText = _containerTip = tip;
 
         try
         {
-            _host.Draw(_canvas, size, mouse);
-            _lastDrawMouse = mouse;
+            long drawn = _host.DrawCount;
+            DrawIfChanged(size, mouse);
             _readout?.Show(ReadoutText(mouse));
             if (_painting && mouse != null) ExtendStroke();
             _guides.MoveSource = _moving is Guid source ? _objects.Objects?.Find(source) switch
@@ -804,9 +856,12 @@ public partial class WorldView : VBoxContainer
             if (BoundaryTool) UpdateBoundaryPointer(mouse);
             if (_pointerDragged && _selectionStart is { } start && _host.Picked is GameObject end && mouse != null)
                 PreviewArea(start, (end.X, end.Y));
+            RefreshGuides(_host.DrawCount != drawn);
+            HoldDragPace();
         }
         catch (Exception ex)
         {
+            RestoreDragPace();
             _status.Text = $"draw failed: {ex.GetType().Name}: {ex.Message}";
             GD.PrintErr($"[GUO editor] world draw: {ex}");
             SetProcess(false);
@@ -814,14 +869,23 @@ public partial class WorldView : VBoxContainer
     }
 
     // The overlay sits on the map; the pointer over it is not over the map.
-    private bool OverOverlay()
+    private bool OverOverlay(Vector2 local)
     {
         if (_overlay == null || !_overlay.Visible) return false;
-        return _overlay.GetGlobalRect().HasPoint(_overlay.GetGlobalMousePosition());
+        return _overlay.GetGlobalRect().HasPoint(_container.GetGlobalTransform() * local);
     }
+
+    /// <summary>The pointer's place over the map as the view knows it (the checks).</summary>
+    internal Vector2? PointerAt => _pointerAt;
+
+    // The pointer came over the map, perhaps without moving (a tab or a popup changed under it): ask once.
+    private void ReadPointer() => _pointerAt = _container.GetLocalMousePosition();
+
+    private void ForgetPointer() => _pointerAt = null;
 
     private void OnInput(InputEvent e)
     {
+        if (e is InputEventMouse at) _pointerAt = at.Position;
         if (!_host.IsBooted)
         {
             return;
@@ -849,6 +913,7 @@ public partial class WorldView : VBoxContainer
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right or MouseButton.Middle } button:
                 HandlePointerButton(button);
+                HoldDragPace();
                 _container.AcceptEvent();
                 break;
             case InputEventMouseMotion motion when _pointerButton != MouseButton.None:
@@ -864,6 +929,7 @@ public partial class WorldView : VBoxContainer
                     // The tour drives the same handler without the OS pointer.
                     ExtendStroke();
                 }
+                HoldDragPace();
                 _container.AcceptEvent();
                 break;
             case InputEventKey { Pressed: true, CtrlPressed: true, Keycode: Key.Z } z:
@@ -906,7 +972,8 @@ public partial class WorldView : VBoxContainer
     private void RefreshPointerPick(Vector2 position)
     {
         var mouse = ForcedMouse ?? new Vector2I((int)position.X, (int)position.Y);
-        if (_lastDrawMouse == mouse) return;
+        bool loaded = _host.FinishLoading(); // a pick needs every block of the view
+        if (!loaded && _lastDrawMouse == mouse && !_host.PickStale(_viewport.Size, mouse)) return;
         _host.Draw(_canvas, _viewport.Size, mouse);
         _lastDrawMouse = mouse;
     }
@@ -920,7 +987,6 @@ public partial class WorldView : VBoxContainer
             _pointerButton = button.ButtonIndex;
             _pointerPan = button.ButtonIndex != MouseButton.Left || _spacePan;
             _pointerTravel = Vector2.Zero;
-            _drag = Vector2.Zero;
             if (_pointerPan) return;
 
             RefreshPointerPick(button.Position);
@@ -1003,6 +1069,7 @@ public partial class WorldView : VBoxContainer
 
     private void CancelPointer()
     {
+        RestoreDragPace();
         _pointerButton = MouseButton.None;
         _pointerPan = _pointerDragged = _spacePan = _painting = false;
         _selectionStart = _lastStroke = null;
@@ -1031,23 +1098,20 @@ public partial class WorldView : VBoxContainer
     }
 
     /// <summary>
-    /// A drag moves the world with the pointer. UO's diamond: a cell is
-    /// 44 pixels wide and 44 high, x runs down-right and y down-left, so a
-    /// screen offset (sx, sy) is x = (sx + sy) / 44 and y = (sy - sx) / 44.
+    /// A drag moves the world with the pointer, pixel by pixel (WorldHost.Camera.cs).
     /// </summary>
     private void Pan(Vector2 relative)
     {
+        (int x, int y) = (_host.X, _host.Y);
         float zoom = _host.Scene.Camera.Zoom;
-        _drag -= relative * zoom;
-        int dx = (int)((_drag.X + _drag.Y) / 44f);
-        int dy = (int)((_drag.Y - _drag.X) / 44f);
-        if (dx == 0 && dy == 0)
+        _host.PanBy(-relative.X * zoom, -relative.Y * zoom);
+        _stackIndex = -1;
+        _lastDrawMouse = null;
+        _pending = (_host.Facet, _host.X, _host.Y);
+        if (_host.X != x || _host.Y != y)
         {
-            return;
+            UpdateStatus();
         }
-
-        _drag -= new Vector2((dx - dy) * 22f, (dx + dy) * 22f);
-        GoTo(_host.Facet, _host.X + dx, _host.Y + dy);
     }
 
     private static MenuButton Menu(HBoxContainer bar, string text, string tip)
@@ -1267,6 +1331,7 @@ public partial class WorldView : VBoxContainer
 
         if (!done)
         {
+            if (_host.Project != null && _editor.LastFailure is { } failure) return _status.Text = failure;
             string why = _host.Project == null ? "no world project is open" : "nothing changed";
             _status.Text = $"{ToolName(Tool)}: {why}";
             return why;
@@ -1394,6 +1459,7 @@ public partial class WorldView : VBoxContainer
         }
 
         GoTo(facet, x, y);
+        _host.FinishLoading(); // the splat's block must be loaded for this one frame
         Vector2I size = _viewport?.Size ?? new Vector2I(800, 600);
         _host.Draw(_canvas, size, null);
         return _host.Scene == null ? (-2, 0) : _host.Scene.SplatDrawn(name);
@@ -1546,7 +1612,16 @@ public partial class WorldView : VBoxContainer
     }
 
     /// <summary>The viewport's last frame, for the smoke check. Null headless.</summary>
-    public Image Capture() => DisplayServer.GetName() == "headless" ? null : _viewport?.GetTexture()?.GetImage();
+    public Image Capture()
+    {
+        if (DisplayServer.GetName() == "headless")
+        {
+            return null;
+        }
+
+        FinishView();
+        return _viewport?.GetTexture()?.GetImage();
+    }
 
     public void Shutdown()
     {
@@ -1554,11 +1629,14 @@ public partial class WorldView : VBoxContainer
         _brushArt?.Shutdown();
         if (_data != null) _data.Loaded -= OnBrushDataLoaded;
         SetProcess(false);
+        RestoreDragPace();
         VisibilityChanged -= OnVisibilityChanged;
         if (_container != null)
         {
             _container.GuiInput -= OnInput;
             _container.FocusExited -= CancelPointer;
+            _container.MouseEntered -= ReadPointer;
+            _container.MouseExited -= ForgetPointer;
         }
 
         if (_data != null)

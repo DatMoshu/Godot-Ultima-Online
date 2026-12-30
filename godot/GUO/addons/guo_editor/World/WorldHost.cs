@@ -11,6 +11,7 @@ using GUO.Game.Managers;
 using GUO.Game.Map;
 using GUO.Game.Scenes;
 using System.Collections.Generic;
+using System.Linq;
 using GUO.Input;
 using Rectangle = GUO.Compat.Rectangle;
 using CPoint = GUO.Compat.Point;
@@ -50,17 +51,32 @@ internal sealed partial class WorldHost : IDisposable
     // Layer switches. Land, statics and multis go through the game's own
     // AllowedToDraw (which the chunk mesh build honours), set to what the
     // game would set when shown; roofs are the profile's own DrawRoofs.
+    // Each loaded block is brought in line when _switches moves on (WorldHost.Blocks.cs).
     private bool _showLand = true, _showStatics = true, _showMultis = true;
-    private bool _layersTouched;
     private int _minVisibleZ = -128, _maxVisibleZ = 127;
     private bool _ghostRoofs;
-    public bool GhostRoofs { get => _ghostRoofs; set { _ghostRoofs = value; _layersTouched = true; } }
-    public int MinVisibleZ { get => _minVisibleZ; set { _minVisibleZ = Math.Clamp(value, -128, 127); _layersTouched = true; } }
-    public int MaxVisibleZ { get => _maxVisibleZ; set { _maxVisibleZ = Math.Clamp(value, -128, 127); _layersTouched = true; } }
+    public bool GhostRoofs { get => _ghostRoofs; set => Switch(ref _ghostRoofs, value); }
+    public int MinVisibleZ { get => _minVisibleZ; set => Switch(ref _minVisibleZ, Math.Clamp(value, -128, 127)); }
+    public int MaxVisibleZ { get => _maxVisibleZ; set => Switch(ref _maxVisibleZ, Math.Clamp(value, -128, 127)); }
 
-    public bool ShowLand { get => _showLand; set { _showLand = value; _layersTouched = true; } }
-    public bool ShowStatics { get => _showStatics; set { _showStatics = value; _layersTouched = true; } }
-    public bool ShowMultis { get => _showMultis; set { _showMultis = value; _layersTouched = true; } }
+    public bool ShowLand { get => _showLand; set => Switch(ref _showLand, value); }
+    public bool ShowStatics { get => _showStatics; set => Switch(ref _showStatics, value); }
+    public bool ShowMultis { get => _showMultis; set => Switch(ref _showMultis, value); }
+
+    private void Switch<T>(ref T field, T value) where T : IEquatable<T>
+    {
+        if (!field.Equals(value))
+        {
+            field = value;
+            _switches++;
+        }
+    }
+
+    public WorldHost()
+    {
+        // An edit, undo, a neighbour's block, a project opened or closed: draw the change.
+        OverlayChanged += (_, _) => Invalidate();
+    }
 
     private readonly DepthPin _depthPin = new DepthPin();
     private bool _cutawayAtCentre;
@@ -160,6 +176,11 @@ internal sealed partial class WorldHost : IDisposable
             {
                 chunk.Mesh.IsDirty = true;
             }
+
+            // Seasonal graphics come with the game's own flags: apply the switches again, and look what moves.
+            _switches++;
+            _graphics++;
+            Invalidate();
         }
     }
 
@@ -172,9 +193,20 @@ internal sealed partial class WorldHost : IDisposable
     public GameScene Scene => _scene;
     public long BootMilliseconds { get; private set; }
 
+    private uint? _captureTicks;
+
     // Editor smoke movie capture owns this clock while it records. Normal
     // authoring keeps using wall time; drawing and mobile updates must agree.
-    internal uint? CaptureTicks { get; set; }
+    internal uint? CaptureTicks
+    {
+        get => _captureTicks;
+        set
+        {
+            bool released = _captureTicks != null && value == null;
+            _captureTicks = value;
+            if (released) ReleaseCaptureClock();
+        }
+    }
 
     public int Facet => World?.MapIndex ?? -1;
     public int X => World?.Player?.X ?? 0;
@@ -241,6 +273,7 @@ internal sealed partial class WorldHost : IDisposable
             Profile p = ProfileManager.CurrentProfile;
             p.HighlightGameObjects = false;
             p.UseCircleOfTransparency = false;
+            p.UseObjectsFading = false; // a map tool shows what is there at once, not faded in over a fifth of a second
             p.DrawRoofs = true;
 
             // Upstream loads chair definitions once per process. The editor can
@@ -262,11 +295,12 @@ internal sealed partial class WorldHost : IDisposable
             }
 
             World world = _game.UO.World;
+            Map.Arrived = Arrive; // every block, from the first, is prepared as it arrives (WorldHost.Blocks.cs)
             world.MapIndex = facet;
             world.CreatePlayer(PlayerSerial);
             world.Player.Graphic = 0;
 
-            _scene = new GameScene(world);
+            _scene = new GameScene(world) { FullCullMargin = true };
             if (!_depthPin.Bind())
             {
                 GD.PrintErr("[GUO editor] GameScene's draw-ceiling fields changed; stable view depth is off and the view cuts away at its centre");
@@ -329,6 +363,7 @@ internal sealed partial class WorldHost : IDisposable
         PlayerMobile player = world.Player;
         player.RemoveFromTile();
         player.SetInWorldTile((ushort)x, (ushort)y, z);
+        LookAtCell();
         return true;
     }
 
@@ -343,6 +378,8 @@ internal sealed partial class WorldHost : IDisposable
             return;
         }
 
+        long at = System.Diagnostics.Stopwatch.GetTimestamp();
+        Resume();   // render targets stopped while the view rested
         // Keep bounds current before camera update and picking consume them.
         _game.SetEmbeddedClientBounds(new Rectangle(0, 0, size.X, size.Y));
         GUO.Time.Ticks = CaptureTicks ?? (uint)Godot.Time.GetTicksMsec();
@@ -360,66 +397,19 @@ internal sealed partial class WorldHost : IDisposable
             _depthPin.Pin(_scene, p.X, p.Y, p.Z, !ShowRoofs);
         }
 
-        EnforceLayers();
+        LoadAheadStep(); // blocks load ahead within a budget (WorldHost.Ahead.cs)
+        LoadAtOnce();
+        LookForRoofsAfterArrivals();
+        if (SyncBlocks())
+        {
+            _changed = true;
+        }
+
+        StepAnimation();
+        _scene.EditorFadeStepNow();
         _game.DrawEmbedded(host, new Rectangle(0, 0, size.X, size.Y));
-    }
-
-    /// <summary>
-    /// Brings every loaded object's AllowedToDraw in line with the layer
-    /// switches. The value when shown is what the game itself assigns:
-    /// Land.cs (graphic &gt; 2), Static.cs and Multi.cs (CanBeDrawn). Chunks
-    /// load as the view moves, so this runs every frame while a switch has
-    /// ever been touched; it only writes, and marks a mesh dirty, on change.
-    /// </summary>
-    private void EnforceLayers()
-    {
-        if (!_layersTouched || World?.Map == null)
-        {
-            return;
-        }
-
-        World world = World;
-        foreach (Chunk chunk in world.Map.GetUsedChunks())
-        {
-            bool dirty = false;
-            for (int x = 0; x < 8; x++)
-            {
-                for (int y = 0; y < 8; y++)
-                {
-                    for (GameObject o = chunk.GetHeadObject(x, y); o != null; o = o.TNext)
-                    {
-                        bool want;
-                        switch (o)
-                        {
-                            case Land:
-                                want = _showLand && o.Graphic > 2;
-                                break;
-                            case Static:
-                                want = _showStatics && GameObject.CanBeDrawn(world, o.Graphic);
-                                break;
-                            case Multi:
-                                want = _showMultis && GameObject.CanBeDrawn(world, o.Graphic);
-                                break;
-                            default:
-                                continue;
-                        }
-
-                        want &= o.Z >= _minVisibleZ && o.Z <= _maxVisibleZ;
-                        if (_ghostRoofs && o is Static roof && roof.ItemData.IsRoof) want = false;
-                        if (o.AllowedToDraw != want)
-                        {
-                            o.AllowedToDraw = want;
-                            dirty = true;
-                        }
-                    }
-                }
-            }
-
-            if (dirty)
-            {
-                chunk.Mesh.IsDirty = true;
-            }
-        }
+        Drawn(size, mouse);
+        DrawMilliseconds += System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds;
     }
 
     /// <summary>
@@ -452,6 +442,7 @@ internal sealed partial class WorldHost : IDisposable
             item.SetInWorldTile(item.X, item.Y, item.Z);
         }
 
+        Invalidate();
         return item;
     }
 
@@ -482,6 +473,7 @@ internal sealed partial class WorldHost : IDisposable
             item.SetInWorldTile(item.X, item.Y, item.Z);
         }
 
+        Invalidate();
         return item;
     }
 
@@ -503,6 +495,7 @@ internal sealed partial class WorldHost : IDisposable
             world.HouseManager.Remove(serial);
         }
 
+        Invalidate();
         return world.RemoveItem(serial, forceRemove: true);
     }
 
@@ -531,6 +524,10 @@ internal sealed partial class WorldHost : IDisposable
         return _project;
     }
 
+    // A host with no game or scene, used only with synthetic blocks. No map
+    // capture, project switch or loading the install on the warm-up thread.
+    internal static WorldEditor ScratchEditor(WorldProject sample) => new(new WorldHost { _project = sample });
+
     /// <summary>Re-reads the project from disk and lays it over the current facet.</summary>
     public int ApplyOverlay()
     {
@@ -541,11 +538,127 @@ internal sealed partial class WorldHost : IDisposable
 
         var maps = _game.UO.FileManager.Maps;
         int facet = World.MapIndex;
-        List<int> changed = _project.Apply(maps, facet);
+        List<int> changed = _project.Apply(maps, facet, out int applied);
+        _ = WorldEditor.PrepareEdits();
         ReloadBlocks(facet, changed);
         OverlayChanged?.Invoke(facet, changed);
-        return changed.Count;
+        return applied;
     }
+
+    /// <summary>
+    /// Lays over the facet in view only the blocks an edit changed. Another facet's blocks are laid over when the view goes there.
+    /// </summary>
+    public int ApplyOverlay(int facet, IEnumerable<(int Bx, int By)> blocks)
+    {
+        if (_project == null || World?.Map == null || facet != World.MapIndex)
+        {
+            return 0;
+        }
+
+        List<int> changed = _project.Apply(_game.UO.FileManager.Maps, facet, blocks, out int applied);
+        ReloadBlocks(facet, changed);
+        OverlayChanged?.Invoke(facet, changed);
+        return applied;
+    }
+
+    // A failed edit could not be taken off the map again: the next one reads the project anew first.
+    private bool _viewStale;
+
+    internal void CheckEdit(int facet, IEnumerable<(int, int)> reads)
+    {
+        if (World?.Map == null || facet != World.MapIndex) return;
+        var maps = _game.UO.FileManager.Maps;
+        if (_viewStale || !_project.CanApplyEdit(maps, facet))
+        {
+            ApplyOverlay();
+            _viewStale = false;
+        }
+        if (_project.StaleBlocks(maps, facet, reads) is not { } changed) return;
+        _viewStale = true;
+        ApplyOverlay(facet, changed);
+        _viewStale = false;
+        throw new AreaChangedException();
+    }
+
+    /// <summary>The map has just taken over what another window changed: the edit was made for the one before.</summary>
+    internal sealed class AreaChangedException : IOException
+    {
+        public AreaChangedException() : base("This area changed in another window. Check the refreshed map and click again.") { }
+    }
+
+    // A block file was changed past the editor, so the map, and what the next edit would start from, are out of date: read the
+    // whole project again.
+    internal void ReadProjectAgain()
+    {
+        _viewStale = true;
+        if (World?.Map == null) return;
+        ApplyOverlay();
+        _viewStale = false;
+    }
+
+    // The whole edit or nothing: the map takes it first, then the log. No events, drawing or game callbacks until both
+    // have it, and the map goes back if either fails.
+    internal void ApplyOverlay(WorldProject.BlockSnapshot[] before, WorldProject.BlockSnapshot[] after)
+    {
+        int facet = after[0].Facet;
+        if (World?.Map == null || facet != World.MapIndex)
+        {
+            _project.ReplaceBlocks(before, after);
+            return;
+        }
+
+        var maps = _game.UO.FileManager.Maps;
+        var keys = new (int Bx, int By)[after.Length];
+        for (int i = 0; i < keys.Length; i++) keys[i] = (after[i].Bx, after[i].By);
+        List<int> Prepare(WorldProject.BlockSnapshot[] state)
+        {
+            List<int> changed = _project.Apply(maps, facet, keys, out _, state);
+            ReloadBlocks(facet, changed);
+            return changed;
+        }
+
+        bool started = false;
+        List<int> ready = null;
+        try
+        {
+            _project.ReplaceBlocks(before, after, () =>
+            {
+                started = true;
+                ready = Prepare(after);
+            });
+        }
+        catch
+        {
+            if (started)
+            {
+                try
+                {
+                    Prepare(before);
+                    Invalidate(); // its objects are new ones: draw, and pick from, those
+                }
+                catch (Exception ex)
+                {
+                    _viewStale = true;
+                    GD.PushError($"[GUO editor] the World view is out of step with the project, press Reload project: {ex.Message}");
+                }
+            }
+
+            throw;
+        }
+
+        try
+        {
+            OverlayChanged?.Invoke(facet, ready);
+        }
+        catch (Exception ex)
+        {
+            // The edit is saved and on the map: it belongs in the history whatever a listener does.
+            GD.PushError($"[GUO editor] after an edit: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>What the last closed project could not save, or null.</summary>
+    public string CloseWarning { get; private set; }
 
     /// <summary>Takes the overlay off and puts the install's blocks back.</summary>
     public void CloseProject()
@@ -569,6 +682,8 @@ internal sealed partial class WorldHost : IDisposable
         }
 
         _project.Dispose();
+        CloseWarning = _project.SaveFailure;
+        if (CloseWarning != null) GD.PushWarning($"[GUO editor] {CloseWarning}");
         _project = null;
     }
 
@@ -620,7 +735,13 @@ internal sealed partial class WorldHost : IDisposable
             {
                 chunk.AddGameObject(o, o.X % 8, o.Y % 8);
             }
+
+            ShowAtOnce(chunk);
         }
+
+        // The reloaded objects are invisible until the fade steps: have the next frame step it.
+        Scene?.EditorFadeStepNow();
+        LookForRoofsAgain();
     }
 
     private AssetOverlay.Applied _assets;
@@ -634,9 +755,8 @@ internal sealed partial class WorldHost : IDisposable
     /// The renderer's sprite caches (<c>Renderer.Arts.Art</c>,
     /// <c>Renderer.Gumps.Gump</c>) have no public way to forget a sprite, so
     /// the editor clears the entries through reflection rather than adding a
-    /// hook to ported code. Hues are not re-uploaded to the hue shader: a hue
-    /// edit shows in the Assets dock at once and in the World tab after it
-    /// restarts.
+    /// hook to ported code. Replaced and restored hues are written into the
+    /// hue shader's texture again (<c>UploadHues</c>).
     /// </remarks>
     public int ApplyAssets(AssetOverlay overlay)
     {
@@ -647,10 +767,12 @@ internal sealed partial class WorldHost : IDisposable
 
         var art = new HashSet<int>();
         var gumps = new HashSet<int>();
+        bool hues = false;
         if (_assets != null)
         {
             art.UnionWith(_assets.ArtIndices);
             gumps.UnionWith(_assets.GumpIds);
+            hues = _assets.HueIds.Any();
             _assets.Dispose();
             _assets = null;
         }
@@ -660,10 +782,15 @@ internal sealed partial class WorldHost : IDisposable
             _assets = overlay.Apply(_game.UO.FileManager, "world");
             art.UnionWith(_assets.ArtIndices);
             gumps.UnionWith(_assets.GumpIds);
+            hues |= _assets.HueIds.Any();
         }
 
         Forget(_game.UO.Arts, art);
         Forget(_game.UO.Gumps, gumps);
+        if (hues)
+        {
+            UploadHues();
+        }
 
         // Chunk meshes hold land and statics already sorted by texture;
         // reload the chunks in view so they pick the new sprites up.
@@ -683,9 +810,45 @@ internal sealed partial class WorldHost : IDisposable
             }
 
             ReloadBlocks(facet, blocks);
+
+            // A block the view has left stays built, with the old picture's size and place in its mesh: every one is
+            // built again when next drawn.
+            foreach (Chunk chunk in World.Map.GetUsedChunks())
+            {
+                if (chunk is { IsDestroyed: false }) chunk.Mesh.IsDirty = true;
+            }
         }
 
+        // New art, gumps or tiledata: the switches again, and another draw.
+        _switches++;
+        _graphics++;
+        Invalidate();
         return art.Count + gumps.Count;
+    }
+
+    /// <summary>The texture the hue shader reads, and how often it has been written again (for the checks).</summary>
+    internal Texture2D HueTexture => _game?.WorldHueTexture;
+
+    internal int HueUploads { get; private set; }
+
+    // The client builds that texture once, while it loads (UltimaOnline.Load), before any overlay is on. It is written
+    // again in place, so every material that holds it shows the new colours.
+    private void UploadHues()
+    {
+        if (_game.WorldHueTexture is not ImageTexture texture)
+        {
+            GD.PrintErr("[GUO editor] the hue texture cannot be written; the World tab keeps the old hues");
+            return;
+        }
+
+        int width = texture.GetWidth(), height = texture.GetHeight();
+        var pixels = new uint[width * height];
+        _game.UO.FileManager.Hues.CreateShaderColors(pixels);
+        var bytes = new byte[pixels.Length * sizeof(uint)];
+        Buffer.BlockCopy(pixels, 0, bytes, 0, bytes.Length);
+        using Image image = Image.CreateFromData(width, height, false, Image.Format.Rgba8, bytes);
+        texture.Update(image);
+        HueUploads++;
     }
 
     private static void Forget(object cache, HashSet<int> indices)
@@ -767,6 +930,7 @@ internal sealed partial class WorldHost : IDisposable
 
     public void Dispose()
     {
+        ForgetDrawing();
         CloseGenerated();
         _assets?.Dispose();
         _assets = null;
@@ -795,6 +959,7 @@ internal sealed partial class WorldHost : IDisposable
             _game = null;
         }
 
+        if (Map.Arrived == Arrive) Map.Arrived = null;
         _scene = null;
         _canvas = null;
     }

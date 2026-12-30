@@ -75,7 +75,7 @@ public partial class EditorSmoke
             return true;
         }
 
-        if (_logsClock.Elapsed.TotalSeconds > 90)
+        if (_logsClock.Elapsed.TotalSeconds > 90 * Patience)
         {
             LogsFail("the stage did not finish within 90 s");
             _report["logs"] = _logsReport;

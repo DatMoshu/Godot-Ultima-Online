@@ -81,7 +81,7 @@ public partial class EditorSmoke
             return true;
         }
 
-        if (_storeClock.Elapsed.TotalSeconds > 400)
+        if (_storeClock.Elapsed.TotalSeconds > 400 * Patience)
         {
             StoreFail("the stage did not finish within 400 s");
             _report["store"] = _storeReport;

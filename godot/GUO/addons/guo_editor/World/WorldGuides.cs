@@ -25,6 +25,7 @@ public partial class WorldGuides : Node2D
 {
     private WorldHost _host;
     private Font _font;
+    private readonly System.Collections.Generic.List<(int X, int Y)> _marked = new();
 
     public bool Grid { get; set; }
     public bool Altitude { get; set; }
@@ -49,9 +50,40 @@ public partial class WorldGuides : Node2D
     internal bool BoundaryHandles;
     internal (int X, int Y)? MoveSource;
 
+    // The World tab asks for a redraw when it drew the world or StateStamp changed.
     internal void Attach(WorldHost host) => _host = host;
 
-    public override void _Process(double delta) => QueueRedraw();
+    // The brush's cells, the source of a move and the cell under the pointer, each once and in the order the full walk has.
+    private System.Collections.Generic.List<(int X, int Y)> MarkedCells()
+    {
+        _marked.Clear();
+        _marked.AddRange(BrushCells);
+        foreach (var cell in BrushRepairs)
+        {
+            if (!BrushCells.Contains(cell)) _marked.Add(cell);
+        }
+
+        if (MoveSource is { } source && !_marked.Contains(source)) _marked.Add(source);
+        if (Hover is { } hover && !_marked.Contains(hover)) _marked.Add(hover);
+        _marked.Sort();
+        return _marked;
+    }
+
+    // Four lines, their ends square so that the corners close. The engine makes and drops buffers of its own for a polyline,
+    // which cost more than half of what the guides cost while the map is dragged.
+    private void Outline(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color colour, float width = 1f)
+    {
+        void Side(Vector2 from, Vector2 to)
+        {
+            Vector2 cap = (to - from).Normalized() * width / 2;
+            DrawLine(from - cap, to + cap, colour, width);
+        }
+
+        Side(a, b);
+        Side(b, c);
+        Side(c, d);
+        Side(d, a);
+    }
 
     public override void _Draw()
     {
@@ -76,7 +108,11 @@ public partial class WorldGuides : Node2D
         var hoverColour = new Color(0.3f, 1f, 0.3f, 0.95f);
 
         {
-            foreach (CellQuad q in geo.Cells())
+            // The grid, the blocks, the heights, an area and a boundary draft look at every cell in view. Without them only
+            // the marked cells have anything to draw: working out thousands of corners for the one cell under the pointer took
+            // a third of the main thread's time.
+            bool everyCell = Grid || Blocks || Altitude || Area != null || BoundaryDraft != null;
+            foreach (CellQuad q in everyCell ? geo.Cells() : geo.Cells(MarkedCells()))
             {
                 int x = q.X, y = q.Y;
                 Vector2 top = q.Top, right = q.Right, bottom = q.Bottom, left = q.Left;
@@ -89,7 +125,7 @@ public partial class WorldGuides : Node2D
                         ? new[] { geo.Project(x, y, pz), geo.Project(x + 1, y, pz), geo.Project(x + 1, y + 1, pz), geo.Project(x, y + 1, pz) }
                         : new[] { top, right, bottom, left };
                     DrawColoredPolygon(points, repair ? new Color(1f, 0.65f, 0.2f, 0.26f) : new Color(0.15f, 0.9f, 0.8f, 0.22f));
-                    DrawPolyline(new[] { points[0], points[1], points[2], points[3], points[0] }, repair ? new Color(1f, 0.7f, 0.2f, 0.85f) : new Color(0.2f, 0.95f, 0.85f, 0.8f));
+                    Outline(points[0], points[1], points[2], points[3], repair ? new Color(1f, 0.7f, 0.2f, 0.85f) : new Color(0.2f, 0.95f, 0.85f, 0.8f));
                 }
                 if (Grid)
                 {
@@ -133,11 +169,11 @@ public partial class WorldGuides : Node2D
                 if (BoundaryDraft is { } draftTile && draftTile.Contains(x, y))
                     DrawColoredPolygon(new[] { top, right, bottom, left }, new Color(0.3f, 0.9f, 1f, 0.22f));
                 if (MoveSource == (x, y))
-                    DrawPolyline(new[] { top, right, bottom, left, top }, new Color(1f, 0.65f, 0.25f), 3f);
+                    Outline(top, right, bottom, left, new Color(1f, 0.65f, 0.25f), 3f);
 
                 if (!selected && Hover is { } hv && hv.X == x && hv.Y == y)
                 {
-                    DrawPolyline(new[] { top, right, bottom, left, top }, hoverColour, 2f);
+                    Outline(top, right, bottom, left, hoverColour, 2f);
                 }
             }
         }

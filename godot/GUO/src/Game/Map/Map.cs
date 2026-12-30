@@ -8,7 +8,7 @@ using GUO.Assets;
 
 namespace GUO.Game.Map
 {
-    internal sealed class Map : GUO.Game.Scenes.IChunkSource<Chunk>
+    internal sealed partial class Map : GUO.Game.Scenes.IChunkSource<Chunk>
     {
         private static Chunk[] _terrainChunks;
         // PORT DEVIATION (GUO): the table is shared across Map instances.
@@ -38,6 +38,13 @@ namespace GUO.Game.Map
 
         public readonly int BlocksCount;
         public readonly int Index;
+
+#if TOOLS
+        // PORT DEVIATION (GUO): EditorArrival. The editor's World view prepares every block as it arrives, whoever asked for
+        // it, before anything can draw or pick it. Not compiled into exports, and null in a game run from the editor.
+        internal static Action<Map, Chunk> Arrived;
+        // END PORT DEVIATION (GUO)
+#endif
 
 
         public Chunk GetChunk(int block)
@@ -90,6 +97,9 @@ namespace GUO.Game.Map
                 CoverTableVersion++;
                 chunk.Load(Index);
                 chunk.Node = node;
+#if TOOLS
+                Arrived?.Invoke(this, chunk); // PORT DEVIATION (GUO): EditorArrival
+#endif
             }
             else if (chunk.IsDestroyed)
             {
@@ -104,6 +114,9 @@ namespace GUO.Game.Map
                 chunk.Y = chunkY;
                 chunk.Load(Index);
                 chunk.Node = node;
+#if TOOLS
+                Arrived?.Invoke(this, chunk); // PORT DEVIATION (GUO): EditorArrival
+#endif
             }
 
             chunk.LastAccessTime = Time.Ticks;
@@ -138,6 +151,12 @@ namespace GUO.Game.Map
             if (x < 0 || y < 0)
             {
                 return -125;
+            }
+
+            // PORT DEVIATION (GUO): Map.Heights.cs.
+            if (_heightsKept)
+            {
+                return KeptHeight(x, y);
             }
 
             ref var blockIndex = ref GetIndex(x >> 3, y >> 3);
@@ -273,7 +292,9 @@ namespace GUO.Game.Map
         }
 
 
-        public void ClearUnusedBlocks()
+        // PORT DEVIATION (GUO): EditorFreeing. The editor's World tab frees a few blocks in every frame instead of 50 twice a
+        // second; the game calls this with no argument and frees as upstream does.
+        public void ClearUnusedBlocks(int most = Constants.MAX_MAP_OBJECT_REMOVED_BY_GARBAGE_COLLECTOR)
         {
             int count = 0;
             long ticks = Time.Ticks - Constants.CLEAR_TEXTURES_DELAY;
@@ -292,7 +313,7 @@ namespace GUO.Game.Map
                     block = null;
                     CoverTableVersion++;
 
-                    if (++count >= Constants.MAX_MAP_OBJECT_REMOVED_BY_GARBAGE_COLLECTOR)
+                    if (++count >= most) // PORT DEVIATION (GUO): EditorFreeing
                     {
                         break;
                     }

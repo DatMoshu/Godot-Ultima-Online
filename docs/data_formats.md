@@ -253,6 +253,7 @@ install as whole replaced blocks. ADR-0011 has the reasoning.
 <UO_WORLD_PROJECT>/
   project.json                  name, format, the base install it was made on
   blocks/<facet>/<bx>_<by>.json one file per replaced 8x8 block
+  .block-edits.log              saved edits awaiting publication, empty when drained
   pins.json                     the editor's map bookmarks (ADR-0027), see below
   regions/**/*.json             pack regions drawn by the Regions layer (section 12, kind `region`)
   .cache/                       scratch; safe to delete; never committed
@@ -282,12 +283,67 @@ and every static. A block not in the project is the install's.
 The block file mirrors the client's own block layout (`MapBlock`: a header
 and 64 cells of id and z; `StaticsBlock`: id, x, y, z, hue), so a project
 converts to `mapdif`/`stadif` or patched `map`/`statics` files without loss.
-**`.block-transaction.json`** is a temporary rollback journal. Each entry
-holds a facet, block coordinates and the prior file text (null if the block
-came from the install). World saves the journal before replacing any block
-in a stroke, and removes it after every replacement succeeds. Reloading or
-reopening the project restores the prior files if a journal remains. Keep this scratch
-file with the project until recovery completes.
+
+**`.block-edits.log`** holds one record per saved edit, undo or redo.
+Keep it with the project until it is empty. All integers are little-endian
+signed 32-bit values. Each record contains the following fields in order.
+
+| Field | Meaning |
+|---|---|
+| Size | Byte count including this integer, excluding the checksum |
+| Size tag | Size with bit 30 set, written by current editors. Records are smaller than 1 GiB. Older records omit this integer and start the count here |
+| Count | Number of changed blocks |
+| Blocks | For each block, facet, bx, by, previous text and replacement text. Each text uses a .NET BinaryWriter 7-bit encoded byte length followed by UTF-8. Zero bytes means the install's block |
+| Checksum | 32 raw SHA-256 bytes over all preceding fields of this record |
+
+Drain a project in the writing editor before opening it with an older build.
+The exclusive log handle covers validation, preparing the map, appending,
+flushing and publishing. A successful edit returns after `RandomAccess.Write`
+hands the record to the OS. A process kill can interrupt the current edit.
+With the OS still running, complete records remain available for replay or
+their changes are already in the block files.
+
+The log worker requests a physical flush and tracks the prefix it covers.
+After 300 ms of quiet or 2 s from the first waiting edit, whichever comes
+first, a due flushed prefix gets a turn even while edits continue. The
+publisher stages each block's last value, flushes file contents, checks old
+text and renames or deletes the files. Later appends can flush during this
+work. The log is cut when no work remains. These are scheduling targets.
+Locks, synchronous reads and writes, earlier work and storage latency can
+delay any step. Windows enforces sharing and uses an overlapped log handle.
+Unix locks are advisory. File flushes on either platform do not guarantee
+directory updates and truncation reach storage in order. An OS crash or
+power cut can lose edits or leave inconsistent files with no fixed time bound.
+
+`.block-version` contains a fresh opaque GUID before publication. The editor
+checks it on taking a new writer lease. When another window has published,
+the next edit checks the displayed source text for its blocks and border.
+A mismatch restores the current project or install entries and asks for a
+repeat click. The stamp contains no edit data. Manual file changes outside
+the locking protocol require Reload project.
+
+Export and pack hold a read lock on `project.json`, which the first writer
+locks exclusively to create the log. They also lock an existing log and
+refuse either a nonempty log or an outstanding legacy journal. Reopen the
+project in the World tab to recover before retrying.
+
+On recovery, a partial header or a single short or checksum-failed last
+record with matching size and tag can be discarded. A legacy record with
+a short checksum requires a matching checksum prefix. The reader searches
+independently for a later complete record. A damaged length, an ambiguous
+tail or a valid record after damage stops recovery before publication or
+truncation. Keep the original and the `.block-edits.log.damaged-*` copy for
+recovery. Moving the log aside opens the existing block files without replay,
+which can expose a partially published edit. Back up the whole project first.
+
+For repeated edits, disk text must match the initial state or an intermediate
+or final state of that block. Recovery checks the complete chain before
+publishing missing final values. On conflict, restore the named block file
+to an expected state and reload.
+
+**`.block-transaction.json`** is the older rollback journal. Open or Reload
+restores the previous text of each listed block (null removes the file), then
+removes the journal. New edits use only the append log.
 
 World's Undo and Redo keep up to 200 edit batches in the current editor
 session. History replays only if every affected block still matches the

@@ -195,6 +195,8 @@ def main() -> int:
     ap.add_argument("--out", type=Path, help="output folder (default build/editor_smoke/<mode>)")
     ap.add_argument("--staging-root", type=Path, help="temporary map payload parent under _disposable/guo (default system temp/_disposable/guo/editor-smoke)")
     ap.add_argument("--no-build", action="store_true", help="skip the first C# build")
+    ap.add_argument("--patience", type=float, default=1.0, metavar="TIMES",
+                    help="allow the editor and its slow stages TIMES the usual time, on a busy PC (default 1)")
     ap.add_argument("--require-native", action="store_true",
                     help="fail when a check that needs a real external program was skipped")
     ap.add_argument("--header-only", action="store_true", help="check the toolbar at three window widths without running unrelated editor checks")
@@ -203,6 +205,10 @@ def main() -> int:
                     help="World view depth: the ceiling holds while panning, cutaway on demand, presets skip view state (scratch world project)")
     ap.add_argument("--view-overlay", action="store_true",
                     help="World view overlay: input blocking, All heights, floor steps, readout, view-mode slot, narrow layout (scratch world project)")
+    ap.add_argument("--world-speed", action="store_true",
+                    help="World view work per frame: layer switches applied per block, not every frame (scratch world project)")
+    ap.add_argument("--world-ahead", action="store_true",
+                    help="World view load-ahead: a jump fills in, nothing loads at rest, the finished view is the same (scratch world project)")
     ap.add_argument("--world-project", type=Path,
                     help="open this world project (UO_WORLD_PROJECT) in the World tab and check it there; needs --look")
     ap.add_argument("--look", help="FACET,X,Y: the cell the World tab shows for --world-project; its block must be one the project edits")
@@ -246,6 +252,10 @@ def main() -> int:
         mode += "_view_depth"
     if args.view_overlay:
         mode += "_view_overlay"
+    if args.world_speed:
+        mode += "_world_speed"
+    if args.world_ahead:
+        mode += "_world_ahead"
     out = (args.out or (Path(evidence_out) / mode if evidence_out else cfg.build / "editor_smoke" / mode)).resolve()
 
     # Old markers from an earlier run would make the addon think it is past a
@@ -265,6 +275,9 @@ def main() -> int:
     if args.headless:
         cmd.insert(1, "--headless")
     cmd += ["--", "--guo-editor-smoke", str(out), "--guo-editor-smoke-art", args.art]
+    if args.patience > 1:
+        cmd.append(f"--guo-editor-smoke-patience={args.patience}")
+    limit = TIMEOUT_S * max(1.0, args.patience)
     if args.header_only:
         cmd.append("--guo-editor-header-only")
     if args.assets_workbench:
@@ -285,6 +298,12 @@ def main() -> int:
     if args.view_depth:
         cmd.append("--guo-editor-view-depth")
         env.update(UO_WORLD_PROJECT=str(out / "world" / "default"))
+    if args.world_speed:
+        cmd.append("--guo-editor-world-speed")
+        env.update(UO_WORLD_PROJECT=str(out / "world" / "default"))
+    if args.world_ahead:
+        cmd.append("--guo-editor-world-ahead")
+        env.update(UO_WORLD_PROJECT=str(out / "world" / "default"))
     if look:
         # The World tab opens UO_WORLD_PROJECT when it boots, as it does for a user.
         env = {**env, "UO_WORLD_PROJECT": str(args.world_project.resolve())}
@@ -299,9 +318,9 @@ def main() -> int:
             proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
                                     env=env, **no_activate())
             while proc.poll() is None:
-                if time.monotonic() - started > TIMEOUT_S:
+                if time.monotonic() - started > limit:
                     proc.kill()
-                    print(f"[editor_smoke] FAILED: editor still running after {TIMEOUT_S} s; killed")
+                    print(f"[editor_smoke] FAILED: editor still running after {limit:.0f} s; killed (busy PC? --patience 3)")
                     return 2
                 if args.reload and rebuilt is None and (out / "reload.request").exists():
                     # Change the assembly on disk the way an edit would: touch a
@@ -459,6 +478,21 @@ def main() -> int:
         for k in checks:
             if edit[k] is False:
                 print(f"[editor_smoke]        failed: {k}")
+    speed = report.get("world_speed") or edit.get("speed") or {}
+    if speed:
+        checks = [k for k, v in speed.items() if v is True or v is False]
+        bad = [k for k in checks if speed[k] is False]
+        print(f"[editor_smoke]   {'ok  ' if not bad else 'FAIL'} Speed   {len(checks) - len(bad)}/{len(checks)} checks of the World view's work per frame")
+        for k in bad:
+            print(f"[editor_smoke]        failed: {k}")
+    ahead = report.get("world_ahead") or edit.get("ahead") or {}
+    if ahead:
+        checks = [k for k, v in ahead.items() if v is True or v is False]
+        bad = [k for k in checks if ahead[k] is False]
+        print(f"[editor_smoke]   {'ok  ' if not bad else 'FAIL'} Ahead   {len(checks) - len(bad)}/{len(checks)} checks of loading ahead "
+              f"(first frame {ahead.get('first_frame_blocks')} blocks; drawn {ahead.get('drawn')})")
+        for k in bad:
+            print(f"[editor_smoke]        failed: {k}")
     assets = report.get("assets") or {}
     if assets:
         print(f"[editor_smoke]   {'ok  ' if assets.get('ok') else 'FAIL'} Assets  land 0x0244, static 0x0E75, gump 0x0064, "

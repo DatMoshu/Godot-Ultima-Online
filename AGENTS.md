@@ -127,7 +127,7 @@ launchers\pipeline\00_bootstrap.bat        fresh clone: fetch engine + upstream
 launchers\pipeline\01_verify_client_data.bat   check the UO install
 launchers\pipeline\03_port_audit.bat       re-measure port progress
 python tools\port_bulk\run.py --area X    port a mechanical-tier area
-dotnet build godot\GUO\GUO.csproj         fast build loop (~1s, use this)
+dotnet build godot\GUO\GUO.csproj         fast build loop (~1s, use this); optimised, -p:GuoStepThrough=true for a debugger
 launchers\dev\build.bat                    build C# only
 launchers\dev\smoke.bat                    full health check — run before commit
 launchers\dev\launcher_lint.bat --list    every launcher pair with its description

@@ -104,7 +104,7 @@ public partial class EditorSmoke
             return true;
         }
 
-        if (_mapgenClock.Elapsed.TotalSeconds > 300)
+        if (_mapgenClock.Elapsed.TotalSeconds > 300 * Patience)
         {
             _mapgenCancellation.Cancel();
         }

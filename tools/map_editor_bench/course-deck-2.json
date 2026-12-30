@@ -1,0 +1,195 @@
+{
+  "schema": "guo-map-editor-course/1",
+  "facet": 0,
+  "view": {
+    "width": 1216,
+    "height": 624,
+    "ui_scale": 1.0
+  },
+  "zooms": [
+    1.0,
+    0.5,
+    0.4
+  ],
+  "routes": [
+    {
+      "name": "still-britain",
+      "from": [
+        1496,
+        1628
+      ],
+      "to": [
+        1496,
+        1628
+      ],
+      "cells_per_second": 0,
+      "seconds": 10
+    },
+    {
+      "name": "pan-britain",
+      "from": [
+        1360,
+        1560
+      ],
+      "to": [
+        1660,
+        1760
+      ],
+      "cells_per_second": 20
+    },
+    {
+      "name": "pan-forest",
+      "from": [
+        1200,
+        1000
+      ],
+      "to": [
+        1500,
+        1200
+      ],
+      "cells_per_second": 20
+    },
+    {
+      "name": "pan-fast",
+      "from": [
+        1000,
+        1400
+      ],
+      "to": [
+        2200,
+        1900
+      ],
+      "cells_per_second": 80
+    },
+    {
+      "name": "dungeon",
+      "from": [
+        5400,
+        600
+      ],
+      "to": [
+        5600,
+        700
+      ],
+      "cells_per_second": 20
+    }
+  ],
+  "jumps": {
+    "hold_seconds": 1.5,
+    "passes": 2,
+    "cells": [
+      [
+        540,
+        990
+      ],
+      [
+        2500,
+        560
+      ],
+      [
+        3650,
+        2650
+      ],
+      [
+        2000,
+        2800
+      ],
+      [
+        600,
+        2150
+      ],
+      [
+        4450,
+        1150
+      ],
+      [
+        1300,
+        3750
+      ],
+      [
+        5450,
+        1200
+      ],
+      [
+        2900,
+        700
+      ],
+      [
+        3000,
+        3400
+      ]
+    ]
+  },
+  "edits": [
+    {
+      "name": "place-one",
+      "op": "add_static",
+      "id": 3277,
+      "hue": 0,
+      "z": "land",
+      "cells": [
+        [
+          1500,
+          1620
+        ]
+      ]
+    },
+    {
+      "name": "stroke-32",
+      "op": "add_static",
+      "id": 3277,
+      "hue": 0,
+      "z": "land",
+      "line": {
+        "from": [
+          1500,
+          1650
+        ],
+        "to": [
+          1531,
+          1650
+        ]
+      },
+      "note": "one cell per step, as a mouse stroke; one undo takes back the whole stroke"
+    },
+    {
+      "name": "raise-32",
+      "op": "land_z",
+      "delta": 5,
+      "rect": [
+        1240,
+        1040,
+        32,
+        32
+      ]
+    },
+    {
+      "name": "paint-64",
+      "op": "land_id",
+      "id": 3,
+      "rect": [
+        1240,
+        1040,
+        64,
+        64
+      ]
+    },
+    {
+      "name": "delete-16",
+      "op": "delete_statics",
+      "rect": [
+        1312,
+        1048,
+        16,
+        16
+      ],
+      "note": "151 trees and plants"
+    }
+  ],
+  "edit_rule": "Each edit runs as do, undo, redo. Its result stays for the next edit. z 'land' is the stored land height of that cell. Heights stay within -128 to 127. Save after the last redo.",
+  "animation_proof": [1324, 532],
+  "animation_rects": {"moving": [-228, -132, 200, 200], "still": [232, 78, 160, 90]},
+  "animation_rects_note": "x, y, w, h in unzoomed pixels from the middle of the view: on the screen (608, 312) + zoom * them. moving holds the waterfall, still holds bare ground.",
+  "latency_samples_per_route": 100,
+  "machine": "Steam Deck; everything else equals course.json"
+}

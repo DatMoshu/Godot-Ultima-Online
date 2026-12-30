@@ -96,7 +96,7 @@ solves "a layer over the base files" for its own patches: `mapdifN` /
 ### Applying it
 
 `WorldProject.Apply(maps, facet)` writes every block of the facet to
-`.cache/overlay_map<facet>_<n>.bin` in the client's layout (header and 64
+`.cache/overlay_map<facet>_<session>_<n>.bin` in the client's layout (header and 64
 cells, then 7-byte statics), opens it with `UOFileMul`, saves each touched
 entry's original the first time, and repoints the entry. Blocks the project
 no longer has get their original back. `WorldHost` then reloads the loaded
@@ -104,11 +104,69 @@ chunks among the changed blocks the UltimaLive way. Unloaded chunks read the
 new entry when first needed. `CloseProject` restores every original, reloads,
 and deletes the scratch files.
 
+That full apply happens when a project is opened, the facet switches or the
+view's Reload is pressed. An edit (undo, redo, a live neighbour's block) calls
+`Apply(maps, facet, blocks)` instead: it appends only those blocks' new bytes
+to the facet's scratch file (which has headroom, and is replaced when full),
+puts back the original of a block the project dropped, and reloads changed
+chunks. Before updating the table the editor compares every appended byte
+through the mapped reader. A mismatch rebuilds the scratch file with a fresh
+reader. A separate session name prevents scratch collisions.
+
+For every height transition, including full apply and restore, the editor
+also reloads loaded neighbours whose land corners or normals sample a changed
+height. This includes neighbours from the install. They contribute no block
+file or extra applied block to the project. Unloaded chunks read the final
+table when they load.
+
 ### Editing and undo (phase 3)
 
-- Every edit reads the block (from the project, or captured from the map
-  when the project does not have it yet), changes it, writes the file, and
-  re-applies the overlay. The file is the save; there is no unsaved state.
+- The World tab prepares the edit tools and block codecs once on a worker,
+  using synthetic blocks in a temporary project, away from the user's
+  project and map. It exercises the tools, brush, undo and redo.
+- Each applied block keeps its exact source text. Absence means the install's
+  saved index entry. The editor takes the exclusive log handle before building
+  a replacement. On a new lease it checks the publication stamp. After a
+  change by another window it compares the affected blocks and their one-block
+  border with the project, refreshes differences and refuses that click. The
+  status line asks the user to check the map and click again. Undo and redo
+  also require their original expected text. Changes to unrelated blocks
+  are checked when those blocks enter the read set.
+- A local or incoming change goes on the map first. The editor validates the
+  previous text and appends one checksummed record with an unbuffered .NET
+  RandomAccess.Write to the operating system. If preparation or append fails,
+  it rolls the map back and leaves history unchanged. A failed rollback forces
+  a refresh before the next edit. Incoming blocks never echo to the shard or
+  enter local history.
+- The log worker requests a physical flush after an append. A completed flush
+  covers the records queued when it started. After 300 ms of quiet or 2 s
+  from the oldest waiting edit, whichever comes first, the worker offers the
+  flushed prefix to a single publisher before flushing more records. The
+  publisher stages the latest text for each block, flushes staged contents,
+  rechecks the destination and replaces or deletes each file. A slow publisher
+  does not stop later log flushes. The worker truncates the log only after the
+  queue is empty and publication has succeeded. Close and project switch
+  wait for the worker.
+- These times are scheduling targets. A lock, a slow device, thread scheduling,
+  validation and a previous flush or publication can all add time. The editor
+  retries an occupied log for about 2 s and a held block for about 5 s.
+  A background failure keeps pending edits and the log, reports the error
+  and blocks edits until Reload project. Closing and switching still work.
+- A successful append reaches the OS file cache. After an editor process
+  crash with the OS still running, Open or Reload can replay complete records,
+  including after partial publication. An interrupted edit may be absent or
+  already present. The editor checks the entire chain against disk before
+  replay and refuses ambiguous damage. See section 9 of `docs/data_formats.md`
+  for framing, recovery and the legacy rollback path.
+- There is no bounded power-loss guarantee. On Windows the log handle is
+  overlapped and sharing is enforced by the OS. On Unix the lock is advisory
+  and requires cooperating tools. Both use .NET file flushes. The editor
+  does not synchronize directory metadata or force log truncation to stable
+  storage. An OS crash or power cut can lose unflushed data or reorder
+  renames, deletes and truncation. Keep independent project backups.
+- Export and pack hold a shared lock on the manifest, including before the
+  first writer creates a log, and on an existing log. Both require an empty
+  log and no legacy journal. Generated read-only projects need no new files.
 - Undo is the block ring buffer the plan proposed: each entry holds the
   block file's text before and after, with null meaning "the install's
   block". Undo writes the before text (or removes the file), redo writes the
@@ -132,8 +190,8 @@ project from another install (fingerprint mismatch), is refused. `mapdif`/
 
 `WorldProject.OpenOrCreate(root, clientData, version)`, `Blocks(facet)`,
 `ReadBlock(path)`, `WriteBlock(block)`, `Capture(maps, facet, bx, by)`,
-`Apply(maps, facet)`, `Restore(maps, facet)`; `WorldHost.OpenProject`,
-`ApplyOverlay`, `CloseProject`. Config: `UO_WORLD_PROJECT` in
+`Apply(maps, facet)`, `Apply(maps, facet, blocks)`, `Restore(maps, facet)`;
+`WorldHost.OpenProject`, `ApplyOverlay`, `CloseProject`. Config: `UO_WORLD_PROJECT` in
 `launchers\_shared\config.bat` and `tools/guo/config.py` (`world_project`),
 default `build\world\default`.
 
@@ -178,9 +236,9 @@ all readers consistent. Rejected.
 
 ### Negative
 
-- Applying rewrites the facet's scratch file each time: fine for tens or
-  hundreds of blocks; a facet-wide edit (thousands of blocks) will want an
-  append-only scratch file.
+- ~~Applying rewrites the facet's scratch file each time.~~ Since the map
+  editor speed work an edit appends only its own blocks; a full apply still
+  reads every block file of the facet.
 - ~~The Maps radar does not show the overlay.~~ Since phase 3 it reads the
   world's loader while the world runs and repaints edited blocks.
 - `World.MapIndex` changes re-apply the overlay; a full `LoadMap` of a facet
@@ -191,13 +249,16 @@ all readers consistent. Rejected.
 
 | Risk | Mitigation |
 |---|---|
-| A scratch file stays mapped and cannot be deleted | Each apply uses a new file name; old readers are disposed, then deleted |
+| A scratch file stays mapped and cannot be deleted | Each full apply, and each replacement of a full file, uses a new file name; old readers are disposed, then deleted |
 | A project made on another install is applied blindly | `base.fingerprint` is recorded; phase 3's tools check it before export |
 
 ## Performance Implications
 
-Applying one block and reloading its chunk is immediate. Project files are
-read in full on each apply.
+An edit waits for validation, map preparation and one log write. It does
+not request a physical flush on the editor thread. The Windows overlapped
+handle allows an append during a flush. Repeated edits under one lease
+reuse the applied text and pending state. A new lease checks one stamp
+before deciding whether the border needs to be read again.
 
 ## Migration Plan
 

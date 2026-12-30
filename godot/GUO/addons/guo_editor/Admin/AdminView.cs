@@ -367,7 +367,7 @@ public partial class AdminView : VBoxContainer
         _port.Value = port;
         EditorWorkspace.Ensure();
         string token = ShardSecrets.BridgeAdminToken();
-        Granted = null;
+        LinkEnded(); // a reconnect starts from nothing
         AdminProblem = string.IsNullOrEmpty(token)
             ? "This workspace has no admin token yet. Run launchers\\shard\\run.bat or \"tools\\editor_shard\\run.py start\" once and it is made for you."
             : null;
@@ -392,14 +392,22 @@ public partial class AdminView : VBoxContainer
 
     private void Disconnect(string why)
     {
+        LinkEnded();
+        Log(why);
+        UpdateView();
+    }
+
+    // The one way a link ends, whoever ends it. Nothing the ended connection still had queued is read after this.
+    private void LinkEnded()
+    {
         _link.Disconnect();
         Granted = null;
         _godView.OnClosed();
+        _settings.OnClosed();
         _accounts.OnClosed();
+        _backups.OnClosed();
         _commands.OnClosed();
         _audit.OnClosed();
-        Log(why);
-        UpdateView();
     }
 
     /// <summary>Asks for the Health numbers.</summary>
@@ -525,14 +533,9 @@ public partial class AdminView : VBoxContainer
         try
         {
             Log($"stopping {Server.Name}...");
-            _link.Disconnect();
-            Granted = null;
-            _godView.OnClosed();
-            _accounts.OnClosed();
-            _commands.OnClosed();
-            _audit.OnClosed();
-            Run.RestartSelected(whileStopped);
             Restarting = RestartPhase.WaitingForServer;
+            LinkEnded();
+            Run.RestartSelected(whileStopped);
             _reconnectClock = 0;
             Log($"started {Server.Name} again; waiting for it to load the world...");
         }
@@ -802,13 +805,7 @@ public partial class AdminView : VBoxContainer
                 Log($"[color=orange]bridge: {(string)msg["error"]}[/color]");
                 break;
             case "closed":
-                Granted = null;
-                _godView.OnClosed();
-                _settings.OnClosed();
-                _accounts.OnClosed();
-                _backups.OnClosed();
-                _commands.OnClosed();
-                _audit.OnClosed();
+                LinkEnded();
                 if (Restarting == RestartPhase.None)
                 {
                     Log("the server closed the connection");

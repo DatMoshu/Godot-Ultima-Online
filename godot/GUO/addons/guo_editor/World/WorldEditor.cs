@@ -5,6 +5,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using GUO.Assets;
 
 /// <summary>The World tab's tools (plan §5 phase 3).</summary>
@@ -40,8 +43,8 @@ public enum WorldTool
 /// <summary>
 /// Edits to the world project, block by block, with undo. Every edit reads
 /// the block (from the project, or from the map when the project does not
-/// have it yet), changes it, writes it, and lays the project over the map
-/// again, so the view shows the edit at once. The block file is the save:
+/// have it yet), changes it, writes it, and lays the changed blocks over the
+/// map, so the view shows the edit at once. The edit log is the save:
 /// there is no unsaved state to lose.
 /// </summary>
 /// <remarks>
@@ -65,8 +68,61 @@ internal sealed class WorldEditor
         _host = host;
     }
 
+    // Started once the World tab has applied its first project. No Godot objects,
+    // map readers or user project files on this thread, including during hot reload.
+    private static readonly Lazy<Task> Preparation = new(() => Task.Run(() =>
+    {
+        const BindingFlags declared = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic
+            | BindingFlags.Public | BindingFlags.DeclaredOnly;
+        // A type's methods and what it keeps, or only the methods named, with the functions made out of their lambdas.
+        static void Compile(Type type, params string[] names)
+        {
+            foreach (MethodInfo method in type.GetMethods(declared))
+                if (!method.ContainsGenericParameters && !method.IsAbstract
+                    && (names.Length == 0 || names.Any(n => method.Name == n || method.Name.StartsWith($"<{n}>", StringComparison.Ordinal))))
+                    RuntimeHelpers.PrepareMethod(method.MethodHandle);
+            if (names.Length == 0)
+            {
+                if (type.TypeInitializer != null) RuntimeHelpers.PrepareMethod(type.TypeInitializer.MethodHandle);
+                foreach (FieldInfo field in type.GetFields(declared)) CompileCollection(field.FieldType);
+            }
+
+            foreach (Type nested in type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic))
+                if (!nested.ContainsGenericParameters && (names.Length == 0 || nested.IsDefined(typeof(CompilerGeneratedAttribute), false)))
+                    Compile(nested, names);
+        }
+
+        // A collection of values has code of its own, which no other collection has had compiled.
+        static void CompileCollection(Type kept)
+        {
+            if (!kept.IsConstructedGenericType || !kept.IsClass || !typeof(System.Collections.IEnumerable).IsAssignableFrom(kept)
+                || !kept.GetGenericArguments().Any(of => of.IsValueType)) return;
+            RuntimeTypeHandle[] values = Array.ConvertAll(kept.GetGenericArguments(), of => of.TypeHandle);
+            foreach (MethodInfo method in kept.GetMethods(declared))
+                if (!method.ContainsGenericParameters && !method.IsAbstract)
+                    RuntimeHelpers.PrepareMethod(method.MethodHandle, values);
+        }
+
+        Compile(typeof(WorldEditor));
+        Compile(typeof(WorldBrush));
+        Compile(typeof(WorldProject));
+        Compile(typeof(WorldHost), nameof(WorldHost.ApplyOverlay), "ReloadBlocks");
+        Compile(typeof(GUO.Game.Map.Chunk), nameof(GUO.Game.Map.Chunk.ClearForReload), nameof(GUO.Game.Map.Chunk.Load));
+        Compile(typeof(GUO.Game.Map.ChunkMesh), nameof(GUO.Game.Map.ChunkMesh.SoftClear));
+        Compile(typeof(GUO.Game.GameObjects.Land), nameof(GUO.Game.GameObjects.Land.Destroy));
+        Compile(typeof(GUO.Game.GameObjects.Static), nameof(GUO.Game.GameObjects.Static.Destroy));
+        Compile(typeof(Godot.Color), nameof(Godot.Color.Color8));
+        Compile(typeof(WorldView), ".ctor"); // who listens to an edit
+        Compile(typeof(ShardDock), "Attach");
+        WorldProject.PrepareBlocks();
+    }));
+
+    internal static Task PrepareEdits() => Preparation.Value;
+    internal static bool EditsPrepared => Preparation.IsValueCreated && Preparation.Value.Wait(30000);
+
     public int UndoCount => _undo.Count;
     public int RedoCount => _redo.Count;
+    internal string LastFailure { get; private set; }
     public string LastWhat => _undo.Last?.Value.FirstOrDefault()?.What;
 
     /// <summary>Raised after any edit, undo or redo, with a line describing it.</summary>
@@ -83,13 +139,14 @@ internal sealed class WorldEditor
 
     private void Written(int facet, int bx, int by)
     {
-        if (BlockWritten == null || _host.Project == null)
+        // Reading the block back for a shard that is not there cost two file reads and a parse per edited block.
+        if (BlockWritten == null || _host.Project == null || LiveConnected?.Invoke() == false)
         {
             return;
         }
 
-        WorldBlock now = _host.Project.BlockText(facet, bx, by) != null
-            ? WorldProject.ReadBlock(_host.Project.BlockPath(facet, bx, by))
+        WorldBlock now = _host.Project.BlockText(facet, bx, by) is string text
+            ? WorldProject.ParseBlock(text)
             : WorldProject.Capture(Maps, facet, bx, by);
         if (now != null)
         {
@@ -109,20 +166,14 @@ internal sealed class WorldEditor
             return false;
         }
 
-        var project = _host.Project;
-        try
+        if (!TryEdit(block.Facet, new[] { (block.Bx, block.By) }, () =>
         {
             var before = new WorldProject.BlockSnapshot(block.Facet, block.Bx, block.By,
-                project.BlockText(block.Facet, block.Bx, block.By));
-            project.ReplaceBlocks(new[] { before }, new[] { before with { Text = WorldProject.BlockContents(block) } });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Changed?.Invoke($"Could not save {from}'s block: {ex.Message}");
-            return false;
-        }
+                _host.Project.BlockText(block.Facet, block.Bx, block.By));
+            _host.ApplyOverlay(new[] { before }, new[] { before with { Text = WorldProject.BlockContents(block) } });
+            return true;
+        }, $"Could not save {from}'s block", again: true)) return false;
 
-        _host.ApplyOverlay();
         Changed?.Invoke($"remote: {from} changed block {block.Bx},{block.By}");
         return true;
     }
@@ -146,63 +197,90 @@ internal sealed class WorldEditor
         }
 
         var changes = new List<Change>();
-        foreach (var edit in edits)
-        {
-            int bx = edit.Key.X, by = edit.Key.Y;
-            string before = project.BlockText(facet, bx, by);
-            WorldBlock block = before != null
-                ? WorldProject.ReadBlock(project.BlockPath(facet, bx, by))
-                : WorldProject.Capture(Maps, facet, bx, by);
-            if (block == null) continue;
-
-            ushort[] ids = block.LandId.ToArray();
-            sbyte[] heights = block.LandZ.ToArray();
-            WorldStatic[] statics = block.Statics.ToArray();
-            edit.Value(block);
-            if (ids.SequenceEqual(block.LandId) && heights.SequenceEqual(block.LandZ) && statics.SequenceEqual(block.Statics)) continue;
-            changes.Add(new Change(facet, bx, by, before, WorldProject.BlockContents(block), what));
-        }
-        if (changes.Count == 0 || !Replace(changes, undo: false)) return false;
+        var keys = edits.Keys.ToArray();
+        if (!TryEdit(facet, keys, () => DeriveAndReplace(project, facet, keys, edits, what, changes))) return false;
         _undo.AddLast(changes);
-        while (_undo.Count > Depth)
-        {
-            _undo.RemoveFirst();
-        }
-
+        while (_undo.Count > Depth) _undo.RemoveFirst();
         _redo.Clear();
-        _host.ApplyOverlay();
         Changed?.Invoke(what);
         foreach (Change c in changes) Written(c.Facet, c.Bx, c.By);
         return true;
     }
 
-    private bool Replace(List<Change> changes, bool undo)
+    // Include requested cells that the brush might reject or leave unchanged. The actual
+    // replacement checks its inputs again if another window publishes after planning.
+    internal WorldBrush.StrokePlan PlanStroke(int facet, WorldBrush brush, WorldData data,
+        IEnumerable<(int X, int Y)> cells, ushort art)
     {
         var project = _host.Project;
-        var before = changes.Select(c => new WorldProject.BlockSnapshot(c.Facet, c.Bx, c.By, undo ? c.After : c.Before)).ToArray();
-        var after = changes.Select(c => new WorldProject.BlockSnapshot(c.Facet, c.Bx, c.By, undo ? c.Before : c.After)).ToArray();
+        if (project == null) throw new IOException("Open a world project first.");
+        project.BeginEdit();
         try
         {
-            foreach (var b in before)
-            {
-                if (project.BlockText(b.Facet, b.Bx, b.By) == b.Text) continue;
-                Changed?.Invoke($"Block map{b.Facet} {b.Bx},{b.By} changed after this edit; history entry kept");
-                return false;
-            }
+            _host.CheckEdit(facet, cells.Select(c => (c.X >> 3, c.Y >> 3)).Distinct());
+            return brush.Plan(data, cells, art);
+        }
+        finally { project.EndEdit(); }
+    }
 
-            project.ReplaceBlocks(before, after);
-            return true;
-        }
-        catch (IOException ex)
+    // again: nobody has to look at what another window changed before this edit is made.
+    private bool TryEdit(int facet, IEnumerable<(int, int)> reads, Func<bool> apply, string failure = "Block write failed", bool again = false)
+    {
+        LastFailure = null;
+        WorldProject project = _host.Project;
+        try
         {
-            Changed?.Invoke($"Block write failed: {ex.Message}");
+            project.BeginEdit();
+            try
+            {
+                try { _host.CheckEdit(facet, reads); }
+                catch (WorldHost.AreaChangedException) when (again) { _host.CheckEdit(facet, reads); }
+                try { return apply(); }
+                catch (WorldProject.BlockConflictException)
+                {
+                    _host.ReadProjectAgain();
+                    throw new IOException("a block file was changed outside this editor. Check the refreshed map and click again.");
+                }
+            }
+            finally { project.EndEdit(); }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LastFailure = $"{failure}: {ex.Message}";
+            Changed?.Invoke(LastFailure);
             return false;
         }
-        catch (UnauthorizedAccessException ex)
+    }
+
+    private bool DeriveAndReplace(WorldProject project, int facet, (int, int)[] keys,
+        IReadOnlyDictionary<(int, int), Action<WorldBlock>> edits, string what, List<Change> changes)
+    {
+        string[] texts = project.BlockTexts(facet, keys);
+        for (int k = 0; k < keys.Length; k++)
         {
-            Changed?.Invoke($"Block write failed: {ex.Message}");
-            return false;
+            var (bx, by) = keys[k];
+            string before = texts[k];
+            WorldBlock block = before != null
+                ? WorldProject.ParseBlock(before)
+                : project.CaptureInstall(Maps, facet, bx, by);
+            if (block == null) continue;
+
+            ushort[] ids = block.LandId.ToArray();
+            sbyte[] heights = block.LandZ.ToArray();
+            WorldStatic[] statics = block.Statics.ToArray();
+            edits[keys[k]](block);
+            if (ids.SequenceEqual(block.LandId) && heights.SequenceEqual(block.LandZ) && statics.SequenceEqual(block.Statics)) continue;
+            changes.Add(new Change(facet, bx, by, before, WorldProject.BlockContents(block), what));
         }
+        return changes.Count != 0 && Replace(changes, undo: false);
+    }
+
+    private bool Replace(List<Change> changes, bool undo)
+    {
+        var before = changes.Select(c => new WorldProject.BlockSnapshot(c.Facet, c.Bx, c.By, undo ? c.After : c.Before)).ToArray();
+        var after = changes.Select(c => new WorldProject.BlockSnapshot(c.Facet, c.Bx, c.By, undo ? c.Before : c.After)).ToArray();
+        _host.ApplyOverlay(before, after);
+        return true;
     }
 
     public bool Undo() => Replay(undo: true);
@@ -218,7 +296,8 @@ internal sealed class WorldEditor
         }
 
         var changes = undo ? _undo.Last?.Value : _redo.TryPeek(out var next) ? next : null;
-        if (changes == null || !Replace(changes, undo)) return false;
+        if (changes == null || !TryEdit(changes[0].Facet, changes.Select(c => (c.Bx, c.By)),
+            () => Replace(changes, undo))) return false;
         if (undo)
         {
             _undo.RemoveLast();
@@ -230,7 +309,6 @@ internal sealed class WorldEditor
             _undo.AddLast(changes);
         }
 
-        _host.ApplyOverlay();
         Changed?.Invoke($"{(undo ? "undo" : "redo")}: {changes[0].What}");
         return true;
     }
@@ -238,6 +316,7 @@ internal sealed class WorldEditor
     /// <summary>Forgets the history (a different project was opened).</summary>
     public void Clear()
     {
+        LastFailure = null;
         _undo.Clear();
         _redo.Clear();
     }
@@ -247,9 +326,9 @@ internal sealed class WorldEditor
     internal bool EditStatic(int facet, int x, int y, sbyte z, ushort id, ushort hue, int occurrence,
         string expected, string what, Func<WorldStatic, WorldStatic?> change)
     {
-        if (_host.Project == null || _host.Project.BlockText(facet, x >> 3, y >> 3) != expected) return false;
         return Edit(facet, x >> 3, y >> 3, b =>
         {
+            if (_host.Project.BlockText(facet, x >> 3, y >> 3) != expected) return;
             int match = 0;
             for (int i = 0; i < b.Statics.Count; i++)
             {
@@ -314,8 +393,8 @@ internal sealed class WorldEditor
         {
             for (int by = y0 >> 3; by <= y1 >> 3; by++)
             {
-                WorldBlock b = project?.BlockText(facet, bx, by) != null
-                    ? WorldProject.ReadBlock(project.BlockPath(facet, bx, by))
+                WorldBlock b = project?.BlockText(facet, bx, by) is string text
+                    ? WorldProject.ParseBlock(text)
                     : WorldProject.Capture(Maps, facet, bx, by);
                 if (b == null)
                 {
@@ -341,8 +420,8 @@ internal sealed class WorldEditor
     {
         WorldProject project = _host.Project;
         int bx = x >> 3, by = y >> 3;
-        WorldBlock b = project?.BlockText(facet, bx, by) != null
-            ? WorldProject.ReadBlock(project.BlockPath(facet, bx, by))
+        WorldBlock b = project?.BlockText(facet, bx, by) is string text
+            ? WorldProject.ParseBlock(text)
             : WorldProject.Capture(Maps, facet, bx, by);
         return b?.Statics.Where(s => s.X == (x & 7) && s.Y == (y & 7)).OrderBy(s => s.Z).ToList() ?? new List<WorldStatic>();
     }

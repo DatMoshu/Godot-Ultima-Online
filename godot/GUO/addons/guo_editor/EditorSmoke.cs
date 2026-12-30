@@ -3,6 +3,7 @@ namespace GUO.Editor;
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -123,6 +124,10 @@ public partial class EditorSmoke : Node
     /// <summary>The output directory from the command line, or null when this is not a smoke run.</summary>
     public static string OutDirFromArgs() => ArgValue(Flag);
 
+    /// <summary>How many times the usual time a stage may take: <c>--patience</c> of tools/editor_smoke, for a busy PC.</summary>
+    internal static double Patience { get; } =
+        double.TryParse(ArgValue("--guo-editor-smoke-patience"), NumberStyles.Float, CultureInfo.InvariantCulture, out double times) && times >= 1 ? times : 1;
+
     internal static string ArgValue(string flag)
     {
         string[] args = OS.GetCmdlineUserArgs();
@@ -217,6 +222,12 @@ public partial class EditorSmoke : Node
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), ViewDepthFlag) >= 0 && _stage is not (4 or 5 or 10))
         { StepViewDepth(); return; }
 
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), SpeedFlag) >= 0 && _stage is not (4 or 5 or 10))
+        { StepWorldSpeedOnly(); return; }
+
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), AheadFlag) >= 0 && _stage is not (4 or 5 or 10))
+        { StepWorldAheadOnly(); return; }
+
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--guo-editor-manual-two-block") >= 0)
         { StepManualTwoBlock(); return; }
 
@@ -298,6 +309,16 @@ public partial class EditorSmoke : Node
                 if (_data.IsLoaded || _data.Error != null)
                 {
                     CheckLoaded();
+                    if (Headless && Array.IndexOf(OS.GetCmdlineUserArgs(), "--guo-editor-overlay-only") >= 0)
+                    {
+                        if (_failures.Count == 0) StartWorld();
+                        if (!_world.IsBooted) WorldFail("Could not boot the World tab for the edit checks.");
+                        else VerifyEditApply();
+                        _report["panels"] = _panels;
+                        _report["world"] = _worldReport;
+                        Finish();
+                        break;
+                    }
                     if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--guo-editor-sounds-only") >= 0)
                     {
                         if (_failures.Count == 0) RunSoundAssetsOnly();
@@ -549,6 +570,7 @@ public partial class EditorSmoke : Node
                 if (_frames >= 5)
                 {
                     CheckRestored();
+                    VerifyEditApply();
                     if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--guo-editor-overlay-only") >= 0)
                     {
                         _report["panels"] = _panels;
@@ -2014,6 +2036,12 @@ public partial class EditorSmoke : Node
 
         // ED7: the Layers menu's eight ticks.
         AddWorldLayerSteps(wait);
+
+        // The work the World view does per frame.
+        AddWorldSpeedSteps(wait);
+
+        // Blocks loaded ahead of the view.
+        AddWorldAheadSteps(wait);
     }
 
     /// <summary>

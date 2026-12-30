@@ -78,7 +78,7 @@ public partial class EditorSmoke
             return false;
         }
 
-        if (_studioClock.Elapsed.TotalSeconds > 60)
+        if (_studioClock.Elapsed.TotalSeconds > 60 * Patience)
         {
             StudioCheck("finished_in_time", false, "the stage did not finish within 60 s");
             StudioCleanup();
