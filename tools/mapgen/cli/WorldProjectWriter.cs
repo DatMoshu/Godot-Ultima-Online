@@ -10,8 +10,8 @@ namespace GuoMapGen;
 /// Writes a generated map as a world project's replaced blocks (docs/data_formats.md §9), laid at
 /// an origin on one facet, so the editor's World tab opens it over the install. The block text
 /// matches the editor's own WorldProject.WriteBlock byte for byte: one land row and one static
-/// per line, statics sorted by y, x, z, id. project.json is left to the editor (it fingerprints
-/// the install when the project is first opened).
+/// per line, statics sorted by y, x, z, id. When exported via tools/mapgen/run.py, project.json
+/// is written alongside it so headless world CLI tools can use the project directly.
 /// </summary>
 public static class WorldProjectWriter
 {

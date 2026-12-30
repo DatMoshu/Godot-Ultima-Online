@@ -452,11 +452,61 @@ def install_templates(p: Paths) -> int:
     return 0
 
 
-def render_preset(p: Paths, export_path: Path) -> Path:
+def load_build_preset(path: str | Path | None) -> dict:
+    preset = {
+        "schema": "guo/build-preset@1",
+        "name": "3d-enabled",
+        "uohd_3d": True,
+        "backgrounds": True,
+        "screensavers": True,
+        "postfx_presets": True,
+    }
+    if not path:
+        return preset
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    for key in ("uohd_3d", "backgrounds", "screensavers", "postfx_presets"):
+        if key in data:
+            preset[key] = bool(data[key])
+    if "name" in data and isinstance(data["name"], str):
+        preset["name"] = data["name"]
+    return preset
+
+
+def render_preset(p: Paths, export_path: Path, build_preset: dict | None = None) -> Path:
     text = TEMPLATE.read_text(encoding="utf-8")
     values = {"EXPORT_PATH": str(export_path).replace("\\", "/")}
     for key, value in values.items():
         text = text.replace("{{" + key + "}}", value)
+    if build_preset:
+        includes = ["THIRD-PARTY-NOTICES.txt"]
+        excludes = [
+            "addons/guo_editor/*",
+            "addons/guo_editor_admin/*",
+            "addons/guo_editor_pixelorama/*",
+            "addons/godot_cef/*",
+            "src/Labs/*",
+            "assets/comfy/*",
+        ]
+        if build_preset.get("backgrounds", True):
+            includes.append("assets/backgrounds/*")
+        else:
+            excludes.append("assets/backgrounds/*")
+        if build_preset.get("screensavers", True):
+            includes.append("assets/screensavers/*")
+        else:
+            excludes.append("assets/screensavers/*")
+        if build_preset.get("postfx_presets", True):
+            includes.append("postfx/presets/*.json")
+        else:
+            excludes.append("postfx/*")
+        if not build_preset.get("uohd_3d", True):
+            excludes.extend([
+                "src/Render/Uohd/*.gdshader",
+                "src/Resources/embedded/uohd/*",
+                "src/Game/Shapes/*",
+            ])
+        text = re.sub(r'(?m)^include_filter=".*"$', f'include_filter="{", ".join(includes)}"', text)
+        text = re.sub(r'(?m)^exclude_filter=".*"$', f'exclude_filter="{",".join(excludes)}"', text)
     leftover = re.findall(r"{{\w+}}", text)
     if leftover:
         sys.exit(f"[steamdeck] template placeholders without a value: {leftover}")
@@ -466,6 +516,29 @@ def render_preset(p: Paths, export_path: Path) -> Path:
     p.preset_file.write_text(text, encoding="utf-8")
     say(f"rendered {p.preset_file}")
     return p.preset_file
+
+
+def write_build_props(p: Paths, build_preset: dict | None) -> Path | None:
+    props = p.project / "guo_build_preset.props"
+    if not build_preset:
+        if props.exists() and not DRY_RUN:
+            props.unlink()
+        return None
+    xml = (
+        "<Project>\n"
+        "  <PropertyGroup>\n"
+        f"    <GuoIncludeUohd3D>{'true' if build_preset.get('uohd_3d', True) else 'false'}</GuoIncludeUohd3D>\n"
+        f"    <GuoIncludeBackgrounds>{'true' if build_preset.get('backgrounds', True) else 'false'}</GuoIncludeBackgrounds>\n"
+        f"    <GuoIncludeScreensavers>{'true' if build_preset.get('screensavers', True) else 'false'}</GuoIncludeScreensavers>\n"
+        f"    <GuoIncludePostFxPresets>{'true' if build_preset.get('postfx_presets', True) else 'false'}</GuoIncludePostFxPresets>\n"
+        "  </PropertyGroup>\n"
+        "</Project>\n"
+    )
+    if DRY_RUN:
+        would(f"write {props} for preset {build_preset.get('name', 'custom')}")
+        return props
+    props.write_text(xml, encoding="utf-8")
+    return props
 
 
 def ensure_solution(p: Paths) -> None:
@@ -533,7 +606,7 @@ def artifact_manifest(p: Paths) -> dict:
             } for path in files}}
 
 
-def export(p: Paths) -> int:
+def export(p: Paths, build_preset: dict | None = None) -> int:
     console = p.godot_console()
     if DRY_RUN:
         return export_dry(p, console)
@@ -552,7 +625,11 @@ def export(p: Paths) -> int:
     (p.out_dir / "artifact-manifest.json").write_text(
         json.dumps({"qualified": False, "reason": "export preparation incomplete"}), encoding="utf-8")
     ensure_solution(p)
-    render_preset(p, p.exe)
+    if build_preset is None:
+        render_preset(p, p.exe)
+    else:
+        render_preset(p, p.exe, build_preset)
+    props_file = write_build_props(p, build_preset)
     # A stale data folder from an earlier export would be pushed along with
     # the new one; the exporter does not clear it.
     old = p.data_dir()
@@ -563,11 +640,15 @@ def export(p: Paths) -> int:
             f.unlink()
 
     log = p.out_dir / "export.log"
-    with open(log, "w", encoding="utf-8") as f:
-        result = run(
-            [console, "--headless", "--path", p.project, "--export-release" if p.release else "--export-debug", PRESET_NAME, p.exe],
-            stdout=f, stderr=subprocess.STDOUT, text=True,
-        )
+    try:
+        with open(log, "w", encoding="utf-8") as f:
+            result = run(
+                [console, "--headless", "--path", p.project, "--export-release" if p.release else "--export-debug", PRESET_NAME, p.exe],
+                stdout=f, stderr=subprocess.STDOUT, text=True,
+            )
+    finally:
+        if props_file and props_file.exists():
+            props_file.unlink()
     text = log.read_text(encoding="utf-8", errors="replace")
     for line in text.splitlines():
         # The pack progress names every file, ServerErrorMessages.cs among
@@ -581,6 +662,8 @@ def export(p: Paths) -> int:
             raise ValueError(f"exporter exited {result.returncode}")
         notices.add_to_build(p.project, p.out_dir)
         manifest = artifact_manifest(p)
+        if build_preset:
+            manifest["build_preset"] = build_preset
     except (ValueError, OSError) as error:
         manifest = {"qualified": False, "reason": str(error), "exporter_exit": result.returncode}
         (p.out_dir / "artifact-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
@@ -969,9 +1052,11 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("doctor", help="check the toolchain here and the Deck over ssh; say what is missing")
     sub.add_parser("templates", help="unpack the mono export templates for the pinned Godot")
-    sub.add_parser("preset", help="render export_presets.cfg from the template")
+    pr_cmd = sub.add_parser("preset", help="render export_presets.cfg from the template")
+    pr_cmd.add_argument("--build-preset", default=None, help="optional guo/build-preset@1 JSON file")
     ex = sub.add_parser("export", help="export Linux x86_64 with managed payload verification")
     ex.add_argument("--release", action="store_true", help="Release template/build in fresh build/steamdeck-release; refuses existing output")
+    ex.add_argument("--build-preset", default=None, help="optional guo/build-preset@1 JSON file")
     pu = sub.add_parser("push", help="copy the export onto the Deck and write guo.sh")
     pu.add_argument("--host", default=None, help="shard address guo.sh connects to (default UO_SHARD_HOST)")
     pu.add_argument("--port", type=int, default=None, help="shard port (default UO_SHARD_PORT)")
@@ -1025,10 +1110,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "templates":
         return install_templates(p)
     if args.command == "preset":
-        render_preset(p, p.exe)
+        render_preset(p, p.exe, load_build_preset(args.build_preset) if args.build_preset else None)
         return 0
     if args.command == "export":
-        return export(p)
+        return export(p, load_build_preset(args.build_preset) if args.build_preset else None)
     if args.command == "push":
         return push(p, deck, args.host, args.port, args.data_default)
     if args.command == "run":

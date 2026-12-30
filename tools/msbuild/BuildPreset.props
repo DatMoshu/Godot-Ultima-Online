@@ -1,0 +1,33 @@
+<Project>
+  <!--
+    Optional GUO build feature preset (#3858). Defaults include everything.
+    A build preset props file (guo_build_preset.props, gitignored) or MSBuild
+    properties (-p:GuoIncludeUohd3D=false, etc.) can exclude optional modules
+    and payloads while keeping core client, network, classic renderer, fonts
+    and third-party notices protected.
+  -->
+  <PropertyGroup>
+    <GuoBuildPresetPropsFile Condition="'$(GuoBuildPresetPropsFile)' == ''">$(MSBuildProjectDirectory)\guo_build_preset.props</GuoBuildPresetPropsFile>
+  </PropertyGroup>
+  <Import Project="$(GuoBuildPresetPropsFile)" Condition="Exists('$(GuoBuildPresetPropsFile)')" />
+
+  <PropertyGroup>
+    <GuoIncludeUohd3D Condition="'$(GuoIncludeUohd3D)' == ''">true</GuoIncludeUohd3D>
+    <GuoIncludeBackgrounds Condition="'$(GuoIncludeBackgrounds)' == ''">true</GuoIncludeBackgrounds>
+    <GuoIncludeScreensavers Condition="'$(GuoIncludeScreensavers)' == ''">true</GuoIncludeScreensavers>
+    <GuoIncludePostFxPresets Condition="'$(GuoIncludePostFxPresets)' == ''">true</GuoIncludePostFxPresets>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(GuoIncludeUohd3D)' != 'true'">
+    <DefineConstants>$(DefineConstants);GUO_NO_UOHD</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GuoIncludeBackgrounds)' != 'true'">
+    <DefineConstants>$(DefineConstants);GUO_NO_BACKGROUNDS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GuoIncludeScreensavers)' != 'true'">
+    <DefineConstants>$(DefineConstants);GUO_NO_SCREENSAVERS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GuoIncludePostFxPresets)' != 'true'">
+    <DefineConstants>$(DefineConstants);GUO_NO_POSTFX_PRESETS</DefineConstants>
+  </PropertyGroup>
+</Project>

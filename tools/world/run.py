@@ -214,6 +214,7 @@ def check_ultimalive(out: Path, facets: dict, shard: str, root: Path, clear: boo
             continue
         stale += 1
         print(f"[world] WARNING: the client's UltimaLive copy {copy_path} lacks {differ} of this export's {len(bs)} block(s).")
+        print(f"[world]   Note: export to {out} succeeded and UO_CLIENT_DATA was not modified (this only checks local UltimaLive cache for '{shard}').")
         print(f"[world]   A client that already played on '{shard}' keeps showing the OLD map until it is removed.")
         print(f"[world]   Fix: close the client, then run this export again with --clear-ultimalive")
         print(f"[world]        (or delete {folder}); the client copies the new map at its next login.")

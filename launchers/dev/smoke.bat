@@ -4,12 +4,16 @@ setlocal
 REM  Godot's console wrapper waits for descendants; build servers must exit too.
 set "UseSharedCompilation=false"
 set "MSBUILDDISABLENODEREUSE=1"
+set "UO_SHARD_HOST=127.0.0.1"
+set "UO_SHARD_PORT=9"
 REM ============================================================================
 REM  Fast health check: engine present, project imports, C# builds,
 REM  client data readable, and the editor add-on (headless, about 20 s).
 REM  Run before every commit.
 REM ============================================================================
 call "%~dp0..\_shared\common.bat" || exit /b 1
+set "UO_SHARD_HOST=127.0.0.1"
+set "UO_SHARD_PORT=9"
 set "FAIL=0"
 
 echo [smoke] 1/7 engine
@@ -149,6 +153,8 @@ echo [smoke] keyboard: key-ups on focus loss, AltGr text (synthetic; no shard)
 "%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" -- --keyboard-probe --pregame-classic --silent || set "FAIL=1"
 echo [smoke] controller regressions and Set controls (synthetic pad; no shard)
 "%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" -- --pad-regression-probe --pregame-classic --silent || set "FAIL=1"
+echo [smoke] GUO settings: General/Client/Server tabs, optional content boundary and build presets (synthetic; no shard)
+"%GODOT_CONSOLE%" --headless --path "%UO_GODOT_PROJECT%" -- --guo-settings-probe --pregame-classic --silent || set "FAIL=1"
 
 if "%GuoLabs%"=="true" (
     if "%GUO_RUST_RIPPLES%"=="1" call "%~dp0harbor_water_doctor.bat" || set "FAIL=1"

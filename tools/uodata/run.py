@@ -104,6 +104,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
         r for r in results if not r["required"] and not r["satisfied"]
     ]
     unreadable = [r for r in results if r["unreadable"]]
+    custom_map_only = bool(missing_required) and _has_standalone_map_files(data_dir)
+    custom_map_hint = (
+        "[uodata] HINT: Custom map/statics files detected without a full Ultima Online Classic install. "
+        "Point UO_CLIENT_DATA to your full UO Classic folder, and layer custom maps with "
+        "--files-override <files_override.txt> or a layered guo_data.json folder (docs/data_formats.md section 16)."
+    )
 
     # A UOP anywhere means the install is a modern client, which changes how
     # the runtime opens several archives.
@@ -130,6 +136,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 if r["missing_index"]:
                     print(f"      missing index: {', '.join(r['missing_index'])}")
             print()
+            if custom_map_only:
+                print(custom_map_hint)
+                print()
 
         if unreadable:
             print("  UNREADABLE:")
@@ -156,6 +165,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             "missing_optional": len(missing_optional),
         },
         "ok": not missing_required and not unreadable,
+        "custom_map_only": custom_map_only,
         "entries": results,
         "stray_files": sorted(_stray(data_dir)),
     }
@@ -173,11 +183,27 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 f"[uodata] FAILED: {len(missing_required)} required missing, "
                 f"{len(unreadable)} unreadable"
             )
+            if custom_map_only:
+                print(custom_map_hint)
         return 1
 
     if not quiet:
         print("[uodata] OK - all required client data present.")
     return 0
+
+
+def _has_standalone_map_files(data_dir: Path) -> bool:
+    """True when the folder holds map/statics/staidx archives for facets 0..5."""
+    names = set(index_dir(data_dir))
+    for facet in range(6):
+        if {
+            f"map{facet}.mul",
+            f"map{facet}legacymul.uop",
+            f"statics{facet}.mul",
+            f"staidx{facet}.mul",
+        } & names:
+            return True
+    return False
 
 
 def _expected(result: dict) -> str:

@@ -171,5 +171,10 @@ def main() -> int:
     return 0 if not FAILS else 1
 
 
+def test_world() -> None:
+    FAILS.clear()
+    assert main() == 0, f"test_world failed: {FAILS}"
+
+
 if __name__ == "__main__":
     sys.exit(main())

@@ -105,6 +105,8 @@ internal sealed partial class ModernOptions : ModernGump
 #endif
         Bool("General", "Highlight game objects", p => p.HighlightGameObjects, (p, v) => p.HighlightGameObjects = v);
         Bool("General", "Enable pathfinding", p => p.EnablePathfind, (p, v) => p.EnablePathfind = v);
+        Action_("General", "GUO Settings (General / Client / Server)...", () => { Close(); GUO.UI.GuoSettingsWindow.Open(); });
+        Action_(UohdMovement.OptionsSection, "Water & surface tuning...", () => { Close(); WaterQuickGump.Open(World); });
         if (WorldView.Offered)
         {
             Choice(UohdMovement.OptionsSection, "View", WorldView.Views, p => (int)WorldView.Mode(p), (p, v) => p.UohdView = v);

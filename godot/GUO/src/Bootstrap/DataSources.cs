@@ -26,6 +26,9 @@ internal static class DataSources
 {
     public const string Manifest = "guo_data.json";
     public const string ManifestFormat = "guo/data-folder@1";
+    public const string CustomMapPairingHint =
+        "Custom MUL/UOP map files were found without a full Ultima Online Classic install. " +
+        "Select your full UO Classic folder as the install, then layer custom maps with guo_data.json (mode: \"layered\") or --files-override.";
 
     /// <summary>What the client should read, or why the wizard is needed.</summary>
     public sealed class Result
@@ -203,6 +206,33 @@ internal static class DataSources
         }
 
         return result;
+    }
+
+    /// <summary>True when a filename is a shard/custom map, statics, or staidx archive for facets 0..5.</summary>
+    public static bool IsCustomMapFileName(string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return false;
+        string n = Path.GetFileName(fileName).ToLowerInvariant();
+        for (int i = 0; i <= 5; i++)
+        {
+            if (n == $"map{i}.mul" || n == $"map{i}legacymul.uop" || n == $"statics{i}.mul" || n == $"staidx{i}.mul")
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>True when a folder contains custom map/statics files (facets 0..5).</summary>
+    public static bool HasCustomMapFiles(string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return false;
+        try
+        {
+            return Directory.EnumerateFiles(folder).Any(IsCustomMapFileName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Saves the chosen install as upstream's settings.json ultimaonlinedirectory, keeping the rest.</summary>
