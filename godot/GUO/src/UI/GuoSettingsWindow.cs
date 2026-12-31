@@ -481,12 +481,12 @@ internal sealed partial class GuoSettingsWindow : CanvasLayer
         string mpStatus = string.Join(" ", ModelPackFile.Describe());
         AddSettingRow(
             page,
-            "3D Model Pack",
+            "3D scenery pack",
             mpStatus,
             "Optional BSD-2 Foo model archive (model_pack.zip). When absent, 3D views fall back to shapes extruded from your UO art.",
             "Status",
             null,
-            mpStatus.Contains("No downloaded", StringComparison.OrdinalIgnoreCase) ? "Missing model pack (UO-art fallback active)." : null);
+            mpStatus.Contains("No downloaded", StringComparison.OrdinalIgnoreCase) ? "No scenery pack. Buildings use local UO art." : null);
 
         if (WorldView.AdminOverride != null)
         {
@@ -592,7 +592,7 @@ internal sealed partial class GuoSettingsWindow : CanvasLayer
                 SetStatus("Model pack URL must start with https://.", false);
                 return;
             }
-            SetStatus($"Downloading model pack from {target}...", true);
+            SetStatus("Downloading and verifying 3D pack...", true);
             _ = System.Threading.Tasks.Task.Run(async () =>
             {
                 string msg = await ModelPackFile.DownloadAndInstallAsync(target).ConfigureAwait(false);
@@ -618,18 +618,18 @@ internal sealed partial class GuoSettingsWindow : CanvasLayer
         urlBox.AddChild(downloadPackBtn);
         AddSettingRow(
             page,
-            "Model pack URL (optional HTTPS)",
+            "3D pack URL (optional HTTPS)",
             string.IsNullOrWhiteSpace(draft.ModelPackUrl) ? "(none configured)" : draft.ModelPackUrl,
-            "Optional HTTPS link to a model_pack.zip (or override via GUO_MODEL_PACK_URL). Downloads only when clicked.",
+            "Direct HTTPS link to a scenery or character ZIP. Downloads only when clicked.",
             "Applies immediately",
             urlBox,
             !urlValid ? "URL must start with https://." : !canOptIn ? gfxStatus : null);
 
         var packActions = new HBoxContainer();
         packActions.AddThemeConstantOverride("separation", 6);
-        Button installPackBtn = MakeButton("Install model_pack.zip...", PickModelPack);
+        Button installPackBtn = MakeButton("Import 3D ZIP...", PickModelPack);
         installPackBtn.Disabled = !canOptIn;
-        Button removePackBtn = MakeButton("Remove pack", () =>
+        Button removePackBtn = MakeButton("Remove scenery", () =>
         {
             string msg = ModelPackFile.Remove();
             RebuildAll();
@@ -649,10 +649,23 @@ internal sealed partial class GuoSettingsWindow : CanvasLayer
             page,
             "Model pack & recovery",
             File.Exists(ModelPackFile.Installed) ? "model_pack.zip installed" : "No model_pack.zip",
-            "Install or remove a local model_pack.zip, or recover immediately to the Classic 2D Original view.",
+            "Import a scenery or character ZIP. Removing scenery keeps your characters.",
             "Applies immediately",
             packActions,
             canOptIn ? null : gfxStatus);
+
+        var removeCharacters = MakeButton("Remove characters", async () =>
+        {
+            SetStatus("Checking installed character files...", true);
+            string message = await System.Threading.Tasks.Task.Run(CharacterPack.Remove);
+            if (!IsInstanceValid(this)) return;
+            RebuildAll();
+            SetStatus(message, message.StartsWith("Removed", StringComparison.Ordinal));
+        });
+        removeCharacters.Disabled = !CharacterPack.Installed;
+        AddSettingRow(page, "Characters and creatures", CharacterPack.Status,
+            "Use Import 3D ZIP above, then enable Foo's 3D and choose Perspective. Loose model files stay untouched.",
+            "Applies immediately", removeCharacters, null);
 
         AddSectionHeader(page, "Water & Surface Tuning");
         bool inWorld = Client.Game?.UO?.World?.InGame == true;
@@ -928,13 +941,15 @@ internal sealed partial class GuoSettingsWindow : CanvasLayer
             {
                 FileMode = FileDialog.FileModeEnum.OpenFile,
                 Access = FileDialog.AccessEnum.Filesystem,
-                Title = "Install model_pack.zip",
+                Title = "Import scenery or character models",
                 Filters = new[] { "*.zip ; Model Pack Archives" },
                 UseNativeDialog = true,
             };
-            _packDialog.FileSelected += path =>
+            _packDialog.FileSelected += async path =>
             {
-                string msg = ModelPackFile.Install(path);
+                SetStatus("Verifying 3D pack...", true);
+                string msg = await ModelPackFile.InstallAsync(path);
+                if (!IsInstanceValid(this)) return;
                 RebuildAll();
                 SetStatus(msg, msg.StartsWith("Installed", StringComparison.OrdinalIgnoreCase));
             };

@@ -42,7 +42,7 @@ The page has a few switches. They matter only while a 3D view is on.
 
 Clear **Arrow keys steer the player** if you'd rather walk by screen direction in every view.
 
-## Downloaded models
+## Scenery models
 
 Without extra files, GUO works out the shape of buildings from your UO art. A **model pack** replaces that with models
 people made by hand: furniture, whole ships, stairs and roofs look right from every side. The pack holds shapes only.
@@ -57,9 +57,22 @@ or click **Remove** to delete the installed copy. GUO never downloads anything b
 Some objects keep their old shape: things that move, such as flames and water, and anything your UO files draw at
 another size than the pack expects. The far side of an object is a guess, because UO painted only the near one.
 
+## Characters, creatures and equipment
+
+1. Open **GUO Settings > Client**. Enable **Foo's 3D** and choose **Perspective**.
+2. Choose **Import 3D ZIP** and select a compatible character pack. You can also
+   enter a direct HTTPS ZIP address and choose Download. GUO checks the files
+   before it activates the pack. There is no bundled or default download.
+3. Click **Apply**. In game, keep **Options > 3D view > Characters in 3D** on.
+   A missing body, action or piece of equipment can make a character use sprites.
+
+Use **Remove characters** to return to loose models or sprites. The scenery
+pack and your UO files stay in place. A custom `UOHD_MODELS_DIRECTORY` takes
+priority. Clear that override before importing a managed pack.
+
 ## What is different from the original view
 
-- People, animals, trees and small things are flat pictures that turn to face you. Buildings, stairs, tables and shop
+- People and animals without compatible models, trees and small things use flat pictures. Buildings, stairs, tables and shop
   counters are solid.
 - Turn the view and a ship or a bed comes apart, unless you installed downloaded models (below). UO never painted their far side. Sloping supports, such as those on
   Trinsic's wall, look like thin spikes from behind.

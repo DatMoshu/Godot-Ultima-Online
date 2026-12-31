@@ -37,8 +37,16 @@ internal sealed partial class WorldView
     private readonly Dictionary<uint, Stride> _strides = new();
     private readonly record struct Stride(Vector3 Position, float Phase, int Seen);
 
+    private int _characterPackRevision;
+
     private void BeginModels()
     {
+        int revision = CharacterPack.Revision;
+        if (revision != _characterPackRevision)
+        {
+            DisposeModels();
+            _characterPackRevision = revision;
+        }
         _modelCount = _gearCount = 0;
         foreach (var surface in _skins.Values) surface.Reset();
         _useModels = ProfileManager.CurrentProfile.UohdMobileModels;
@@ -85,6 +93,11 @@ internal sealed partial class WorldView
         foreach (var texture in _atlases.Values) texture.Dispose();
         _white?.Dispose();
         if (_white != null) GltfAssetManager.Root = null;
+        _white = null;
+        _skins.Clear();
+        _atlases.Clear();
+        _invalid.Clear();
+        _outfit.Clear();
     }
 
     private Texture2D Atlas(CpuSkinnedMesh mesh)

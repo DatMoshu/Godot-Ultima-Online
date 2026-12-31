@@ -62,6 +62,17 @@ internal sealed partial class WorldModels
                 Check(ModelPackFile.Install(source).StartsWith("Not installed", StringComparison.Ordinal), $"a damaged file of {bad.Length} bytes installs");
             }
             Check(File.ReadAllBytes(ModelPackFile.Installed).AsSpan().SequenceEqual(good) && Directory.GetFiles(ModelPackFile.Folder).Length == 1, "a failed install changed what was installed");
+            // A character ZIP cannot replace scenery or supply its own untrusted file list.
+            using (var output = File.Create(source))
+            using (var archive = new ZipArchive(output, ZipArchiveMode.Create))
+            {
+                using var writer = new StreamWriter(archive.CreateEntry("models.sha256.json").Open());
+                writer.Write("{}");
+            }
+            Check(ModelPackFile.Install(source).Contains("Unrecognized character pack", StringComparison.Ordinal)
+                && !CharacterPack.Installed && File.ReadAllBytes(ModelPackFile.Installed).AsSpan().SequenceEqual(good),
+                "an unknown character inventory was accepted or changed scenery");
+
             // Every byte of a shape file, set to its extremes: read or refused, never another error.
             for (int i = 0; i < a.Length; i++)
                 foreach (byte value in new byte[] { 0, 0x7F, 0xFF })

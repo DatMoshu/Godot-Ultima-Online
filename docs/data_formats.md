@@ -5168,6 +5168,16 @@ in `equipment/<body>/anim_<four digits>.glb` with the shared equipment directory
 as a fallback. A missing visible item, body or action selects sprites for that
 character. Switch to Original and back after changing packs.
 
+The optional character ZIP is separate from scenery. Version 1 accepts the
+UltimateAssets 52da2182 inventory. Put `LICENSE`, `index.json`,
+`models.sha256.json` and the 708 verified files under `models3d/` at archive
+root. Keep original file bytes and forward slashes, with no wrapper or folder
+entries. The reader checks the pinned inventory, metadata, file names, lengths
+and hashes before moving the completed folder into the workspace as
+`character-pack-v1`. Loose folders remain untouched. A new inventory requires
+a reviewed update to the reader. Character data can include embedded images
+and skin files. Verify their distribution terms separately from scenery.
+
 For human bodies 400 and 401, the optional `body_<id>.skin-detail.json` must
 match the body SHA-256 and fit within 2 MiB. Each atlas dimension must be a
 power of two, from 2 to 256 for version 2 (gain) or 2 to 512 for version 3

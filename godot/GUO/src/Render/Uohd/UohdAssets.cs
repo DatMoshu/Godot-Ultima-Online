@@ -37,7 +37,9 @@ internal static class UohdAssets
     }
 
     internal static string WorldModels => ModelFolder("UOHD_WORLD_MODELS_DIRECTORY", "world_models");
-    internal static string Characters => ModelFolder("UOHD_MODELS_DIRECTORY", "models3d");
+    internal static string Characters => !CharacterPack.Overridden && CharacterPack.Installed
+        ? CharacterPack.Models
+        : ModelFolder("UOHD_MODELS_DIRECTORY", "models3d");
     internal static string Footprints => Path.Combine(Root, "shapes");
     internal static string Rooms => Path.Combine(Root, "enclosures");
     internal static string Panels => Path.Combine(Root, "ui");

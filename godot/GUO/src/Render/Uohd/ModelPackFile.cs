@@ -84,7 +84,7 @@ internal static class ModelPackFile
     /// </summary>
     internal static string Install(string path)
     {
-        string part = Installed + ".part";
+        string part = Installed + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
             if (string.Equals(Path.GetFullPath(path), Path.GetFullPath(Installed), StringComparison.OrdinalIgnoreCase))
@@ -94,6 +94,7 @@ internal static class ModelPackFile
             if (size > ModelPack.MaxFileBytes) return "Not installed: the file is too large for a model pack.";
             Directory.CreateDirectory(Path.GetDirectoryName(Installed)!);
             File.Copy(path, part, true);
+            if (CharacterPack.TryInstall(part, out string message)) return message;
             string name = ModelPack.Load(part).Name;
             File.Move(part, Installed, true);
             Accept();
@@ -118,7 +119,7 @@ internal static class ModelPackFile
         if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out Uri uri) || uri.Scheme != Uri.UriSchemeHttps)
             return "Not installed: model pack URL must use https://.";
 
-        string dlPart = Installed + ".download.part";
+        string dlPart = Installed + "." + Guid.NewGuid().ToString("N") + ".download.part";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Installed)!);

@@ -104,6 +104,20 @@ internal static class GuoPackCatalog
                 ? "Excluded from this reduced build (uohd_3d=false)."
                 : !mpExists ? "No model_pack.zip installed." : mpUsable ? "" : mpDesc));
 
+        bool characters = CharacterPack.Installed;
+        list.Add(new Entry(
+            Id: "uohd-characters",
+            Name: "3D characters, creatures and equipment",
+            Kind: Kind.ClientAssetPack,
+            Bytes: characters ? CharacterPack.InstalledBytes : 0,
+            Installed: characters,
+            HasClientConsumer: mpConsumer,
+            CanActivate: characters && mpConsumer && !CharacterPack.Overridden,
+            Status: CharacterPack.Status,
+            UnavailableReason: !mpConsumer ? "3D views excluded from this build."
+                : CharacterPack.Overridden ? "A custom character folder takes priority."
+                : !characters ? "Import a character ZIP under Client." : ""));
+
         // 2. Installed Store packs (guo/store-pack@1 / guo/store-pack@2)
         if (Directory.Exists(StoreRoot))
         {
