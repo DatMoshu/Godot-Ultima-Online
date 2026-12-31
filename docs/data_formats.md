@@ -5168,6 +5168,11 @@ in `equipment/<body>/anim_<four digits>.glb` with the shared equipment directory
 as a fallback. A missing visible item, body or action selects sprites for that
 character. Switch to Original and back after changing packs.
 
+For human bodies 400 and 401, the optional `body_<id>.skin-detail.json` must
+match the body SHA-256 and fit within 2 MiB. Each atlas dimension must be a
+power of two, from 2 to 256 for version 2 (gain) or 2 to 512 for version 3
+(painted RGBA). Invalid detail leaves the original body shading in place.
+
 For opaque textured mobiles, `mesh.extras.uohd.palette_regions` lists names in
 index order. The base atlas encodes the default region with alpha 255, then
 the first named region with 254, the second with 253 and so on. JSON body

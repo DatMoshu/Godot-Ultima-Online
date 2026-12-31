@@ -35,8 +35,9 @@ UO's art and textures made from it. The tool opens none of those files, drops th
 refuses an input face with a field it does not know. Character models are left out. The paint rules follow the meanings in
 `art_pipeline/worldmesh/Model/KitMesh.cs`; no code was copied, and the material code of that repository's own bake is not used.
 
-A second set, GUO's own shapes, can sit in the same pack. Its licence is not decided, so a pack that holds it is for
-testing and may not be passed on.
+The second set contains GUO's own geometry. The combined pack includes its BSD 2-Clause notice
+in `LICENCE-guo.txt` alongside `LICENCE-foo.txt`. Keep both notices with the pack. The client paints
+these shapes using the player's installed art.
 
 ## World and mobile rendering
 

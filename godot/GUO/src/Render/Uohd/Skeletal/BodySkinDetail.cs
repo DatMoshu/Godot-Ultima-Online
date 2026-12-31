@@ -56,9 +56,10 @@ namespace GUO.Renderer.Uohd.Skeletal
                 throw new InvalidDataException("Unsupported schema or body SHA-256 mismatch.");
 
             int width = obj["width"]?.GetValue<int>() ?? 0, height = obj["height"]?.GetValue<int>() ?? 0;
-            if (!ValidDimension(width) || !ValidDimension(height))
-                throw new InvalidDataException("Texture dimensions must be powers of two from 2 to 256.");
             bool painted = obj["version"].GetValue<int>() == 3;
+            int maxSize = painted ? 512 : 256;
+            if (!ValidDimension(width, maxSize) || !ValidDimension(height, maxSize))
+                throw new InvalidDataException($"Texture dimensions must be powers of two from 2 to {maxSize}.");
             byte[] pixels = ReadBytes(obj, painted ? "rgba8" : "linear_gain8"), uvBytes = ReadBytes(obj, "uv16_le");
             if (pixels.Length != width * height * (painted ? 4 : 1) ||
                 (uvBytes.Length != vertices * 4 && uvBytes.Length != indices.Length * 4))
@@ -74,7 +75,7 @@ namespace GUO.Renderer.Uohd.Skeletal
             return new BodySkinDetail(width, height, pixels, uv, uv.Length != vertices, indices, painted);
         }
 
-        private static bool ValidDimension(int size) => size is >= 2 and <= 256 && (size & (size - 1)) == 0;
+        private static bool ValidDimension(int size, int maxSize) => size >= 2 && size <= maxSize && (size & (size - 1)) == 0;
 
         private static byte[] ReadBytes(JsonObject obj, string name)
         {
