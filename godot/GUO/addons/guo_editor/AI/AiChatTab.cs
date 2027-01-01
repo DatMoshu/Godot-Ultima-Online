@@ -54,6 +54,7 @@ public partial class AiChatTab : VBoxContainer
     private Run _run;
     private string _currentId = "ollama";
     private AgentPreset _wanted;
+    private string _rememberedAgent, _rememberedModel;
     private string _configuredOllamaUrl;
     private bool _built, _chosen, _checked, _follow = true, _toolsOn, _thinkOn, _starting, _spritesMissing;
     private double _sinceDraw, _sincePoll;
@@ -299,7 +300,8 @@ public partial class AiChatTab : VBoxContainer
 
         foreach (AgentSession s in _hub.Sessions)
         {
-            if (s.Ready) _providers.Add(new AcpChatProvider(s));
+            if (s.Ready)
+                _providers.Add(new AcpChatProvider(s) { Model = _rememberedAgent == s.Preset.Id ? _rememberedModel : "" });
         }
 
         foreach (IChatProvider p in _providers)
@@ -348,9 +350,11 @@ public partial class AiChatTab : VBoxContainer
     {
         if (AiChatStore.ScriptedOut != null) return;
         EditorSettings s = EditorInterface.Singleton.GetEditorSettings();
-        AgentPreset preset = _wanted ?? _hub.Sessions.FirstOrDefault(x => "agent:" + x.Name == _currentId)?.Preset;
+        AgentPreset preset = _wanted ?? _hub.Sessions.FirstOrDefault(x => x.ProviderId == _currentId)?.Preset;
         s.SetProjectMetadata(Meta, "provider", preset is { IsCustom: false } ? "start:" + preset.Id : _currentId);
-        s.SetProjectMetadata(Meta, "model", Current?.Model ?? "");
+        string model = Current?.Model ?? (_wanted != null && _wanted.Id == _rememberedAgent ? _rememberedModel : "");
+        if (preset is { IsCustom: false }) (_rememberedAgent, _rememberedModel) = (preset.Id, model);
+        s.SetProjectMetadata(Meta, "model", model);
         s.SetProjectMetadata(Meta, "tools", _toolsOn);
         s.SetProjectMetadata(Meta, "think", _thinkOn);
     }
@@ -363,6 +367,8 @@ public partial class AiChatTab : VBoxContainer
         if (id.StartsWith("start:", StringComparison.Ordinal))
         {
             _wanted = AgentCatalog.Presets.FirstOrDefault(p => p.Id == id[6..]);
+            _rememberedAgent = _wanted?.Id;
+            _rememberedModel = s.GetProjectMetadata(Meta, "model", "").AsString();
             _currentId = _wanted != null ? "agent:" + _wanted.Name : "ollama";
             _chosen = _wanted != null;
         }
@@ -430,7 +436,7 @@ public partial class AiChatTab : VBoxContainer
         string text = p switch
         {
             null when _wanted != null => _wanted.Name,
-            AcpChatProvider => p.Name,
+            AcpChatProvider agent => agent.DisplayModel.Length > 0 ? agent.DisplayModel : p.Name,
             not null when p.Model.Length > 0 => p.Model,
             OpenAiCompatProvider => p.Name,
             _ => "Choose a model",
@@ -470,7 +476,25 @@ public partial class AiChatTab : VBoxContainer
         AgentPreset[] installed = AgentCatalog.Presets.Where(a => !a.IsCustom && _hub.Sessions.All(s => s.Preset.Id != a.Id || !s.Ready) && a.Find() != null).ToArray();
         IChatProvider[] running = _providers.Where(p => p is AcpChatProvider).ToArray();
         if (installed.Length + running.Length > 0) _menu.AddSeparator("Agents");
-        foreach (IChatProvider p in running) MenuItem(p.Name, () => Choose(p, null), _currentId == p.Id);
+        foreach (AcpChatProvider agent in running)
+        {
+            string agentLabel = agent.Name;
+            if (running.OfType<AcpChatProvider>().Count(x => x.Name == agent.Name) > 1)
+            {
+                string leaf = Path.GetFileName((agent.WorkingDirectory ?? "").TrimEnd('/', '\\'));
+                agentLabel = $"{agent.Name} ({(string.IsNullOrEmpty(leaf) ? agent.Id : leaf)})";
+            }
+            var models = agent.Models;
+            if (models.Choices.Count == 0)
+            {
+                MenuItem(agentLabel + " (agent default)", () => Choose(agent, ""), _currentId == agent.Id);
+                continue;
+            }
+            _menu.AddSeparator(agentLabel);
+            foreach (var (id, name) in models.Choices)
+                MenuItem(name == id ? id : $"{name} ({id})", () => Choose(agent, id),
+                    _currentId == agent.Id && agent.DisplayModel == id);
+        }
         foreach (AgentPreset a in installed) MenuItem("Start " + a.Name, () => StartWanted(a, null), Current == null && _wanted == a);
         _menu.AddSeparator();
         MenuItem("Check for models again", () =>
@@ -483,6 +507,7 @@ public partial class AiChatTab : VBoxContainer
 
     private void Choose(IChatProvider p, string model)
     {
+        if (Busy) return;
         if (model != null) p.Model = model;
         SelectProvider(p.Id);
         Remember();
@@ -494,11 +519,16 @@ public partial class AiChatTab : VBoxContainer
     private async void StartWanted(AgentPreset preset, string question)
     {
         if (_starting || StartAgent == null) return;
-        _starting = true;
         _wanted = preset;
         _currentId = "agent:" + preset.Name;
         _chosen = true;
         ShowModel();
+        if (!preset.IsCustom && AgentCatalog.HasBillingOverride(preset))
+        {
+            Notice(AgentCatalog.BillingOverrideMessage, true, ("Open setup", () => OpenPage?.Invoke("Setup")), ("Try again", () => StartWanted(preset, question)));
+            return;
+        }
+        _starting = true;
         Notice($"Starting {preset.Name}...", false);
         bool ok = false;
         try
@@ -512,7 +542,8 @@ public partial class AiChatTab : VBoxContainer
 
         if (!IsInstanceValid(this) || !AiFeatures.Enabled) return;
         _starting = false;
-        if (!ok || !SelectProvider("agent:" + preset.Name))
+        AgentSession started = ok ? _hub.Sessions.LastOrDefault(s => s.Preset.Id == preset.Id && s.Ready) : null;
+        if (started == null || !SelectProvider(started.ProviderId))
         {
             string why = _hub.Sessions.LastOrDefault(s => s.Preset.Id == preset.Id)?.Error ?? $"{preset.Name} did not start.";
             Notice(why, true, ("Open setup", () => OpenPage?.Invoke("Setup")), ("Try again", () => StartWanted(preset, question)));
@@ -689,7 +720,8 @@ public partial class AiChatTab : VBoxContainer
         IReadOnlyList<ChatMessage> messages = _chat.Messages();
         // A picture sent earlier to a model that may have client art does not go along to one that may not.
         if (p is HttpChatProvider { ClientArtAllowed: false }) messages = messages.Select(m => m with { Images = null }).ToArray();
-        var answer = new ChatTurn { Role = "assistant", Model = p is AcpChatProvider ? p.Name : p.Model };
+        var answer = new ChatTurn { Role = "assistant", Model = p is AcpChatProvider acp
+            ? acp.DisplayModel.Length > 0 ? $"{p.Name} / {acp.DisplayModel}" : p.Name : p.Model };
         _chat.Turns.Add(answer);
         AiTurnView view = AiTurnView.For(answer, streaming: true);
         AddView(view);
@@ -844,6 +876,8 @@ public partial class AiChatTab : VBoxContainer
     private (string, Action)? FixFor(IChatProvider p, Exception ex)
     {
         if (ex == null) return null;
+        if (p is AcpChatProvider agent && agent.Models.Choices.Count > 0 &&
+            ex.Message.Contains("model", StringComparison.OrdinalIgnoreCase)) return ("Choose another model", OpenModelMenu);
         if (NoTools(ex)) return ("Answer without editor tools", () => { ToolsEnabled = false; Remember(); RetryLast(); });
         return p is AcpChatProvider ? ("Open setup", () => OpenPage?.Invoke("Setup")) : ("Choose another model", OpenModelMenu);
     }

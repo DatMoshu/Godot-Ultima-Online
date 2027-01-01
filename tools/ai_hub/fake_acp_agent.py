@@ -19,13 +19,16 @@ Options:
     --banner   print a non-JSON line on stdout first (a client must skip it)
     --silent   never answer anything (the client's handshake must time out)
     --no-session-new   answer session/new with an error (-32000 auth_required)
+    --models or --legacy-models   advertise two models and require selection of the second
 """
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
+from pathlib import Path
 
 
 def send(msg: dict) -> None:
@@ -45,9 +48,13 @@ def text_block(text: str) -> dict:
 class Agent:
     def __init__(self, args: list[str]) -> None:
         self.silent = "--silent" in args
+        self.models = "--models" in args
+        self.legacy = "--legacy-models" in args
+        self.model = "first"
         self.no_session = "--no-session-new" in args
         self.needs_auth = "--auth" in args
         self.authenticated = not self.needs_auth
+        self.cwds: list[str] = []
         self.cancelled = False
         self.backlog: list[dict] = []
         self.next_id = 1000
@@ -69,6 +76,16 @@ class Agent:
             if msg:
                 self.handle(msg)
 
+    def catalog(self):
+        if self.models:
+            return {"configOptions": [{"id": "engine", "category": "model", "type": "select",
+                                       "currentValue": self.model, "options": [{"group": "local", "name": "Local",
+                                       "options": [{"value": m, "name": m} for m in ("first", "second")]}]}]}
+        if self.legacy:
+            return {"models": {"currentModelId": self.model,
+                               "availableModels": [{"modelId": m, "name": m} for m in ("first", "second")]}}
+        return {}
+
     def handle(self, msg: dict) -> None:
         method, mid = msg.get("method"), msg.get("id")
         if self.silent:
@@ -80,16 +97,32 @@ class Agent:
                 "agentInfo": {"name": "fake-acp-agent", "title": "Fake ACP agent", "version": "0.1"},
                 "authMethods": [{"id": "oauth-personal", "name": "Synthetic Google sign-in"}] if self.needs_auth else []}})
         elif method == "session/new":
+            cwd = (msg.get("params") or {}).get("cwd", "")
+            self.cwds.append(cwd)
             if self.no_session or not self.authenticated:
                 send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32000, "message": "auth_required: sign in first"}})
             else:
-                send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "fake-1"}})
+                self.model = "first"
+                send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "fake-1", "cwd": cwd, "cwds": list(self.cwds), **self.catalog()}})
+        elif method in ("session/set_config_option", "session/set_model"):
+            params = msg["params"]
+            modern = self.models and method == "session/set_config_option" and params.get("configId") == "engine"
+            legacy = self.legacy and method == "session/set_model"
+            model = params.get("value" if modern else "modelId")
+            if (modern or legacy) and params.get("sessionId") == "fake-1" and model in ("first", "second"):
+                self.model = model
+                send({"jsonrpc": "2.0", "id": mid, "result": self.catalog() if modern else {}})
+            else:
+                send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "bad model selection"}})
         elif method == "authenticate" and self.needs_auth:
             print("Open https://accounts.google.com/o/oauth2/auth?state=synthetic-test", file=sys.stderr, flush=True)
             time.sleep(0.1)  # Model a browser flow: stderr is consumed before authentication completes.
             self.authenticated = True
             send({"jsonrpc": "2.0", "id": mid, "result": {}})
         elif method == "session/prompt":
+            if (self.models or self.legacy) and self.model != "second":
+                send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "wrong model"}})
+                return
             self.prompt(mid, msg["params"])
         elif method == "session/cancel":
             self.cancelled = True
@@ -152,6 +185,10 @@ class Agent:
 
 
 def main() -> int:
+    marker = os.environ.get("FAKE_ACP_MARKER", "").strip()
+    if marker:
+        Path(marker).parent.mkdir(parents=True, exist_ok=True)
+        Path(marker).write_text("spawned\n", encoding="utf-8")
     args = sys.argv[1:]
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")

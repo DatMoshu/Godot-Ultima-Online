@@ -22,6 +22,7 @@ public sealed class AiHub
 {
     private readonly ConcurrentQueue<Action> _main = new();
     private bool _closed;
+    private int _nextSessionSeq = 1;
 
     internal EndpointBook Endpoints { get; private set; }
 
@@ -109,6 +110,8 @@ public sealed class AiHub
 
     public void AddSession(AgentSession s)
     {
+        string baseId = "agent:" + s.Name;
+        s.ProviderId = Sessions.Exists(x => x.ProviderId == baseId) ? $"{baseId}#{++_nextSessionSeq}" : baseId;
         Sessions.Add(s);
         s.Ask = p => Permission != null ? Permission(s, p) : Task.FromResult<JsonNode>(null);
         SessionsChanged?.Invoke();

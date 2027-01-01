@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -224,6 +225,10 @@ public sealed class AcpClient : IDisposable
             {
                 try
                 {
+                    JsonNode parameters = msg["params"];
+                    if ((string)parameters["sessionId"] == SessionId &&
+                        (string)parameters["update"]?["sessionUpdate"] == "config_option_update")
+                        Models = ModelList.Read(parameters["update"]);
                     Update?.Invoke(msg["params"]);
                 }
                 catch (Exception ex)
@@ -351,7 +356,68 @@ public sealed class AcpClient : IDisposable
         }, timeout).ConfigureAwait(false);
         SessionId = (string)r?["sessionId"] ?? throw new InvalidDataException("session/new returned no sessionId");
         SessionInfo = r;
+        Models = ModelList.Read(r);
         return SessionId;
+    }
+
+    internal sealed record ModelList(string ConfigId, string Current, IReadOnlyDictionary<string, string> Choices)
+    {
+        public static ModelList Read(JsonNode info)
+        {
+            var choices = new Dictionary<string, string>();
+            void Collect(JsonArray entries, string key)
+            {
+                if (entries == null) return;
+                foreach (JsonObject entry in entries.OfType<JsonObject>())
+                {
+                    if (entry["options"] is JsonArray group) Collect(group, key);
+                    else if (entry[key] is JsonValue value && value.TryGetValue<string>(out var id) && id.Length > 0)
+                        choices[id] = (string)entry["name"] ?? id;
+                }
+            }
+
+            if (info?["configOptions"] is JsonArray options)
+            {
+                foreach (JsonObject option in options.OfType<JsonObject>())
+                {
+                    string id = (string)option["id"];
+                    if (string.IsNullOrEmpty(id) || (string)option["type"] != "select" ||
+                        ((string)option["category"] ?? id) != "model") continue;
+                    Collect(option["options"] as JsonArray, "value");
+                    if (choices.Count > 0) return new(id, (string)option["currentValue"], choices);
+                }
+            }
+            JsonNode legacy = info?["models"];
+            Collect(legacy?["availableModels"] as JsonArray, "modelId");
+            return new(null, (string)legacy?["currentModelId"], choices);
+        }
+    }
+
+    internal volatile ModelList Models = ModelList.Read(null);
+
+    internal async Task SelectModelAsync(string model, TimeSpan timeout, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(model)) return;
+        ModelList list = Models;
+        if (!list.Choices.ContainsKey(model))
+            throw new InvalidOperationException($"Model '{model}' is unavailable. Choose another model before retrying.");
+        if (list.Current == model) return;
+        var args = new JsonObject { ["sessionId"] = SessionId };
+        if (list.ConfigId != null)
+        {
+            args["configId"] = list.ConfigId;
+            args["value"] = model;
+            JsonNode reply = await RequestAsync("session/set_config_option", args, timeout, ct).ConfigureAwait(false);
+            Models = ModelList.Read(reply);
+            if (Models.Current != model)
+                throw new InvalidOperationException("The agent did not confirm the chosen model. Choose another model.");
+        }
+        else
+        {
+            args["modelId"] = model;
+            await RequestAsync("session/set_model", args, timeout, ct).ConfigureAwait(false);
+            Models = list with { Current = model };
+        }
     }
 
     /// <summary><c>session/prompt</c>: returns the stop reason once the turn is over; updates stream meanwhile.</summary>

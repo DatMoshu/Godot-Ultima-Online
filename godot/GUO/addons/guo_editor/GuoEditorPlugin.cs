@@ -380,11 +380,16 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         string smokeOut = EditorSmoke.OutDirFromArgs();
         string tourOut = EditorTour.OutDirFromArgs();
         string screensOut = EditorSmoke.ArgValue(EditorScreens.Flag);
+        string restartProbeOut = EditorSmoke.ArgValue(AiRestartPersistenceProbe.Flag);
         // tools/map_editor_bench: the World tab's speed measurement, and nothing else of the scripted runs.
         string benchOut = EditorSmoke.ArgValue(EditorMapBench.Flag);
         if (benchOut != null)
         {
             smokeOut = tourOut = screensOut = null;
+        }
+        if (restartProbeOut != null)
+        {
+            smokeOut = tourOut = screensOut = benchOut = null;
         }
 
         // Made before the window is touched: it keeps what the window was, to give it back.
@@ -452,6 +457,10 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
             _tour.Store = _store;
             AddChild(_tour);
         }
+        else if (restartProbeOut != null && _ai != null)
+        {
+            AddChild(new AiRestartPersistenceProbe(restartProbeOut, EditorSmoke.ArgValue(AiRestartPersistenceProbe.PhaseFlag) ?? "", _ai));
+        }
         else if (screensOut == null && benchOut == null && !string.IsNullOrWhiteSpace(EditorData.Setting("GUO_EDITOR_MCP_PORT", "")) && System.Environment.GetEnvironmentVariable("GUO_EDITOR_SCRIPTED") == "1")
         {
             // An editor a runner started (GUO_EDITOR_SCRIPTED=1) and drives over the editor MCP can run one tour segment at a time
@@ -466,7 +475,7 @@ public partial class GuoEditorPlugin : EditorPlugin, ISerializationListener
         // The headless editor is used to import and to build solutions
         // (launchers\dev\smoke.bat, build.bat); opening the install there is
         // time spent for nobody. The smoke check asks for it explicitly.
-        if (smokeOut != null || tourOut != null || screensOut != null || benchOut != null || DisplayServer.GetName() != "headless")
+        if (restartProbeOut == null && (smokeOut != null || tourOut != null || screensOut != null || benchOut != null || DisplayServer.GetName() != "headless"))
         {
             _data.LoadAsync();
         }

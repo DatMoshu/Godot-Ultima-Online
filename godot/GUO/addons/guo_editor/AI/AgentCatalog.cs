@@ -59,6 +59,27 @@ public static class AgentCatalog
     /// <summary>The presets in the order the picker shows them.</summary>
     public static IReadOnlyList<AgentPreset> Presets { get; } = new[] { OpenCode, Codex, ClaudeCode, Antigravity, Gemini, Custom };
 
+    public const string BillingOverrideMessage =
+        "This editor inherited an API or cloud billing override. Restart GUO without that override to use subscription sign-in. No connection was started.";
+
+    /// <summary>True when an inherited API or cloud billing environment variable would override subscription sign-in.</summary>
+    public static bool HasBillingOverride(AgentPreset preset)
+    {
+        if (preset == null || preset.IsCustom) return false;
+        string[] vars = preset.Id switch
+        {
+            "codex" => new[] { "OPENAI_API_KEY" },
+            "claude" => new[] { "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX" },
+            "gemini" or "antigravity" => new[] { "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI" },
+            _ => Array.Empty<string>(),
+        };
+        foreach (string name in vars)
+        {
+            if (!string.IsNullOrWhiteSpace(System.Environment.GetEnvironmentVariable(name))) return true;
+        }
+        return false;
+    }
+
     /// <summary>
     /// The executable for a command name, searching PATH the way the shell does but without one:
     /// on Windows the .exe, .cmd and .bat forms (npm installs shims), elsewhere the bare name.
@@ -190,6 +211,8 @@ public sealed class AgentSession : IDisposable
     public string Name { get; }
     public AgentPreset Preset { get; }
     public AcpClient Client => _client;
+    public string WorkingDirectory => _cwd;
+    public string ProviderId { get; internal set; }
     private volatile bool _ready;
     public bool Ready { get => _ready && _client.Running; private set => _ready = value; }
     public bool Busy { get; private set; }
@@ -216,6 +239,7 @@ public sealed class AgentSession : IDisposable
     {
         Preset = preset;
         Name = name ?? preset.Name;
+        ProviderId = "agent:" + Name;
         _client.Update += OnUpdate;
         _client.Log += s =>
         {
@@ -237,6 +261,13 @@ public sealed class AgentSession : IDisposable
     /// <summary>Starts the process, initializes, and opens a session in <paramref name="cwd"/>. Never prompts.</summary>
     public async Task<bool> StartAsync(string exe, IReadOnlyList<string> args, string cwd)
     {
+        if (!Preset.IsCustom && AgentCatalog.HasBillingOverride(Preset))
+        {
+            Error = AgentCatalog.BillingOverrideMessage;
+            Transcript?.Invoke(new Line("error", Error));
+            return false;
+        }
+
         _cwd = cwd;
         if (!_client.Start(exe, args, cwd, out string why))
         {
@@ -288,9 +319,10 @@ public sealed class AgentSession : IDisposable
     }
 
     /// <summary>Explicit setup action: authenticate with an advertised method, then verify session readiness. Never prompts.</summary>
-    internal async Task<bool> SignInAsync(string methodId, string cwd)
+    internal async Task<bool> SignInAsync(string methodId, string cwd = null)
     {
-        _cwd = cwd;
+        if (string.IsNullOrEmpty(_cwd) && !string.IsNullOrEmpty(cwd)) _cwd = cwd;
+        string sessionCwd = !string.IsNullOrEmpty(_cwd) ? _cwd : cwd ?? "";
         AiFeatures.RequireEnabled();
         if (_client.AgentInfo?["authMethods"] is not JsonArray methods ||
             !System.Linq.Enumerable.Any(methods, m => (string)m?["id"] == methodId))
@@ -300,7 +332,7 @@ public sealed class AgentSession : IDisposable
         try
         {
             await _client.AuthenticateAsync(methodId, TimeSpan.FromMinutes(5)).ConfigureAwait(false);
-            await _client.NewSessionAsync(cwd, HandshakeTimeout, EditorMcpConnection.Servers()).ConfigureAwait(false);
+            await _client.NewSessionAsync(sessionCwd, HandshakeTimeout, EditorMcpConnection.Servers()).ConfigureAwait(false);
             Ready = true;
             Transcript?.Invoke(new Line("info", "sign-in complete; session ready (no prompt sent)"));
         }
@@ -484,15 +516,18 @@ public sealed class AcpChatProvider : IChatProvider
         _session = session;
     }
 
-    public string Id => "agent:" + _session.Name;
+    public string Id => _session.ProviderId;
     public string Name => _session.Name;
+    internal string WorkingDirectory => _session.WorkingDirectory;
 
     /// <summary>The chat the next turn belongs to (set by the panel).</summary>
     internal string Conversation { get; set; } = "";
     public string Model { get; set; } = "";
+    internal AcpClient.ModelList Models => _session.Client.Models;
+    internal string DisplayModel => Model.Length > 0 ? Model : Models.Current ?? "";
 
     public Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+        Task.FromResult<IReadOnlyList<string>>(new List<string>(Models.Choices.Keys));
 
     public async Task<string> StreamAsync(IReadOnlyList<ChatMessage> history, Action<string, bool> onChunk, CancellationToken ct, Action<ToolStep> onTool = null)
     {
@@ -513,6 +548,9 @@ public sealed class AcpChatProvider : IChatProvider
             for (int i = 0; i < last; i++) earlier.Append(history[i].Role == "user" ? "User: " : "Assistant: ").Append(history[i].Wire).Append("\n\n");
             prompt = earlier.Append("Now:\n\n").Append(prompt).ToString();
         }
+
+        await _session.Client.SelectModelAsync(Model, AgentSession.HandshakeTimeout, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
 
         void Thought(AgentSession.Line l)
         {

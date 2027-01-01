@@ -60,7 +60,7 @@ public partial class AiSetupTab : ScrollContainer
         AddButton(commands, "Setup guide", () => OS.ShellOpen(Guide(Preset)));
         body.AddChild(Copy("Run these commands in your terminal if needed, then return here. Installation and sign-in are never started automatically."));
         body.AddChild(AiUi.Heading("3. Check the connection"));
-        body.AddChild(Copy("This opens an ACP session without sending a prompt. It checks the adapter and session readiness; your first message checks the model response and uses your plan."));
+        body.AddChild(Copy("This opens an ACP session without sending a prompt. It checks the adapter and session readiness; your first message checks the model response and uses your plan. External agent CLIs run independently; GUO prompts one action at a time only when the adapter requests permission."));
         var connection = new HFlowContainer(); body.AddChild(connection);
         _check = AddButton(connection, "Check connection", () => _ = CheckAsync());
         _auth = new OptionButton { Visible = false, CustomMinimumSize = new Vector2(AiUi.Px(170), 0) };
@@ -129,14 +129,7 @@ public partial class AiSetupTab : ScrollContainer
     }
 
     // Do not turn an inherited API key into an accidental subscription test.
-    internal static bool HasBillingOverride(AgentPreset preset) => (preset.Id switch
-    {
-        "codex" => new[] { "OPENAI_API_KEY" },
-        "claude" => new[] { "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX" },
-        "gemini" => new[] { "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI" },
-        "antigravity" => new[] { "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI" },
-        _ => Array.Empty<string>(),
-    }).Any(name => !string.IsNullOrWhiteSpace(System.Environment.GetEnvironmentVariable(name)));
+    internal static bool HasBillingOverride(AgentPreset preset) => AgentCatalog.HasBillingOverride(preset);
 
     internal async Task<bool> CheckAsync()
     {
@@ -208,7 +201,8 @@ public partial class AiSetupTab : ScrollContainer
         SetBusy(true, "Waiting for the agent's sign-in flow. Complete it in your browser or terminal. You can close setup; no prompt will be sent.");
         try
         {
-            bool ready = await signingSession.SignInAsync(method, EditorData.RepoRoot);
+            string cwd = string.IsNullOrEmpty(signingSession.WorkingDirectory) ? EditorData.RepoRoot : signingSession.WorkingDirectory;
+            bool ready = await signingSession.SignInAsync(method, cwd);
             if (!Alive()) return;
             _dock.Hub.NotifySessions();
             _finish.Disabled = !ready;
@@ -256,7 +250,7 @@ public partial class AiSetupTab : ScrollContainer
         if (_busy || !AiFeatures.Enabled || _session?.Ready != true) { _finish.Disabled = true; return; }
         EditorSettings settings = EditorInterface.Singleton.GetEditorSettings();
         settings.SetSetting(CompletedSetting, true);
-        _dock.Chat.SelectProvider("agent:" + _session.Name);
+        _dock.Chat.SelectProvider(_session.ProviderId);
         Completed?.Invoke();
         _dock.ShowTab("Chat");
     }

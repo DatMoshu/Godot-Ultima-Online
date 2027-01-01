@@ -3,6 +3,8 @@ namespace GUO.Editor;
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 
@@ -41,6 +43,26 @@ public partial class AiAgentsTab : VBoxContainer
 
     /// <summary>The detection report as plain text (what is installed, what to run for the rest).</summary>
     public string DetectionText => _detect?.GetParsedText() ?? "";
+
+    internal string WorkingFolder
+    {
+        get => _cwd?.Text ?? "";
+        set { if (_cwd != null) _cwd.Text = value ?? ""; }
+    }
+
+    internal void ChoosePreset(AgentPreset preset)
+    {
+        if (_preset == null || preset == null) return;
+        for (int i = 0; i < AgentCatalog.Presets.Count; i++)
+        {
+            if (AgentCatalog.Presets[i].Id == preset.Id)
+            {
+                _preset.Select(i);
+                ShowPreset();
+                break;
+            }
+        }
+    }
 
     public AgentSession SelectedSession
     {
@@ -82,9 +104,10 @@ public partial class AiAgentsTab : VBoxContainer
         {
             Text = EditorData.RepoRoot,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            TooltipText = "The agent can read this folder. It changes nothing without your approval in the permission dialog.",
+            TooltipText = "Working folder passed to the external agent CLI. The CLI runs as its own process; GUO prompts per request (no \"always\") only when the adapter asks permission, and closing cancels.",
         };
         folder.AddChild(_cwd);
+        AddChild(AiUi.Words("External agent CLIs run as separate processes. GUO prompts per action (never \"always\") only for requests the adapter sends; closing the dialog cancels.", muted: true));
         _status = AiUi.Words("", muted: true);
         _status.Visible = false;
         AddChild(_status);
@@ -195,14 +218,20 @@ public partial class AiAgentsTab : VBoxContainer
             return;
         }
 
-        string keep = SelectedSession?.Name;
+        AgentSession keep = SelectedSession;
         _running.Clear();
         int select = 0;
         for (int i = 0; i < _hub.Sessions.Count; i++)
         {
             AgentSession s = _hub.Sessions[i];
-            _running.AddItem(s.Name + (s.Ready ? "" : " (starting)"));
-            if (s.Name == keep)
+            string label = s.Name;
+            if (_hub.Sessions.Count(x => x.Name == s.Name) > 1)
+            {
+                string leaf = Path.GetFileName((s.WorkingDirectory ?? "").TrimEnd('/', '\\'));
+                label += $" ({(string.IsNullOrEmpty(leaf) ? s.ProviderId : leaf)})";
+            }
+            _running.AddItem(label + (s.Ready ? "" : " (starting)"));
+            if (s == keep)
             {
                 select = i;
             }
@@ -258,6 +287,12 @@ public partial class AiAgentsTab : VBoxContainer
     /// <summary>Starts a preset if it is installed; otherwise says what to run and returns false.</summary>
     public async Task<bool> StartPresetAsync(AgentPreset preset)
     {
+        if (!preset.IsCustom && AgentCatalog.HasBillingOverride(preset))
+        {
+            SetStatus(AgentCatalog.BillingOverrideMessage, true);
+            return false;
+        }
+
         string exe = preset.Find();
         if (exe == null)
         {

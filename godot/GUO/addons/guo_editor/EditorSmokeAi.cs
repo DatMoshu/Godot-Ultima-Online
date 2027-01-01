@@ -364,7 +364,14 @@ public partial class EditorSmoke
                 AiCheck("detect_missing_shows_install", detection.Contains("npm i -g opencode-ai"), detection);
             }
 
-            bool up = await Ai.Agents.StartAsync(AgentCatalog.Codex, "Fake", python, new[] { fake });
+            string hostApiKeyBeforeFake = System.Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+            bool up = false;
+            try
+            {
+                System.Environment.SetEnvironmentVariable("OPENAI_API_KEY", null);
+                up = await Ai.Agents.StartAsync(AgentCatalog.Codex, "Fake", python, new[] { fake, "--models" });
+            }
+            finally { System.Environment.SetEnvironmentVariable("OPENAI_API_KEY", hostApiKeyBeforeFake); }
             AiCheck("dock_agent_started", up && Ai.Hub.Sessions.Count == 1 && Ai.Hub.Sessions[0].Ready, Ai.Hub.Sessions.FirstOrDefault()?.Error);
             int fakePid = Ai.Hub.Sessions.FirstOrDefault()?.Client.ProcessId ?? 0;
             if (fakePid != 0)
@@ -393,6 +400,15 @@ public partial class EditorSmoke
                 EditorSettings setupSettings = EditorInterface.Singleton.GetEditorSettings();
                 if (hadSetupSetting) setupSettings.SetSetting(AiSetupTab.CompletedSetting, oldSetupSetting);
                 else setupSettings.Erase(AiSetupTab.CompletedSetting);
+                Ai.Chat.FillModelMenu();
+                var picker = Ai.Chat.Menu;
+                int second = Enumerable.Range(0, picker.ItemCount).FirstOrDefault(i => picker.GetItemText(i) == "second", -1);
+                if (second >= 0) picker.EmitSignal(PopupMenu.SignalName.IdPressed, picker.GetItemId(second));
+                AiCheck("acp_select_model", Ai.Chat.Current?.Model == "second");
+                Ai.Chat.SendText("model check");
+                await Until(() => !Ai.Chat.Busy && Ai.Chat.History.Count >= 2, 10);
+                AiCheck("acp_model_before_prompt", Ai.Chat.History.LastOrDefault()?.Text == "echo: model check");
+                Ai.Chat.NewChat();
                 Task<string> turn = Ai.Agents.SendPromptAsync("permission via dock");
                 bool dialog = await Until(() => Ai.PermissionDialog != null, 10);
                 AiCheck("dock_permission_dialog", dialog);
@@ -415,6 +431,133 @@ public partial class EditorSmoke
                 await Until(() => !Ai.Chat.Busy && Ai.Chat.History.Count >= 2, 10);
                 AiCheck("chat_via_agent", Ai.Chat.History.Count >= 2 && Ai.Chat.History[^1].Text == "echo: through chat", Ai.Chat.Transcript);
                 Ai.Chat.NewChat();
+
+                // Permission boundary disclosure and dismissal cancel.
+                AiCheck("agents_permission_boundary_text", GodotUi.Walk(Ai.Agents).OfType<Label>()
+                    .Any(l => l.Text.Contains("separate processes") && l.Text.Contains("closing the dialog cancels")));
+                Task<string> cancelTurn = Ai.Agents.SendPromptAsync("permission via dock");
+                bool cancelDialog = await Until(() => Ai.PermissionDialog != null, 10);
+                AiCheck("dock_permission_cancel_dialog", cancelDialog);
+                if (cancelDialog)
+                {
+                    bool hasAlways = GodotUi.Walk(Ai.PermissionDialog).OfType<Button>().Any(b => b.Text.Contains("Always", StringComparison.OrdinalIgnoreCase));
+                    AiCheck("dock_permission_no_always", !hasAlways);
+                    Ai.PermissionDialog.EmitSignal(AcceptDialog.SignalName.Canceled);
+                }
+                string cancelStop = await WithTimeout(cancelTurn, 10);
+                await Until(() => Ai.Agents.Transcript.Contains("permission outcome: cancelled"), 5);
+                AiCheck("dock_permission_dismiss_cancels", cancelStop == "end_turn" && Ai.Agents.Transcript.Contains("permission outcome: cancelled"), Ai.Agents.Transcript);
+
+                // Two live sessions of the same preset in different folders get distinct ProviderIds and route prompts only to the selected session.
+                string dirA = Path.Combine(temp, "agent_dir_a");
+                string dirB = Path.Combine(temp, "agent_dir_b");
+                Directory.CreateDirectory(dirA);
+                Directory.CreateDirectory(dirB);
+                string savedCwd = Ai.Agents.WorkingFolder;
+                string prevOpenAi = System.Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+                System.Environment.SetEnvironmentVariable("OPENAI_API_KEY", null);
+                try
+                {
+                    Ai.Agents.WorkingFolder = dirA;
+                    bool upA = await Ai.Agents.StartAsync(AgentCatalog.Codex, "DupAgent", python, new[] { fake });
+                    Ai.Agents.WorkingFolder = dirB;
+                    bool upB = await Ai.Agents.StartAsync(AgentCatalog.Codex, "DupAgent", python, new[] { fake });
+                    AgentSession sA = Ai.Hub.Sessions.FirstOrDefault(s => s.Name == "DupAgent" && s.WorkingDirectory == dirA);
+                    AgentSession sB = Ai.Hub.Sessions.FirstOrDefault(s => s.Name == "DupAgent" && s.WorkingDirectory == dirB);
+                    AiCheck("acp_duplicate_sessions_distinct_ids", upA && upB && sA != null && sB != null && sA.ProviderId != sB.ProviderId);
+                    if (sA != null && sB != null)
+                    {
+                        Ai.Chat.SelectProvider(sB.ProviderId);
+                        Ai.Chat.SendText("second session only");
+                        await Until(() => !Ai.Chat.Busy && Ai.Chat.History.Count >= 2, 10);
+                        AiCheck("acp_duplicate_routes_to_selected", Ai.Chat.History.LastOrDefault()?.Text == "echo: second session only"
+                            && !sA.Client.Wire.Any(w => w.Contains("session/prompt")), Ai.Chat.Transcript);
+                        Ai.Chat.NewChat();
+                    }
+                    if (sA != null) Ai.Agents.StopSession(sA);
+                    if (sB != null) Ai.Agents.StopSession(sB);
+
+                    // Working folder preserved through sign-in and new chats.
+                    string authCwd = Path.Combine(temp, "auth_cwd");
+                    Directory.CreateDirectory(authCwd);
+                    Ai.Agents.WorkingFolder = authCwd;
+                    bool authStart = await Ai.Agents.StartAsync(AgentCatalog.Codex, "AuthCwd", python, new[] { fake, "--auth" });
+                    AgentSession sAuth = Ai.Hub.Sessions.LastOrDefault(s => s.Name == "AuthCwd");
+                    AiCheck("acp_auth_starts_unready_in_cwd", !authStart && sAuth != null && sAuth.WorkingDirectory == authCwd);
+                    if (sAuth != null)
+                    {
+                        bool signedIn = await sAuth.SignInAsync("oauth-personal", EditorData.RepoRoot);
+                        Ai.Hub.NotifySessions();
+                        AiCheck("acp_auth_preserves_cwd", signedIn && (string)sAuth.Client.SessionInfo?["cwd"] == authCwd);
+                        Ai.Chat.SelectProvider(sAuth.ProviderId);
+                        Ai.Chat.SendText("first auth chat");
+                        await Until(() => !Ai.Chat.Busy && Ai.Chat.History.Count >= 2, 10);
+                        Ai.Chat.NewChat();
+                        Ai.Chat.SendText("second auth chat");
+                        await Until(() => !Ai.Chat.Busy && Ai.Chat.History.Count >= 2, 10);
+                        var cwds = sAuth.Client.SessionInfo?["cwds"] as System.Text.Json.Nodes.JsonArray;
+                        AiCheck("acp_new_chat_preserves_cwd", cwds != null && cwds.Count >= 3 && cwds.All(c => (string)c == authCwd));
+                        Ai.Chat.NewChat();
+                        Ai.Agents.StopSession(sAuth);
+                    }
+                }
+                finally
+                {
+                    Ai.Agents.WorkingFolder = savedCwd;
+                    System.Environment.SetEnvironmentVariable("OPENAI_API_KEY", prevOpenAi);
+                }
+            }
+
+            // Billing override refuses Setup, Agents, F3 and Chat before spawning any process.
+            {
+                string binDir = Path.Combine(temp, "fake_bin");
+                Directory.CreateDirectory(binDir);
+                string shimCmd = Path.Combine(binDir, "codex-acp.cmd");
+                File.WriteAllText(shimCmd, $"@echo off\r\n\"{python}\" \"{fake}\" %*\r\n");
+                string shimSh = Path.Combine(binDir, "codex-acp");
+                File.WriteAllText(shimSh, $"#!/bin/sh\nexec \"{python}\" \"{fake}\" \"$@\"\n");
+                string marker = Path.Combine(temp, "billing_override_never_spawned.marker");
+                string oldPath = System.Environment.GetEnvironmentVariable("PATH") ?? "";
+                string oldKey = System.Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+                string oldMarker = System.Environment.GetEnvironmentVariable("FAKE_ACP_MARKER");
+                foreach (AgentSession s in Ai.Hub.Sessions.Where(x => x.Preset.Id == "codex").ToArray())
+                    Ai.Agents.StopSession(s);
+                try
+                {
+                    System.Environment.SetEnvironmentVariable("PATH", binDir + Path.PathSeparator + oldPath);
+                    System.Environment.SetEnvironmentVariable("OPENAI_API_KEY", "synthetic-override");
+                    System.Environment.SetEnvironmentVariable("FAKE_ACP_MARKER", marker);
+
+                    Ai.Setup.Choose("codex");
+                    bool setupAllowed = await Ai.Setup.CheckAsync();
+                    Ai.Agents.ChoosePreset(AgentCatalog.Codex);
+                    bool agentsAllowed = await Ai.Agents.StartSelectedAsync();
+                    Ai.StartAgent(AgentCatalog.Codex);
+                    await Delay(0.1);
+                    Ai.ShowTab("Chat");
+                    Ai.Chat.FillModelMenu();
+                    int startIdx = Enumerable.Range(0, Ai.Chat.Menu.ItemCount)
+                        .FirstOrDefault(i => Ai.Chat.Menu.GetItemText(i) == "Start " + AgentCatalog.Codex.Name, -1);
+                    int startId = startIdx >= 0 ? Ai.Chat.Menu.GetItemId(startIdx) : -1;
+                    if (startId >= 0) Ai.Chat.Menu.EmitSignal(PopupMenu.SignalName.IdPressed, (long)startId);
+                    string errAfterPick = Ai.Chat.LastError;
+                    Ai.Chat.SendText("blocked under override");
+                    string errAfterSend = Ai.Chat.LastError;
+                    AiCheck("billing_override_refuses_all_routes_no_spawn",
+                        !setupAllowed && !agentsAllowed && startIdx >= 0 && !File.Exists(marker)
+                        && !Ai.Hub.Sessions.Any(s => s.Preset.Id == "codex")
+                        && Ai.Chat.History.Count == 0
+                        && errAfterPick == AgentCatalog.BillingOverrideMessage
+                        && errAfterSend == AgentCatalog.BillingOverrideMessage,
+                        $"setup={setupAllowed} agents={agentsAllowed} startIdx={startIdx} startId={startId} marker={File.Exists(marker)} hist={Ai.Chat.History.Count} pickErr={errAfterPick} sendErr={errAfterSend}");
+                }
+                finally
+                {
+                    System.Environment.SetEnvironmentVariable("PATH", oldPath);
+                    System.Environment.SetEnvironmentVariable("OPENAI_API_KEY", oldKey);
+                    System.Environment.SetEnvironmentVariable("FAKE_ACP_MARKER", oldMarker);
+                    Ai.Chat.SelectProvider("ollama");
+                }
             }
 
             // Chat with the stub Ollama.
